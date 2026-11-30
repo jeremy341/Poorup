@@ -160,6 +160,7 @@ export function createRoomPresenceRuntime({
     const room = roomManager.getRoomBySocket(socket?.id);
     const player = room?.getPlayerBySocket(socket.id);
     if (!isActiveRoomSeat(room, player)) return { success: false, error: 'That room seat is no longer active.' };
+    if (room.recoveringUntil) return { success: true, presence: player.presence };
     const presence = nextPresence(player, payload, now());
     if (!presence) return { success: false, error: 'Invalid presence state.' };
     player.presence = presence;
@@ -238,7 +239,7 @@ export function createRoomPresenceRuntime({
   function sweepIdleSeats() {
     const at = now();
     for (const room of roomManager.rooms.values()) {
-      if (idleSilentBlockingSeats(room, at)) emitRoomState(room);
+      if (!room.recoveringUntil && idleSilentBlockingSeats(room, at)) emitRoomState(room);
     }
     forgetUnseatedPlayers();
   }

@@ -640,6 +640,9 @@ function registerAccountSocketHandlers(on, socket, runtime) {
       return reply(callback, { success: false, error: 'No active session found.' });
     }
     const currentRoom = roomForClient(clientId);
+    if (currentRoom?.recoveringUntil) {
+      return reply(callback, { success: false, code: 'ROUND_RECOVERING', error: 'Wait for the table to finish reconnecting before leaving.' });
+    }
     const departing = currentRoom?.game.getPlayerByClient(clientId) || null;
     const wasStarted = Boolean(currentRoom?.game.started);
     // A voluntary leave cancels and announces the same obligations an expiry does.

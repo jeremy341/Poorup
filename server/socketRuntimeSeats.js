@@ -64,7 +64,7 @@ export function createSeatsDomain(ctx) {
 
   function detachStartedSeat(oldRoom, oldPlayer) {
     scheduleDisconnect(oldRoom, oldPlayer.socketId, oldPlayer);
-    revokeAuctionLeadIfLeader(oldRoom, oldPlayer, 'disconnect');
+    if (!oldRoom.recoveringUntil) revokeAuctionLeadIfLeader(oldRoom, oldPlayer, 'disconnect');
     reassignHostIfNeeded(oldRoom, oldPlayer.id);
     ctx.emitRoomState(oldRoom);
   }
@@ -162,6 +162,7 @@ export function createSeatsDomain(ctx) {
     // its last broadcast) still owes the table a settlement.
     settleCompletedRoom(room);
     room.destroyed = true;
+    ctx.commitLiveRound?.(room);
     ctx.clearAuctionTimer(room);
     ctx.roomPresenceRuntime.clearRoom(room);
     ctx.roomVoteKickRuntime.clearRoom(roomCode);
@@ -204,6 +205,16 @@ export function createSeatsDomain(ctx) {
     return true;
   }
 
+  function resumeRecoveredSeatTimers(room) {
+    for (const player of room.game.players) {
+      if (player.isBot || !player.disconnected || player.bankrupt) continue;
+      // A disconnected leader cannot hold an auction open or take payment.
+      // Reconnect quarantine itself did not cancel anyone's committed bid.
+      revokeAuctionLeadIfLeader(room, player, 'disconnect');
+      scheduleDisconnect(room, null, player);
+    }
+  }
+
   function scheduleDisconnect(room, socketId, disconnectedPlayer = null) {
     if (!room) return;
     const player = disconnectedPlayer || room.getPlayerBySocket(socketId);
@@ -218,6 +229,7 @@ export function createSeatsDomain(ctx) {
     // A lobby seat's grace restarts for ever, so the deadline cannot tell a
     // fresh drop from a ghost; the first drop time can.
     player.disconnectedAt = droppedAt;
+    if (room.recoveringUntil) return;
     const key = disconnectTimerKey(room.roomCode, player.clientId);
     const timer = { room, player, clientId: player.clientId, key, socketId, deadline, handle: null };
     ctx.disconnectTimers.set(key, timer);
@@ -336,7 +348,7 @@ export function createSeatsDomain(ctx) {
   function tradeExpirySweepTick() {
     const at = Date.now();
     for (const room of roomManager.rooms.values()) {
-      if (!room.game?.started) continue;
+      if (!room.game?.started || room.recoveringUntil) continue;
       // An unanswered trade or player contract gates the whole table, so both lapse.
       const staleTrade = room.game.expireStaleTrade?.(at, TRADE_OFFER_TTL_MS);
       const staleContract = room.game.expireStaleContract?.(at, TRADE_OFFER_TTL_MS);
@@ -379,7 +391,7 @@ export function createSeatsDomain(ctx) {
       // A disconnected leader cannot be paid out, and its frozen bid would keep
       // every rival from winning below it: the lead is released now, not at
       // grace expiry, which is long after the auction closes.
-      if (room.game.started) revokeAuctionLeadIfLeader(room, player, 'disconnect');
+      if (room.game.started && !room.recoveringUntil) revokeAuctionLeadIfLeader(room, player, 'disconnect');
       reassignHostIfNeeded(room, player.id);
       ctx.emitRoomState(room);
     });
@@ -402,6 +414,7 @@ export function createSeatsDomain(ctx) {
     destroyRoom,
     tradeExpirySweepTick,
     emptyRoomGcTick,
-    handleSocketDisconnect
+    handleSocketDisconnect,
+    resumeRecoveredSeatTimers
   });
 }

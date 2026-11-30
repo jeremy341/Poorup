@@ -88,7 +88,7 @@ Poorup is one Node.js process serving a static client and a Socket.IO API. The s
 
 **Client.** There is no framework or build step. `public/main.js` wires events and the render loop; `client*.js` modules each own one surface (board, lobby, trade, market, profile, admin) and share one mutable state object in `clientState.js`. CSS lives in `public/*.css`; art, fonts and audio in `public/assets/`.
 
-**Persistence.** No database. Accounts, social data, match history, achievements and telemetry are JSON files written atomically (`server/storeIO.js`) and copied to checksummed backups (`backupStore.js`). Unstarted lobbies are snapshotted so they survive a restart (`roomStore.js`); a game in progress lives only in memory, so a restart ends it. That is why the service runs as a single process and drains before a deploy.
+**Persistence.** No database. Accounts, social data, match history, achievements and telemetry are JSON files written atomically (`server/storeIO.js`) and copied to checksummed backups (`backupStore.js`). Unstarted lobbies are snapshotted so they survive a restart (`roomStore.js`). [Live round recovery](docs/live-round-recovery.md) is an opt-in pilot: with it on, each accepted game action and its retry ID are committed together before acknowledgment. Without it, running rounds remain memory-only. The service still runs as a single process and drains before deploy.
 
 **Operations.** HTTP security headers (`securityHeaders.js`), rate limits (`httpRateLimiter.js`, `socketRateLimiter.js`, `abuseBudgets.js`), maintenance and drain mode (`drainController.js`), and the admin console are all in `server/`; each has a document in [docs/](docs/README.md).
 

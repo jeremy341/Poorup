@@ -1,12 +1,5 @@
-// Lobby persistence across restarts: each unstarted lobby (identity, settings, human roster,
-// host, visibility, kick lists) is snapshotted into the authoritative room store (rooms.json) and restored at boot.
-//
-// Tier: lobbies only. A started GameState is not plain JSON (Sets, bounded replay maps, presentation objects, and timers/bot controllers
-// that live in socketRuntime closures), so started matches still end with the process and their clients get "room gone".
-//
-// Sweep model: instead of hooking every mutation site (most live in socketRuntime), flush() serializes the current lobbies on a short timer
-// and writes only the rooms whose snapshot changed. Rewriting from the live registry means destroyed rooms and removed seats (including an
-// erased account's seat) drop out of the file on the next tick without any per-path bookkeeping.
+// The existing lobby sweep remains independent of synchronous live-round commits.
+import { liveRoundSnapshot } from './liveRoundSnapshot.js';
 
 // Mirrors EMPTY_ROOM_GRACE_PERIOD_MS in socketRuntime.js: a lobby nobody has touched for this long would be garbage collected anyway.
 export const LOBBY_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
@@ -25,6 +18,7 @@ export function createRoomPersistence({
   maxAgeMs = LOBBY_SNAPSHOT_MAX_AGE_MS,
   heartbeatMs = LOBBY_HEARTBEAT_MS,
   graceMs,
+  liveRounds = false,
   log = console
 } = {}) {
   if (!store || !roomManager) throw new Error('Room persistence needs a store and a room manager.');
@@ -54,11 +48,15 @@ export function createRoomPersistence({
     }
     rows.sort((left, right) => Number(right.snapshot?.updatedAt || 0) - Number(left.snapshot?.updatedAt || 0));
     for (const row of rows) {
+      const active = row.snapshot?.kind === 'live-round';
+      if (active && !liveRounds) continue;
       const updatedAt = Number(row.snapshot?.updatedAt);
       const fresh = Number.isFinite(updatedAt) && at - updatedAt <= maxAgeMs && updatedAt <= at + maxAgeMs;
       let room = null;
       try {
-        room = fresh ? roomManager.restoreLobby(row.snapshot, { now: at, graceMs }) : null;
+        if (fresh) room = active
+          ? roomManager.restoreLiveRound(row.snapshot, { now: at, graceMs })
+          : roomManager.restoreLobby(row.snapshot, { now: at, graceMs });
       } catch (error) {
         warn(`skipped unreadable room ${row.roomId}`, error);
       }
@@ -68,7 +66,7 @@ export function createRoomPersistence({
         continue;
       }
       summary.restored += 1;
-      written.set(room.roomCode, { version: row.version, body: JSON.stringify(room.toLobbySnapshot()), at: updatedAt });
+      written.set(room.roomCode, { version: row.version, body: active ? '' : JSON.stringify(room.toLobbySnapshot()), active, at: updatedAt });
     }
     return summary;
   }
@@ -78,6 +76,14 @@ export function createRoomPersistence({
     const at = now();
     const live = new Set();
     for (const room of roomManager.rooms.values()) {
+      if (liveRounds && isRecoverable(room)) {
+        live.add(room.roomCode);
+        const last = written.get(room.roomCode);
+        if (last?.active && !room.recoveringUntil && room.hasConnectedHumans() && at - last.at >= heartbeatMs) {
+          try { commitRound(room, at); } catch (error) { warn('live checkpoint heartbeat failed', error); }
+        }
+        continue;
+      }
       if (!room.isPersistableLobby()) continue;
       live.add(room.roomCode);
       try {
@@ -90,6 +96,31 @@ export function createRoomPersistence({
       if (live.has(roomCode)) continue;
       if (dropRow(roomCode, entry.version)) written.delete(roomCode);
     }
+  }
+
+  function isRecoverable(room) {
+    return !room.destroyed && room.hasHumanSeats() && (room.game.started || room.matchFinished);
+  }
+
+  // Save the state and its action receipts TOGETHER. Returning successfully
+  // from this method is the only commit point for a recoverable game action.
+  // A previous lobby row is replaced atomically at the first start.
+  function commitRound(room, at = now()) {
+    if (!liveRounds || !room || (room.recoveringUntil && !room.destroyed)) return;
+    if (!isRecoverable(room)) {
+      const previous = written.get(room.roomCode);
+      if (previous?.active) {
+        if (!dropRow(room.roomCode, previous.version)) throw new Error('Could not delete the live room checkpoint.');
+        written.delete(room.roomCode);
+      }
+      return;
+    }
+    const snapshot = liveRoundSnapshot(room);
+    const prior = written.get(room.roomCode);
+    const newVersion = (prior?.version || 0) + 1;
+    const result = store.writeRoom(room.roomCode, stampedSnapshot(snapshot, at), newVersion);
+    if (!result?.success) throw new Error(`Could not commit live round: ${result?.code || 'store rejected checkpoint'}.`);
+    written.set(room.roomCode, { version: newVersion, active: true, at });
   }
 
   function writeIfChanged(room, at, force) {
@@ -114,5 +145,5 @@ export function createRoomPersistence({
     return timer;
   }
 
-  return { restore, flush, start, writtenRoomCodes: () => [...written.keys()] };
+  return { restore, flush, start, commitRound, writtenRoomCodes: () => [...written.keys()] };
 }

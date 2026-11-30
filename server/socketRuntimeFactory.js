@@ -17,6 +17,7 @@ import { createSeatsDomain } from './socketRuntimeSeats.js';
 import { createBotsDomain } from './socketRuntimeBots.js';
 import { createAuctionTimersDomain } from './socketRuntimeAuctionTimers.js';
 import { createInvitesDomain } from './socketRuntimeInvites.js';
+import { createLiveRoundActions } from './liveRoundActions.js';
 
 function createRuntime(deps) {
   const { io, roomManager, accountStore, socialStore, matchStore, achievementStore, telemetryStore, botAdvisor, social, maintenance, maintenanceAccess, metrics, authoritativeStore, pubsubAdapter } = deps;
@@ -58,6 +59,16 @@ function createRuntime(deps) {
     nextAuctionId: 0,
     roomsUpdatedTimer: null
   };
+
+  if (deps.commitLiveRound) {
+    ctx.commitLiveRound = deps.commitLiveRound;
+    ctx.liveRoundActions = createLiveRoundActions({
+      roomManager, now, commit: ctx.commitLiveRound,
+      beforeBroadcast: room => ctx.emitRoomState(room, { alreadyCommitted: true }),
+      onFailure: deps.onLiveRoundFailure,
+    });
+  }
+  const recoveryTimers = new Map();
 
   createBroadcastDomain(ctx);
   createSeatsDomain(ctx);
@@ -144,6 +155,8 @@ function createRuntime(deps) {
     socialStore,
     emitPendingInteractions: ctx.emitPendingInteractions,
     emitRoomState: ctx.emitRoomState,
+    liveRoundActions: ctx.liveRoundActions,
+    afterRoomCommit: ctx.liveRoundActions?.afterCommit,
     setPlayerPresence: ctx.roomPresenceRuntime.setPlayerPresence,
     noteSocketEvent: ctx.roomPresenceRuntime.noteSocketEvent,
     sweepIdleSeats: ctx.roomPresenceRuntime.sweepIdleSeats,
@@ -151,6 +164,36 @@ function createRuntime(deps) {
     castRoomVoteKick: ctx.roomVoteKickRuntime.castRoomVoteKick
   };
   ctx.runtime = runtime;
+  ctx.recoverRoomIfReady = room => {
+    if (!room.recoveringUntil) return true;
+    if (!room.hasConnectedHumans()) return false;
+    if (now() < room.recoveringUntil && room.game.players.some(player => !player.isBot && !player.bankrupt && player.disconnected)) return false;
+    clearTimeoutFn(recoveryTimers.get(room.roomCode));
+    recoveryTimers.delete(room.roomCode);
+    const previousHost = room.game.getPlayerById(room.recoveryHostId);
+    if (previousHost && !previousHost.disconnected && !previousHost.bankrupt) {
+      room.hostId = previousHost.id;
+      room.game.players.forEach(player => { player.isHost = player.id === room.hostId; });
+    }
+    delete room.recoveringUntil;
+    delete room.recoveryHostId;
+    ctx.resumeRecoveredSeatTimers(room);
+    ctx.scheduleAuctionFinish(room);
+    return true;
+  };
+
+  for (const room of roomManager.rooms.values()) {
+    if (ctx.commitLiveRound && room.matchFinished && !room.statsRecorded) {
+      ctx.emitRoomState(room, { alreadyCommitted: true });
+    }
+    if (!room.recoveringUntil) continue;
+    const timer = setTimeoutFn(() => {
+      recoveryTimers.delete(room.roomCode);
+      if (roomManager.getRoom(room.roomCode) === room) ctx.emitRoomState(room);
+    }, Math.max(0, room.recoveringUntil - now()));
+    recoveryTimers.set(room.roomCode, timer);
+    timer?.unref?.();
+  }
 
   roomManager.setRoomDestroyer?.(ctx.destroyRoom);
   const emptyRoomGcTimer = setIntervalFn(() => runRoomTimer('empty-room-gc', '*', ctx.emptyRoomGcTick), EMPTY_ROOM_GC_INTERVAL_MS);
@@ -163,6 +206,7 @@ function createRuntime(deps) {
   tradeExpirySweepTimer?.unref?.();
 
   function stopBackgroundTimers() {
+    recoveryTimers.forEach(timer => clearTimeoutFn(timer));
     [emptyRoomGcTimer, auctionWatchdogTimer, idleSeatSweepTimer, tradeExpirySweepTimer].forEach(timer => clearIntervalFn(timer));
   }
 
