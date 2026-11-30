@@ -1,4 +1,5 @@
 // Socket boundary: emits the existing server-authoritative events, plus patrol reconnect.
+import { CLIENT_DURABLE_GAME_EVENTS } from "./gameActionIds.js";
 import { state } from "./clientState.js";
 import {
   bootstrapAccountCookieSession,
@@ -45,6 +46,11 @@ export function emitServer(event, payload = {}, callback) {
     return;
   }
   const packet = { ...payload, clientId: state.clientId };
+  if (CLIENT_DURABLE_GAME_EVENTS.has(event)) {
+    packet.actionId ??= packet.requestId || globalThis.crypto?.randomUUID?.();
+    if (state.roomCode) packet.actionRoomCode = state.roomCode;
+    if (state.serverGameStartedAt && event !== "start-game") packet.actionStartedAt = state.serverGameStartedAt;
+  }
   if (state.account?.sessionToken) packet.sessionToken = state.account.sessionToken;
   if (typeof callback === "function" && ACCOUNT_SCOPED_RESPONSE_EVENTS.has(event)) {
     const generation = getAccountAuthGeneration();

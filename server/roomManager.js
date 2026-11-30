@@ -4,6 +4,7 @@ import { randomInt } from './random.js';
 import { resolveFreeAppearanceColor } from './appearanceApi.js';
 import { releaseSeat } from './seatRelease.js';
 import { validLobbySnapshot } from './lobbySnapshot.js';
+import { applyLiveRound, prepareLiveRound } from './liveRoundSnapshot.js';
 import { normalizeClientId } from './roomSetup.js';
 import { Room } from './rooms.js';
 import { ensureRoomHost, LOBBY_ABSENT_SEAT_MS, Player } from './roomSeat.js';
@@ -138,6 +139,25 @@ export class RoomManager {
     room.releaseExpiredSeat = expiredPlayer => this.releaseSeat(room.game, expiredPlayer);
     this.rooms.set(room.roomCode, room);
     return room;
+  }
+
+  restoreLiveRound(snapshot, { now = Date.now(), graceMs = LOBBY_ABSENT_SEAT_MS } = {}) {
+    const data = prepareLiveRound(snapshot);
+    const validatedLobby = validLobbySnapshot(snapshot?.lobby);
+    if (!data || !validatedLobby) return null;
+    const savedHumans = data.players.filter(player => !player.isBot);
+    if (savedHumans.length !== validatedLobby.seats.length || savedHumans.some(player => !validatedLobby.seats.some(
+      seat => seat.id === player.id && seat.clientId === player.clientId && seat.accountId === player.accountId
+    ))) return null;
+    const room = this.restoreLobby(snapshot.lobby, { now, graceMs });
+    if (!room) return null;
+    try {
+      if (room.game.rulesetDigest !== snapshot.ruleDigest) return null;
+      applyLiveRound(room, data, now, graceMs);
+      return room;
+    } finally {
+      if (!room.liveActionReceipts) this.rooms.delete(room.roomCode);
+    }
   }
 
   // Generated codes must never silently overwrite an existing room entry.

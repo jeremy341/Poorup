@@ -23,7 +23,7 @@ export const TEST_GROUPS = Object.freeze({
     'server/global-events.test.js', 'server/lucky-table.test.js', 'server/trades.test.js', 'server/casino-bankruptcy.test.js',
     'server/roomSetup.test.js', 'server/nicknamePolicy.test.js', 'server/bot-personas.test.js', 'server/serverStorePaths.test.js', 'server/serverConfig.test.js', 'server/http-security-headers.test.js', 'scripts/restore-backup.test.mjs',
     'scripts/loadEnvFile.test.mjs', 'scripts/ops-wiring.test.mjs',
-    'server/rooms.test.js', 'server/room-lobby-restore.test.js', 'server/room-lobby-restart.test.js', 'server/server.test.js', 'server/rooms-seat-reclaim.test.js', 'server/serverSocketRoomLifecycle.test.js', 'server/trade-and-auction-guards.test.js',
+    'server/rooms.test.js', 'server/room-lobby-restore.test.js', 'server/room-lobby-restart.test.js', 'server/live-round-snapshot.test.js', 'server/live-round-restart.test.js', 'server/server.test.js', 'server/rooms-seat-reclaim.test.js', 'server/serverSocketRoomLifecycle.test.js', 'server/trade-and-auction-guards.test.js',
     'server/property-mortgage-and-loans.test.js', 'server/card-rent-and-resolve.test.js', 'server/room-settlement.test.js',
     'server/game-contract-debt.test.js', 'server/reconnect.test.js', 'server/social-achievement.test.js',
     'server/hybrid-contract-achievements.test.js', 'server/match-history-schema.test.js', 'server/net-worth-timeline.test.js', 'server/bot-contract-policy.test.js', 'server/reconnect-turn-wait.test.js', 'server/bot-engine-contracts.test.js', 'server/bot-economics.test.js', 'server/bot-trade-rework.test.js', 'server/bot-market-accounting.test.js', 

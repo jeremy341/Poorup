@@ -588,6 +588,7 @@ class Room {
       },
       players: this.game.players.map(player => this.summarySeat(player, viewerPlayerId)),
       voteKick: this.voteKickSnapshot || null,
+      ...(this.recoveringUntil ? { recoveringUntil: this.recoveringUntil } : {}),
       started: this.game.started,
       vacationPool: this.game.vacationPool
     };

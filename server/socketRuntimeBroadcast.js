@@ -94,11 +94,19 @@ export function createBroadcastDomain(ctx) {
     ctx.sponsorshipRechecks.set(roomCode, entry);
   }
 
-  function emitRoomState(room) {
+  function emitRoomState(room, { alreadyCommitted = false } = {}) {
     if (!room || room.destroyed) return;
+    if (ctx.liveRoundActions?.deferBroadcast(room)) return;
+    if (room.recoveringUntil && !ctx.recoverRoomIfReady(room)) {
+      broadcastRoomState(room);
+      return;
+    }
+    if (!alreadyCommitted) ctx.commitLiveRound?.(room);
+    const settled = room.statsRecorded;
     if (room.game?.started) recordMatchStartTelemetry({ telemetryStore, room, telemetryVersions: roomTelemetryVersions(room) });
     recordRoomActivityMetrics();
     recordWinnerStatsOnce(room);
+    if (!settled && room.statsRecorded) ctx.commitLiveRound?.(room);
     deliverBorrowerNotices(room);
     broadcastRoomStateSafely(room);
   }
@@ -139,10 +147,10 @@ export function createBroadcastDomain(ctx) {
   }
 
   // Computer personas keep their own record. Accounts and rankings never see these games.
-  function recordBotPersonaResults(room) {
+  function recordBotPersonaResults(room, gameId) {
     const winnerId = room.game.lastWinner.id;
     room.game.players.forEach(player => {
-      if (player.isBot && player.personaId) botPersonaStore.recordGame(player.personaId, player.id === winnerId);
+      if (player.isBot && player.personaId) botPersonaStore.recordGame(player.personaId, player.id === winnerId, `${gameId}:${player.id}`);
     });
   }
 
@@ -169,8 +177,9 @@ export function createBroadcastDomain(ctx) {
   }
 
   function recordRoomStats(room) {
-    recordBotPersonaResults(room);
-    const matchRecord = accountStore.recordGameResults(room.game.players, room.game.lastWinner.id, buildMatchRecordOptions(room));
+    const matchOptions = buildMatchRecordOptions(room);
+    recordBotPersonaResults(room, matchOptions.gameId);
+    const matchRecord = accountStore.recordGameResults(room.game.players, room.game.lastWinner.id, matchOptions);
     const historyReader = accountId => accountStore.getMatchHistory(accountId);
     const allCandidates = achievementStore.evaluateMatch(matchRecord, historyReader, personaId => botPersonaStore.historyFor(personaId));
     recordBotPersonaAchievements(allCandidates.filter(candidate => !candidate.accountId && candidate.personaId));
