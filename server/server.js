@@ -1,6 +1,8 @@
 // Server bootstrap: builds the HTTP and socket.io shell, the stores, and the shared socket runtime, then delegates every wire handler
 // to the domain registration modules (account and room lifecycle, in-game verbs, social). Static UI serving, PORT binding and crash guards live here only.
 // Read top to bottom: Express runs middleware and routes in registration order, and the stores must exist before the runtime that uses them.
+import { isDurableGameEvent } from '../public/gameActionIds.js';
+import { GAME_ACTION_CATALOG } from './serverSocketGame.js';
 import express from 'express';
 import path from 'path';
 import http from 'http';
@@ -245,20 +247,26 @@ const maintenance = createDrainController({
     return persisted;
   }
 });
-// Provider-neutral seams are inert in the current single-process runtime. They make the PostgreSQL and Redis migration explicit
-// without changing any socket payload or introducing a second room authority.
+// One process remains the only source of truth; live recovery uses the same owner-only rooms store.
 const authoritativeStore = createAuthoritativeStore({
   filePath: dataDirectory ? path.join(dataDirectory, 'rooms.json') : ''
 });
 const pubsubAdapter = createPubSubAdapter();
-// Unstarted lobbies survive a restart (rooms.json under the data directory): restored here, before the runtime and the listener exist, so
-// the first reconnecting client already finds its table. Started matches are not persisted. Without a data directory the authoritative
-// store is in memory, so persistence is skipped.
-const roomPersistence = dataDirectory ? createRoomPersistence({ store: authoritativeStore, roomManager }) : null;
+const liveRoundRecovery = process.env.POORUP_LIVE_ROUND_RECOVERY === 'true';
+if (liveRoundRecovery && !dataDirectory) throw new Error('Live round recovery requires POORUP_DATA_DIR.');
+const roomPersistence = dataDirectory ? createRoomPersistence({ store: authoritativeStore, roomManager, liveRounds: liveRoundRecovery }) : null;
+// Do not continue from a state that may have advanced but did not reach disk.
+function onLiveRoundFailure(error) {
+  console.error('Live round checkpoint failed; exiting without acknowledging the action.', error);
+  process.exit(1);
+}
+function commitLiveRound(room) {
+  try { roomPersistence.commitRound(room); } catch (error) { onLiveRoundFailure(error); }
+}
 if (roomPersistence) {
   const restoredLobbies = roomPersistence.restore();
   if (restoredLobbies.restored || restoredLobbies.pruned || restoredLobbies.skipped) {
-    console.log(`Restored ${restoredLobbies.restored} lobby room(s); dropped ${restoredLobbies.pruned} stale and ${restoredLobbies.skipped} unreadable.`);
+    console.log(`Restored ${restoredLobbies.restored} ${liveRoundRecovery ? 'room checkpoint(s)' : 'lobby room(s)'}; dropped ${restoredLobbies.pruned} stale and ${restoredLobbies.skipped} unreadable.`);
   }
 }
 const roomPersistenceTimer = roomPersistence?.start() ?? null;
@@ -318,7 +326,7 @@ const storePaths = resolveStorePaths(process.env);
 const auxiliaryStorePaths = resolveAuxiliaryStorePaths(process.env);
 const retiredStorePaths = resolveRetiredStorePaths(process.env);
 // Every JSON store holding game or account data is backed up from this set, except sessions.json and recovery-tokens.json (restoring them
-// would resurrect revoked sessions and consumed single-use tokens), maintenance.json (it would re-impose an ended drain) and rooms.json (unstarted-lobby snapshots with a short life, see roomStore.js).
+// would resurrect revoked sessions and consumed single-use tokens), maintenance.json (it would re-impose an ended drain) and rooms.json (short-lived snapshots with seat data, see roomStore.js).
 // The operator audit trail is backed up too: without a copy, a lost or corrupt file erases every release, lockout and provider change record.
 const allStorePaths = {
   ...storePaths,
@@ -457,7 +465,11 @@ if (achievementMirrorReconciliation.failed) {
   console.error(`Achievement mirror reconciliation incomplete: ${achievementMirrorReconciliation.failed} record(s) could not be repaired.`);
 }
 social.startAchievementReconciliation();
-const runtime = createRuntime({ io, roomManager, accountStore, socialStore, matchStore, achievementStore, telemetryStore, botAdvisor, social, maintenance, maintenanceAccess, metrics, authoritativeStore, pubsubAdapter });
+const runtime = createRuntime({
+  io, roomManager, accountStore, socialStore, matchStore, achievementStore, telemetryStore, botAdvisor, social,
+  maintenance, maintenanceAccess, metrics, authoritativeStore, pubsubAdapter,
+  commitLiveRound: liveRoundRecovery ? commitLiveRound : null, onLiveRoundFailure
+});
 runtime.sessionStore = sessionStore;
 runtime.adminIds = adminAccountIds;
 publishMaintenanceState = snapshot => runtime.broadcastMaintenanceState(snapshot);
@@ -532,6 +544,7 @@ app.use((req, res) => answerHttpError(req, res, 404, errorPage));
 app.use(createHttpErrorHandler({ metrics, errorPage }));
 
 // ── 7. Per-socket wiring ──
+const registeredGameEvents = new Set(GAME_ACTION_CATALOG.map(entry => entry.event));
 io.on('connection', (socket) => {
   console.log('A socket connected:', socket.id);
 
@@ -558,7 +571,13 @@ io.on('connection', (socket) => {
   });
   // Times every handler for the admin status (P95 latency) and counts the ones
   // that throw (error rate) without changing what the handler does or returns.
-  const on = (event, handler) => safeOn(event, instrumentHandler(metrics, handler));
+  const on = (event, handler) => {
+    const acceptedAction = runtime.liveRoundActions && isDurableGameEvent(event, registeredGameEvents);
+    const receive = acceptedAction
+      ? (payload, callback) => runtime.liveRoundActions.accept(socket, event, handler, payload, callback)
+      : handler;
+    return safeOn(event, instrumentHandler(metrics, receive));
+  };
   registerAccountSocketHandlers(on, socket, runtime);
   registerGameSocketHandlers(on, socket, runtime);
   registerSocialSocketHandlers(on, socket, runtime);

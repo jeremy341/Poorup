@@ -210,6 +210,17 @@ class BoundedReplayMap extends Map {
     this.purgeExpiredTerminals(now);
   }
 
+  checkpoint() {
+    return { entries: [...this], timestamps: [...this.timestamps], terminal: [...this.terminal] };
+  }
+
+  restoreCheckpoint(data) {
+    this.clear();
+    for (const [key, value] of data.entries) super.set(key, value);
+    this.timestamps = new Map(data.timestamps);
+    this.terminal = new Map(data.terminal);
+  }
+
   rememberTerminal(key, expiresAt) {
     this.terminal.set(key, expiresAt);
     while (this.terminal.size > this.limit) this.terminal.delete(this.terminal.keys().next().value);

@@ -43,7 +43,7 @@ The [vanilla browser client](public/main.js) sends player actions over Socket.IO
 
 Computer seats use the same rules. The default fallback is a deterministic policy; if configured, an optional advisor can rank legal moves. An unavailable advisor does not stop the game.
 
-**Persistence.** No database. Accounts, social data, match history, achievements and telemetry are JSON files written atomically (`server/storeIO.js`) and copied to checksummed backups (`backupStore.js`). Unstarted lobbies are snapshotted so they survive a restart (`roomStore.js`); a game in progress lives only in memory, so a restart ends it. That is why the service runs as a single process and drains before a deploy.
+**Persistence.** No database. Accounts, social data, match history, achievements and telemetry are JSON files written atomically (`server/storeIO.js`) and copied to checksummed backups (`backupStore.js`). Unstarted lobbies are snapshotted so they survive a restart (`roomStore.js`). [Live round recovery](docs/live-round-recovery.md) is an opt-in pilot: with it on, each accepted game action and its retry ID are committed together before acknowledgment. Without it, running rounds remain memory-only. The service still runs as a single process and drains before deploy.
 
 **Operations.** HTTP security headers (`securityHeaders.js`), rate limits (`httpRateLimiter.js`, `socketRateLimiter.js`, `abuseBudgets.js`), maintenance and drain mode (`drainController.js`), and the admin console are all in `server/`; each has a document in [docs/](docs/README.md).
 

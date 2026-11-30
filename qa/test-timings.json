@@ -200,6 +200,8 @@
     "server/leaderboard.test.js": 297,
     "server/lobbyBotRoster.test.js": 237,
     "server/login-lockout.test.js": 22596,
+    "server/live-round-restart.test.js": 22500,
+    "server/live-round-snapshot.test.js": 180,
     "server/lucky-table.test.js": 816,
     "server/mailAdapter.test.js": 80,
     "server/maintenance-lockout.test.js": 950,
