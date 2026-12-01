@@ -10,16 +10,21 @@ import { isAdminAccount } from './analyticsApi.js';
 export const ADMIN_WRITE_WINDOW_MS = 60_000;
 export const ADMIN_WRITE_LIMIT = 12;
 
-// A production deployment rejects a cookie-authenticated request that carries no
-// Origin header at all: a browser always sends the header on a cross-site write,
-// so the absence means a non-browser client. Set POORUP_ALLOW_MISSING_ORIGIN=true
-// to restore the permissive behavior for Origin-less internal tooling.
+// In production, require Origin unless the browser expressly identifies a
+// same-origin read. Origin-less internal tooling needs the existing opt-in.
 function missingOriginRejected() {
   return productionRuntime() && String(process.env.POORUP_ALLOW_MISSING_ORIGIN || '').trim().toLowerCase() !== 'true';
 }
 
 function productionRuntime() {
   return String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+}
+
+function isSameOriginBrowserRead(req) {
+  // Browsers omit Origin on ordinary GET/HEAD fetches. Only an explicit
+  // same-origin Fetch Metadata signal can stand in for it, never on a write.
+  const method = req.method;
+  return (method === 'GET' || method === 'HEAD') && req.get?.('sec-fetch-site') === 'same-origin';
 }
 
 export function sameOrigin(req, configuredOrigin = '', { rejectMissingOrigin = false } = {}) {
@@ -90,7 +95,9 @@ export function createAdminGuard({
   // The first refusal that applies to a signed-in account, or null when it may act as admin.
   function accessRefusal(req, account) {
     if (!isAdminAccount(account?.id, adminIds)) return { status: 403, error: 'Forbidden.' };
-    if (!sameOrigin(req, publicOrigin, { rejectMissingOrigin: true })) return { status: 403, error: 'Origin is not allowed.' };
+    if (!sameOrigin(req, publicOrigin, { rejectMissingOrigin: !isSameOriginBrowserRead(req) })) {
+      return { status: 403, error: 'Origin is not allowed.' };
+    }
     return null;
   }
 
