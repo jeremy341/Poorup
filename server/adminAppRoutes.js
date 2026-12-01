@@ -44,25 +44,23 @@ function sendHtml(file, res, next) {
 
 /**
  * @param {import('express').Express} app
- * @param {{publicPath?: string, adminDistPath?: string, legacyMode?: string|boolean}} options
+ * @param {{publicPath?: string, adminDistPath?: string, mode?: string}} options
  */
-export function registerAdminAppRoutes(app, { publicPath, adminDistPath, legacyMode } = {}) {
+export function registerAdminAppRoutes(app, { publicPath, adminDistPath, mode = process.env.POORUP_ADMIN_UI } = {}) {
   const root = path.resolve(adminDistPath || path.join(moduleDir, '..', 'admin', 'dist'));
   const legacyIndex = path.join(publicPath || path.join(moduleDir, '..', 'public'), 'index.html');
   const deskIndex = path.join(root, 'index.html');
-  const legacy = typeof legacyMode === 'boolean'
-    ? legacyMode
-    : String(legacyMode ?? process.env.POORUP_ADMIN_UI ?? '').trim().toLowerCase() === 'legacy';
+  const enabled = String(mode || '').trim().toLowerCase() === 'desk';
 
   // The desk shell only wins for pages it can actually serve. Without a build, every page keeps the
   // legacy console, so a checkout that has not built admin/ still boots and serves the old UI.
   // Checked once at registration: a per-request statSync blocked the event loop on every desk page and asset load.
-  const deskReady = isFile(deskIndex);
-  const pagePaths = deskReady && !legacy ? ADMIN_DESK_PAGES : ADMIN_DESK_PAGES.filter(page => page !== '/admin/analytics');
+  const deskReady = enabled && isFile(deskIndex);
+  const pagePaths = deskReady ? ADMIN_DESK_PAGES : ADMIN_DESK_PAGES.filter(page => page !== '/admin/analytics');
   app.get(pagePaths, (req, res, next) => {
     const queryIndex = req.originalUrl.indexOf('?');
     const query = queryIndex < 0 ? '' : req.originalUrl.slice(queryIndex);
-    if (!legacy && deskReady) {
+    if (deskReady) {
       const destination = req.query.admin === 'provider' ? '/admin/providers' : req.query.tab === 'bots' ? '/admin/bots' : null;
       if (!destination) return sendHtml(deskIndex, res, next);
       noIndexHeaders(res);

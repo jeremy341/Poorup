@@ -13,9 +13,11 @@ The API contract and legacy console behaviour are documented in [`admin-console.
 | `/admin/legacy` | `server/adminAppRoutes.js` | Always the legacy console, in either mode. |
 | `/admin/ops/*`, `/admin/ai/*`, `/admin/analytics/{summary,balance,drilldown}` | protected API routers | The shell registers exact paths only and never captures these prefixes. |
 
-`POORUP_ADMIN_UI=legacy` redirects desk page routes to the legacy console, preserving query parameters. In that mode
-`/admin/analytics` is left to the metadata router, keeping its existing noindex tags.
-If `admin/dist` is missing, the shell falls back to the legacy console instead of failing boot.
+The legacy console remains the default even when the deployment contains `admin/dist`. Set
+`POORUP_ADMIN_UI=desk` and restart to opt in after testing. If no build is present, the app still
+falls back to the legacy console. Clearing the setting or setting `POORUP_ADMIN_UI=legacy` and
+restarting restores legacy mode. In that mode `/admin/analytics` stays with the metadata router,
+and Desk bundle assets are not served.
 
 The global strict CSP, security headers, robots policy and protected API gates apply. The desk
 uses external scripts only (`theme-init.js` before paint, then the hashed module bundle); no inline

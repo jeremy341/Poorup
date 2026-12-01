@@ -47,7 +47,7 @@ async function listen(app) {
   };
 }
 
-function harness({ legacyMode = false, withDesk = true } = {}) {
+function harness({ mode = 'desk', withDesk = true } = {}) {
   const files = fixtures();
   if (!withDesk) fs.rmSync(files.adminDist, { recursive: true, force: true });
   const app = express();
@@ -56,7 +56,7 @@ function harness({ legacyMode = false, withDesk = true } = {}) {
     res.setHeader('Content-Security-Policy', buildContentSecurityPolicy());
     next();
   });
-  registerAdminAppRoutes(app, { publicPath: files.publicPath, adminDistPath: files.adminDist, legacyMode });
+  registerAdminAppRoutes(app, { publicPath: files.publicPath, adminDistPath: files.adminDist, mode });
   // Stubs stand in for the real API routers so a intercepted request is unmistakable.
   app.get('/admin/ops/status', (_req, res) => res.json({ success: true, api: 'ops' }));
   app.get('/admin/ai/providers', (_req, res) => res.json({ success: true, api: 'ai' }));
@@ -135,7 +135,7 @@ await check('old bot and provider links open their React pages', async () => {
 });
 
 await check('legacy mode keeps the metadata route in charge of /admin/analytics and serves /admin/legacy', async () => {
-  const { files, app } = harness({ legacyMode: true });
+  const { files, app } = harness({ mode: 'legacy' });
   const { base, close } = await listen(app);
   try {
     const analytics = await fetch(`${base}/admin/analytics`);
@@ -148,6 +148,23 @@ await check('legacy mode keeps the metadata route in charge of /admin/analytics 
   } finally {
     close();
     files.cleanup();
+  }
+});
+
+await check('a packaged desk stays disabled until the operator explicitly opts in', async () => {
+  const oldMode = process.env.POORUP_ADMIN_UI;
+  delete process.env.POORUP_ADMIN_UI;
+  const files = fixtures();
+  const app = express();
+  registerAdminAppRoutes(app, { publicPath: files.publicPath, adminDistPath: files.adminDist });
+  const { base, close } = await listen(app);
+  try {
+    assert.match(await (await fetch(`${base}/admin/overview`)).text(), /legacy console/);
+    assert.equal((await fetch(`${base}/admin/theme-init.js`)).status, 404);
+  } finally {
+    await close();
+    files.cleanup();
+    if (oldMode !== undefined) process.env.POORUP_ADMIN_UI = oldMode;
   }
 });
 
