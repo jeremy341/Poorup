@@ -1,0 +1,674 @@
+/* Components. Each block styles one primitive in components/ui; class names are kept stable because the
+   pages and tests use them. Every colour, radius and space comes from tokens.css. */
+
+@keyframes desk-pulse {
+  0%,
+  100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* Buttons --------------------------------------------------------------------
+   One primary per view. Secondary is a tinted neutral; ghost sits in toolbars; destructive is a tinted
+   red fill, never an outline. Default height 30px, small 26px. Press scales to 0.96 (transform only). */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  height: var(--desk-control-height);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-bg-hover);
+  color: var(--desk-text);
+  font-size: var(--desk-text-body);
+  font-weight: var(--desk-weight-medium);
+  letter-spacing: -0.005em;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: transform var(--desk-dur-fast) var(--desk-ease-out);
+}
+.button:hover { background: var(--desk-bg-active); }
+.button:active:not(:disabled) { transform: scale(0.96); }
+.button--small {
+  height: var(--desk-control-height-small);
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.button--icon { width: var(--desk-control-height); padding: 0; }
+.button--icon.button--small { width: var(--desk-control-height-small); }
+
+.button--primary {
+  background: var(--desk-accent-solid);
+  color: var(--desk-on-accent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
+.button--primary:hover { background: var(--desk-accent-solid-hover); }
+
+.button--secondary { background: var(--desk-bg-hover); color: var(--desk-text); }
+.button--secondary:hover { background: var(--desk-bg-active); }
+
+.button--ghost,
+.button--quiet {
+  background: transparent;
+  color: var(--desk-text-muted);
+}
+.button--ghost:hover,
+.button--quiet:hover {
+  background: var(--desk-bg-hover);
+  color: var(--desk-text);
+}
+
+.button--danger {
+  background: var(--desk-error-bg);
+  color: var(--desk-error-text);
+}
+.button--danger:hover { background: var(--desk-error-border); color: var(--desk-error-text); }
+
+.text-link {
+  color: var(--desk-accent-text);
+  font-size: 13px;
+  font-weight: var(--desk-weight-medium);
+  text-decoration: none;
+}
+.text-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Badges and status ----------------------------------------------------------
+   Sentence case with a word every time. Status uses a tinted pill and an 8px dot in the status text colour;
+   the word carries the meaning, the colour only reinforces it. Degraded is amber. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--desk-radius-tag);
+  background: var(--desk-neutral-bg);
+  color: var(--desk-neutral-text);
+  font-size: var(--desk-text-caption);
+  font-weight: var(--desk-weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.badge--accent { background: var(--desk-accent-soft); color: var(--desk-accent-text); }
+.badge--success { background: var(--desk-success-bg); color: var(--desk-success-text); }
+.badge--warning { background: var(--desk-warning-bg); color: var(--desk-warning-text); }
+.badge--error { background: var(--desk-error-bg); color: var(--desk-error-text); }
+.badge--info { background: var(--desk-info-bg); color: var(--desk-info-text); }
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--desk-radius-pill);
+  background: var(--desk-neutral-bg);
+  color: var(--desk-neutral-text);
+  font-size: var(--desk-text-caption);
+  font-weight: var(--desk-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+}
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.status-badge--ok { background: var(--desk-success-bg); color: var(--desk-success-text); }
+.status-badge--warn { background: var(--desk-warning-bg); color: var(--desk-warning-text); }
+.status-badge--bad {
+  background: var(--desk-error-bg);
+  color: var(--desk-error-text);
+  font-weight: var(--desk-weight-semibold);
+}
+.status-badge--info { background: var(--desk-info-bg); color: var(--desk-info-text); }
+.status-badge--unknown,
+.status-badge--neutral { background: var(--desk-neutral-bg); color: var(--desk-neutral-text); }
+
+.count-chip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--desk-radius-pill);
+  background: var(--desk-bg-active);
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-caption);
+  font-weight: var(--desk-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Card and panel -------------------------------------------------------------
+   Surface, hairline ring and a soft shadow. 14px radius. A card pads 16px; its title sits 12px above its
+   body. Tones tint the surface and ring only; the title keeps its word. */
+.card {
+  min-width: 0;
+  padding: var(--desk-space-4);
+  background: var(--desk-bg-surface);
+  border-radius: var(--desk-radius-card);
+  box-shadow: var(--desk-shadow-card);
+}
+.card--lg { padding: var(--desk-space-6); }
+.card--flush { padding: 0; }
+
+.panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--desk-bg-surface);
+  border-radius: var(--desk-radius-card);
+  box-shadow: var(--desk-shadow-card);
+}
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: var(--desk-space-4) var(--desk-space-4) 0;
+}
+.panel:not(:has(> .panel-body)) > .panel-head { padding-bottom: var(--desk-space-4); }
+.panel-title {
+  font-size: var(--desk-text-card-title);
+  line-height: var(--desk-leading-card-title);
+  font-weight: var(--desk-weight-semibold);
+  color: var(--desk-text);
+}
+.panel-description {
+  margin-top: 4px;
+  max-width: 72ch;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-callout);
+  line-height: var(--desk-leading-callout);
+  text-wrap: balance;
+}
+.panel-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--desk-space-2);
+  padding: var(--desk-space-3) var(--desk-space-4) var(--desk-space-4);
+}
+.panel--warning {
+  background: var(--desk-warning-bg);
+  box-shadow: 0 0 0 1px var(--desk-warning-border);
+}
+.panel--danger {
+  background: var(--desk-error-bg);
+  box-shadow: 0 0 0 1px var(--desk-error-border);
+}
+.panel--danger .panel-title { color: var(--desk-error-text); }
+.panel--accent { box-shadow: 0 0 0 1px var(--desk-accent); }
+
+/* Tables ----------------------------------------------------------------------
+   44px rows (36px dense), hairline separators, no cell borders. The header is a muted caption row that
+   sticks to the top of a scrolling wrapper. Numbers are right-aligned and tabular. Hover is a rounded strip. */
+.table-wrap {
+  width: 100%;
+  max-height: 70vh;
+  overflow: auto;
+}
+.data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--desk-text-body);
+}
+.data-table th,
+.data-table td {
+  height: var(--desk-row-height);
+  padding: 0 12px;
+  text-align: left;
+  vertical-align: middle;
+}
+.data-table th:first-child,
+.data-table td:first-child { padding-left: var(--desk-space-4); }
+.data-table th:last-child,
+.data-table td:last-child { padding-right: var(--desk-space-4); }
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--desk-z-sticky);
+  height: var(--desk-row-height-dense);
+  background: var(--desk-bg-surface);
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-caption);
+  font-weight: var(--desk-weight-medium);
+  white-space: nowrap;
+  box-shadow: inset 0 -1px 0 var(--desk-border);
+}
+.data-table tbody td {
+  border-top: 1px solid var(--desk-border);
+}
+.data-table tbody tr:first-child td { border-top: 0; }
+.data-table tbody tr:hover td {
+  background: var(--desk-bg-hover);
+  border-top-color: transparent;
+}
+.data-table tbody tr:hover + tr td { border-top-color: transparent; }
+.data-table tbody tr:hover td:first-child { border-radius: var(--desk-radius-control) 0 0 var(--desk-radius-control); }
+.data-table tbody tr:hover td:last-child { border-radius: 0 var(--desk-radius-control) var(--desk-radius-control) 0; }
+.data-table .align-right { text-align: right; }
+.data-table--compact th,
+.data-table--compact td { height: var(--desk-row-height-dense); }
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--desk-weight-medium);
+}
+.sort-hint { color: var(--desk-text-faint); }
+.cell-primary { font-weight: var(--desk-weight-medium); }
+.cell-detail { color: var(--desk-text-muted); font-size: var(--desk-text-callout); }
+.table-empty { padding: var(--desk-space-4); }
+
+/* Tabs (underline) and segmented control (capsule) --------------------------- */
+.desk-tabs {
+  display: flex;
+  gap: 20px;
+  border-bottom: 1px solid var(--desk-border);
+}
+.desk-tab {
+  margin-bottom: -1px;
+  padding: 8px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-body);
+  font-weight: var(--desk-weight-medium);
+  text-decoration: none;
+}
+.desk-tab:hover { color: var(--desk-text); }
+.desk-tab[aria-current='page'] {
+  color: var(--desk-text);
+  border-bottom-color: var(--desk-accent);
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--desk-radius-pill);
+  background: var(--desk-bg-sunken);
+}
+.segmented-option {
+  height: 26px;
+  min-width: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--desk-radius-pill);
+  background: transparent;
+  color: var(--desk-text-muted);
+  font-size: 13px;
+  font-weight: var(--desk-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+.segmented-option:hover { color: var(--desk-text); }
+.segmented-option[aria-pressed='true'] {
+  background: var(--desk-bg-raised);
+  color: var(--desk-text);
+  box-shadow: var(--desk-shadow-pill);
+}
+
+/* Inputs and fields ----------------------------------------------------------
+   The control edge is a 1px ring in a 3:1 colour (WCAG 1.4.11), not a border. Placeholders are faint text
+   on the surface. Invalid state uses the error text colour on the ring. */
+.input,
+.select,
+.desk-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: var(--desk-control-height);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-bg-surface);
+  color: var(--desk-text);
+  box-shadow: inset 0 0 0 1px var(--desk-control-edge);
+  font-size: var(--desk-text-body);
+}
+.select { padding-right: 28px; }
+.textarea,
+.desk-field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 88px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-bg-surface);
+  color: var(--desk-text);
+  box-shadow: inset 0 0 0 1px var(--desk-control-edge);
+  font-size: var(--desk-text-body);
+  resize: vertical;
+}
+.input::placeholder,
+.textarea::placeholder { color: var(--desk-text-faint); }
+.input:hover,
+.textarea:hover { box-shadow: inset 0 0 0 1px var(--desk-text-muted); }
+.input[aria-invalid='true'],
+.textarea[aria-invalid='true'],
+.input--invalid { box-shadow: inset 0 0 0 1px var(--desk-error-text); }
+.input:disabled,
+.textarea:disabled,
+.select:disabled { opacity: 0.4; }
+.input--mono { font-family: var(--desk-font-mono); font-size: 13px; }
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.field-label {
+  color: var(--desk-text);
+  font-size: var(--desk-text-callout);
+  font-weight: var(--desk-weight-medium);
+}
+.field-hint { color: var(--desk-text-muted); font-size: var(--desk-text-caption); line-height: var(--desk-leading-caption); }
+.field-error { color: var(--desk-error-text); font-size: var(--desk-text-caption); line-height: var(--desk-leading-caption); }
+
+.desk-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: var(--desk-text);
+  font-size: var(--desk-text-callout);
+  font-weight: var(--desk-weight-medium);
+}
+.desk-field textarea { resize: vertical; }
+
+/* Dialog ---------------------------------------------------------------------
+   Sheet radius 28px, 24px padding, overlay shadow, fades in only (no rise or scale). */
+.dialog-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--desk-z-modal);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.dialog-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: var(--desk-scrim);
+}
+.dialog {
+  position: relative;
+  width: min(28rem, 100%);
+  max-height: min(85vh, 48rem);
+  overflow: auto;
+  padding: var(--desk-space-6);
+  background: var(--desk-bg-raised);
+  color: var(--desk-text);
+  border-radius: var(--desk-radius-sheet);
+  box-shadow: var(--desk-shadow-overlay);
+  animation: desk-fade-in var(--desk-dur-base) var(--desk-ease-out);
+}
+.dialog-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: var(--desk-weight-semibold);
+}
+.dialog-description {
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-body);
+  line-height: var(--desk-leading-body);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: var(--desk-space-6);
+}
+
+/* Alerts and states ------------------------------------------------------------
+   One tone per notice, with its word in the title and its icon in the status text colour. */
+.alert,
+.state-display {
+  --alert-bg: var(--desk-neutral-bg);
+  --alert-ring: var(--desk-neutral-border);
+  --alert-accent: var(--desk-neutral-text);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  border-radius: var(--desk-radius-card);
+  background: var(--alert-bg);
+  color: var(--desk-text);
+  box-shadow: 0 0 0 1px var(--alert-ring);
+}
+.alert--compact,
+.state-display--compact { padding: 10px 12px; gap: 10px; }
+.alert--info { --alert-bg: var(--desk-info-bg); --alert-ring: var(--desk-info-border); --alert-accent: var(--desk-info-text); }
+.alert--success { --alert-bg: var(--desk-success-bg); --alert-ring: var(--desk-success-border); --alert-accent: var(--desk-success-text); }
+.alert--warning { --alert-bg: var(--desk-warning-bg); --alert-ring: var(--desk-warning-border); --alert-accent: var(--desk-warning-text); }
+.alert--error { --alert-bg: var(--desk-error-bg); --alert-ring: var(--desk-error-border); --alert-accent: var(--desk-error-text); }
+.alert--neutral { --alert-bg: var(--desk-neutral-bg); --alert-ring: var(--desk-neutral-border); --alert-accent: var(--desk-neutral-text); }
+
+.alert-icon {
+  margin-top: 2px;
+  color: var(--alert-accent);
+}
+.alert-body { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.alert-title,
+.state-title {
+  margin: 0;
+  color: var(--desk-text);
+  font-size: var(--desk-text-body);
+  font-weight: var(--desk-weight-semibold);
+}
+.alert-detail,
+.state-detail {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-callout);
+  line-height: var(--desk-leading-callout);
+}
+.alert-action,
+.state-action { margin-top: 8px; }
+.state-kind {
+  margin-right: 6px;
+  color: var(--alert-accent);
+  font-size: var(--desk-text-caption);
+  font-weight: var(--desk-weight-semibold);
+}
+
+/* Loading: appears only after 160ms, so fast loads never flash. Pulses on opacity only. */
+.state-display--loading {
+  --alert-bg: var(--desk-bg-sunken);
+  --alert-ring: var(--desk-border);
+  animation: desk-fade-in var(--desk-dur-base) var(--desk-ease-out) 160ms both;
+}
+
+/* Empty: centred, with an icon tile and room for one action. */
+.empty-state {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: var(--desk-space-12) var(--desk-space-6);
+  text-align: center;
+  color: var(--desk-text);
+}
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 4px;
+  border-radius: 14px;
+  background: var(--desk-bg-active);
+  color: var(--desk-text-muted);
+}
+.empty-title { color: var(--desk-text); font-size: var(--desk-text-card-title); font-weight: var(--desk-weight-semibold); }
+.empty-description { max-width: 44ch; color: var(--desk-text-muted); font-size: var(--desk-text-body); line-height: var(--desk-leading-body); }
+.empty-action { margin-top: var(--desk-space-4); }
+
+/* Skeletons: placeholders at the footprint of the content they stand in for. */
+.skeleton {
+  display: block;
+  background: color-mix(in srgb, var(--desk-text) 9%, transparent);
+  border-radius: 6px;
+  animation:
+    desk-fade-in var(--desk-dur-base) var(--desk-ease-out) 160ms both,
+    desk-pulse 2.2s ease-in-out 160ms infinite;
+}
+.skeleton--line { height: 10px; width: 40%; }
+.skeleton--value { height: 22px; width: 56%; margin-top: 6px; }
+.skeleton--badge { height: 18px; width: 72px; }
+.skeleton--row { height: 30px; width: 100%; }
+.skeleton--panel { min-height: 120px; }
+.skeleton-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 96px;
+  padding: var(--desk-space-4);
+  border-radius: var(--desk-radius-card);
+  background: var(--desk-bg-surface);
+  box-shadow: var(--desk-shadow-card);
+}
+
+.action-result-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Freshness: a dot and a word. Stale is amber and says "Stale". */
+.freshness {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--desk-text-muted);
+  line-height: var(--desk-leading-caption);
+}
+.freshness-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--desk-success-text);
+}
+.freshness-dot--stale { background: var(--desk-warning-text); }
+.freshness-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.freshness-stale {
+  color: var(--desk-warning-text);
+  font-weight: var(--desk-weight-semibold);
+}
+
+/* Stat tiles (metric): label, value, sub-line. Every tile keeps the same three rows. */
+.stat-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--desk-space-4);
+  background: var(--desk-bg-surface);
+  border-radius: var(--desk-radius-card);
+  box-shadow: var(--desk-shadow-card);
+}
+.stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 18px;
+}
+.stat-label {
+  margin: 0;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-callout);
+  line-height: var(--desk-leading-callout);
+}
+.stat-value {
+  margin: 0;
+  color: var(--desk-text);
+  font-size: var(--desk-text-metric);
+  line-height: var(--desk-leading-metric);
+  font-weight: var(--desk-weight-semibold);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.stat-unit {
+  margin-left: 6px;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-callout);
+  font-weight: var(--desk-weight-regular);
+}
+.stat-sub { min-height: 16px; color: var(--desk-text-muted); font-size: var(--desk-text-caption); line-height: var(--desk-leading-caption); }
+.stat-line { display: block; }
+.stat-flag {
+  color: var(--desk-text-faint);
+  font-size: var(--desk-text-caption);
+  font-weight: var(--desk-weight-medium);
+}
+.stat-flag--warn { color: var(--desk-warning-text); }
+.stat-missing {
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-callout);
+  font-weight: var(--desk-weight-medium);
+  line-height: var(--desk-leading-metric);
+}
+/* Stale values keep their place and their words, but are not shown at full strength. */
+.is-stale .stat-value,
+.is-stale .stat-unit { color: var(--desk-text-muted); }
+.is-stale .stat-value { font-weight: var(--desk-weight-medium); }
+/* A stale chart is drawn at half strength, so its last reading never reads as live. */
+.is-stale .chart-canvas { opacity: .5; }
+.stat-flag--bad { color: var(--desk-error-text); font-weight: var(--desk-weight-semibold); }
+.stat-comparison,
+.stat-sample,
+.stat-footnote,
+.stat-definition {
+  margin: 0;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-caption);
+}
+
+/* Compact helpers used across pages. */
+.subnav { display: flex; gap: 6px; flex-wrap: wrap; }
+.subhead { margin: 0 0 8px; font-size: var(--desk-text-body); font-weight: var(--desk-weight-semibold); }
+.eyebrow {
+  margin: 0;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-callout);
+  line-height: var(--desk-leading-callout);
+}

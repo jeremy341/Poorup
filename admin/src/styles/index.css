@@ -1,0 +1,9 @@
+/* Admin Desk stylesheet entry. Order matters: Tailwind first, then tokens, then the layers that read them.
+   The parlor palette and IBM Plex / Jersey faces are gone; see ./tokens.css and ./fonts/README.md. */
+@import 'tailwindcss';
+@import './tokens.css';
+@import './fonts.css';
+@import './base.css';
+@import './shell.css';
+@import './components.css';
+@import './layout.css';

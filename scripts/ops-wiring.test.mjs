@@ -180,7 +180,8 @@ assert.match(dockerfile, /mkdir -p [^\n]*\/var\/lib\/poorup\/(?:data|backups)[^\
 assert.ok(dockerfile.indexOf('chown -R node:node') < dockerfile.indexOf('\nUSER node'), 'ownership is set before the USER switch');
 assert.match(dockerfile, /HEALTHCHECK[\s\S]*\/readyz/, 'the container health check uses readiness');
 const dockerignore = read('.dockerignore').split('\n').map(line => line.trim());
-for (const entry of ['server/data', 'server/backups', '.env*', '.git', 'node_modules', 'qa-artifacts']) {
+// `**/node_modules` (not a bare root entry) keeps admin/node_modules out of the image too.
+for (const entry of ['server/data', 'server/backups', '.env*', '.git', '**/node_modules', 'qa-artifacts']) {
   assert.ok(dockerignore.includes(entry), `.dockerignore excludes ${entry}`);
 }
 

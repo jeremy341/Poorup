@@ -58,7 +58,7 @@ Each budget in this table is overridable with `<PREFIX>_LIMIT` and `<PREFIX>_WIN
 | `recoveryVerify` | `POORUP_RECOVERY_VERIFY` | 20 per 15 min | IP | `GET/POST /account/recovery/verify`, `GET/POST /account/recovery/reset` |
 | `profileWrite` | `POORUP_PROFILE_WRITE` | 60 per 60 s | IP | `POST /account/profile` |
 | `internalToken` | `POORUP_INTERNAL_TOKEN` | 30 per 60 s | IP | `POST /internal/maintenance`, `POST /internal/retention/run` (counted before the token is checked) |
-| `analytics` | `POORUP_ANALYTICS` | 120 per 60 s | IP | `GET /admin/analytics/*` |
+| `analytics` | `POORUP_ANALYTICS` | 120 per 60 s | IP | `GET /admin/analytics/summary`, `/admin/analytics/balance`, `/admin/analytics/drilldown` (the three analytics JSON routes only; the desk HTML shell at `/admin/analytics` is not budgeted) |
 
 The social budgets are fixed at 30 per 60 s per account and action (anonymous callers per peer), and the global budgets apply on top. They are not env-configurable yet.
 
@@ -87,7 +87,7 @@ Windows are token buckets, not fixed windows. Each key holds a token counter tha
 | `POST /account/recovery/request` | global + `recoveryRequest` + per-account/address mail throttle (1 h, `accountRecovery.js`) | IP | 15 min | 5 | **Now covered** (was global + mail throttle). |
 | `GET/POST /account/recovery/verify`, `GET/POST /account/recovery/reset` | global + `recoveryVerify` | IP | 15 min | 20 | **Now covered** (was global only). |
 | `POST /internal/maintenance`, `POST /internal/retention/run` | global + `internalToken` (token constant-time compared) | IP | 60 s | 30 | **Now covered** (was global only). |
-| `GET /admin/analytics/summary\|balance\|drilldown` | global + `analytics` | IP | 60 s | 120 | **Now covered** (was global only). |
+| `GET /admin/analytics/summary\|balance\|drilldown` | global + `analytics` | IP | 60 s | 120 | **Now covered** (was global only). The desk page `GET /admin/analytics` is not counted. |
 | `GET /admin/ops/status\|rooms\|bots\|audit`, `POST /admin/ops/maintenance\|lockout` | global; writes also `adminOpsGuard` | account | 60 s | 12 writes | Covered for writes. Reads are admin-only and cheap, so global only. |
 | `/admin/ai/*` (providers CRUD, `test`, `activate`) | global; writes also `adminOpsGuard` | account | 60 s | 12 writes | Covered for writes. The bot advisor's outbound calls have their own budget (`botAdvisor.js`, 60 min window and cooldown on provider rate-limit answers). |
 | `POST /maintenance/unlock` | global + unlock limiter (after the same-origin check) | IP | 60 s | 10 | Covered (`maintenanceAccess.js`). |

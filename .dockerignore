@@ -6,7 +6,7 @@ server/backups
 docs/ops
 .git
 .github
-node_modules
+**/node_modules
 qa-artifacts
 qa/test-results
 coverage
