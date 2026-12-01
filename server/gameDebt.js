@@ -3,6 +3,20 @@
 // mortgages, sells or goes bankrupt (bankruptcyApi.js). Loan terms and rules are in loanLogic.js.
 import { bankLoanOffer, bankLoanTerms, defaultBankLoan, processBankLoans, repayBankLoan, takeBankLoan } from './loanLogic.js';
 
+function settleEquityRent(game, hooks, amount, payer) {
+  const tile = game.getTile(hooks.equityTileIndex);
+  const owner = game.getPlayerById(hooks.equityOwnerId);
+  if (tile && owner) game.settleEquityShares(tile, owner, amount, payer);
+}
+
+function settleDefaultedLoan(hooks, amount) {
+  const loan = hooks.loan;
+  if (!loan) return;
+  const paid = Math.max(0, Math.floor(Number(amount) || 0));
+  loan.remaining = Math.max(0, (Number(loan.remaining) || 0) - paid);
+  if (hooks.collateralCredit) loan.residualDebt = loan.remaining;
+}
+
 export const gameDebtApi = {
   bankLoanTerms(player) {
     return bankLoanTerms(this, player);
@@ -70,19 +84,16 @@ export const gameDebtApi = {
   },
 
   applyDebtPaymentHook(hooks, amount, payer) {
-    if (hooks?.kind === 'vacation-pool') this.vacationPool += amount;
-    if (hooks?.kind === 'equity-rent') {
-      const tile = this.getTile(hooks.equityTileIndex);
-      const owner = this.getPlayerById(hooks.equityOwnerId);
-      if (tile && owner) this.settleEquityShares(tile, owner, amount, payer);
-    }
-    if (hooks?.kind === 'defaulted-bank-loan') {
-      const loan = hooks.loan;
-      if (loan) {
-        const paid = Math.max(0, Math.floor(Number(amount) || 0));
-        loan.remaining = Math.max(0, (Number(loan.remaining) || 0) - paid);
-        if (hooks.collateralCredit) loan.residualDebt = loan.remaining;
-      }
+    switch (hooks?.kind) {
+      case 'vacation-pool':
+        this.vacationPool += amount;
+        break;
+      case 'equity-rent':
+        settleEquityRent(this, hooks, amount, payer);
+        break;
+      case 'defaulted-bank-loan':
+        settleDefaultedLoan(hooks, amount);
+        break;
     }
     // Injected observers remain useful to in-process engine tests; production
     // hooks are data descriptors, never closures in a committed checkpoint.
