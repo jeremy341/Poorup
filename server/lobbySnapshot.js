@@ -2,8 +2,8 @@
 import { isValidAvatarGrid } from './appearanceApi.js';
 import { normalizeClientId } from './roomSetup.js';
 
-// Lobby snapshots (see roomStore.js): only an unstarted table is rebuilt from plain JSON. A started GameState owns Sets, bounded replay maps,
-// presentation objects and timers that live in socketRuntime closures, so it is never persisted and does not survive a restart.
+// A lobby snapshot holds stable room and human-seat identity. It is also the
+// validated envelope around a separate live-round data checkpoint.
 export const LOBBY_SNAPSHOT_SCHEMA = 1;
 const LOBBY_SNAPSHOT_MAX_SEATS = 12;
 const LOBBY_SNAPSHOT_MAX_KICKS = 200;

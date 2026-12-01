@@ -85,9 +85,14 @@ function makeRoomVerbHandler(socket, runtime, definition) {
     if (actionKind) room.game.recordPublicAction?.(player, actionKind);
     refreshLiveAuction(runtime, definition, room, result);
     runtime.emitRoomState(room);
-    announceVerbResult(runtime.io, room, result, definition);
+    runRoomEffect(runtime, room, () => announceVerbResult(runtime.io, room, result, definition));
     reply(callback, roomVerbAck(result, definition.ackExtras));
   };
+}
+
+function runRoomEffect(runtime, room, effect) {
+  if (runtime.afterRoomCommit) runtime.afterRoomCommit(room, effect);
+  else effect();
 }
 
 function publicActionHistoryKind(event, payload = {}, result) {
@@ -193,4 +198,4 @@ function isPromiseLike(result) {
   return typeof result.catch === 'function';
 }
 
-export { createSafeEmitter, emitResultMessage, getRoomForSocket, makeRoomVerbHandler, publicActionHistoryKind, reply, resolveAccount, roomVerbAck };
+export { createSafeEmitter, emitResultMessage, getRoomForSocket, makeRoomVerbHandler, publicActionHistoryKind, reply, resolveAccount, roomVerbAck, runRoomEffect };

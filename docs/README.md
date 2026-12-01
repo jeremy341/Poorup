@@ -9,6 +9,7 @@ then the live runbook; to roll back, the rollback runbook.
 
 | Document | What it is for |
 | --- | --- |
+| [live-round-recovery.md](live-round-recovery.md) | Opt-in process crash recovery, retry IDs, auction policy, and rollout limits. |
 | [production-hardening.md](production-hardening.md) | Production environment variables, storage layout, backups and the checks to run before and after a deploy. |
 | [deployment/nest-environments.md](deployment/nest-environments.md) | How the development and testing environments are separated, and the load-test gate. |
 | [deployment/nest-live-runbook.md](deployment/nest-live-runbook.md) | The live Nest host: how it was migrated, the automatic deploy path, domain routing, and emergency rollback. |

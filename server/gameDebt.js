@@ -55,7 +55,7 @@ export const gameDebtApi = {
   },
 
   // Collects debt.amount from debt.player for debt.creditor (null = the bank), then lets the turn carry on.
-  // Shape: { player, creditor, amount, message, turnOptions, hooks: { onPaid, equityTileIndex, equityOwnerId } }.
+  // Shape: { player, creditor, amount, message, turnOptions, hooks: { kind, equityTileIndex, equityOwnerId } }.
   chargePlayer(debt) {
     // Nothing to collect from a missing payer or a non-debt: the turn just resolves normally.
     if (!debt.player || debt.amount <= 0) {
@@ -69,13 +69,33 @@ export const gameDebtApi = {
     this.openDebtSettlement(debt);
   },
 
+  applyDebtPaymentHook(hooks, amount, payer) {
+    if (hooks?.kind === 'vacation-pool') this.vacationPool += amount;
+    if (hooks?.kind === 'equity-rent') {
+      const tile = this.getTile(hooks.equityTileIndex);
+      const owner = this.getPlayerById(hooks.equityOwnerId);
+      if (tile && owner) this.settleEquityShares(tile, owner, amount, payer);
+    }
+    if (hooks?.kind === 'defaulted-bank-loan') {
+      const loan = hooks.loan;
+      if (loan) {
+        const paid = Math.max(0, Math.floor(Number(amount) || 0));
+        loan.remaining = Math.max(0, (Number(loan.remaining) || 0) - paid);
+        if (hooks.collateralCredit) loan.residualDebt = loan.remaining;
+      }
+    }
+    // Injected observers remain useful to in-process engine tests; production
+    // hooks are data descriptors, never closures in a committed checkpoint.
+    if (typeof hooks?.onPaid === 'function') hooks.onPaid(amount);
+  },
+
   payDebtInFull(debt) {
     const { player, creditor, amount, message, turnOptions = {}, hooks = {} } = debt;
     player.cash -= amount;
     if (player.cash === 0) player.zeroCashReached = true;
     this.creditRentTo(creditor, player, amount);
     this.feedMessage(message);
-    if (hooks.onPaid) hooks.onPaid(amount);
+    this.applyDebtPaymentHook(hooks, amount, player);
     this.resolveTurnAfterAction(turnOptions);
   },
 
@@ -137,7 +157,7 @@ export const gameDebtApi = {
     player.zeroCashReached = true;
     this.creditRentTo(creditor, player, partial);
     this.feedMessage(`${player.nickname} paid $${partial} toward the debt.`);
-    if (hooks.onPaid) hooks.onPaid(partial);
+    this.applyDebtPaymentHook(hooks, partial, player);
   },
 
   // A rent credit touches cash, the collection total, the payer sets and their running per-round max. Bank debts (null creditor)
@@ -288,13 +308,11 @@ export const gameDebtApi = {
   },
 
   // The remainder path replays the debt hooks exactly once. Equity debts replay through their stored indexes in
-  // settlePendingEquityShares, so the generic hook runs only for non-equity debts (today: vacation-pool tax). Partial payments
+  // settlePendingEquityShares, so the generic hook runs only for non-equity debts. Partial payments
   // already ran the hook for their share via tenderPartialDebt.
   settlePendingHooks(amount) {
     if (this.pendingPayment.equityTileIndex != null) return;
-    const onPaid = this.pendingPaymentHooks?.onPaid;
-    if (typeof onPaid !== 'function') return;
-    onPaid(amount);
+    this.applyDebtPaymentHook(this.pendingPaymentHooks, amount, this.getPlayerById(this.pendingPayment.playerId));
   },
 
   // Settling the parked debt credits the creditor through the same rent-fact

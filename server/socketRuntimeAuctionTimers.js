@@ -17,7 +17,7 @@ export function createAuctionTimersDomain(ctx) {
 
   function scheduleAuctionFinish(room) {
     const auction = room?.game.auction;
-    if (!auction?.active || room.destroyed) return;
+    if (!auction?.active || room.destroyed || room.recoveringUntil) return;
     const roomCode = room.roomCode;
     clearAuctionTimer(room);
     const currentTime = now();
@@ -72,7 +72,7 @@ export function createAuctionTimersDomain(ctx) {
   function auctionWatchdogTick() {
     for (const [roomCode, room] of roomManager.rooms.entries()) {
       const auction = ctx.activeAuction(room);
-      if (!auction || ctx.auctionTimers.has(roomCode)) continue;
+      if (!auction || room.recoveringUntil || ctx.auctionTimers.has(roomCode)) continue;
       if (Number(auction.endsAt) > now()) continue;
       finishAuctionIfStillActive(roomCode, auction);
     }
