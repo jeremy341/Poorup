@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHttpRouteBudgets } from './abuseBudgets.js';
+import { createAbuseBudgets, createHttpRouteBudgets, SOCKET_BUDGET_FAMILIES } from './abuseBudgets.js';
 import { assertTrustedProxyConfig, expressTrustProxy, readAbuseLimits, readSocketEventLimits, readTrustedProxy, resolveClientAddress } from './serverConfig.js';
 import { createSocketRateLimiter } from './socketRateLimiter.js';
 import { createSafeEmitter } from './socketHandlerSupport.js';
@@ -225,3 +225,53 @@ import { registerAccountSocketHandlers } from './serverSocketAccount.js';
 }
 
 console.log('rate limit coverage: all passed');
+
+// Telemetry labels. Each budget reports its own closed name on a refusal and nothing on an allowed action.
+{
+  const refusals = [];
+  const budgets = createAbuseBudgets({ joinFailure: { limit: 1, windowMs: 60_000 }, roomCreate: { limit: 1, windowMs: 60_000 } }, { onReject: name => refusals.push(name) });
+  assert.equal(budgets.joinFailure.take('acct-a'), null, 'the first spend is allowed');
+  assert.deepEqual(refusals, [], 'an allowed action reports nothing');
+  assert.notEqual(budgets.joinFailure.take('acct-a'), null, 'the second spend is refused');
+  assert.deepEqual(refusals, ['joinFailure'], 'the refusal is labelled with its budget name');
+  budgets.roomCreate.take('acct-b');
+  budgets.roomCreate.take('acct-b');
+  assert.deepEqual(refusals, ['joinFailure', 'roomCreate']);
+  for (const [name, family] of Object.entries(SOCKET_BUDGET_FAMILIES)) assert.equal(typeof family, 'string', `${name} has a closed family label`);
+  assert.deepEqual(Object.values(SOCKET_BUDGET_FAMILIES).sort(), ['account_auth', 'account_export', 'account_write', 'join_failure', 'room_create', 'username_check'].sort());
+  // The raw action budget reports a refusal with no label at all: the caller binds the name.
+  let rawRefusals = 0;
+  const raw = createActionBudget({ limit: 1, windowMs: 60_000, onReject: () => { rawRefusals += 1; } });
+  raw.take('k');
+  raw.take('k');
+  assert.equal(rawRefusals, 1, 'createActionBudget counts each refusal once');
+  // A zero-limit budget is disabled, so it never refuses and never reports.
+  let disabled = 0;
+  createActionBudget({ limit: 0, windowMs: 60_000, onReject: () => { disabled += 1; } }).take('k');
+  assert.equal(disabled, 0, 'a disabled budget reports nothing');
+}
+
+// HTTP route budget labels, and the desk HTML shell does not spend the analytics API budget.
+{
+  const refusals = [];
+  const limiter = createHttpRouteBudgets({
+    limits: readAbuseLimits({ POORUP_ANALYTICS_LIMIT: '2', POORUP_RECOVERY_REQUEST_LIMIT: '1' }),
+    onReject: name => refusals.push(name),
+  });
+  const response = () => ({ statusCode: 200, headers: {}, setHeader() {}, status(code) { this.statusCode = code; return this; }, type() { return this; }, send() {} });
+  const request = path => ({ path, headers: {}, socket: { remoteAddress: '203.0.113.90' } });
+  let served = 0;
+  const pass = () => { served += 1; };
+  for (let index = 0; index < 10; index += 1) limiter(request('/admin/analytics'), response(), pass);
+  for (const page of ['/admin/analytics/match-health', '/admin/analytics/economy', '/admin/analytics/balance-sheet']) limiter(request(page), response(), pass);
+  assert.equal(served, 13, 'desk page loads never spend the analytics budget');
+  assert.deepEqual(refusals, [], 'no page load is reported as a refusal');
+  limiter(request('/admin/analytics/summary'), response(), pass);
+  limiter(request('/admin/analytics/balance'), response(), pass);
+  assert.equal(served, 15, 'the first two analytics API calls are allowed');
+  limiter(request('/admin/analytics/drilldown'), response(), () => assert.fail('the third analytics API call is refused'));
+  assert.deepEqual(refusals, ['analytics'], 'an analytics refusal is labelled with its route family');
+  limiter(request('/account/recovery/request'), response(), pass);
+  limiter(request('/account/recovery/request'), response(), () => assert.fail('the second recovery request is refused'));
+  assert.deepEqual(refusals, ['analytics', 'recoveryRequest']);
+}

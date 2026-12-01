@@ -4,6 +4,7 @@ import { AUCTION_DURATION_MS } from './gameLogic.js';
 import { ensureRoomHost } from './roomSeat.js';
 import { passPendingPurchaseForSeatRemoval, settleAfkPayment } from './seatDeparture.js';
 import { recordMatchStalledTelemetry, roomTelemetryVersions } from './matchTelemetry.js';
+import { noteReconnect } from './opsTelemetry.js';
 import { reassignHostIfNeeded, runRoomTimer } from './socketRuntimeHelpers.js';
 import {
   CANCELLED_OBLIGATIONS,
@@ -141,6 +142,7 @@ export function createSeatsDomain(ctx) {
     if (seat && !seat.disconnected && seat.socketId) seat.disconnectedAt = 0;
     if (reconnected || (seat && !seat.disconnected && seat.socketId)) {
       try { metrics?.incrementMetric?.('room-reconnects', { scope: 'seat' }); } catch { /* best effort */ }
+      noteReconnect('recovered_within_grace');
     }
   }
 
@@ -288,6 +290,7 @@ export function createSeatsDomain(ctx) {
     }
     ctx.disconnectTimers.delete(timer.key);
     if (roomManager.getRoomBySocket(timer.socketId) === currentRoom) roomManager.socketRoom.delete(timer.socketId);
+    noteReconnect('grace_expired');
     return true;
   }
 

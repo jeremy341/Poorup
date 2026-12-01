@@ -3,6 +3,7 @@ import { assertProductionCors, parseAllowedOrigins, resolveClientAddress } from 
 import * as serverConfig from './serverConfig.js';
 import * as httpRateLimiter from './httpRateLimiter.js';
 import { createSocketAdmission, createSocketRateLimiter } from './socketRateLimiter.js';
+import { RATE_LIMITED_CODE } from './rateBuckets.js';
 
 assert.equal(typeof serverConfig.isAllowedSocketOrigin, 'function');
 assert.equal(serverConfig.isAllowedSocketOrigin('https://play.example', ['https://play.example']), true);
@@ -140,6 +141,39 @@ assert.equal(typeof serverConfig.resolveHandshakeSession, 'function');
   clock = 1000;
   assert.equal(admission.allow('boundary-peer'), true, 'only the tokens refilled since the burst are available');
   assert.equal(admission.allow('boundary-peer'), false, 'no second full handshake allowance at the boundary');
+}
+
+// Telemetry labels for the socket limiter: a per-socket or per-address refusal is 'budget', a refusal while the peer is blocked is 'blocked',
+// and an allowed event reports nothing.
+{
+  const labels = [];
+  let clock = 0;
+  const limiter = createSocketRateLimiter({ max: 1, peerMax: 1000, windowMs: 1000, blockThreshold: 2, blockMs: 5000, now: () => clock, onReject: kind => labels.push(kind) });
+  const peer = '198.51.100.70';
+  assert.equal(limiter.check('label-socket', peer), null, 'the first event is allowed');
+  assert.deepEqual(labels, [], 'an allowed event reports nothing');
+  assert.equal(limiter.check('label-socket', peer)?.code, RATE_LIMITED_CODE);
+  assert.equal(limiter.check('label-socket', peer)?.code, RATE_LIMITED_CODE);
+  assert.deepEqual(labels, ['budget', 'budget'], 'a budget refusal is labelled budget');
+  const blocked = limiter.check('label-socket', peer);
+  assert.equal(blocked?.blocked, true, 'repeated refusals escalate the peer to a block');
+  assert.equal(labels.at(-1), 'blocked', 'a refusal of a blocked peer is labelled blocked');
+  const unlabelled = createSocketRateLimiter({ max: 1, peerMax: 1000, windowMs: 1000, onReject: null });
+  unlabelled.check('plain', peer);
+  assert.equal(unlabelled.check('plain', peer)?.code, RATE_LIMITED_CODE, 'a missing callback never changes the refusal');
+}
+
+// Telemetry for handshake admission: each refused handshake reports one unlabelled count; an admitted one reports nothing.
+{
+  const refusals = [];
+  let clock = 0;
+  const admission = createSocketAdmission({ maxConnections: 2, maxPerPeer: 5, maxHandshakes: 1000, windowMs: 1000, now: () => clock, onReject: () => refusals.push('admission') });
+  assert.equal(admission.allow('admit-peer', 0, 0), true);
+  assert.deepEqual(refusals, [], 'an admitted handshake reports nothing');
+  assert.equal(admission.allow('admit-peer', 2, 0), false, 'a full server refuses the handshake');
+  assert.deepEqual(refusals, ['admission'], 'a refused handshake is counted once');
+  assert.equal(admission.allow('admit-peer', 2, 0), false);
+  assert.deepEqual(refusals, ['admission', 'admission']);
 }
 
 console.log('socket admission: 40 passed, 0 failed');

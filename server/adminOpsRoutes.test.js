@@ -586,6 +586,24 @@ await check('a production request with no Origin header is refused', async () =>
     assert.equal(passed, false, 'a missing Origin header fails closed in production');
     assert.equal(refused.statusCode, 403);
 
+    // Browser GETs and HEADs may omit Origin, but must be explicitly same-origin.
+    const authorize = (method, headers) => {
+      const response = guardResponse();
+      let admitted = false;
+      guard.requireAdmin({ ...guardRequest(headers), method }, response, () => { admitted = true; });
+      return admitted;
+    };
+    const sameOriginRead = { 'sec-fetch-site': 'same-origin' };
+    assert.equal(authorize('GET', sameOriginRead), true);
+    assert.equal(authorize('HEAD', sameOriginRead), true);
+    assert.equal(authorize('GET', {}), false);
+    assert.equal(authorize('GET', { 'sec-fetch-site': 'same-site' }), false);
+    assert.equal(authorize('GET', { 'sec-fetch-site': 'cross-site' }), false);
+    assert.equal(authorize('GET', { ...sameOriginRead, origin: 'https://other.invalid' }), false);
+    assert.equal(authorize('POST', sameOriginRead), false);
+    assert.equal(authorize('PATCH', sameOriginRead), false);
+    assert.equal(authorize('DELETE', sameOriginRead), false);
+
     // The documented escape hatch restores the permissive behavior for
     // Origin-less internal tooling.
     process.env.POORUP_ALLOW_MISSING_ORIGIN = 'true';

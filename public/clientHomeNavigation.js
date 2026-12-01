@@ -10,6 +10,7 @@ import {
   renderRulesSurface,
 } from "./clientSocialSurfaces.js";
 import { openProfileEditor } from "./clientProfileBindings.js";
+import { isAnalyticsPath } from "./clientAnalyticsViewModel.js";
 import {
   openRoomsModal,
   renderHome,
@@ -43,7 +44,7 @@ export function onTopSurfaceClick(button) {
 
 export function onTopBackClick(button) {
   const target = button.dataset.topBack || "home";
-  if (target === "home" && window.location.pathname === "/admin/analytics") {
+  if (target === "home" && isAnalyticsPath(window.location.pathname)) {
     window.history.replaceState(null, "", "/");
     leaveRoomForHome();
   }

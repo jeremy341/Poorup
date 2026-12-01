@@ -1,0 +1,95 @@
+/* Shared page rules for Providers, Diagnostics, Release, Audit log and NotFound. Colours and spacing come from
+   tokens.css; the layout rhythm comes from layout.css. These rules only cover what the shared layout lacks. */
+
+/* A stale snapshot keeps its values on screen but mutes them, so old numbers never read at full strength. */
+.is-stale .desk-facts dd,
+.is-stale .data-table td,
+.is-stale .reading-value {
+  color: var(--desk-text-muted);
+}
+/* A status from a stale snapshot is the last reading, not a live one: it keeps its word and drops to the neutral
+   tone. No opacity, so the word stays at full contrast in light and dark. */
+.is-stale .status-badge,
+.is-stale .badge {
+  background: var(--desk-neutral-bg);
+  color: var(--desk-neutral-text);
+}
+
+.skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--desk-space-2) 0;
+}
+
+/* A value the server did not report. Words, not a dash, so it cannot be read as zero. */
+.reading-missing {
+  color: var(--desk-text-muted);
+  font-style: normal;
+}
+
+/* Form actions: the primary action sits at the end of its form, sized to its label. */
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--desk-space-2);
+  margin-top: var(--desk-space-2);
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--desk-space-4);
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--desk-space-2);
+}
+
+.subsection {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--desk-space-2);
+}
+.subsection-title {
+  margin: 0;
+  color: var(--desk-text);
+  font-size: var(--desk-text-body);
+  font-weight: var(--desk-weight-semibold);
+}
+.subsection-note {
+  margin: 0;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-caption);
+  line-height: var(--desk-leading-caption);
+}
+
+/* Two or more fact groups in one panel are separated by a hairline, not a card inside a card. */
+.subsection + .subsection {
+  padding-top: var(--desk-space-3);
+  border-top: 1px solid var(--desk-border);
+}
+
+.page-gate {
+  max-width: 40rem;
+}
+
+.pipeline-groups {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--desk-space-3);
+}
+
+.release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--desk-space-2);
+  margin-top: var(--desk-space-3);
+}
