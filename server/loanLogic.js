@@ -280,13 +280,7 @@ const BANK_CLAIM_REASON = 'The bank calls in a defaulted loan.';
 // The bank claim is a claim like any other: it is settled through the shared
 // queue, and the loan balance is only cleared once the bank has been paid.
 function bankClaimHooks(loan) {
-  return {
-    onPaid: (amount) => {
-      const paid = Math.max(0, Math.floor(Number(amount) || 0));
-      loan.remaining = Math.max(0, (Number(loan.remaining) || 0) - paid);
-      if (usesCollateralCredit(loan)) loan.residualDebt = loan.remaining;
-    }
-  };
+  return { kind: 'defaulted-bank-loan', loan, collateralCredit: usesCollateralCredit(loan) };
 }
 
 // The claim joins the queue behind the debt the seat already owes. Its cash

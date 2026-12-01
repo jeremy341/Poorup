@@ -1,7 +1,7 @@
 // The in-game socket domain: dice, property, auction, trade, contract, jail, loan, economy, event-vote and bankruptcy wiring.
 // Repetitive room-verb handlers (resolve room, run verb, broadcast, ack) come from GAME_VERB_HANDLERS via socketHandlerSupport's
 // factory, the same table-installed pass-through as GAME_PASSTHROUGHS in rooms.js. Event names, ack key order, emit sequence and text are a contract with the client.
-import { emitResultMessage, makeRoomVerbHandler, reply, roomVerbAck } from './socketHandlerSupport.js';
+import { emitResultMessage, makeRoomVerbHandler, reply, roomVerbAck, runRoomEffect } from './socketHandlerSupport.js';
 import { contractLastProposerId, contractResponderId } from './contractLogic.js';
 import { presentationRemainingMs } from '../public/gamePresentationTiming.js';
 import { playerFinanceEnabled } from './financeRules.js';
@@ -154,7 +154,7 @@ function registerGameSocketHandlers(on, socket, runtime) {
     recordHumanAction(room, socket, result);
     announceRollAuction(runtime, room, result);
     runtime.emitRoomState(room);
-    announceRollOutcomes(runtime, socket, room, result);
+    runRoomEffect(runtime, room, () => announceRollOutcomes(runtime, socket, room, result));
     reply(callback, roomVerbAck(result));
   }
 
@@ -184,7 +184,7 @@ function registerGameSocketHandlers(on, socket, runtime) {
     const transfer = result?.transfer;
     const recipient = transfer?.toPlayerId ? room.game.getPlayerById(transfer.toPlayerId) : null;
     if (transfer && recipient?.socketId) {
-      runtime.io.to(recipient.socketId).emit('player-contract-offer', { contract: transfer });
+      runRoomEffect(runtime, room, () => runtime.io.to(recipient.socketId).emit('player-contract-offer', { contract: transfer }));
     }
     reply(callback, { success: result?.success ?? false, error: result?.error, contract: transfer });
   }
@@ -213,7 +213,7 @@ function registerGameSocketHandlers(on, socket, runtime) {
     runtime.cacheContractCancel(room, socket, payload, result, cancelled?.id);
     // The counterparty holds a stale modal otherwise; push the state update.
     const target = counterpartyId ? room.game.getPlayerById(counterpartyId) : null;
-    if (target?.socketId) runtime.io.to(target.socketId).emit('player-contract-update', { contract: null, canceled: true });
+    if (target?.socketId) runRoomEffect(runtime, room, () => runtime.io.to(target.socketId).emit('player-contract-update', { contract: null, canceled: true }));
     runtime.emitRoomState(room);
     return result;
   }
@@ -262,7 +262,7 @@ function registerGameSocketHandlers(on, socket, runtime) {
     const result = methods[action]?.() || { success: false, error: 'Unknown sponsorship action.' };
     recordHumanAction(room, socket, result);
     runtime.emitRoomState(room);
-    runtime.io.in(room.roomCode).emit('sponsorship-update', { sponsorship: room.game.summarySponsoredPurchase() });
+    runRoomEffect(runtime, room, () => runtime.io.in(room.roomCode).emit('sponsorship-update', { sponsorship: room.game.summarySponsoredPurchase() }));
     reply(callback, result);
   }
 }

@@ -10,9 +10,10 @@ const __dirname = path.dirname(__filename);
 const DEFAULT_FILE = path.join(__dirname, 'data', 'bot-personas.json');
 const MAX_ACHIEVEMENTS = 60;
 const MAX_HISTORY_ENTRIES = 64;
+const MAX_SETTLED_MATCHES = 256;
 
 function emptyRecord() {
-  return { gamesPlayed: 0, wins: 0, achievements: [], treasureCards: [], events: [] };
+  return { gamesPlayed: 0, wins: 0, achievements: [], treasureCards: [], events: [], matchKeys: [] };
 }
 
 function sanitizeAchievement(entry) {
@@ -42,6 +43,9 @@ function sanitizeRecord(entry) {
     achievements: achievements.slice(0, MAX_ACHIEVEMENTS),
     treasureCards: sanitizeHistoryList(entry?.treasureCards),
     events: sanitizeHistoryList(entry?.events),
+    matchKeys: Array.isArray(entry?.matchKeys)
+      ? entry.matchKeys.filter(key => typeof key === 'string' && key.length <= 160).slice(-MAX_SETTLED_MATCHES)
+      : [],
   };
 }
 
@@ -84,11 +88,16 @@ export function createBotPersonaStore(filePath = DEFAULT_FILE) {
       return { treasureCards: [...entry.treasureCards], events: [...entry.events] };
     },
 
-    recordGame(personaId, won) {
-      if (!records[personaId]) return;
-      records[personaId].gamesPlayed += 1;
-      if (won) records[personaId].wins += 1;
-      persist();
+    recordGame(personaId, won, matchKey = null) {
+      const before = records[personaId];
+      if (!before || (matchKey && before.matchKeys.includes(matchKey))) return;
+      records[personaId] = {
+        ...before,
+        gamesPlayed: before.gamesPlayed + 1,
+        wins: before.wins + Number(Boolean(won)),
+        matchKeys: matchKey ? [...before.matchKeys, matchKey].slice(-MAX_SETTLED_MATCHES) : before.matchKeys
+      };
+      try { persist(); } catch (error) { records[personaId] = before; throw error; }
     },
 
     recordHistory(personaId, { treasureCards = [], events = [] } = {}) {
