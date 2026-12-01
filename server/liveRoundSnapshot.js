@@ -6,6 +6,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { Player } from './roomSeat.js';
 
 const GAME_RUNTIME = new Set(['onSeatEliminated', 'onGameEnded', 'presentationClock', '_activePresentation']);
+const NON_RESTORABLE_GAME_KEYS = new Set([...GAME_RUNTIME, '__proto__', 'prototype', 'constructor']);
 const REPLAYS = ['contractTransactions', 'tradeTransactions', 'economyTransactions'];
 const ROOM_FIELDS = ['botSeatSecret', 'matchFinished', 'statsRecorded', 'analyticsMatchStartRecorded', 'analyticsMatchStalledRecorded', 'analyticsTelemetryMatchId'];
 export const LIVE_ROUND_SCHEMA = 1;
@@ -84,7 +85,7 @@ export function prepareLiveRound(snapshot) {
 export function applyLiveRound(room, data, at, graceMs) {
   const game = room.game;
   Object.entries(data.game).forEach(([key, value]) => {
-    if (key !== '__proto__' && key !== 'prototype' && key !== 'constructor' && !GAME_RUNTIME.has(key)) game[key] = value;
+    if (!NON_RESTORABLE_GAME_KEYS.has(key)) game[key] = value;
   });
   // Order is authoritative; lobbies provide only sanitized human identity at
   // the trust boundary. Every old socket is gone after a process restart.
