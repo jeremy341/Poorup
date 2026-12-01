@@ -24,6 +24,7 @@ import { parlorNotice } from "./clientSocialSurfaces.js";
 import { stopAuctionTimer } from "./clientAuctionUi.js";
 import { sendRoomEntryWithRetries, roomEntryAckFromSnapshot, chooseQuickTableRoom } from "./clientLobbyWire.js";
 import { renderSetup } from "./clientLobbyAppearance.js";
+import { readinessView, readinessCopy } from "./clientLobbyReadiness.js";
 import { normalizeSettingValue, isSettingField, stepperLimits, clampBotsToSeats, isStepperEnabled } from "./clientLobbySettings.js";
 
 let host = {
@@ -260,10 +261,31 @@ function lobbySectionsMarkup(s, locked, hostLocked) {
   ].join("");
 }
 
+// Guest Ready toggle, pending note and the host's Start Round gate. The server enforces the same rule on start-game.
+function applyLobbyReadiness(view, copy, locked) {
+  const readyBtn = $("#lobby-ready-btn");
+  const note = $("#lobby-ready-note");
+  const showReady = view.isGuest && !locked;
+  if (readyBtn) {
+    readyBtn.classList.toggle("is-hidden", !showReady);
+    readyBtn.setAttribute("aria-pressed", String(view.mine));
+    if (showReady) readyBtn.querySelector(".t-label").textContent = copy.readyLabel;
+  }
+  if (note) {
+    const text = locked || !view.lobby ? "" : copy.note;
+    note.textContent = text;
+    note.classList.toggle("is-hidden", !text);
+  }
+}
+
 function applyLobbyLockState(locked, hostLocked) {
   const startBtn = $("#lobby-start-btn");
-  startBtn.disabled = locked || hostLocked;
-  startBtn.querySelector(".cta-text").textContent = locked ? "Finish Setup First" : hostLocked ? "Host Starts Round" : "Start Round";
+  const view = readinessView(state.players, { phase: state.phase, hostId: state.hostId });
+  const copy = readinessCopy(view);
+  const waitingOnGuests = view.isHost && copy.startBlocked;
+  startBtn.disabled = locked || hostLocked || waitingOnGuests;
+  startBtn.querySelector(".cta-text").textContent = locked ? "Finish Setup First" : hostLocked ? "Host Starts Round" : waitingOnGuests ? copy.startLabel : "Start Round";
+  applyLobbyReadiness(view, copy, locked);
   $("#lobby-settings-body").querySelectorAll("[data-setting], [data-step]").forEach((control) => {
     control.disabled = locked || hostLocked;
     if (control.disabled) control.setAttribute("aria-disabled", "true");
@@ -376,7 +398,7 @@ function quickTableFallbackCreate() {
     boardVariant: "standard-40"
   };
   state.pendingRoomSettings = { vacationPool: false, trading: true, auction: true };
-  parlorNotice("QUICK TABLE", "NO OPEN TABLES. HOSTING A NEW PUBLIC TABLE WITH CLASSIC RULES.");
+  parlorNotice("QUICK PLAY", "NO OPEN TABLES. HOSTING A NEW PUBLIC TABLE WITH CLASSIC RULES.");
   enterParlor(undefined, { viaQuickTable: true });
 }
 
@@ -389,7 +411,7 @@ function quickTableDirectoryAck(response, requestId) {
   }
   const candidate = chooseQuickTableRoom(response?.rooms)[0];
   if (candidate) {
-    parlorNotice("QUICK TABLE", "OPEN TABLE FOUND. JOINING NOW.");
+    parlorNotice("QUICK PLAY", "OPEN TABLE FOUND. JOINING NOW.");
     enterParlor({ roomId: candidate.roomId }, { viaQuickTable: true });
     return;
   }
@@ -424,7 +446,7 @@ function retryQuickTableJoin(response) {
   clearQuickTableDirectoryTimer();
   host.showView("home");
   host.renderAll();
-  parlorNotice("QUICK TABLE", `${response.error} Looking for another open table…`, "warning");
+  parlorNotice("QUICK PLAY", `${response.error} Looking for another open table…`, "warning");
   requestQuickTableDirectory();
 }
 
@@ -828,6 +850,27 @@ function appearanceStepSkipped() {
   return hasSavedActiveDesign(state.profiles);
 }
 
+// A guest toggles their own Ready through the server; one request at a time, and aria-disabled keeps focus on the button.
+let readyRequestPending = false;
+function toggleLobbyReady() {
+  const view = readinessView(state.players, { phase: state.phase, hostId: state.hostId });
+  if (!view.isGuest || readyRequestPending) return;
+  const button = $("#lobby-ready-btn");
+  const settle = () => {
+    readyRequestPending = false;
+    button?.removeAttribute("aria-disabled");
+    renderLobbyRail();
+  };
+  readyRequestPending = true;
+  button?.setAttribute("aria-disabled", "true");
+  const fallback = setTimeout(settle, 5000);
+  host.emitServer("set-ready", { ready: !view.mine }, (response) => {
+    clearTimeout(fallback);
+    if (response?.success === false) parlorNotice("READY", response.error || "Your ready state could not be changed.", "warning");
+    settle();
+  });
+}
+
 export function bindLobbyUi() {
   $("#setup-tabs")?.addEventListener("click", (e) => {
     const tabBtn = e.target.closest("[data-su-tab]");
@@ -865,12 +908,13 @@ export function bindLobbyUi() {
   $("#setup-close")?.addEventListener("click", () => host.goHome());
   $("#setup-wrap .setup-scrim")?.addEventListener("click", () => host.goHome());
 
-  // Quick Table prefers an existing open public room and hosts a new public
+  // Quick Play (the only automatic matchmaker) prefers an existing open public room and hosts a new public
   // Standard-40 room only when no compatible seat is available. The join is
   // checked by the authoritative server, with two bounded retries for rooms
   // that fill between list-rooms and join-room.
   $("#play-vs-computer-btn")?.addEventListener("click", playVsComputer);
-  $("#quick-table-btn")?.addEventListener("click", () => {
+  $("#lobby-ready-btn")?.addEventListener("click", toggleLobbyReady);
+  $("#quick-play-btn")?.addEventListener("click", () => {
     if (!requireGuestAlias()) return;
     if (quickTableFlow || state.roomEntryPending) return;
     quickTableFlow = true;

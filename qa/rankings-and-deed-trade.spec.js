@@ -1,12 +1,13 @@
 /* global window, document */
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
+import { clickPageNav } from './page-nav-test-helper.js';
 import { RoomManager } from '../server/gameLogic.js';
 
 test('rankings page uses ten readable rows and rules and settings omit removed controls', async ({ page }, testInfo) => {
   await page.goto('/');
   if (testInfo.project.name.startsWith('ipad-')) expect(await page.locator('#home-signal-line').evaluate(element => element.getBoundingClientRect().width)).toBeLessThanOrEqual(460);
-  await page.locator('#home-rankings-tab').click();
+  await clickPageNav(page.locator('#home-rankings-tab'));
   await page.evaluate(async () => {
     const { state } = await import('/clientState.js');
     const { renderRankingsSurface } = await import('/clientSocialSurfaces.js');
@@ -26,7 +27,7 @@ test('rankings page uses ten readable rows and rules and settings omit removed c
   await expect(page.getByRole('button', { name: 'Next leaderboard page' })).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1)).toBe(true);
   await page.goto('/');
-  await page.locator('#home-rules-tab').click();
+  await clickPageNav(page.locator('#home-rules-tab'));
   await expect(page.locator('#rules-search, [data-rules-search-toggle]')).toHaveCount(0);
   await expect(page.locator('#rules-book-page-scroll')).toBeVisible();
 });

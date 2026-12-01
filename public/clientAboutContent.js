@@ -44,8 +44,6 @@ const HOW_IT_PLAYS = Object.freeze([
 ]);
 
 const FEATURES = Object.freeze([
-  "Free, in your browser, with no download and no signup",
-  "Two to four players, with computer players to fill empty seats",
   "Private rooms with a share code, plus a public room list",
   "In-room chat, with reconnect support for dropped connections",
   "Auctions, player-to-player trades, mortgages, houses and hotels",
@@ -53,10 +51,11 @@ const FEATURES = Object.freeze([
   "A pixel-art look with a fast, readable board"
 ]);
 
-// The admission ticket in the masthead is a decorative echo, like the pull quote:
-// it is hidden from assistive technology and every fact on it is lifted from copy
-// that is visible elsewhere on the page (the summary, the project text, the FAQ),
-// so it can never introduce a claim of its own.
+// The admission ticket in the masthead is the one place the page explains how to get started.
+// Its meaningful facts (price, seats, what you need, accounts, bots) are a labelled group that
+// assistive technology reads in order; the printed furniture (POORUP / ADMIT ONE, the stub code, the dice)
+// is hidden from it. Every fact except the start requirement is also backed by visible copy
+// elsewhere (the summary and the FAQ), so the ticket cannot introduce a claim of its own.
 const TICKET_FACTS = Object.freeze([
   ["Seats", "2–4 players, 6 on Metro"],
   ["To start", "A name and a room code"],
@@ -89,17 +88,17 @@ export function renderAboutContent() {
               <details class="about-music-credits"><summary>Soundtrack credits</summary><ul role="list">${tracks}</ul></details>
             </div>
           </div>` : '';
-  const facts = TICKET_FACTS.map(([label, value]) => `<li><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></li>`).join('');
+  const facts = TICKET_FACTS.map(([label, value]) => `<li><span>${escapeHtml(label)}</span> <strong>${escapeHtml(value)}</strong></li>`).join('');
   const code = TICKET_CODE.map(character => `<span>${escapeHtml(character)}</span>`).join('');
-  const ticket = `<div class="about-ticket" aria-hidden="true"><p class="about-ticket-head"><span>POORUP</span><span>ADMIT ONE</span></p><p class="about-ticket-price"><strong>FREE</strong><span>In your browser. Nothing to download.</span></p><ul class="about-ticket-facts">${facts}</ul><p class="about-ticket-stub"><span>ROOM CODE</span><span class="about-ticket-code">${code}</span></p>${DICE}</div>`;
+  const ticket = `<section class="about-ticket" aria-labelledby="about-ticket-title"><h2 id="about-ticket-title" class="sr-only">How to get started</h2><p class="about-ticket-head" aria-hidden="true"><span>POORUP</span><span>ADMIT ONE</span></p><p class="about-ticket-price"><strong>FREE</strong> <span>In your browser. Nothing to download.</span></p><ul class="about-ticket-facts" role="list">${facts}</ul><p class="about-ticket-stub" aria-hidden="true"><span>ROOM CODE</span><span class="about-ticket-code">${code}</span></p>${DICE}</section>`;
   return `<div class="about-document">
     <header class="about-header panel">
       <div class="about-header-copy">
         <div class="t-micro ink-2">THE AFTER-HOURS PARLOR</div>
         <h1 id="about-heading" tabindex="-1">About Poorup</h1>
         <p class="about-lead">A property game for friends, rivals, and the last wallet standing.</p>
-        <p class="about-summary">Poorup is a free property-trading board game you play in your browser with friends or computer players. Roll the dice, buy properties, collect rent, trade and bid at auctions, and be the last player left standing. No download and no signup.</p>
-        <div class="about-entry"><a class="cta-red about-play-link" href="/" data-home-tab="play">Play now</a><a class="btn-dark about-rules-link" href="/rules" data-top-surface="rules">Read the rules</a></div>
+        <p class="about-summary">Poorup is a free property-trading board game you play in your browser with friends or computer players. No download and no signup.</p>
+        <div class="about-entry"><a class="cta-red about-play-link" href="/" data-play-now>Play Now</a><a class="btn-dark about-rules-link" href="/rules" data-top-surface="rules">Read the rules</a></div>
         <noscript><p class="about-static-note">This information works without JavaScript. Playing Poorup requires JavaScript.</p></noscript>
       </div>
       ${ticket}
@@ -109,9 +108,7 @@ export function renderAboutContent() {
       <section id="about-project" class="about-section" tabindex="-1" aria-labelledby="about-project-title">
         <div class="about-section-head"><div class="about-section-label t-micro ink-2">THE PROJECT</div><h2 id="about-project-title">A game night, without the setup.</h2></div>
         <div class="about-section-body">
-          <p>Poorup is built to get friends around a table quickly. A browser, a name, and a room code are enough to start. Accounts are optional, and computer players can fill the empty seats.</p>
-          <p class="about-pull" aria-hidden="true"><span>A browser, a name, and a room code are enough to start.</span></p>
-          <p>The goal is a complete multiplayer property game where the next action is clear, the board stays at the center, and a lost connection does not mean losing your seat.</p>
+          <p>Poorup is built to get friends around a table quickly. The goal is a complete multiplayer property game where the next action is clear, the board stays at the center, and a lost connection does not mean losing your seat.</p>
           <div class="about-note"><span class="t-micro ink-2">INDEPENDENT BY DESIGN</span><p>Poorup is an independent project. It is not Monopoly and is not affiliated with Hasbro, the Monopoly brand or Richup.io; those names belong to their owners and are used here only to describe the kind of game Poorup is.</p></div>
         </div>
       </section>
@@ -130,7 +127,7 @@ export function renderAboutContent() {
       <section id="about-credits" class="about-section" tabindex="-1" aria-labelledby="about-credits-title">
         <div class="about-section-head"><div class="about-section-label t-micro ink-2">CREDITS</div><h2 id="about-credits-title">Type and soundtrack</h2></div>
         <div class="about-section-body">
-          <div class="about-credit-row"><h3>Typography</h3><p><span class="about-face about-face-pixelify" translate="no">Pixelify Sans</span>, <span class="about-face about-face-jersey" translate="no">Jersey 15</span>, <span class="about-face about-face-silkscreen" translate="no">Silkscreen</span>, and <span class="about-face about-face-plex" translate="no">IBM Plex Mono</span>.</p></div>
+          <div class="about-credit-row"><h3>Typography</h3><p><span class="about-face about-face-pixelify" translate="no">Pixelify Sans</span>, <span class="about-face about-face-jersey" translate="no">Jersey 15</span>, <span class="about-face about-face-silkscreen" translate="no">Silkscreen</span>, <span class="about-face about-face-dot" translate="no">DotGothic16</span>, and <span class="about-face about-face-plex" translate="no">IBM Plex Mono</span>.</p></div>
           ${musicRow}
           <div class="about-credit-row"><h3>Explore Poorup</h3><ul class="about-links" role="list"><li><a href="/" data-home-tab="play">Take a seat</a></li><li><a href="/rules" data-top-surface="rules">Read the full rules</a></li><li><a href="/llms.txt">AI summary (llms.txt)</a></li></ul></div>
         </div>

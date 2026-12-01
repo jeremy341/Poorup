@@ -32,7 +32,8 @@
 .about-static-note { max-width: 58ch; margin: 16px 0 0; padding: 10px 14px; border: 1px dashed var(--line-default); background: var(--surface-inset); font-size: 15px; line-height: 1.5; color: var(--text-secondary); }
 
 /* The ticket: cream cardstock, ink from the canvas colour, square-notched at the
-   perforation. It is decorative (aria-hidden) and only repeats visible copy. */
+   perforation. It is a labelled "How to get started" region, not decoration; its
+   printed head, stub and dice stay aria-hidden. */
 .about-ticket { position: relative; z-index: 1; justify-self: end; width: 100%; max-width: 340px; padding: 16px 22px 0; background: var(--about-paper); color: var(--about-ink); border: 2px solid var(--about-ink); box-shadow: inset 0 0 0 4px var(--about-paper), inset 0 0 0 5px var(--about-ink-2), 6px 6px 0 rgb(0 0 0 / 55%); }
 .about-ticket::before, .about-ticket::after { content: ''; position: absolute; bottom: 56px; width: 14px; height: 14px; background: var(--surface-panel); border: 2px solid var(--about-ink); }
 .about-ticket::before { left: -9px; clip-path: inset(0 0 0 50%); }
@@ -76,10 +77,6 @@
 :where(.about-reading) p { max-width: 64ch; font-size: 17px; line-height: 1.62; color: var(--text-secondary); text-wrap: pretty; }
 .about-reading a { overflow-wrap: anywhere; }
 
-/* The one pull quote: the project's promise, lifted out of the text. */
-.about-section .about-pull { max-width: 20em; padding: 4px 0 4px 22px; border-left: 4px solid var(--gold-400); font-size: clamp(26px, 2.1vw, 32px); }
-.about-pull span { display: block; font-family: var(--font-display); line-height: 1.12; color: var(--gold-050); text-wrap: balance; }
-
 /* The independence note: printed notice, dashed like a coupon. */
 .about-note { max-width: 64ch; padding: 16px 20px 18px; background: var(--surface-inset); border: 1px dashed var(--line-default); }
 .about-note > span { display: block; margin-bottom: 8px; letter-spacing: .1em; color: var(--gold-300); }
@@ -114,6 +111,7 @@
 .about-face-pixelify { font-family: var(--font-brand); font-size: 19px; font-weight: 700; }
 .about-face-jersey { font-family: var(--font-display); font-size: 24px; }
 .about-face-silkscreen { font-family: var(--font-pixel); font-size: 15px; letter-spacing: .04em; }
+.about-face-dot { font-family: "DotGothic16", var(--font-body); font-size: 17px; }
 .about-face-plex { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 17px; font-weight: 600; }
 .about-credit-copy { min-width: 0; }
 .about-music-credits { margin-top: 14px; background: var(--surface-inset); border: 1px solid var(--line-subtle); }
@@ -206,9 +204,11 @@
   .about-dice { animation: none; }
 }
 @media (forced-colors: active) {
-  /* The ticket and halftone are decoration that repeats visible copy, so high-contrast users get the plain masthead. */
+  /* The halftone and the ticket's notches and dice are decoration; the ticket itself carries the start instructions, so it stays as a plain bordered block. */
   .about-header { grid-template-columns: minmax(0, 1fr); }
-  .about-header::before, .about-ticket { display: none; }
+  .about-header::before, .about-ticket::before, .about-ticket::after, .about-dice { display: none; }
+  .about-ticket { justify-self: start; max-width: 360px; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; }
+  .about-ticket-price span, .about-ticket-facts span, .about-ticket-stub > span:first-child { color: CanvasText; }
   .about-note, .about-music-credits, .about-steps > li, .about-links a, .about-contents { background: Canvas; color: CanvasText; border-color: CanvasText; }
   .about-reading summary::after { background: none; content: '+'; display: grid; place-items: center; border-color: CanvasText; color: CanvasText; }
   .about-reading details[open] > summary::after { content: '−'; }

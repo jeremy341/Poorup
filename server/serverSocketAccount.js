@@ -297,6 +297,7 @@ function registerAccountSocketHandlers(on, socket, runtime) {
   });
 
   on('set-setting', handleSetSetting);
+  on('set-ready', handleSetReady);
   on('start-game', handleStartGame);
 
   // register/login/restore share the exact same flow: run the store verb,
@@ -803,6 +804,20 @@ function registerAccountSocketHandlers(on, socket, runtime) {
     }
   }
 
+  // A seated human guest marks themselves ready (or not) for the host's Start Round.
+  function handleSetReady(payload = {}, callback) {
+    const account = runtime.social.accountForSocket(socket, payload);
+    if (account?.accountDeactivated === true) return reply(callback, restrictedError);
+    const writeWait = budgets.accountWrite.take(accountBudgetKey(socket, account));
+    if (writeWait) return reply(callback, budgetRefusal(writeWait));
+    const room = runtime.getRoomForSocket(socket, callback);
+    if (!room) return;
+    const result = room.setPlayerReady(socket.id, payload?.ready);
+    if (!result.success) return reply(callback, result);
+    runtime.emitRoomState(room);
+    reply(callback, result);
+  }
+
   function handleStartGame(_, callback) {
     const room = runtime.getRoomForSocket(socket, callback);
     if (!room) return;
@@ -813,9 +828,9 @@ function registerAccountSocketHandlers(on, socket, runtime) {
     if (typeof runtime.canStartRound === 'function' && !runtime.canStartRound(socket)) {
       return reply(callback, maintenanceRefusal('New rounds are paused for maintenance.'));
     }
-    const result = room.startGame();
+    const result = room.startGame({ requireReady: true });
     if (!result.success) {
-      return reply(callback, { success: false, error: result.error });
+      return reply(callback, result.code ? { success: false, code: result.code, error: result.error } : { success: false, error: result.error });
     }
     runtime.emitRoomState(room);
     reply(callback, { success: true });

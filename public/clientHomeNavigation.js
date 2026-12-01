@@ -66,6 +66,16 @@ export function onHomeTabClick(button) {
   }
 }
 
+// Play Now only opens the existing Join Room modal. It never joins, creates or reserves a seat;
+// those happen when the player submits a code (or uses Quick Play / Create Room explicitly).
+export function openPlayNow() {
+  leaveRoomForHome();
+  if (state.phase !== "home") return; // a leave-room confirmation owns the screen
+  setHomeTab("play");
+  renderHome();
+  openRoomsModal("join");
+}
+
 function onHomeSignalClick(event) {
   const signal = event.target.closest("[data-home-signal]");
   if (!signal) return;

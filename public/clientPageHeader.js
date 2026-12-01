@@ -7,7 +7,7 @@ const DESTINATIONS = Object.freeze([
 ]);
 
 function brandMarkup(view) {
-  const brand = '<span data-sprite="logo" data-size="4"></span><div class="hdr-brand-text"><div class="hdr-wordmark">Poorup</div><div class="t-micro ink-3 hdr-sub">after-hours parlor</div></div>';
+  const brand = '<img class="hdr-logo" src="/favicon.svg" alt="" width="32" height="32" aria-hidden="true"><div class="hdr-brand-text"><div class="hdr-wordmark">Poorup</div><div class="t-micro ink-3 hdr-sub">after-hours parlor</div></div>';
   if (view === 'home') return `<div class="hdr-brand">${brand}</div>`;
   const action = view === 'profile' ? 'id="profile-back-btn"' : view === 'about' ? 'data-about-back' : 'data-top-back="home"';
   const label = view === 'about' ? 'Back to the previous view' : 'Back to home';
@@ -33,12 +33,12 @@ function renderPageHeader(view) {
   }).join('');
   return `<header class="hdr page-header" data-page-header="${view}">
     <div class="page-header-brand">${brandMarkup(view)}</div>
-    <nav class="home-nav"${home ? ' id="home-nav"' : ''} data-global-nav aria-label="Parlor navigation">${nav}</nav>
+    <nav class="home-nav" id="${view}-nav" data-global-nav aria-label="Parlor navigation">${nav}</nav>
     <div class="hdr-right">
       ${home ? '' : '<span class="hdr-connection" role="status" aria-live="polite"><span data-global-online aria-hidden="true"><span class="dot dot-green blink"></span></span><span class="t-label f11" data-global-connection-label>CONNECTING…</span></span>'}
       <button class="you-chip you-chip-btn" type="button"${home ? ' id="open-profile-btn"' : ''} data-global-profile-trigger title="Edit profile"><span class="you-chip-av"${home ? ' id="home-you-avatar"' : ''} data-global-you-avatar></span><span class="you-chip-text"><span class="t-micro g400">you are</span><span class="t-label f12 g300"${home ? ' id="home-you-name"' : ''} data-global-you-name>guest</span></span></button>
-      <button class="btn-dark hdr-rules header-shortcut-toggle" type="button" id="${view}-shortcut-toggle-btn" data-shortcut-toggle aria-label="Single-key shortcuts" aria-pressed="true" title="Single-key shortcuts are on. Click to turn them off."><span class="t-label f12">KEYS: ON</span></button>
       ${audioButton(view, 'sound', 'Sound effects')}${audioButton(view, 'music', 'Parlor music')}${home ? '<span class="sr-live" id="music-status" role="status" aria-live="polite"></span>' : ''}
+      <button class="btn-dark nav-toggle" type="button" id="${view}-nav-toggle" data-nav-toggle aria-expanded="false" aria-controls="${view}-nav" aria-label="Navigation menu" title="Navigation menu"><span class="nav-toggle-icon" aria-hidden="true"></span></button>
     </div>
   </header>`;
 }

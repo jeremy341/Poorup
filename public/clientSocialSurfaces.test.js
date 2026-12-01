@@ -35,9 +35,9 @@ check("rankingArrowNavigationPreservesExistingMetricSnapshots", () => {
   assert.ok(!surfaces.RANKING_ORDER.includes("patrol"), "Parlor Patrol is disabled");
   for (const metric of surfaces.RANKING_ORDER) assert.ok(surfaces.RANKING_LABELS[metric]);
   const html = surfaces.rankingMetricNavigationHTML("market");
-  assert.match(html, /class="btn-dark ranking-step" type="button" data-ranking-step="-1" aria-label="Previous ranking category"/);
-  assert.match(html, /class="btn-dark ranking-step" type="button" data-ranking-step="1" aria-label="Next ranking category"/);
-  assert.match(html, /<strong class="t-label f12 g100">11 \/ 14<\/strong>/);
+  assert.match(html, /<select class="field" data-ranking-metric>/, "one metric control");
+  assert.match(html, /<option value="market" selected>/);
+  assert.doesNotMatch(html, /ranking-step|data-ranking-step|ranking-position/, "the prev/next stepper is gone");
   assert.doesNotMatch(source, /RANKING_METRIC_FAMILIES|ranking-family-control/);
 });
 
@@ -96,13 +96,13 @@ check("rankingScopesAndSearchRemainAvailable", () => {
   assert.match(source, /data-ranking-scope=/);
 });
 
-check("rankingArrowControlsRemainKeyboardAccessible", () => {
+check("rankingMetricControlStaysKeyboardAccessible", () => {
   const html = surfaces.rankingMetricNavigationHTML("wins");
-  assert.match(html, /role="group" aria-label="Change ranking category"/);
-  assert.equal((html.match(/class="btn-dark ranking-step"/g) || []).length, 2);
-  assert.match(styles, /\.ranking-step:hover, \.ranking-step:focus-visible/);
-  assert.match(bindings, /function focusRankingStep\(surface, direction\)[\s\S]*?\[data-ranking-step="\$\{direction\}"\][\s\S]*?focus\(\{ preventScroll: true \}\)/);
-  assert.equal((bindings.match(/focusRankingStep\(surface,/g) || []).length, 3);
+  assert.equal((html.match(/<select/g) || []).length, 1, "exactly one metric control");
+  assert.match(html, /<label class="ranking-metric-picker">/, "the select has a visible label");
+  assert.match(styles, /\.ranking-metric-picker select:focus-visible/);
+  assert.doesNotMatch(bindings, /focusRankingStep|onRankingStep/, "no stepper handlers remain");
+  assert.match(bindings, /focusRankingControl\(surface, "\[data-ranking-metric\]"\)/, "Arrow/Home/End on the stage still move the metric and return focus to the select");
 });
 
 check("retiredSeasonSurfacesAndRequestsAreGone", () => {
@@ -180,7 +180,7 @@ check("inGameRankingsAndSocialShareThePageContentAndReturnToTheTable", () => {
   const pageSocial = renderInto("social-page-content", surfaces.renderSocialSurface);
   const modalSocial = renderInto("social-card", surfaces.renderSocialSurface);
   // Rankings share their ledger; table Social shares actions in a compact shell.
-  for (const marker of ["PARLOR RECORDS", "Global Rankings", "data-ranking-stage", "data-ranking-scope=\"all\"", "data-ranking-step=\"1\""]) {
+  for (const marker of ["PARLOR RECORDS", "Global Rankings", "data-ranking-stage", "data-ranking-scope=\"all\"", "data-ranking-metric"]) {
     assert.ok(pageRankings.includes(marker) && modalRankings.includes(marker), marker);
   }
   for (const marker of ["social-network-grid", "data-social-tab=\"friends\"", "data-social-search-form"]) {

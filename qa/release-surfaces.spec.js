@@ -1,5 +1,6 @@
 /* global process */
 import { test, expect } from '@playwright/test';
+import { clickPageNav } from './page-nav-test-helper.js';
 import path from 'node:path';
 import { visualRoomCode } from './visual-capture/fixtures.mjs';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
@@ -12,7 +13,7 @@ test.describe('release surface evidence', () => {
     await expect(page.locator('#view-home')).toBeVisible();
     await captureScreenshot(page, testInfo, { group: 'game', surfaceId: 'release-home', label: 'Release home view', fallbackPath: path.join(artifactRoot, 'home-1920.png') });
 
-    await page.locator('#home-rankings-tab').click();
+    await clickPageNav(page.locator('#home-rankings-tab'));
     await page.evaluate(async () => {
       const { state } = await import('/clientState.js');
       const { renderRankingsSurface } = await import('/clientSocialSurfaces.js');
@@ -34,7 +35,7 @@ test.describe('release surface evidence', () => {
     await expect(page.locator('#rankings-page-content .season-signin-prompt, #rankings-page-content .season-ledger')).toHaveCount(0);
     await captureScreenshot(page, testInfo, { group: 'game', surfaceId: 'release-rankings', label: 'Rankings leaderboard', fallbackPath: path.join(artifactRoot, 'rankings-1920.png') });
 
-    await page.locator('#view-rankings [data-home-tab="profile"]').click();
+    await clickPageNav(page.locator('#view-rankings [data-home-tab="profile"]'));
     await expect(page.locator('#view-profile')).toBeVisible();
     await page.evaluate(async () => {
       const { state } = await import('/clientState.js');
@@ -89,12 +90,13 @@ test.describe('release surface evidence', () => {
 
     await guest.goto('/');
     await guest.locator('#home-alias').fill('RELEASEGUEST');
-    await guest.locator('#open-join-btn').click();
+    await guest.locator('#play-now-btn').click();
     await guest.locator('#room-join').fill(roomCode);
     await guest.locator('#join-nickname').fill('RELEASEGUEST');
     await guest.locator('#join-room-submit').click();
     await guest.waitForFunction(() => [...document.querySelectorAll('#setup-wrap, #lobby-start-btn')].some(el => el.getClientRects().length > 0));
     if (await guest.locator('#setup-start-btn').isVisible()) await guest.locator('#setup-start-btn').click();
+    await guest.locator('#lobby-ready-btn').click();
     await page.locator('#lobby-start-btn').click();
     await expect(page.locator('#view-game')).toBeVisible();
 

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { clickPageNav } from './page-nav-test-helper.js';
 
 test.describe('About in the parlor shell', () => {
   test('opens in the current document with shared identity, audio, navigation and history', async ({ page }) => {
@@ -40,7 +41,8 @@ test.describe('About in the parlor shell', () => {
     await expect(page.locator('#view-about [data-global-nav] button')).toHaveCount(6);
     await expect(page.locator('#view-about .hdr .hdr-brand')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'About Poorup', exact: true })).toBeVisible();
-    await expect(page.locator('#about-page-content .about-pull')).toHaveAttribute('aria-hidden', 'true');
+    await expect(page.locator('#about-page-content .about-pull')).toHaveCount(0);
+    await expect(page.locator('#about-page-content')).not.toContainText('enough to start');
     await expect(page.locator('#about-page-content .about-rider')).toContainText('Know Monopoly or Richup.io?');
     await page.locator('#view-about a[href="#about-faq"]').click();
     const question = page.locator('#about-page-content details').filter({ has: page.locator('summary', { hasText: 'Do I need an account to play?' }) });
@@ -55,11 +57,22 @@ test.describe('About in the parlor shell', () => {
     expect(geometry.content).toBeGreaterThan(0);
   });
 
-  test('keeps the ticket decorative and the turn track in plain sight', async ({ page }) => {
+  test('explains how to start once on a ticket assistive technology can read, and keeps the turn track in plain sight', async ({ page }) => {
     await page.goto('/about');
-    const ticket = page.locator('#about-page-content .about-ticket');
-    await expect(ticket).toHaveAttribute('aria-hidden', 'true');
-    expect(await ticket.locator('a, button, input, summary, h1, h2, h3, [tabindex]').count()).toBe(0);
+    const ticket = page.getByRole('region', { name: 'How to get started' });
+    await expect(ticket).toHaveCount(1);
+    await expect(ticket).toBeVisible();
+    await expect(ticket).not.toHaveAttribute('aria-hidden', /.*/);
+    expect(await ticket.locator('a, button, input, summary, [tabindex]').count()).toBe(0);
+    await expect(ticket.getByRole('listitem')).toHaveText(['Seats 2–4 players, 6 on Metro', 'To start A name and a room code', 'Account Optional', 'Empty seats Computer players']);
+    await expect(ticket).toContainText('FREE');
+    await expect(ticket).toContainText('In your browser. Nothing to download.');
+    // Printed furniture is decoration and stays out of the accessibility tree.
+    await expect(ticket.locator('.about-ticket-head')).toHaveAttribute('aria-hidden', 'true');
+    await expect(ticket.locator('.about-ticket-stub')).toHaveAttribute('aria-hidden', 'true');
+    await expect(ticket.locator('.about-dice')).toHaveAttribute('aria-hidden', 'true');
+    await expect(page.locator('#about-page-content')).toContainText(/a name and a room code/i);
+    expect(await page.locator('#about-page-content').evaluate(node => (node.textContent.match(/a name and a room code/gi) || []).length)).toBe(1);
     const steps = page.locator('#about-page-content .about-steps > li');
     await expect(steps).toHaveCount(5);
     await expect(steps.first()).toBeVisible();
@@ -134,9 +147,9 @@ test.describe('About in the parlor shell', () => {
 
   test('opens About from the footer and returns to the previous view', async ({ page }) => {
     await page.goto('/');
-    await page.locator('#home-profile-tab').click();
+    await clickPageNav(page.locator('#home-profile-tab'));
     await expect(page.locator('#view-profile')).toBeVisible();
-    await page.locator('#view-profile [data-home-tab="play"]').click();
+    await clickPageNav(page.locator('#view-profile [data-home-tab="play"]'));
     await page.locator('#view-home .ticker a[href="/about"]').click();
     await expect(page.locator('#view-about')).toBeVisible();
     await page.locator('[data-about-back]').click();
@@ -152,7 +165,7 @@ test.describe('About in the parlor shell', () => {
     const question = page.locator('#about-page-content details').filter({ has: page.locator('summary', { hasText: 'Is Poorup free to play?' }) });
     await question.locator('summary').click();
     await expect(question.locator('p')).toContainText('nothing to download');
-    await expect(page.locator('#about-page-content a[href="/"]').first()).toHaveText('Play now');
+    await expect(page.locator('#about-page-content a[href="/"]').first()).toHaveText('Play Now');
     await expect(page.locator('#about-page-content a[href="/rules"]').first()).toBeAttached();
     await context.close();
   });
@@ -160,10 +173,10 @@ test.describe('About in the parlor shell', () => {
   test('follows all six themes through the canonical profile preferences', async ({ page }) => {
     await page.goto('/');
     for (const id of ['spring', 'summer', 'autumn', 'winter', 'light', 'original']) {
-      await page.locator('#home-profile-tab').click();
+      await clickPageNav(page.locator('#home-profile-tab'));
       await page.locator('#profile-tab-account').click();
       await page.locator(`[data-theme-choice-label="${id}"]`).click();
-      await page.locator('#view-profile [data-home-tab="play"]').click();
+      await clickPageNav(page.locator('#view-profile [data-home-tab="play"]'));
       await page.locator('#view-home .ticker a[href="/about"]').click();
       await expect(page.locator('#view-about')).toBeVisible();
       await expect(page.locator('#view-about')).toHaveAttribute('data-theme-id', id);

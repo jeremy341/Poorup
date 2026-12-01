@@ -29,8 +29,6 @@
 .page-header-back { min-height: 44px; }
 .page-header .home-nav { min-width: 0; }
 .page-header .home-nav-tab { text-decoration: none; }
-.page-header .header-shortcut-toggle { min-width: 0; padding-inline: 8px; white-space: nowrap; }
-.page-header .header-shortcut-toggle .t-label { font-size: 11px; }
 @media (max-width: 1100px) {
   .page-header-brand { flex: 0 1 auto; }
   .page-header .home-nav { overflow-x: auto; scrollbar-width: thin; }

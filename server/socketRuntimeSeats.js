@@ -224,6 +224,8 @@ export function createSeatsDomain(ctx) {
     const droppedAt = now();
     const deadline = droppedAt + ctx.disconnectGraceMs;
     player.disconnected = true;
+    // Readiness is a live agreement: it does not survive the connection that gave it.
+    player.ready = false;
     player.socketId = null;
     player.disconnectDeadline = deadline;
     // A lobby seat's grace restarts for ever, so the deadline cannot tell a

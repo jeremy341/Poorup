@@ -83,9 +83,6 @@ function surface(id, ...buttonIds) {
 }
 
 const body = new FakeElement("body", { tag: "body" });
-const shortcutToggle = body.append(new FakeElement("test-shortcut-toggle", { tag: "button" }));
-const shortcutLabel = shortcutToggle.append(new FakeElement("", { tag: "span" }));
-shortcutLabel.classList.add("t-label");
 const viewGame = new FakeElement("view-game", { classes: ["view"] });
 const viewHome = new FakeElement("view-home", { classes: ["view", "is-hidden"] });
 viewHome.classList.add("is-hidden");
@@ -134,7 +131,7 @@ globalThis.document = {
     if (!dummies.has(selector)) dummies.set(selector, new FakeElement(selector.slice(1), { hidden: true }));
     return dummies.get(selector);
   },
-  querySelectorAll: (selector) => (selector === ".view" ? views : selector === "[data-shortcut-toggle]" ? [shortcutToggle] : []),
+  querySelectorAll: (selector) => (selector === ".view" ? views : []),
   contains: (node) => body.contains(node),
 };
 globalThis.HTMLElement = FakeElement;
@@ -169,16 +166,23 @@ const hidden = (el) => el.classList.contains("is-hidden");
 state.phase = "playing";
 state.players = [{ id: "p1", serverId: "s1", cash: 1500 }];
 
-/* An auction whose modal is closed must not swallow Space/R. */
+/* There are no global single-key shortcuts: B/C/P/J/L/R/Space/H never reach any host action,
+   with or without a blocking surface, so a focused control keeps its native key behaviour. */
 reset();
 state.auction = { id: "t5:1", tileIndex: 5, active: true, bid: 0, deadline: Date.now() + 5000 };
-press(" ", { code: "Space" });
-assert.deepEqual(calls, ["primaryTurnAction"], "Space reaches the HUD primary action while the auction modal is closed");
-calls.length = 0;
-press("r");
-assert.deepEqual(calls, ["primaryTurnAction"], "R reaches the HUD primary action while the auction modal is closed");
+for (const [key, code] of [[" ", "Space"], ["r", "KeyR"], ["R", "KeyR"], ["b", "KeyB"], ["c", "KeyC"], ["p", "KeyP"], ["j", "KeyJ"], ["l", "KeyL"], ["h", "KeyH"]]) {
+  const event = press(key, { code });
+  assert.equal(event.defaultPrevented, false, `${code} is never intercepted`);
+}
+assert.deepEqual(calls, [], "no single-key shortcut reaches a host action");
+state.phase = "home";
+viewHome.classList.remove("is-hidden");
+for (const key of ["b", "c", "p", "j"]) press(key);
+assert.deepEqual(calls, [], "home keys do not open rooms or the profile editor");
+viewHome.classList.add("is-hidden");
+state.phase = "playing";
 
-/* ...but with the modal actually open, nothing leaks through. */
+/* ...and with the modal actually open, nothing leaks through. */
 calls.length = 0;
 surfaces.openSurface("#auction-modal", "#auction-close");
 press(" ", { code: "Space" });
@@ -229,7 +233,7 @@ surfaces.openSurface("#bank-loan-modal", "#bank-loan-cancel", { allowHome: true 
 calls.length = 0;
 press(" ", { code: "Space" });
 press("r");
-assert.deepEqual(calls, [], "Space/R never act behind the bank-loan card");
+assert.deepEqual(calls, [], "no key action leaks behind the bank-loan card");
 press("Escape");
 assert.equal(hidden(bankLoanModal), true, "Escape closes the bank-loan card");
 
@@ -383,51 +387,21 @@ assert.equal(bidEmits.length, 1, "aria-disabled bid ignores a second activation"
 bidEmits[0]({ success: true });
 auctionUi.stopAuctionTimer();
 
-/* Single-key shortcuts can be switched off (WCAG 2.1.4), persisted per viewer. */
-const prefs = await import("./clientShortcutPrefs.js");
+/* The KEYS switch and its stored preference are gone from every generated and static header. */
 const { renderPageHeaders } = await import("./clientPageHeader.js");
 const renderHeader = (view) => renderPageHeaders(`<header data-page-header="${view}"></header>`);
-const homeHeader = renderHeader("home");
-const aboutHeader = renderHeader("about");
-assert.doesNotMatch(homeHeader, /data-about-link/,
-  "About is not a top-navigation tab");
-assert.doesNotMatch(aboutHeader, /data-about-link/,
-  "the About page header carries no About tab either");
-const { readFileSync: readIndex } = await import("node:fs");
-const indexMarkup = readIndex(new URL("./index.html", import.meta.url), "utf8");
-assert.match(indexMarkup, /class="ticker-link" href="\/about"/,
-  "About stays reachable from the footer ticker");
-assert.match(homeHeader, /data-shortcut-toggle[^>]*aria-label="Single-key shortcuts"[^>]*aria-pressed="true"/,
-  "the standalone shortcut switch is present and exposes its pressed state");
-assert.doesNotMatch(homeHeader, /data-settings-toggle|data-settings-menu|home-menu-icon|home-menu-wrap/,
+for (const view of ["home", "profile", "rankings", "social", "rules", "about"]) {
+  assert.doesNotMatch(renderHeader(view), /shortcut|KEYS:/i, `${view} header has no shortcut switch`);
+}
+assert.doesNotMatch(renderHeader("home"), /data-about-link/, "About is not a top-navigation tab");
+assert.doesNotMatch(renderHeader("about"), /data-about-link/, "the About page header carries no About tab either");
+assert.doesNotMatch(renderHeader("home"), /data-settings-toggle|data-settings-menu|home-menu-icon|home-menu-wrap/,
   "the shared header no longer renders the settings trigger or popover");
-reset();
-assert.equal(prefs.shortcutsEnabled(), true, "shortcuts default ON");
-const store = new Map();
-globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => { store.set(key, String(value)); }, removeItem: (key) => store.delete(key) };
-prefs.bindShortcutToggles();
-assert.equal(shortcutLabel.textContent, "KEYS: ON");
-assert.equal(shortcutToggle.getAttribute("aria-pressed"), "true");
-shortcutToggle.click();
-assert.equal(prefs.shortcutsEnabled(), false, "the standalone header switch turns shortcuts off");
-assert.equal(shortcutLabel.textContent, "KEYS: OFF");
-assert.equal(shortcutToggle.getAttribute("aria-pressed"), "false");
-prefs.setShortcutsEnabled(false);
-calls.length = 0;
-press(" ", { code: "Space" });
-press("r");
-press("l");
-assert.deepEqual(calls, [], "no single-key shortcut fires while the preference is off");
-assert.equal(store.get(prefs.SHORTCUTS_STORAGE_KEY), "off", "the preference is persisted");
-const reloaded = await import("./clientShortcutPrefs.js?reload");
-assert.equal(reloaded.shortcutsEnabled(), false, "a new page load restores the saved preference");
-prefs.setShortcutsEnabled(true);
-press(" ", { code: "Space" });
-assert.deepEqual(calls, ["primaryTurnAction"], "turning shortcuts back on restores the old behaviour");
-globalThis.localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
-assert.doesNotThrow(() => prefs.setShortcutsEnabled(false), "blocked storage never breaks the toggle");
-assert.equal((await import("./clientShortcutPrefs.js?blocked")).shortcutsEnabled(), true, "blocked storage falls back to the default");
-prefs.setShortcutsEnabled(true);
+const { readFileSync: readIndex, existsSync } = await import("node:fs");
+const indexMarkup = readIndex(new URL("./index.html", import.meta.url), "utf8");
+assert.match(indexMarkup, /class="ticker-link" href="\/about"/, "About stays reachable from the footer ticker");
+assert.doesNotMatch(indexMarkup, /data-shortcut-toggle|KEYS: O|press \[B\]|Event log \[L\]|\[H\]"/, "static markup advertises no single-key shortcut");
+assert.equal(existsSync(new URL("./clientShortcutPrefs.js", import.meta.url)), false, "the preference module is removed");
 
 /* The skip link to the HUD action is the first focusable element of the game view. */
 const { skipToGameAction } = await import("./clientKeyboard.js");
@@ -442,7 +416,7 @@ const { readFileSync } = await import("node:fs");
 const indexHtml = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const gameView = indexHtml.slice(indexHtml.indexOf('id="view-game"'));
 assert.match(gameView.slice(0, 400), /<a class="skip-link" id="skip-to-action" href="#roll-btn">Skip to game action<\/a>/, "skip link precedes every header control");
-assert.doesNotMatch(indexHtml, /id="quick-table-btn"[^>]*>.*\[ C \]/, "Quick table advertises no shortcut (C opens Create)");
+assert.doesNotMatch(indexHtml, /id="quick-play-btn"[^>]*>.*\[ C \]/, "Quick Play advertises no shortcut");
 
 /* Parlor Patrol shortcuts are disabled while the flag is off. */
 {
