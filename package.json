@@ -23,8 +23,10 @@
     "test:inactivity": "node scripts/run-test-manifest.mjs --group=inactivity",
     "test:bot-campaign": "node server/bot-simulation.test.js",
     "timings:refresh": "node scripts/refresh-test-timings.mjs",
-    "typecheck:client": "tsc -p client-v2/tsconfig.json --noEmit",
-    "build:client": "tsc -p client-v2/tsconfig.json --noEmit && vite build --config client-v2/vite.config.mjs",
+    "build:client-economy": "node scripts/build-client-economy.mjs",
+    "check:client-economy": "node scripts/build-client-economy.mjs --check",
+    "typecheck:client": "tsc -p client-v2/tsconfig.json --noEmit && npm run check:client-economy",
+    "build:client": "npm run typecheck:client && vite build --config client-v2/vite.config.mjs",
     "test:client-parity": "node --experimental-strip-types --test qa/client-parity/*.test.mjs",
     "test:client-desktop": "node --experimental-strip-types qa/client-parity/desktop.mjs"
   },
