@@ -125,18 +125,19 @@ export function applyNegotiationField(field, event, value) {
   if (setter) setter(event, value);
 }
 
-export function refreshNegotiationPreview() {
-  const contract = state.playerContractOffer;
+export function refreshNegotiationPreview(paintReact) {
+  if (paintReact?.()) return;
+  const contract = currentNegotiationContract();
   const preview = $("#negotiation-preview");
   if (preview && contract) preview.innerHTML = negotiationPreviewHTML(contract);
 }
 
-export function negotiationFieldChanged(event) {
+export function negotiationFieldChanged(event, paintReact) {
   const field = event.target?.dataset?.negotiationField;
   if (!field) return false;
   const value = event.target.type === "checkbox" ? event.target.checked : event.target.value;
   applyNegotiationField(field, event, value);
-  refreshNegotiationPreview();
+  refreshNegotiationPreview(paintReact);
   return true;
 }
 

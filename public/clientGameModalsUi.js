@@ -2,19 +2,21 @@
 // and the Chance/Chest reveal, gallery and ?preview= hook. The entry module injects emitServer,
 // say, renderChat, renderAll, buyTile and startGame. Markup and socket payloads must match main.js.
 import { $, esc } from "./clientDom.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { closeButtonHTML } from "./clientCloseButton.js";
 import { state } from "./clientState.js";
 import { playerFinanceEnabled } from "./clientFinanceRules.js";
 import { TILES, CHANCE_EVENTS, CHEST_EVENTS } from "./clientBoardData.js";
-import { cardFaceHTML } from "./clientCardsRender.js";
-import { closeSurface, focusSurface, openConfirmModal, openSurface, syncSurfaceA11y } from "./clientSurfaces.js";
+import { cardFaceHTML, cardFaceView } from "./clientCardsRender.js";
+import { closeSurface, focusSurface, hideSurfaceResolved, openConfirmModal, openSurface, syncSurfaceA11y } from "./clientSurfaces.js";
 import { emitIntent } from "./clientRequestController.js";
 import { accentOf, kindLabel, popIconHTML, popRow } from "./clientPopupUi.js";
 import { startAuction } from "./clientAuctionUi.js";
 import { goHome } from "./clientLobbyUi.js";
 import { dismissTradeOffer, isTradeOfferDismissed } from "./clientTradeOfferDismissal.js";
-import { tradeReviewSideHTML } from "./clientTradeUi.js";
-import { rankGameOverPlayers, gameOverScore, gameOverPlayerStatus } from "./clientGameResults.js";
+import { tradeReviewSideHTML, tradeReviewSideView } from "./clientTradeUi.js";
+import { debtClaimKey, debtDecisionView } from "./clientDebtDecision.js";
+import { rankGameOverPlayers, gameOverScore, resultStandingRows, gameOverHighlights } from "./clientGameResults.js";
 
 let host = {
   emitServer: noop,
@@ -141,19 +143,29 @@ export function presentPurchaseChoice(tile) {
   $("#hud-choice-buy")?.focus({ preventScroll: true });
 }
 
-function choiceRowHTML(tile) {
-  const me = state.players[0];
+function purchaseChoiceView(tile) {
   const price = tile.price ?? 0;
-  const canAfford = Number(me?.cash ?? 0) >= price;
-  const auctionMode = Boolean(state.settings?.auction);
-  const buy = `<button class="cta-red hud-choice-btn" id="hud-choice-buy" type="button" data-choice="buy" ${canAfford ? "" : "disabled"}><span class="t-label">BUY $${price.toLocaleString()}</span></button>`;
-  const second = auctionMode
+  const canAfford = Number(state.players[0]?.cash ?? 0) >= price;
+  const auction = Boolean(state.settings?.auction);
+  return {
+    title: tile.name + (canAfford || !auction ? "" : " · TOO POOR TO BUY"),
+    price: "$" + price.toLocaleString(),
+    canAfford,
+    auction,
+    funding: !auction && Boolean(tile.canSeekSponsorship) && playerFinanceEnabled(state.settings),
+    onChoice: runInlineChoice,
+  };
+}
+
+function choiceRowHTML({ title, price, canAfford, auction, funding }) {
+  const buy = `<button class="cta-red hud-choice-btn" id="hud-choice-buy" type="button" data-choice="buy" ${canAfford ? "" : "disabled"}><span class="t-label">BUY ${price}</span></button>`;
+  const second = auction
     ? '<button class="btn-dark hud-choice-btn" id="hud-choice-auction" type="button" data-choice="auction"><span class="t-label">AUCTION</span></button>'
     : '<button class="btn-dark hud-choice-btn" id="hud-choice-pass" type="button" data-choice="pass"><span class="t-label">PASS</span></button>';
-  const sponsor = !auctionMode && tile.canSeekSponsorship && playerFinanceEnabled(state.settings)
+  const sponsor = funding
     ? '<button class="btn-dark hud-choice-btn" id="hud-choice-sponsor" type="button" data-choice="sponsor"><span class="t-label">FUNDING</span></button>'
     : "";
-  const label = `<p class="hud-choice-title t-label">${esc(tile.name)}${canAfford || !auctionMode ? "" : " · TOO POOR TO BUY"}</p>`;
+  const label = `<p class="hud-choice-title t-label">${esc(title)}</p>`;
   return label + '<div class="hud-choice-buttons">' + buy + second + sponsor + '</div>';
 }
 
@@ -167,9 +179,12 @@ function settleInlineChoice() {
 
 function onInlineChoiceClick(event) {
   const button = event.target.closest("[data-choice]");
+  if (button) runInlineChoice(button.dataset.choice, button);
+}
+
+function runInlineChoice(kind, button) {
   const tile = pendingChoiceTile();
-  if (!button || !tile || button.disabled) return;
-  const kind = button.dataset.choice;
+  if (!tile || button.disabled) return;
   if (kind === "buy") {
     const statusNode = host.captureActionStatusNode(button);
     host.buyTile(tile, statusNode, settleInlineChoice);
@@ -199,16 +214,20 @@ export function renderInlineChoice() {
   const show = Boolean(tile) && state.phase === "playing" && !state.auction && !state.sponsorship;
   row.hidden = !show;
   if (roll) roll.hidden = show;
-  if (!choiceRowBound) {
+  if (!choiceRowBound && !hasClientRenderer("purchaseChoice")) {
     choiceRowBound = true;
     row.addEventListener("click", onInlineChoiceClick);
   }
-  if (!show) { renderedChoiceSignature = ""; return; }
-  const me = state.players[0];
-  const signature = [tile.i, tile.price, Number(me?.cash ?? 0) >= (tile.price ?? 0), state.settings?.auction, tile.canSeekSponsorship].join("|");
+  if (!show) {
+    if (renderedChoiceSignature) renderClientSlot("purchaseChoice", row, null);
+    renderedChoiceSignature = "";
+    return;
+  }
+  const view = purchaseChoiceView(tile);
+  const signature = [tile.i, view.title, view.price, view.canAfford, view.auction, view.funding].join("|");
   if (signature === renderedChoiceSignature) return;
   renderedChoiceSignature = signature;
-  row.innerHTML = choiceRowHTML(tile);
+  if (!renderClientSlot("purchaseChoice", row, view)) row.innerHTML = choiceRowHTML(view);
 }
 
 /** After a buy/auction decision the human's turn continues normally. */
@@ -292,16 +311,23 @@ function openOfferModal(offer) {
   if (!from) return;
   const recipient = state.players.find(player => player.id === (offer.to || offer.toPlayerId) || player.serverId === (offer.to || offer.toPlayerId)) || state.players[0];
   if (!recipient) return;
-  const receive = tradeReviewSideHTML({ player: from, seed: state.players.indexOf(from), heading: "You receive", cash: offer.giveCash, deedIndexes: offer.giveDeeds || offer.givePropertyIndexes });
-  const give = tradeReviewSideHTML({ player: recipient, seed: state.players.indexOf(recipient), heading: "You give", cash: offer.wantCash ?? offer.requestCash, deedIndexes: offer.wantDeeds || offer.requestPropertyIndexes });
-  $("#offer-card").innerHTML = `
+  const receive = { player: from, seed: state.players.indexOf(from), heading: "You receive", cash: offer.giveCash, deedIndexes: offer.giveDeeds || offer.givePropertyIndexes };
+  const give = { player: recipient, seed: state.players.indexOf(recipient), heading: "You give", cash: offer.wantCash ?? offer.requestCash, deedIndexes: offer.wantDeeds || offer.requestPropertyIndexes };
+  const card = $("#offer-card");
+  if (hasClientRenderer("tradeOfferReview")) {
+    // The legacy controller attaches listeners after each open; just as with
+    // innerHTML, give that controller fresh buttons on retry or a new offer.
+    if (card.dataset.clientRenderer === "react") renderClientSlot("tradeOfferReview", card, null);
+    renderClientSlot("tradeOfferReview", card, { sender: from.name, receive: tradeReviewSideView(receive), give: tradeReviewSideView(give) });
+  } else {
+    card.innerHTML = `
     <div class="trade-body offer-review">
       <div class="trade-head">
         <div class="section-title"><img src="/assets/negotiation.svg" width="28" height="28" alt=""/><h2 class="t-section g300" id="offer-card-title">Trade offer</h2></div>
         ${closeButtonHTML({ id: "offer-close", label: "Close offer and keep it pending" })}
       </div>
       <p class="t-body ink-2 trade-copy">${esc(from.name)} sent this offer. Review both sides before accepting.</p>
-      <div class="trade-cols offer-columns">${receive}${give}</div>
+      <div class="trade-cols offer-columns">${tradeReviewSideHTML(receive)}${tradeReviewSideHTML(give)}</div>
       <p class="t-body ink-2 offer-note">Accept transfers the cash and deeds listed on both sides. Negotiate opens this offer in the trade builder.</p>
       <p class="t-body red offer-review-status" data-offer-review-status role="status" aria-live="off"></p>
     </div>
@@ -310,6 +336,7 @@ function openOfferModal(offer) {
       <button class="btn-dark offer-btn" id="offer-counter" type="button"><span class="t-label f12">Negotiate</span></button>
       <button class="cta-red offer-btn" id="offer-accept" type="button"><span class="cta-text cta-text-sm">Accept trade</span></button>
     </div>`;
+  }
   openSurface("#offer-modal", "#offer-close");
   $("#offer-close").addEventListener("click", closeOfferWithoutResponse);
   $("#offer-accept").addEventListener("click", () => acceptTradeOffer(offer));
@@ -353,14 +380,15 @@ function closeOfferWithoutResponse() {
   closeSurface("#offer-modal");
 }
 
-function bankruptPlayer(idx, creditorId, statusNode = host.captureActionStatusNode(document.activeElement)) {
+function bankruptPlayer(idx, creditorId, statusNode = host.captureActionStatusNode(document.activeElement),
+  closeWhenAccepted = () => closeSurface("#bankruptcy-modal", { force: true })) {
   emitIntent(host.emitServer, "declare-bankruptcy", "declare-bankruptcy", {}, {
     onResponse: (response) => {
       if (response?.success === false) {
         host.announceActionStatus(response.error || "Bankruptcy could not be declared.", statusNode);
         return;
       }
-      closeSurface("#bankruptcy-modal", { force: true });
+      closeWhenAccepted();
     },
     onTimeout: () => host.announceActionStatus("Bankruptcy could not be confirmed. Try again.", statusNode),
   });
@@ -374,16 +402,9 @@ function canStartRematch() {
   return Boolean(me.isHost) || Boolean(me.serverId && me.serverId === state.hostId);
 }
 
-// End-screen highlights from the live table: the item holder, the biggest rebate and the best cash trade.
-function gameOverRecap(players) {
-  const leader = key => players.reduce((best, player) => (Number(player[key]) || 0) > (Number(best?.[key]) || 0) ? player : best, null);
-  const rows = [
-    ["MOST ITEMS", leader("itemCount"), "itemCount", player => `${player.itemCount} HELD`],
-    ["BIGGEST REBATE", leader("matchRebate"), "matchRebate", player => `$${player.matchRebate.toLocaleString()}`],
-    ["BEST TRADE", leader("bestTradeNet"), "bestTradeNet", player => `+$${player.bestTradeNet.toLocaleString()}`],
-  ].filter(([, player, key]) => player && Number(player[key]) > 0);
-  if (!rows.length) return "";
-  return `<dl class="go-recap">${rows.map(([label, player, , format]) => `<div><dt class="t-micro ink-3">${label}</dt><dd class="t-label f12">${esc(player.name)} · ${format(player)}</dd></div>`).join("")}</dl>`;
+function gameOverRecap(highlights) {
+  if (!highlights.length) return "";
+  return `<dl class="go-recap">${highlights.map(({ label, detail }) => `<div><dt class="t-micro ink-3">${label}</dt><dd class="t-label f12">${esc(detail)}</dd></div>`).join("")}</dl>`;
 }
 
 const PLACE_WORDS = ["", "1st", "2nd", "3rd"];
@@ -438,26 +459,45 @@ function gameOverVerdict(winnerName, ranking, endReason) {
   return { title, line: finisherVerdict(row, ranking, score, me) };
 }
 
+
+function startResultRematch() {
+  if (!canStartRematch()) return;
+  closeSurface("#gameover-modal");
+  state.gameOver = null;
+  host.startGame();
+}
+
+function leaveResultTable() {
+  closeSurface("#gameover-modal");
+  state.gameOver = null;
+  goHome();
+}
+
 function showGameOver(winnerName, winnerId, endReason = null) {
   state.gameOver = { winnerName, winnerId, endReason };
   const ranking = rankGameOverPlayers(state.players, state.finalPlacements, winnerId);
   const canRematch = canStartRematch();
-  const summary = ranking
-    .map((p, i) => {
-      const isWinner = p.isWinner;
-      return `<div class="go-summary-row${isWinner ? " is-winner" : ""}">
-        <span class="go-kicker">${String(p.placement || i + 1).padStart(2, "0")}</span>
-        <span class="go-player"><span class="t-label f13" style="color:${p.textColor}">${esc(p.name)}</span></span>
-        <span class="t-label f13 ${isWinner ? 'green' : 'ink-2'}">${gameOverPlayerStatus(p)}</span>
-      </div>`;
-    })
-    .join("");
-  const scoreRows = ranking.map(player => {
-    const score = gameOverScore(player, endReason);
-    return `<div><dt class="t-label f11">${esc(player.name)}</dt><dd class="t-label f12">${score.value === null ? 'N/A' : '$' + score.value.toLocaleString()}</dd></div>`;
-  }).join('');
-
   const verdict = gameOverVerdict(winnerName, ranking, endReason);
+  const reason = endReason === "round-limit" ? "Round limit reached. Ranked by net worth." : "Last active player. Everyone else is out.";
+  const scoreMetric = endReason === "round-limit" ? "FINAL NET WORTH" : "FINAL CASH";
+  const highlights = gameOverHighlights(state.players);
+  const rows = resultStandingRows(ranking, endReason);
+  const primary = canRematch ? "#go-rematch" : "#go-home";
+  if (hasClientRenderer("roundResults")) {
+    renderClientSlot("roundResults", $("#gameover-card"), {
+      title: verdict.title, verdict: verdict.line, endReason: reason,
+      scoreMetric, rows, highlights, canRematch, onLeave: leaveResultTable,
+      onRematch: startResultRematch,
+    });
+    openSurface("#gameover-modal", primary);
+    return;
+  }
+  const summary = rows.map(row => `<div class="go-summary-row${row.winner ? " is-winner" : ""}">
+        <span class="go-kicker">${row.place}</span>
+        <span class="go-player"><span class="t-label f13" style="color:${row.color}">${esc(row.name)}</span></span>
+        <span class="t-label f13 ${row.winner ? 'green' : 'ink-2'}">${row.status}</span>
+      </div>`).join("");
+  const scoreRows = rows.map(row => `<div><dt class="t-label f11">${esc(row.name)}</dt><dd class="t-label f12">${row.score}</dd></div>`).join("");
   $("#gameover-card").innerHTML = `
     <div class="bank-body">
       <div class="bank-head" style="justify-content:center;text-align:center">
@@ -465,34 +505,115 @@ function showGameOver(winnerName, winnerId, endReason = null) {
           <div class="go-kicker g400">Game over</div>
           <h3 class="go-name" id="gameover-card-title">${esc(verdict.title)}</h3>
           ${verdict.line ? `<p class="t-body go-verdict" id="go-verdict">${esc(verdict.line)}</p>` : ""}
-          <p class="t-body ink-2" id="go-end-reason">${endReason === "round-limit" ? "Round limit reached. Ranked by net worth." : "Last active player. Everyone else is out."}</p>
+          <p class="t-body ink-2" id="go-end-reason">${reason}</p>
         </div>
       </div>
       <div class="go-summary">${summary}</div>
-      ${gameOverRecap(state.players)}
-      <details class="go-score-details"><summary>Final scores</summary><div class="go-score-heading t-micro ink-3">${endReason === 'round-limit' ? 'FINAL NET WORTH' : 'FINAL CASH'}</div><dl class="go-final-scores">${scoreRows}</dl></details>
+      ${gameOverRecap(highlights)}
+      <details class="go-score-details"><summary>Final scores</summary><div class="go-score-heading t-micro ink-3">${scoreMetric}</div><dl class="go-final-scores">${scoreRows}</dl></details>
       <div class="go-actions">
         <button class="cta-red bank-btn" id="go-rematch" ${canRematch ? '' : 'disabled aria-describedby="go-rematch-note"'}><span class="cta-text cta-text-sm">Rematch</span></button>
         <button class="btn-dark bank-btn" id="go-home"><span class="t-label f13">Back to Lobby</span></button>
         <p class="t-micro ink-3" id="go-rematch-note">${canRematch ? '' : 'The host starts the rematch.'}</p>
       </div>
     </div>`;
-  openSurface("#gameover-modal", canStartRematch() ? "#go-rematch" : "#go-home");
-  $("#go-rematch")?.addEventListener("click", () => {
-    if (!canStartRematch()) return;
-    closeSurface("#gameover-modal");
-    state.gameOver = null;
-    host.startGame();
-  });
-  $("#go-home").addEventListener("click", () => {
-    closeSurface("#gameover-modal");
-    state.gameOver = null;
-    goHome();
+  openSurface("#gameover-modal", primary);
+  $("#go-rematch")?.addEventListener("click", startResultRematch);
+  $("#go-home").addEventListener("click", leaveResultTable);
+}
+
+let activeDebtDecision = null;
+
+function openHoldingsForDebt() {
+  dismissBankruptcyModal();
+  host.openHoldings();
+  host.recordActivity("Holdings is open. Sell houses or mortgage deeds, then return here to settle the debt.");
+}
+
+function debtDecisionFor(debt) {
+  return debtDecisionView({ debt, debtor: state.players[0], players: state.players });
+}
+
+function activeDebtSurface(decision) {
+  return activeDebtDecision === decision && !$("#bankruptcy-modal").classList.contains("is-hidden");
+}
+
+function decisionStillDue(decision) {
+  return activeDebtSurface(decision) && decision.room === state.roomCode
+    && isMyOwnDebt(state.pendingDebt) && decision.key === debtClaimKey(state.pendingDebt);
+}
+
+function showDebtDecision(decision, view) {
+  const { confirming } = decision;
+  const signature = JSON.stringify([confirming, view]);
+  if (decision.signature === signature) return;
+  decision.signature = signature;
+  const withLiveClaim = (action) => (...args) => { if (decisionStillDue(decision)) action(...args); };
+  const closeAnd = (action) => withLiveClaim(() => { dismissBankruptcyModal(); action(); });
+  const focusSafeChoice = () => focusSurface("#bankruptcy-modal", "#bank-declare-cancel");
+  renderClientSlot("debtDecision", $("#bankruptcy-card"), {
+    ...view, confirming,
+    onClose: dismissBankruptcyModal,
+    onHoldings: withLiveClaim(openHoldingsForDebt),
+    onTrade: closeAnd(host.openTradeForDebt),
+    onFinancing: closeAnd(host.openFinancingForDebt),
+    onArm: withLiveClaim(() => {
+      decision.confirming = true;
+      showDebtDecision(decision, view);
+      focusSafeChoice();
+    }),
+    onCancel: () => closeSurface("#bankruptcy-modal", { force: true }),
+    onConfirm: withLiveClaim(event => {
+      if (!decision.confirming) return;
+      bankruptPlayer(0, state.pendingDebt.creditorId, host.captureActionStatusNode(event.currentTarget), () => {
+        if (decisionStillDue(decision)) closeSurface("#bankruptcy-modal", { force: true });
+      });
+    }),
   });
 }
 
+// Snapshots remain the source of truth. Refresh only a visible React payment
+// card, never re-open a dismissed card or affect voluntary retirement.
+export function refreshDebtDecision() {
+  const decision = activeDebtDecision;
+  if (!decision || !activeDebtSurface(decision)) return;
+  const debt = state.pendingDebt;
+  if (!isMyOwnDebt(debt) || decision.room !== state.roomCode) {
+    hideSurfaceResolved("#bankruptcy-modal");
+    return;
+  }
+  const key = debtClaimKey(debt);
+  const changed = key !== decision.key;
+  if (changed) {
+    decision.key = key;
+    decision.confirming = false;
+  }
+  // Preserve focus and the original no-repaint behavior on the same claim.
+  if (changed) {
+    const hadFocus = $("#bankruptcy-card").contains(document.activeElement);
+    showDebtDecision(decision, debtDecisionFor(debt));
+    if (hadFocus && !$("#bankruptcy-card").contains(document.activeElement)) {
+      focusSurface("#bankruptcy-modal", "#bank-liquidate");
+    }
+  }
+}
+
+function openReactDebtDecision() {
+  const decision = { room: state.roomCode, key: debtClaimKey(state.pendingDebt), confirming: false, signature: null };
+  activeDebtDecision = decision;
+  showDebtDecision(decision, debtDecisionFor(state.pendingDebt));
+  openSurface("#bankruptcy-modal", "#bank-liquidate");
+}
+
 function openBankruptcyModal(idx, amount, creditorId, label) {
+  if ($("#bankruptcy-card")?.dataset.clientRenderer === "react" && !activeDebtDecision) {
+    renderClientSlot("voluntaryExit", $("#bankruptcy-card"), null);
+  }
   state.debtRescueDismissed = false;
+  if (hasClientRenderer("debtDecision") && isMyOwnDebt(state.pendingDebt)) {
+    openReactDebtDecision();
+    return;
+  }
   const p = state.players[idx];
   const creditor = creditorId ? state.players.find((x) => x.id === creditorId) : null;
   // "Can't cover it" is only true when cash really falls short of the bill.
@@ -566,8 +687,37 @@ export function dismissBankruptcyModal() {
 export function openVoluntaryExitModal() {
   const me = state.players[0];
   if (!me) return;
+  if (activeDebtDecision) {
+    activeDebtDecision = null;
+    renderClientSlot("debtDecision", $("#bankruptcy-card"), null);
+  }
   const heldDeeds = TILES.filter((tile) => (state.owners || {})[tile.i] === me.id).length;
   const deedLabel = `${heldDeeds} deed${heldDeeds === 1 ? "" : "s"}`;
+  if (hasClientRenderer("voluntaryExit")) {
+    const node = $("#bankruptcy-card");
+    const modal = "#bankruptcy-modal";
+    const copy = `You hold ${deedLabel} and $${me.cash.toLocaleString()}. Retiring hands everything back to the market unencumbered and ends your round. It cannot be undone. You can still raise funds instead by selling, mortgaging, trading, or taking a loan.`;
+    let armed = false;
+    let sent = false;
+    const onCancel = () => closeSurface(modal, { force: true });
+    const onConfirm = button => {
+      if (sent) return;
+      if (!armed) {
+        armed = true;
+        paint();
+        focusSurface(modal, "#bank-retire-cancel");
+        return;
+      }
+      sent = true;
+      const status = host.captureActionStatusNode(button);
+      onCancel();
+      bankruptPlayer(0, null, status);
+    };
+    const paint = () => renderClientSlot("voluntaryExit", node, { copy, armed, onCancel, onConfirm });
+    paint();
+    openSurface(modal, "#bank-retire-cancel");
+    return;
+  }
   $("#bankruptcy-card").innerHTML = `
     <div class="bank-body">
       <div class="bank-head">
@@ -607,6 +757,11 @@ export function openVoluntaryExitModal() {
 }
 
 function openCardReveal(tile, ev, options = {}) {
+  if (hasClientRenderer("cardReveal")) {
+    renderClientSlot("cardReveal", $("#card-reveal"), { ...cardFaceView(tile, ev), dismiss: closeCardModalFromScrim });
+    openSurface("#card-modal", "#card-reveal-ok", options);
+    return;
+  }
   $("#card-reveal").innerHTML = cardFaceHTML(tile, ev, { buttonId: "card-reveal-ok" });
   openSurface("#card-modal", "#card-reveal-ok", options);
   const dismiss = () => {
@@ -634,7 +789,11 @@ function openCardGallery() {
     ...CHANCE_EVENTS.map((event) => ({ tile: TILES.find((entry) => entry.kind === "chance"), event, kind: "chance" })),
     ...CHEST_EVENTS.map((event) => ({ tile: TILES.find((entry) => entry.kind === "chest"), event, kind: "chest" })),
   ];
-  grid.innerHTML = cards.map(({ tile, event }, index) => cardFaceHTML(tile, event, { index, total: cards.length })).join("");
+  if (hasClientRenderer("cardGallery")) {
+    renderClientSlot("cardGallery", grid, cards.map(({ tile, event }, index) => cardFaceView(tile, event, { index, total: cards.length })));
+  } else {
+    grid.innerHTML = cards.map(({ tile, event }, index) => cardFaceHTML(tile, event, { index, total: cards.length })).join("");
+  }
   gallery.classList.remove("is-hidden");
   gallery.setAttribute("aria-hidden", "false");
   syncSurfaceA11y();

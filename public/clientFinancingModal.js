@@ -1,4 +1,6 @@
 // FINANCING: modal lifecycle, action submission and event wiring for the deal screens.
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+import { financeSurfaceModel } from "./clientFinancePresentation.js";
 import { clampCollateralToRecipient, clampPropertyToRecipient, defaultRecipientId, financingActiveContracts, financingRecipientValid, financingSelectedContract, financingSendBlocked, financingSendPayload, financingState, otherPlayers, recipientPlayer } from "./clientFinancingState.js";
 import { $ } from "./clientDom.js";
 import { financingMyServerId, host } from "./clientDealHost.js";
@@ -177,7 +179,7 @@ export function financingViewRequested(value) {
 export function onFinancingViewNode(event) {
   const button = event.target.closest("button[data-financing-view]");
   if (!button) return false;
-  financingState.view = financingViewRequested(button.dataset.financingState.view);
+  financingState.view = financingViewRequested(button.dataset.financingView);
   renderFinancingModal();
   return true;
 }
@@ -213,7 +215,7 @@ export function onFinancingDropdownSelect(id, value) {
     return;
   }
   if (id === "finance-property") financingState.previewDraft.propertyIndex = Number(value);
-  refreshFinancingPreview();
+  refreshFinancingPreview(refreshReactFinance);
 }
 
 export function bindFinancingOfferSurface(card) {
@@ -221,8 +223,8 @@ export function bindFinancingOfferSurface(card) {
   $("#financing-mode-tabs")?.addEventListener("click", onFinancingModeTab);
   $("#financing-mode-tabs")?.addEventListener("keydown", onFinancingModeKeydown);
   if (!card.dataset.financingInputBound) {
-    card.addEventListener("input", (event) => onFinancingInput(card, event));
-    card.addEventListener("change", (event) => onFinancingChange(card, event));
+    card.addEventListener("input", (event) => onFinancingInput(card, event, refreshReactFinance));
+    card.addEventListener("change", (event) => onFinancingChange(card, event, refreshReactFinance));
     card.dataset.financingInputBound = "true";
   }
   bindDropdowns(card, onFinancingDropdownSelect);
@@ -235,14 +237,23 @@ export function wireFinancingChrome() {
   const card = $("#financing-card");
   if (card) bindCollateralPicker(card);
   if (card && !card.dataset.negotiationInputBound) {
-    card.addEventListener("input", negotiationFieldChanged);
-    card.addEventListener("change", negotiationFieldChanged);
+    card.addEventListener("input", event => negotiationFieldChanged(event, refreshReactFinance));
+    card.addEventListener("change", event => negotiationFieldChanged(event, refreshReactFinance));
     card.dataset.negotiationInputBound = "true";
   }
 }
 
 export function financingIsBuilderView() {
   return financingState.view !== "deal";
+}
+
+let financeRevision = 0;
+// Only a full view transition remounts controls, just like the original card.
+// A live preview paint retains the edited field, caret, dropdown and focus.
+export function refreshReactFinance() {
+  const card = $("#financing-card");
+  if (!card || !hasClientRenderer("financingPanel")) return false;
+  return renderClientSlot("financingPanel", card, financeSurfaceModel(financeRevision));
 }
 
 export function renderFinancingModal() {
@@ -263,7 +274,8 @@ export function renderFinancingModal() {
     ? "No cash moves until the original proposer accepts your revised terms."
     : "";
   const header = `<div class="financing-head${viewingContract ? " financing-head-contract" : ""}">${viewingContract ? `<h2 class="t-section g100" id="financing-card-title">${activeMode} contract</h2>` : `<div class="slip-head"><span class="slip-icon" aria-hidden="true">${spriteHTML("note", 5)}</span><div><div class="t-micro g400">${headerKicker}</div><h2 class="t-section g100" id="financing-card-title">${headerTitle}</h2></div></div>`}${negotiating ? '<span class="t-micro financing-badge">COUNTEROFFER</span>' : ""}${closeButtonHTML({ id: "financing-close", label: "Close financing dialog", className: "financing-close" })}</div>${headerDescription ? `<p class="t-body ink-2 financing-description" id="financing-card-description">${headerDescription}</p>` : ""}`;
-  card.innerHTML = `<div class="slip-rail slip-rail-gold"></div><div class="financing-body${viewingContract ? " financing-body-contract" : ""}"${viewingContract ? ' tabindex="0" role="region" aria-label="Active contract terms and repayment"' : ""}>${header}${financingViewBodyHTML()}</div>`;
+  financeRevision += 1;
+  if (!refreshReactFinance()) card.innerHTML = `<div class="slip-rail slip-rail-gold"></div><div class="financing-body${viewingContract ? " financing-body-contract" : ""}"${viewingContract ? ' tabindex="0" role="region" aria-label="Active contract terms and repayment"' : ""}>${header}${financingViewBodyHTML()}</div>`;
   syncFinancingRanges(card);
   wireFinancingChrome();
   if (!card.dataset.financingSurfaceBound) {

@@ -1,5 +1,7 @@
 // HUD RENDERING: current player, local cash, dice and turn actions. Reads come from clientState;
 // end-of-countdown game actions arrive via hooks.
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+import { hydrateSprites } from "./clientSprites.js";
 import { $, REDUCED_MOTION, setHtml, setText } from "./clientDom.js";
 import { state } from "./clientState.js";
 
@@ -162,23 +164,26 @@ function renderHudLobby() {
   setText($("#hud-cash"), `$${Number(state.settings.startingCash).toLocaleString()}`);
   if ($("#hud-cash-action")) $("#hud-cash-action").disabled = true;
   setText($("#hud-pool"), "$0");
-  stopDiceFaceCycle();
-  setHtml($("#hud-dice"), BLANK_DICE_HTML);
-  $("#roll-btn").disabled = true;
-  // Matches the rules rail: the host starts from Start Round there, other seats wait for the host.
-  setText($("#roll-label"), state.players[0]?.isHost ? "Press Start Round" : "Host Starts Round");
-  renderHudJailButtons(null, true, true);
-  renderHudFlightButton(true, true);
+  renderHudDice(true);
+  if (!renderReactHudActions(true, true, null)) {
+    $("#roll-btn").disabled = true;
+    setText($("#roll-label"), lobbyRollLabel());
+    renderHudJailButtons(null, true, true);
+    renderHudFlightButton(true, true);
+  }
 }
 
 function renderHudDice(waiting) {
   const container = $("#hud-dice");
+  const animateFaces = !waiting && state.rolling && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (renderClientSlot("hudDice", container, {
+    faces: [state.dice[0], state.dice[1]], pips: DIE_PIPS, waiting, animateFaces,
+  })) return;
   if (waiting) {
     stopDiceFaceCycle();
     setHtml(container, BLANK_DICE_HTML);
     return;
   }
-  const animateFaces = state.rolling && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!animateFaces) {
     stopDiceFaceCycle();
     setHtml(container, dieHTML(state.dice[0], false) + dieHTML(state.dice[1], false));
@@ -220,28 +225,38 @@ function canEndNow(locked, humanTurn) {
 }
 
 function hudRollLabel(waiting, canRoll, canEnd) {
-  if (waiting) return "Join First";
-  if (state.rolling) return "Rolling…";
-  if (state.pendingBuyTile != null) return "Resolve Purchase";
-  if (state.sponsorship) return "Resolve Sponsorship";
-  if (state.auction) return "Resolve Auction";
-  if (canEnd) return "End Turn";
-  if (canRoll) return "Roll Dice";
-  return "Waiting…";
+  if (waiting) return { label: "Join First" };
+  if (state.rolling) return { label: "Rolling…" };
+  if (state.pendingBuyTile != null) return { label: "Resolve Purchase" };
+  if (state.sponsorship) return { label: "Resolve Sponsorship" };
+  if (state.auction) return { label: "Resolve Auction" };
+  if (canEnd) return { label: "End Turn" };
+  if (canRoll) return { label: "Roll Dice" };
+  return { label: "Waiting…" };
 }
 
-function renderHudRollButton(waiting) {
+// Matches the rules rail: the host starts from Start Round there, other seats wait for the host.
+function lobbyRollLabel() {
+  return state.players[0]?.isHost ? "Press Start Round" : "Host Starts Round";
+}
+
+function hudRollState(waiting) {
   const locked = hudControlsLocked();
   const humanTurn = humanTurnNow();
   const canRoll = canRollNow(locked, humanTurn);
   const canEnd = canEndNow(locked, humanTurn);
-  const btn = $("#roll-btn");
   // A dismissed purchase card reopens from this button: keep it enabled
   // while "Resolve Purchase" is showing, otherwise the turn strands.
   // A dismissed auction card likewise reopens from this button.
   const reopensAuction = Boolean(state.auction) && !state.players[0]?.bankrupt && !state.players[0]?.spectating;
-  btn.disabled = state.presentationBusy ? true : (state.pendingBuyTile != null || reopensAuction) ? false : !(canRoll || canEnd);
-  setText($("#roll-label"), hudRollLabel(waiting, canRoll, canEnd));
+  const disabled = state.presentationBusy ? true : (state.pendingBuyTile != null || reopensAuction) ? false : !(canRoll || canEnd);
+  return { disabled, ...hudRollLabel(waiting, canRoll, canEnd) };
+}
+
+function renderHudRollButton(waiting) {
+  const view = hudRollState(waiting);
+  $("#roll-btn").disabled = view.disabled;
+  setText($("#roll-label"), view.label);
 }
 
 function inJailThisTurn(cur) {
@@ -283,13 +298,56 @@ function renderHudJailButtons(cur, waiting, isLobby) {
 
 // FLY FROM HERE shows only when the server priced at least one flight for the
 // local player, i.e. it is their turn, they stand on an airport and have not moved.
+function flightButtonAvailable(waiting, isLobby) {
+  return !waiting && !isLobby && humanTurnNow() && state.turnStage === "roll"
+    && !hudControlsLocked() && (state.flights?.options?.length || 0) > 0;
+}
+
 function renderHudFlightButton(waiting, isLobby) {
   const flyBtn = $("#open-flight-desk");
   if (!flyBtn) return;
-  const available = !waiting && !isLobby && humanTurnNow() && state.turnStage === "roll"
-    && !hudControlsLocked() && (state.flights?.options?.length || 0) > 0;
-  flyBtn.classList.toggle("is-hidden", !available);
+  flyBtn.classList.toggle("is-hidden", !flightButtonAvailable(waiting, isLobby));
   flyBtn.disabled = state.busy || state.presentationBusy;
+}
+
+let hudControls = null;
+export function configureHudControls(controls) {
+  hudControls = controls;
+}
+
+function renderReactHudActions(waiting, isLobby, cur) {
+  if (!hasClientRenderer("hudActions") || !hudControls) return false;
+  const host = $("#hud-primary-actions");
+  if (!host) return false;
+  let mount = $("#react-hud-actions");
+  const rebuilding = !mount;
+  let rollWasHidden = false;
+  if (!mount) {
+    mount = document.createElement("div");
+    mount.id = "react-hud-actions";
+    mount.style.display = "contents";
+    const originalRoll = $("#roll-btn");
+    rollWasHidden = originalRoll.hidden;
+    host.querySelector(".hud-jail-actions")?.remove();
+    originalRoll.remove();
+    host.append(mount);
+  }
+  const primary = isLobby ? { disabled: true, label: lobbyRollLabel() } : hudRollState(waiting);
+  const rendered = renderClientSlot("hudActions", mount, {
+    primary,
+    jailFine: payJailFineAvailable(cur, waiting || !cur, isLobby),
+    jailCard: useJailFreeAvailable(cur, waiting || !cur, isLobby),
+    flight: flightButtonAvailable(waiting, isLobby),
+    otherDisabled: Boolean(state.busy || state.presentationBusy),
+    ...hudControls,
+  });
+  // The pending acquisition UI independently hides/restores this control. It
+  // never owns the button's label, disabled state, or actual click handler.
+  if (rendered && rebuilding) {
+    $("#roll-btn").hidden = rollWasHidden;
+    hydrateSprites(mount);
+  }
+  return rendered;
 }
 
 // FIRST-TURN COACH: one small tip for a cold player, shown on their first own turn only. It is
@@ -369,7 +427,9 @@ export function renderHud() {
   }
   setText($("#hud-pool"), `$${waiting ? 0 : state.pool}`);
   renderHudDice(waiting);
-  renderHudRollButton(waiting);
-  renderHudJailButtons(cur, waiting || !cur, isLobby);
-  renderHudFlightButton(waiting, isLobby);
+  if (!renderReactHudActions(waiting, isLobby, cur)) {
+    renderHudRollButton(waiting);
+    renderHudJailButtons(cur, waiting || !cur, isLobby);
+    renderHudFlightButton(waiting, isLobby);
+  }
 }

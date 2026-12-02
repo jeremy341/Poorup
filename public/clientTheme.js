@@ -6,6 +6,7 @@ import { state } from "./clientState.js";
 import { MUSIC_MANIFEST, MUSIC_PREFERENCES_STORAGE_KEY, sanitizeTrackId } from "./clientMusicData.js";
 import { DEFAULT_THEME_ID, THEME_STORAGE_KEY, getTheme, sanitizeThemeId, themeOptions } from "./clientThemeData.js";
 import { pauseThemeMotion, renderTheme, themePreviewScene } from "./clientThemeRender.js";
+import { renderClientSlot } from "./clientRenderer.js";
 
 let themeUi = { applyTheme: renderTheme, announce, onThemeChange: () => {}, onTrackChange: defaultTrackChange, getMusicSnapshot: defaultMusicSnapshot };
 let preferencesBound = false;
@@ -61,14 +62,22 @@ function selectedTrackId(themeId) {
   return defaultTrackId(themeId);
 }
 
-function choiceMarkup(theme) {
-  const selected = theme.id === (state.themeId || DEFAULT_THEME_ID);
-  const descriptionId = `theme-choice-description-${theme.id}`;
+function choiceView(theme, selectedId) {
   const mainTrack = MUSIC_MANIFEST.tracks[defaultTrackId(theme.id)];
-  return `<label class="theme-choice" data-theme-choice-label="${esc(theme.id)}">
-    <input type="radio" name="poorup-theme" value="${esc(theme.id)}" data-theme-choice="${esc(theme.id)}" aria-checked="${selected}" aria-describedby="${descriptionId}" tabindex="${selected ? "0" : "-1"}" ${selected ? "checked" : ""} aria-label="${esc(theme.ariaLabel)}">
-    <span class="theme-choice-art"><img src="${esc(themePreviewScene(theme))}" alt="" width="88" height="42" aria-hidden="true"></span>
-    <span class="theme-choice-copy"><span class="t-label f11 theme-choice-name">${esc(theme.preview.heading)}</span><span class="theme-choice-description" id="${descriptionId}">${esc(theme.preview.copy)}</span><span class="t-micro theme-choice-track">${esc(mainTrack ? `AUTO THEME · ${mainTrack.title}` : "NO APPROVED TRACK")}</span></span>
+  return {
+    id: theme.id, selected: theme.id === selectedId, ariaLabel: theme.ariaLabel,
+    descriptionId: `theme-choice-description-${theme.id}`,
+    image: themePreviewScene(theme), heading: theme.preview.heading, description: theme.preview.copy,
+    soundtrack: mainTrack ? `AUTO THEME · ${mainTrack.title}` : "NO APPROVED TRACK",
+  };
+}
+
+function choiceMarkup(choice) {
+  const { id, selected, ariaLabel, descriptionId, image, heading, description, soundtrack } = choice;
+  return `<label class="theme-choice" data-theme-choice-label="${esc(id)}">
+    <input type="radio" name="poorup-theme" value="${esc(id)}" data-theme-choice="${esc(id)}" aria-checked="${selected}" aria-describedby="${descriptionId}" tabindex="${selected ? "0" : "-1"}" ${selected ? "checked" : ""} aria-label="${esc(ariaLabel)}">
+    <span class="theme-choice-art"><img src="${esc(image)}" alt="" width="88" height="42" aria-hidden="true"></span>
+    <span class="theme-choice-copy"><span class="t-label f11 theme-choice-name">${esc(heading)}</span><span class="theme-choice-description" id="${descriptionId}">${esc(description)}</span><span class="t-micro theme-choice-track">${esc(soundtrack)}</span></span>
   </label>`;
 }
 
@@ -99,7 +108,9 @@ function renderMusicPanel() {
 function renderPreferences() {
   const target = grid();
   if (!target) return;
-  target.innerHTML = themeOptions().map(choiceMarkup).join("");
+  const selectedId = stateThemeId();
+  const options = themeOptions().map(theme => choiceView(theme, selectedId));
+  if (!renderClientSlot("themeChoices", target, { options })) target.innerHTML = options.map(choiceMarkup).join("");
   renderMusicPanel();
   syncChoiceState();
 }

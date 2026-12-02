@@ -2,6 +2,8 @@
 // guest-alias editor. They only mutate state.alias via the shared profile helpers. Opening the
 // parlor and closing the rooms modal are injected by the entry module (they live in the rooms/lobby cluster).
 import { $ } from "./clientDom.js";
+import { hasClientRenderer } from "./clientRenderer.js";
+import { configureRoomJoinView, updateRoomJoinView } from "./clientRoomJoinView.js";
 import { state } from "./clientState.js";
 import { saveGuestAlias } from "./clientSanitize.js";
 import { applyProfileToHomeUI, renderGuestAliasField } from "./clientProfileRender.js";
@@ -11,19 +13,19 @@ let host = { closeRoomsModal: noop, enterParlor: noop };
 function noop() {}
 
 function setJoinError(message) {
+  if (updateRoomJoinView({ error: message })) return;
   const error = $("#join-form-error");
   if (error) error.textContent = message;
 }
 
-function joinNicknameValue() {
-  const nicknameInput = $("#join-nickname");
-  const display = state.account?.account?.displayName || nicknameInput?.value || "";
+function joinNicknameValue(nickname) {
+  const display = state.account?.account?.displayName || nickname || "";
   return String(display).trim().toUpperCase().replace(/[^A-Z0-9 _-]/g, "").slice(0, 12);
 }
 
-function resolveJoinCode() {
+function resolveJoinCode(value) {
   const codeInput = $("#room-join");
-  const code = String(codeInput?.value || "").trim().toUpperCase();
+  const code = String(value || "").trim().toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) {
     setJoinError("ENTER A 6-CHARACTER ROOM CODE.");
     codeInput?.focus({ preventScroll: true });
@@ -32,9 +34,9 @@ function resolveJoinCode() {
   return code;
 }
 
-function resolveJoinNickname() {
+function resolveJoinNickname(value) {
   const nicknameInput = $("#join-nickname");
-  const nickname = joinNicknameValue();
+  const nickname = joinNicknameValue(value);
   if (!nickname) {
     setJoinError("ENTER THE PLAYER NAME FOR THIS ROOM.");
     nicknameInput?.focus({ preventScroll: true });
@@ -49,11 +51,10 @@ function commitJoinAlias(nickname) {
   applyProfileToHomeUI();
 }
 
-function onJoinFormSubmit(event) {
-  event.preventDefault();
-  const code = resolveJoinCode();
+function submitRoomJoin(roomCode, playerName) {
+  const code = resolveJoinCode(roomCode);
   if (!code) return;
-  const nickname = resolveJoinNickname();
+  const nickname = resolveJoinNickname(playerName);
   if (!nickname) return;
   setJoinError("");
   commitJoinAlias(nickname);
@@ -61,6 +62,11 @@ function onJoinFormSubmit(event) {
   // entered code and name in place, with focus held near the error. The
   // success path leaves the home view (and the modal) behind.
   host.enterParlor(code);
+}
+
+function onJoinFormSubmit(event) {
+  event.preventDefault();
+  submitRoomJoin($("#room-join")?.value, $("#join-nickname")?.value);
 }
 
 function onRoomJoinInput(event) {
@@ -102,9 +108,12 @@ function onHomeAliasInput(event) {
 
 export function bindHomeEntry(hooks) {
   host = { ...host, ...hooks };
-  $("#join-form")?.addEventListener("submit", onJoinFormSubmit);
-  $("#room-join")?.addEventListener("input", onRoomJoinInput);
-  $("#join-nickname")?.addEventListener("input", onJoinNicknameInput);
+  if (hasClientRenderer("roomJoin")) configureRoomJoinView(submitRoomJoin);
+  else {
+    $("#join-form")?.addEventListener("submit", onJoinFormSubmit);
+    $("#room-join")?.addEventListener("input", onRoomJoinInput);
+    $("#join-nickname")?.addEventListener("input", onJoinNicknameInput);
+  }
   $("#home-alias-form")?.addEventListener("submit", onHomeAliasSubmit);
   $("#home-alias")?.addEventListener("input", onHomeAliasInput);
 }

@@ -1,4 +1,4 @@
-const URGENT_MS = 30_000;
+export const URGENT_MS = 30_000;
 
 export function formatInactiveTime(milliseconds) {
   const seconds = Math.max(0, Math.ceil(Number(milliseconds) / 1000) || 0);
@@ -9,15 +9,19 @@ function inactivePlayerId(player) {
   return String(player?.serverId || player?.id || player?.name || "player");
 }
 
-/* Markup for the countdown chip shown on a player row; empty when the player
-   is active, a bot, or has no finite deadline. The ticker below keeps the text
-   fresh between full row renders. */
+// A common projection keeps both countdown renderers on the same server deadline.
+export function inactiveBadgeModel(player) {
+  if (!isInactiveHuman(player) || !hasFiniteDeadline(player)) return null;
+  return { playerId: inactivePlayerId(player), deadline: Number(player.presence.inactiveUntil) };
+}
+
 export function inactiveBadgeHTML(player, serverNow) {
-  if (!isInactiveHuman(player) || !hasFiniteDeadline(player)) return "";
-  const remaining = Math.max(0, Number(player.presence.inactiveUntil) - Number(serverNow));
+  const badge = inactiveBadgeModel(player);
+  if (!badge) return "";
+  const remaining = Math.max(0, badge.deadline - Number(serverNow));
   const urgent = remaining <= URGENT_MS ? "true" : "false";
   const time = formatInactiveTime(remaining);
-  return `<span class="player-row-timer" data-timer-player="${escapeText(inactivePlayerId(player))}" data-urgent="${urgent}" role="timer" title="${escapeText(player.name)} is inactive and will be removed when this reaches 0:00" aria-label="${escapeText(player.name)} inactive, ${time} left">${time}</span>`;
+  return `<span class="player-row-timer" data-timer-player="${escapeText(badge.playerId)}" data-urgent="${urgent}" role="timer" title="${escapeText(player.name)} is inactive and will be removed when this reaches 0:00" aria-label="${escapeText(player.name)} inactive, ${time} left">${time}</span>`;
 }
 
 function escapeText(value) {
@@ -97,7 +101,8 @@ export function createInactivityUi({
       announcementHost.textContent = transitions.join(". ");
     }
 
-    if (remaining.length) tickTimer = schedule(render, 1000);
+    // An announcements-only consumer updates on presence snapshots, not the clock.
+    if (listHost && remaining.length) tickTimer = schedule(render, 1000);
   };
 
   return {

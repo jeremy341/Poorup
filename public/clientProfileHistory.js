@@ -4,6 +4,7 @@ import { $, esc } from "./clientDom.js";
 import { PARLOR_PATROL_ENABLED } from "./clientParlorPatrolFlag.js";
 import { state } from "./clientState.js";
 import { hydrateSprites } from "./clientSprites.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 
 import { formatHistoryDate, formatHistoryDateTime, formatHistoryMoney, formatSignedMoney } from "./clientHistoryFormat.js";
 import { sparklineSVG } from "./clientChartRender.js";
@@ -449,10 +450,14 @@ export function restoreOpenHistoryRows(root) {
   }
 }
 
-function emptyHistoryPanelHTML(account) {
-  const message = account
+function emptyHistoryMessage(account) {
+  return account
     ? "NO COMPLETED ROUNDS YET. YOUR FIRST FINISH WILL APPEAR HERE."
     : "SIGN IN TO KEEP A SERVER-SYNCED ROUND HISTORY.";
+}
+
+function emptyHistoryPanelHTML(account) {
+  const message = emptyHistoryMessage(account);
   return `<section class="panel noise pad-16 profile-empty-panel"><div class="section-title"><span data-sprite="diamond" data-size="3"></span><h2 class="t-section g300">Completed rounds</h2></div><p class="t-body ink-2">${message}</p><p class="t-micro ink-3">Only completed server rounds appear here. Guest play remains available without an account.</p></section>`;
 }
 
@@ -490,19 +495,28 @@ export function profileHistorySummary(history, accountId, ownerRecords = new Map
   };
 }
 
-function summaryStripHTML(summary) {
-  const cells = [
-    ["ROUNDS", String(summary.rounds), "g100"],
-    ["WINS", summary.known ? `${summary.wins} · ${summary.winRate}%` : "-", summary.wins ? "green" : "g100"],
-    ["AVG PLACE", summary.averagePlacement === null ? "-" : `#${summary.averagePlacement.toFixed(1)}`, "g100"],
-    ["WIN STREAK", summary.winStreak ? String(summary.winStreak) : "-", summary.winStreak ? "green" : "g100"],
-    ["BEST CASH", summary.bestCash === null ? "-" : formatHistoryMoney(summary.bestCash), "g100"],
-  ];
-  const points = summary.cashTrend.filter((cash) => cash !== null).length;
-  const trend = points >= 2
-    ? `<div class="profile-history-trend"><span class="t-micro ink-3">ENDING CASH TREND</span>${sparklineSVG(summary.cashTrend, { width: 168, height: 28, label: `Ending cash across your last ${points} recorded rounds, oldest to newest` })}</div>`
+function summaryStripDisplay(summary) {
+  return {
+    cells: [
+      ["ROUNDS", String(summary.rounds), "g100"],
+      ["WINS", summary.known ? `${summary.wins} · ${summary.winRate}%` : "-", summary.wins ? "green" : "g100"],
+      ["AVG PLACE", summary.averagePlacement === null ? "-" : `#${summary.averagePlacement.toFixed(1)}`, "g100"],
+      ["WIN STREAK", summary.winStreak ? String(summary.winStreak) : "-", summary.winStreak ? "green" : "g100"],
+      ["BEST CASH", summary.bestCash === null ? "-" : formatHistoryMoney(summary.bestCash), "g100"],
+    ],
+    points: summary.cashTrend.filter((cash) => cash !== null).length,
+  };
+}
+
+function historyTrendSVG(summary, points) {
+  return sparklineSVG(summary.cashTrend, { width: 168, height: 28, label: `Ending cash across your last ${points} recorded rounds, oldest to newest` });
+}
+
+function summaryStripHTML(summary, display) {
+  const trend = display.points >= 2
+    ? `<div class="profile-history-trend"><span class="t-micro ink-3">ENDING CASH TREND</span>${historyTrendSVG(summary, display.points)}</div>`
     : "";
-  return `<div class="profile-history-strip" role="group" aria-label="Round history summary">${cells.map(([label, value, tone]) => `<div class="profile-history-strip-cell"><span class="t-micro ink-3">${label}</span><strong class="t-label f14 ${tone}">${value}</strong></div>`).join("")}${trend}</div>`;
+  return `<div class="profile-history-strip" role="group" aria-label="Round history summary">${display.cells.map(([label, value, tone]) => `<div class="profile-history-strip-cell"><span class="t-micro ink-3">${label}</span><strong class="t-label f14 ${tone}">${value}</strong></div>`).join("")}${trend}</div>`;
 }
 
 const RESULT_FILTERS = [["all", "ALL"], ["win", "WINS"], ["placed", "PLACED"], ["bankrupt", "BANKRUPT"]];
@@ -527,24 +541,29 @@ export function profileHistoryCountLabel({ shown, saved, total, filtered }) {
   return total > saved ? `${saved} OF ${total} ROUNDS LISTED` : `${saved} SAVED`;
 }
 
-function historyToolbarHTML(history, hasRows) {
-  const boards = [...new Set(history.map(boardOf).filter(Boolean))];
+function historyToolbarModel(history, hasRows) {
   const houseRuleRounds = history.filter(hasHouseRules).length;
-  const pressed = (key) => String(historyFilters.result === key);
-  const results = RESULT_FILTERS.map(([key, label]) => `<button type="button" class="profile-history-filter${historyFilters.result === key ? " is-active" : ""}" aria-pressed="${pressed(key)}" data-profile-history-filter="result:${key}">${label}</button>`).join("");
-  const board = boards.length > 1
-    ? `<label class="profile-history-select"><span class="t-micro ink-3">BOARD</span><select data-profile-history-filter="board"><option value="all">ALL BOARDS</option>${boards.map((value) => `<option value="${esc(value)}"${historyFilters.board === value ? " selected" : ""}>${esc(value.toUpperCase())}</option>`).join("")}</select></label>`
-    : "";
-  const rules = houseRuleRounds
-    ? `<button type="button" class="profile-history-filter${historyFilters.houseRules ? " is-active" : ""}" aria-pressed="${historyFilters.houseRules}" data-profile-history-filter="houseRules">HOUSE RULES · ${houseRuleRounds}</button>`
-    : "";
-  const bulk = hasRows
-    ? '<div class="profile-history-bulk"><button type="button" class="profile-history-filter" data-profile-history-bulk="expand">EXPAND ALL</button><button type="button" class="profile-history-filter" data-profile-history-bulk="collapse">COLLAPSE ALL</button></div>'
-    : "";
-  return `<div class="profile-history-toolbar"><div class="profile-history-filters" role="group" aria-label="Filter completed rounds">${results}${board}${rules}</div>${bulk}</div>`;
+  return {
+    results: RESULT_FILTERS.map(([key, label]) => ({ id: `result:${key}`, label, pressed: historyFilters.result === key })),
+    boards: [...new Set(history.map(boardOf).filter(Boolean))],
+    selectedBoard: historyFilters.board,
+    houseRules: houseRuleRounds ? { id: "houseRules", label: `HOUSE RULES · ${houseRuleRounds}`, pressed: historyFilters.houseRules } : null,
+    bulk: hasRows,
+  };
 }
 
-export function historyPanelHTML(history, account) {
+function historyToolbarHTML({ results, boards, selectedBoard, houseRules, bulk }) {
+  const filter = ({ id, label, pressed }) => `<button type="button" class="profile-history-filter${pressed ? " is-active" : ""}" aria-pressed="${pressed}" data-profile-history-filter="${id}">${label}</button>`;
+  const board = boards.length > 1
+    ? `<label class="profile-history-select"><span class="t-micro ink-3">BOARD</span><select data-profile-history-filter="board"><option value="all">ALL BOARDS</option>${boards.map((value) => `<option value="${esc(value)}"${selectedBoard === value ? " selected" : ""}>${esc(value.toUpperCase())}</option>`).join("")}</select></label>`
+    : "";
+  const buttons = bulk
+    ? '<div class="profile-history-bulk"><button type="button" class="profile-history-filter" data-profile-history-bulk="expand">EXPAND ALL</button><button type="button" class="profile-history-filter" data-profile-history-bulk="collapse">COLLAPSE ALL</button></div>'
+    : "";
+  return `<div class="profile-history-toolbar"><div class="profile-history-filters" role="group" aria-label="Filter completed rounds">${results.map(filter).join("")}${board}${houseRules ? filter(houseRules) : ""}</div>${buttons}</div>`;
+}
+
+function prepareHistoryPanel(history, account) {
   const accountId = account.id;
   const ownerRecords = new Map((Array.isArray(account.matchHistory) ? account.matchHistory : []).filter((entry) => typeof entry?.matchId === "string").map((entry) => [entry.matchId, entry]));
   if (historyFilters.board !== "all" && !history.some((entry) => boardOf(entry) === historyFilters.board)) historyFilters.board = "all";
@@ -556,12 +575,21 @@ export function historyPanelHTML(history, account) {
     const index = history.indexOf(entry);
     return profileHistoryRowHTML(entry, index, history.length, { accountId, ownerRecord: ownerRecords.get(entry.matchId) || null, best: index === summary.bestIndex });
   }).join("");
-  const list = shown.length
-    ? `<div class="profile-history-list">${rows}</div>`
-    : '<div class="profile-history-empty" role="status"><p class="t-body ink-2">NO ROUNDS MATCH THESE FILTERS.</p><button type="button" class="btn-dark" data-profile-history-filter="clear"><span class="t-label f11">CLEAR FILTERS</span></button></div>';
   const count = profileHistoryCountLabel({ shown: shown.length, saved: history.length, total, filtered });
   const older = total > history.length ? " Older rounds still count toward your statistics but are no longer listed." : "";
-  return `<section class="panel noise pad-16"><div class="section-title"><span data-sprite="diamond" data-size="3"></span><h2 class="t-section g300">Completed rounds</h2><span class="t-micro ink-3" role="status" aria-live="polite">${count}</span></div>${summaryStripHTML(summary)}${historyToolbarHTML(history, shown.length > 0)}${list}<p class="t-micro ink-3 profile-history-note">History is recorded when a server round finishes. Detailed participants, events, and economy results stay inside your private account record.${older}</p></section>`;
+  return {
+    count, summary, display: summaryStripDisplay(summary), rows, showRows: shown.length > 0,
+    toolbar: historyToolbarModel(history, shown.length > 0),
+    note: "History is recorded when a server round finishes. Detailed participants, events, and economy results stay inside your private account record." + older,
+  };
+}
+
+export function historyPanelHTML(history, account) {
+  const { count, summary, display, rows, showRows, toolbar, note } = prepareHistoryPanel(history, account);
+  const list = showRows
+    ? `<div class="profile-history-list">${rows}</div>`
+    : '<div class="profile-history-empty" role="status"><p class="t-body ink-2">NO ROUNDS MATCH THESE FILTERS.</p><button type="button" class="btn-dark" data-profile-history-filter="clear"><span class="t-label f11">CLEAR FILTERS</span></button></div>';
+  return `<section class="panel noise pad-16"><div class="section-title"><span data-sprite="diamond" data-size="3"></span><h2 class="t-section g300">Completed rounds</h2><span class="t-micro ink-3" role="status" aria-live="polite">${count}</span></div>${summaryStripHTML(summary, display)}${historyToolbarHTML(toolbar)}${list}<p class="t-micro ink-3 profile-history-note">${note}</p></section>`;
 }
 
 /** Filters live outside the markup so they survive every re-render, like the open rows. */
@@ -602,18 +630,45 @@ export function restoreHistoryFocus(root, target) {
   [...root.querySelectorAll(`[${target.attribute}]`)].find((candidate) => candidate.getAttribute(target.attribute) === target.value)?.focus({ preventScroll: true });
 }
 
+function subjectMatchRow(match) {
+  const result = match.placement === 1 ? "WIN" : match.placement ? `PLACE ${match.placement}` : "MATCH";
+  return {
+    date: String(match.completedAt || "UNDATED").slice(0, 10), result,
+    tone: match.placement === 1 ? "green" : "g100",
+    description: `${match.players} PLAYERS · ${match.events} EVENTS`,
+  };
+}
+
 function subjectMatchRowHTML(match) {
-  const placement = match.placement === 1 ? "WIN" : match.placement ? `PLACE ${esc(match.placement)}` : "MATCH";
-  const tone = match.placement === 1 ? "green" : "g100";
-  return `<div class="player-profile-match"><span class="t-micro ink-3">${esc(String(match.completedAt || "UNDATED").slice(0, 10))}</span><strong class="t-label f11 ${tone}">${placement}</strong><span class="t-micro ink-3">${esc(match.players)} PLAYERS · ${esc(match.events)} EVENTS</span></div>`;
+  const row = subjectMatchRow(match);
+  return `<div class="player-profile-match"><span class="t-micro ink-3">${esc(row.date)}</span><strong class="t-label f11 ${row.tone}">${esc(row.result)}</strong><span class="t-micro ink-3">${esc(row.description)}</span></div>`;
+}
+
+let historyRenderRevision = 0;
+function renderAccountHistoryShell(root, history, account) {
+  const { count, summary, display, rows, showRows, toolbar, note } = prepareHistoryPanel(history, account);
+  const showTrend = display.points >= 2;
+  renderClientSlot("profileHistory", root, {
+    revision: ++historyRenderRevision, kind: "account", count, note, showRows, toolbar,
+    summary: { cells: display.cells, showTrend },
+  });
+  // These two leaves still belong to the existing renderer and chart lifecycle.
+  // Owner-only records do not enter the React model or a public/profile lookup.
+  const list = root.querySelector(".profile-history-list");
+  if (list) list.innerHTML = rows;
+  if (showTrend) root.querySelector(".profile-history-trend")?.insertAdjacentHTML("beforeend", historyTrendSVG(summary, display.points));
 }
 
 export function renderProfileHistory() {
   const root = $("#profile-history-content");
   if (!root) return;
+  const react = hasClientRenderer("profileHistory");
   if (state.profileSubject) {
     const matches = state.profileSubject.matches;
-    root.innerHTML = matches.length ? matches.map(subjectMatchRowHTML).join("") : `<p class="t-body ink-3 social-empty">NO MATCHES YET.</p>`;
+    if (react) {
+      root.querySelectorAll(".profile-history-chart").forEach(disposeChart);
+      renderClientSlot("profileHistory", root, { revision: ++historyRenderRevision, kind: "computer", matches: matches.map(subjectMatchRow) });
+    } else root.innerHTML = matches.length ? matches.map(subjectMatchRowHTML).join("") : `<p class="t-body ink-3 social-empty">NO MATCHES YET.</p>`;
     return;
   }
   const account = state.account?.account || null;
@@ -621,15 +676,16 @@ export function renderProfileHistory() {
   if (!account || !history.length) {
     openHistoryRows.clear();
     root.querySelectorAll(".profile-history-chart").forEach(disposeChart);
-    root.innerHTML = emptyHistoryPanelHTML(account);
+    if (react) renderClientSlot("profileHistory", root, { revision: ++historyRenderRevision, kind: "empty", message: emptyHistoryMessage(account) });
+    else root.innerHTML = emptyHistoryPanelHTML(account);
     hydrateSprites(root);
     return;
   }
   const focus = historyFocusTarget(root);
   root.querySelectorAll(".profile-history-chart").forEach(disposeChart);
-  root.innerHTML = historyPanelHTML(history, account);
+  if (react) renderAccountHistoryShell(root, history, account);
+  else root.innerHTML = historyPanelHTML(history, account);
   restoreOpenHistoryRows(root);
   hydrateSprites(root);
   restoreHistoryFocus(root, focus);
 }
-

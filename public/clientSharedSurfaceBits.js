@@ -1,7 +1,7 @@
 // SHARED SURFACE BITS: small DOM helpers and focus/return-bar fragments used by
 // the social, rankings and game-opening surface modules.
 import { $, esc } from "./clientDom.js";
-import { avatarHTML } from "./clientSprites.js";
+import { avatarFaceView, avatarHTML } from "./clientSprites.js";
 import { state } from "./clientState.js";
 
 export function surfaceCard(target, fallback) {
@@ -31,14 +31,26 @@ export function focusRankingsPage() {
   requestAnimationFrame(() => $("#rankings-page-content [data-ranking-stage]")?.focus({ preventScroll: true }));
 }
 
+function socialPlayerRowCopy(player) {
+  const mutual = Number(player.mutualFriends) || 0;
+  return {
+    id: String(player.id || player.accountId),
+    name: String(player.displayName || player.name || "PLAYER"),
+    line: player.computer
+      ? `COMPUTER · ${String(player.difficulty || "table").toUpperCase()}`
+      : `@${String(player.username || "guest")}${mutual ? ` · ${mutual} MUTUAL` : ""}`,
+  };
+}
+
+// Extract only what the row already displays, not the underlying account.
+export function socialFriendRowView(player) {
+  return { ...socialPlayerRowCopy(player), face: avatarFaceView(player, 3, 0) };
+}
+
 export function socialPlayerRowHTML(player, actionLabel = "VIEW") {
   if (!player) return "";
-  const id = player.id || player.accountId;
-  const mutual = Number(player.mutualFriends) || 0;
-  const line = player.computer
-    ? `COMPUTER · ${esc(String(player.difficulty || "table").toUpperCase())}`
-    : `@${esc(player.username || "guest")}${mutual ? ` · ${mutual} MUTUAL` : ""}`;
-  return `<div class="social-player-row"><div class="social-player-avatar">${avatarHTML(player, 3, 0)}</div><div class="social-player-main"><strong class="t-label f12 g100">${esc(player.displayName || player.name || "PLAYER")}</strong><span class="t-micro ink-3">${line}</span></div><button class="btn-dark social-player-open" type="button" data-social-player="${esc(id)}"><span class="t-label f11">${actionLabel}</span></button></div>`;
+  const { id, name, line } = socialPlayerRowCopy(player);
+  return `<div class="social-player-row"><div class="social-player-avatar">${avatarHTML(player, 3, 0)}</div><div class="social-player-main"><strong class="t-label f12 g100">${esc(name)}</strong><span class="t-micro ink-3">${esc(line)}</span></div><button class="btn-dark social-player-open" type="button" data-social-player="${esc(id)}"><span class="t-label f11">${actionLabel}</span></button></div>`;
 }
 
 // Inside a game, Rankings and Social render the same content as their pages. Only the exit

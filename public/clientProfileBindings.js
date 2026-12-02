@@ -324,8 +324,10 @@ function onProfileTabsKeydown(e) {
 }
 
 function onProfileHeroAccountClick(event) {
-  if (state.account?.account) openAccountModal("edit", event.currentTarget);
-  else openAccountModal("register", event.currentTarget);
+  const trigger = event.target.closest?.("#profile-hero-account-btn");
+  if (!trigger) return;
+  if (state.account?.account) openAccountModal("edit", trigger);
+  else openAccountModal("register", trigger);
 }
 
 function onPlNewClick() {
@@ -454,7 +456,7 @@ export function bindProfileUi() {
   document.querySelectorAll("[data-global-profile-trigger]").forEach((button) => {
     button.addEventListener("click", onActiveProfileEditClick);
   });
-  $("#profile-hero-account-btn")?.addEventListener("click", onProfileHeroAccountClick);
+  $("#profile-main > .profile-hero")?.addEventListener("click", onProfileHeroAccountClick);
   $("#profile-overview-edit-btn")?.addEventListener("click", () => {
     setProfileTab("designs");
     $("#profile-name")?.focus({ preventScroll: true });

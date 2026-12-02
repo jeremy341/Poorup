@@ -1,3 +1,4 @@
+import { hasClientRenderer, renderClientSlot } from './clientRenderer.js';
 // TOP NAV + CONNECTION STATUS RENDERING: the browser chrome that
 // mirrors state.connectionStatus / room identity. Pure DOM output.
 import { $, setText } from "./clientDom.js";
@@ -37,6 +38,15 @@ function topNavOnlineText(view) {
 }
 
 function renderTopNavConnection(view) {
+  if (hasClientRenderer('gameRoomHeader')) {
+    const code = state.roomCode || '----';
+    const publicRoom = state.roomVisibility === 'public';
+    renderClientSlot('gameRoomHeader', $('#view-game .topnav-group'), {
+      publicRoom, room: publicRoom ? 'PUBLIC' : code, copyLabel: roomCopyLabel(code, publicRoom),
+      lobby: lobbyTagText(code, publicRoom), online: topNavOnlineText(view),
+    });
+    return;
+  }
   const gameLabel = $("#topnav-online");
   if (gameLabel) setText(gameLabel, topNavOnlineText(view));
 }
@@ -109,6 +119,10 @@ export function turnTagText() {
 }
 
 export function renderTopNav() {
+  if (renderClientSlot('gameTurnLabel', $('#view-game .topnav-turn'), { turn: turnTagText() })) {
+    renderConnectionStatus();
+    return;
+  }
   const code = state.roomCode || "----";
   const isPublic = state.roomVisibility === "public";
   setText($("#topnav-room"), isPublic ? "PUBLIC" : code);

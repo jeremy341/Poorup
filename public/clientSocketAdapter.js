@@ -1,4 +1,5 @@
 // Socket boundary: emits the existing server-authoritative events, plus patrol reconnect.
+import { roomIngress } from "./clientRoomProjection.js";
 import { CLIENT_DURABLE_GAME_EVENTS } from "./gameActionIds.js";
 import { state } from "./clientState.js";
 import {
@@ -72,7 +73,9 @@ export function emitServer(event, payload = {}, callback) {
     callback?.({ success: false, error: "Live connection unavailable." });
     return;
   }
-  socket.emit(event, outgoingPacket(event, payload), accountGuardedResponse(event, callback));
+  const packet = outgoingPacket(event, payload);
+  const ack = accountGuardedResponse(event, callback);
+  if (!roomIngress.emitCore(socket, event, packet, ack)) socket.emit(event, packet, ack);
 }
 
 function isPatrolRetryCurrent(ready, accountId) {

@@ -2,6 +2,7 @@
 // The rail stays a compact glance surface; this owns selection, history,
 // preview, and advanced positions.
 import { $, esc } from "./clientDom.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { formatMoney } from "./clientMoney.js";
 import { state } from "./clientState.js";
 import { closeSurface, openSurface, setSurfaceReturnFocus } from "./clientSurfaces.js";
@@ -27,11 +28,14 @@ function market() {
   return state.economy?.market || {};
 }
 
+function quantityFromRaw(raw, badInput = false) {
+  const quantity = Number(raw);
+  return raw !== "" && raw != null && Number.isInteger(quantity) && quantity >= 1 && quantity <= 1000 && !badInput ? quantity : null;
+}
+
 function marketQuantity(card) {
   const field = card.querySelector("#market-desk-quantity");
-  const raw = field?.value;
-  const quantity = Number(raw);
-  return raw !== "" && raw != null && Number.isInteger(quantity) && quantity >= 1 && quantity <= 1000 && !field.validity?.badInput ? quantity : null;
+  return quantityFromRaw(field?.value, field?.validity?.badInput);
 }
 
 export function selectedMarketPoints(marketState, id = selectedIndex, limit = null) {
@@ -135,33 +139,25 @@ function marketComplexityRank(value) {
   return { basic: 0, margin: 1, shorting: 2, derivatives: 3 }[complexity] || 0;
 }
 
-function marketActionButton(action, id, label, optionId = null) {
-  const optionAttribute = optionId ? ` data-market-option-id="${esc(optionId)}"` : "";
-  return `<button class="btn-dark" type="button" data-market-advanced="${action}" data-market-id="${id}"${optionAttribute}><span class="t-label f11">${label}</span></button>`;
-}
-
-function advancedActionsHTML(id, marketState, position) {
+// The public and React tickets project the same server-provided capabilities.
+function advancedMarketProjection(marketState, id) {
   const rank = marketComplexityRank(marketState.complexity);
-  const actions = [
-    { enabled: rank >= 1, action: "open-margin", label: "MARGIN" },
-    { enabled: rank >= 2, action: "open-short", label: "SHORT" },
-    { enabled: Number(position?.quantity) > 0, action: "cover-short", label: "COVER" },
-  ]
-    .filter(entry => entry.enabled)
-    .map(entry => marketActionButton(entry.action, id, entry.label));
-  const policy = marketState.pricingPolicy;
-  if (policy?.serverOwned === true) {
+  if (!Number.isInteger(rank) || rank < 1) return null;
+  const policyEnabled = marketState.pricingPolicy?.serverOwned === true;
+  const actions = [{ action: "open-margin", label: "MARGIN" }];
+  if (rank >= 2) actions.push({ action: "open-short", label: "SHORT" });
+  if (Number(marketState.shorts?.positions?.[id]?.quantity) > 0) actions.push({ action: "cover-short", label: "COVER" });
+  if (policyEnabled) {
     const options = (marketState.options || []).filter(entry => entry.instrumentId === id && entry.status === "open");
     options.forEach((option, index) => {
       const optionId = String(option.id || "");
-      const suffix = index ? ` ${esc(optionId)}` : "";
-      actions.push(marketActionButton("exercise-option", id, `EXERCISE${suffix}`, optionId));
-      actions.push(marketActionButton("close-position", id, `CLOSE${suffix}`, optionId));
+      const suffix = index ? ` ${optionId}` : "";
+      actions.push({ action: "exercise-option", label: `EXERCISE${suffix}`, optionId });
+      actions.push({ action: "close-position", label: `CLOSE${suffix}`, optionId });
     });
+    if (rank >= 3) actions.push({ action: "open-option", label: "OPTION" });
   }
-  if (rank >= 3) actions.push(policy?.serverOwned === true ? marketActionButton("open-option", id, "OPTION") : `<span class="market-derivatives-unavailable" role="status">Options aren't available on this table yet.</span>`);
-  if (policy?.serverOwned !== true) return actions.join("");
-  return actions.join("");
+  return { index: id, actions, optionFields: rank >= 3 && policyEnabled, optionsUnavailable: rank >= 3 && !policyEnabled };
 }
 
 function marketMovementLabel(summary, { showRound = true } = {}) {
@@ -214,8 +210,7 @@ function captureDeskDraft(card) {
   };
 }
 
-function marketToolsHTML(hasAdvanced) {
-  if (!hasAdvanced) return "";
+function marketToolsHTML() {
   return '<div class="market-desk-tools"><label><span class="t-micro ink-3">REDUCE MARGIN</span><input class="field" id="market-desk-margin" type="number" min="1" value="50" inputmode="numeric"></label><button class="btn-dark" type="button" data-market-advanced="reduce-margin"><span class="t-label f11">REDUCE</span></button></div>';
 }
 
@@ -231,9 +226,18 @@ function marketSectorListHTML(marketState) {
   }).join("")}</nav>`;
 }
 
-function marketDeskHTML(marketState) {
+function advancedSettingsContent(model) {
+  const buttons = model.actions.map(({ action, label, optionId }) => {
+    const attr = optionId ? ` data-market-option-id="${esc(optionId)}"` : "";
+    return `<button class="btn-dark" type="button" data-market-advanced="${action}" data-market-id="${esc(model.index)}"${attr}><span class="t-label f11">${esc(label)}</span></button>`;
+  });
+  if (model.optionsUnavailable) buttons.push(`<span class="market-derivatives-unavailable" role="status">Options aren't available on this table yet.</span>`);
+  return `<summary>ADVANCED · MARGIN / SHORT / DERIVATIVES</summary>${marketToolsHTML()}${marketOptionFieldsHTML(model.optionFields)}<div class="market-desk-actions">${buttons.join("") || '<span class="t-micro ink-3">No advanced actions available for this index.</span>'}</div>`;
+}
+
+function marketDeskHTML(marketState, reactSlots = false) {
   const complexity = String(marketState.complexity || "basic").toUpperCase();
-  const hasAdvanced = marketComplexityRank(complexity) >= 1;
+  const legacyAdvanced = !reactSlots && advancedMarketProjection(marketState, selectedIndex);
   const position = marketPositionSummary(marketState, selectedIndex);
   const quantity = deskDraft?.quantity ?? "1";
   const preview = marketPreview(marketState, selectedIndex, quantity, deskDraft?.side || "buy");
@@ -245,15 +249,11 @@ function marketDeskHTML(marketState) {
   const chartRounds = new Set(points.map(point => point.round));
   const markers = personalMarketMarkers(marketState, selectedIndex).filter(entry => chartRounds.has(Number(entry.roundNumber)));
   const historyRangeCaption = historyLimit ? `LAST ${historyLimit} ROUNDS` : "ALL AVAILABLE ROUNDS";
-  const advancedActions = advancedActionsHTML(selectedIndex, marketState, marketState.shorts?.positions?.[selectedIndex]);
-  const advancedTools = hasAdvanced ? `<details class="market-advanced-settings"><summary>ADVANCED · MARGIN / SHORT / DERIVATIVES</summary>${marketToolsHTML(true)}${marketOptionFieldsHTML(complexity === "DERIVATIVES" && marketState.pricingPolicy?.serverOwned === true)}<div class="market-desk-actions">${advancedActions || '<span class="t-micro ink-3">No advanced actions available for this index.</span>'}</div></details>` : "";
+  const advancedTools = legacyAdvanced ? `<details class="market-advanced-settings">${advancedSettingsContent(legacyAdvanced)}</details>` : "";
   const accessibleChartSummary = esc(marketChartSummary(points, MARKET_LABELS[selectedIndex]));
   const ledgerCopy = markers.map(entry => `<li>Round ${Number(entry.roundNumber) || "?"}: ${String(entry.side).toUpperCase()} ${Number(entry.quantity) || 0} at $${Number(entry.quote) || 0}</li>`).join("");
-  const signedPnl = position.unrealizedPnl > 0
-    ? `+${formatMoney(position.unrealizedPnl)}`
-    : position.unrealizedPnl < 0 ? formatMoney(position.unrealizedPnl) : "$0";
-  const cashValue = Number(state.players[0]?.cash);
-  const cashCopy = Number.isFinite(cashValue) ? `${formatMoney(Math.max(0, Math.floor(cashValue)))} CASH ON HAND` : "CASH STATUS UNAVAILABLE";
+  const signedPnl = marketPositionCopy(position);
+  const cashCopy = marketCashCopy();
   const selectedEvent = quoteSummary.eventId ? `GLOBAL EVENT · ${esc(quoteSummary.eventId)}` : "NO ACTIVE EVENT MARKER";
   return `<div class="market-desk-body">
     <div class="market-desk-head"><div><h2 class="t-section g100" id="market-modal-title">Market Desk</h2><p class="t-body ink-2" id="market-modal-description">Shared sector prices and server-settled orders.</p></div>${closeButtonHTML({ id: "market-modal-close", label: "Close market desk" })}</div>
@@ -261,22 +261,115 @@ function marketDeskHTML(marketState) {
     <div class="market-workspace-toolbar"><label class="market-workspace-index"><span class="t-micro ink-3">SELECT INDEX</span><select class="field" id="market-workspace-index">${Object.entries(MARKET_LABELS).map(([id, label]) => `<option value="${id}"${id === selectedIndex ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label><div class="market-view-tabs" role="group" aria-label="Market Desk view">${marketViewButtonHTML("overview", "OVERVIEW")}${marketViewButtonHTML("trade", "TRADE")}</div></div>
     <div class="market-desk-layout">
       <section class="market-desk-center" aria-label="Selected index and price history">
-        ${marketSectorListHTML(marketState)}
+        ${reactSlots ? "" : `${marketSectorListHTML(marketState)}
         <section class="market-selected-quote" aria-live="polite" aria-atomic="true"><div><h3 class="t-section g100" id="market-selected-index-name">${MARKET_LABELS[selectedIndex]}</h3><span class="t-micro ink-3">SHARED GAME QUOTE · ROUND ${quoteSummary.round} · ${selectedEvent}</span></div><div class="market-current-price"><span class="t-micro ink-3">CURRENT PRICE</span><strong class="market-current-price-value">${currentQuote}</strong><span class="t-label f11 g300" data-market-movement>${movement}</span></div></section>
         <div class="market-position-strip" aria-label="Your position in ${MARKET_LABELS[selectedIndex]}"><div><span class="t-micro ink-3">HELD</span><strong>${position.quantity} UNITS</strong></div><div><span class="t-micro ink-3">AVERAGE COST PER UNIT</span><strong>$${position.averageCostPerUnit.toLocaleString()}</strong></div><div><span class="t-micro ink-3">UNREALIZED P&amp;L</span><strong>${signedPnl}</strong></div><div><span class="t-micro ink-3">REALIZED P&amp;L</span><strong>$${position.realizedPnl.toLocaleString()}</strong></div></div>
-        <section class="market-history" aria-labelledby="market-history-title"><div class="market-history-head"><h3 id="market-history-title" class="t-label f11 g100">${MARKET_LABELS[selectedIndex]} · SHARED PRICE HISTORY</h3><label class="market-history-range"><span class="t-micro ink-3">CHART RANGE</span><select class="field" id="market-desk-history-range"><option value="all"${selectedHistoryRange === "all" ? " selected" : ""}>ALL AVAILABLE</option><option value="8"${selectedHistoryRange === "8" ? " selected" : ""}>LAST 8 ROUNDS</option><option value="16"${selectedHistoryRange === "16" ? " selected" : ""}>LAST 16 ROUNDS</option><option value="32"${selectedHistoryRange === "32" ? " selected" : ""}>LAST 32 ROUNDS</option></select></label></div><div class="market-history-range-note t-micro ink-3">${historyRangeCaption} · ${points.length} DATA POINTS</div><p class="market-chart-summary sr-only" id="market-chart-summary">${accessibleChartSummary}</p><div class="market-quote-chart" data-market-quote-chart role="img" aria-label="${MARKET_LABELS[selectedIndex]} shared quote history" aria-describedby="market-chart-summary"></div>${points.length ? "" : '<p class="market-history-empty" role="status">No quote history is available yet. The current shared quote is shown above.</p>'}</section>
+        <section class="market-history" aria-labelledby="market-history-title"><div class="market-history-head"><h3 id="market-history-title" class="t-label f11 g100">${MARKET_LABELS[selectedIndex]} · SHARED PRICE HISTORY</h3><label class="market-history-range"><span class="t-micro ink-3">CHART RANGE</span><select class="field" id="market-desk-history-range"><option value="all"${selectedHistoryRange === "all" ? " selected" : ""}>ALL AVAILABLE</option><option value="8"${selectedHistoryRange === "8" ? " selected" : ""}>LAST 8 ROUNDS</option><option value="16"${selectedHistoryRange === "16" ? " selected" : ""}>LAST 16 ROUNDS</option><option value="32"${selectedHistoryRange === "32" ? " selected" : ""}>LAST 32 ROUNDS</option></select></label></div><div class="market-history-range-note t-micro ink-3">${historyRangeCaption} · ${points.length} DATA POINTS</div><p class="market-chart-summary sr-only" id="market-chart-summary">${accessibleChartSummary}</p><div class="market-quote-chart" data-market-quote-chart role="img" aria-label="${MARKET_LABELS[selectedIndex]} shared quote history" aria-describedby="market-chart-summary"></div>${points.length ? "" : '<p class="market-history-empty" role="status">No quote history is available yet. The current shared quote is shown above.</p>'}</section>`}
       </section>
       <aside class="market-trade-ticket" aria-labelledby="market-trade-ticket-title">
-        <div class="market-ticket-head"><h3 class="t-label f11 g100" id="market-trade-ticket-title">TRADE TICKET</h3><span class="t-micro g300">SERVER SETTLED</span></div>
+        ${reactSlots ? "" : `<div class="market-ticket-head"><h3 class="t-label f11 g100" id="market-trade-ticket-title">TRADE TICKET</h3><span class="t-micro g300">SERVER SETTLED</span></div>
         <p class="market-ticket-instrument t-micro ink-2">${MARKET_LABELS[selectedIndex]} · ${currentQuote} PER UNIT</p>
         <div class="market-order-fields"><fieldset class="market-order-side"><legend class="t-micro ink-3">ACTION</legend><div role="group" aria-label="Order action"><button class="market-order-side-button${(deskDraft?.side || "buy") === "buy" ? " is-active" : ""}" type="button" data-market-order-side="buy" aria-pressed="${(deskDraft?.side || "buy") === "buy"}">BUY</button><button class="market-order-side-button${deskDraft?.side === "sell" ? " is-active" : ""}" type="button" data-market-order-side="sell" aria-pressed="${deskDraft?.side === "sell"}">SELL</button></div></fieldset><label><span class="t-micro ink-3">UNITS</span><input class="field" id="market-desk-quantity" type="number" min="1" max="1000" value="${esc(String(quantity))}" inputmode="numeric" aria-describedby="market-quantity-error" aria-invalid="false"></label></div><p id="market-quantity-error" class="t-micro ink-3" role="status" aria-live="polite"></p>
         <div class="market-order-breakdown" data-market-preview aria-live="polite"><span data-market-quote>QUOTE $${preview.quote.toLocaleString()} / UNIT</span><span data-market-gross>GROSS $${preview.gross.toLocaleString()}</span><span data-market-fee>FEE $${preview.fee.toLocaleString()}</span><span class="market-breakdown-cash" data-market-cash>${cashCopy}</span><strong data-market-total>${deskDraft?.side === "sell" ? "NET PROCEEDS" : "TOTAL DUE"} $${preview.net.toLocaleString()}</strong></div>
         ${advancedTools}<p class="t-micro ink-3 economy-note">Existing obligations can block an order before any cash moves.</p>
-        <button class="cta-red market-order-submit" type="button" id="market-order-submit" data-market-basic-order data-market-id="${selectedIndex}" data-market-side="${deskDraft?.side || "buy"}"${quoteSummary.quote == null ? " disabled" : ""}><span class="t-label f11">${(deskDraft?.side || "buy").toUpperCase()} ${MARKET_LABELS[selectedIndex]}</span></button>
+        <button class="cta-red market-order-submit" type="button" id="market-order-submit" data-market-basic-order data-market-id="${selectedIndex}" data-market-side="${deskDraft?.side || "buy"}"${quoteSummary.quote == null ? " disabled" : ""}><span class="t-label f11">${(deskDraft?.side || "buy").toUpperCase()} ${MARKET_LABELS[selectedIndex]}</span></button>`}
       </aside>
     </div>
     <details class="market-personal-ledger-disclosure"><summary class="t-micro g300">YOUR TRADES IN THIS RANGE</summary><div class="t-micro ink-3 market-personal-ledger">${ledgerCopy.length ? `<ul>${ledgerCopy}</ul>` : "No personal trades to mark on this chart yet."}</div></details>
   </div>`;
+}
+
+function isReactMarket(card) {
+  return card.dataset.marketRenderer === "react";
+}
+
+function usesReactMarket() {
+  return hasClientRenderer("marketQuote") && hasClientRenderer("marketTicket");
+}
+
+function marketPositionCopy(position) {
+  if (position.unrealizedPnl > 0) return `+${formatMoney(position.unrealizedPnl)}`;
+  return position.unrealizedPnl < 0 ? formatMoney(position.unrealizedPnl) : "$0";
+}
+
+function marketCashCopy() {
+  const value = Number(state.players[0]?.cash);
+  return Number.isFinite(value) ? `${formatMoney(Math.max(0, Math.floor(value)))} CASH ON HAND` : "CASH STATUS UNAVAILABLE";
+}
+
+function marketQuoteProjection(marketState) {
+  const selected = marketQuoteSummary(marketState, selectedIndex);
+  const position = marketPositionSummary(marketState, selectedIndex);
+  const limit = selectedHistoryLimit();
+  const points = selectedMarketPoints(marketState, selectedIndex, limit);
+  const label = MARKET_LABELS[selectedIndex];
+  return {
+    index: selectedIndex,
+    label,
+    sectors: Object.entries(MARKET_LABELS).map(([id, name]) => {
+      const quote = marketQuoteSummary(marketState, id).quote;
+      return { id, name, price: quote == null ? "-" : `$${quote.toLocaleString()}` };
+    }),
+    pending: pendingBasicOrder?.session === marketSession,
+    round: selected.round,
+    event: selected.eventId ? `GLOBAL EVENT · ${selected.eventId}` : "NO ACTIVE EVENT MARKER",
+    currentPrice: selected.quote == null ? "PRICE UNAVAILABLE" : formatMoney(selected.quote),
+    movement: marketMovementLabel(selected),
+    quantity: position.quantity,
+    averageCost: `$${position.averageCostPerUnit.toLocaleString()}`,
+    unrealized: marketPositionCopy(position),
+    realized: `$${position.realizedPnl.toLocaleString()}`,
+    range: selectedHistoryRange,
+    rangeLabel: limit ? `LAST ${limit} ROUNDS` : "ALL AVAILABLE ROUNDS",
+    pointCount: points.length,
+    summary: marketChartSummary(points, label),
+    onSector: id => selectMarketSector(id, `market-sector-${id}`),
+    onHistoryRange: selectMarketHistoryRange,
+  };
+}
+
+function marketOrderProjection({ raw, quantity, side }) {
+  const marketState = market();
+  const currentQuote = marketQuoteSummary(marketState, selectedIndex).quote;
+  const label = MARKET_LABELS[selectedIndex];
+  const pending = pendingBasicOrder?.session === marketSession;
+  const preview = quantity == null || currentQuote == null ? null : marketPreview(marketState, selectedIndex, quantity, side);
+  return {
+    index: selectedIndex, label, side, quantity: raw,
+    currentPrice: currentQuote == null ? "PRICE UNAVAILABLE" : formatMoney(currentQuote),
+    quantityError: quantity == null ? "Enter a whole number between 1 and 1,000 units." : "",
+    pending,
+    restricted: pending || quantity == null || currentQuote == null,
+    advanced: advancedMarketProjection(marketState, selectedIndex),
+    quote: currentQuote == null ? "QUOTE UNAVAILABLE" : `QUOTE ${formatMoney(currentQuote)} / UNIT`,
+    gross: `GROSS ${preview ? formatMoney(preview.gross) : "-"}`,
+    fee: `FEE ${preview ? formatMoney(preview.fee) : "-"}`,
+    cash: marketCashCopy(),
+    total: `${side === "sell" ? "NET PROCEEDS" : "TOTAL DUE"} ${preview ? formatMoney(preview.net) : "-"}`,
+    submit: pending ? "PROCESSING…" : `${side.toUpperCase()} ${label}`,
+  };
+}
+
+function renderReactMarketTicket(card, view) {
+  renderClientSlot("marketTicket", card.querySelector(".market-trade-ticket"), {
+    ...view,
+    onQuantity: () => updateMarketPreview(card),
+    onSide: side => selectMarketOrderSide(card, side),
+    onOrder: button => onMarketBasicOrder(button, card),
+    onAdvanced: button => onMarketAdvanced(button, card),
+  });
+}
+
+function mountReactMarket(card, marketState) {
+  renderClientSlot("marketQuote", card.querySelector(".market-desk-center"), marketQuoteProjection(marketState));
+  const raw = deskDraft?.quantity ?? "1";
+  renderReactMarketTicket(card, marketOrderProjection({ raw, quantity: quantityFromRaw(raw), side: deskDraft?.side || "buy" }));
+}
+
+function releaseReactMarket(card) {
+  if (!isReactMarket(card)) return;
+  renderClientSlot("marketQuote", card.querySelector(".market-desk-center"), null);
+  renderClientSlot("marketTicket", card.querySelector(".market-trade-ticket"), null);
 }
 
 function restoreDeskDraft(card) {
@@ -296,18 +389,25 @@ function restoreDeskDraft(card) {
   });
 }
 
-function bindMarketDesk(card) {
-  card.querySelector("#market-modal-close")?.addEventListener("click", closeMarketDesk);
-  card.querySelector("#market-workspace-index")?.addEventListener("change", event => {
-    if (!Object.hasOwn(MARKET_LABELS, event.currentTarget.value)) return;
-    selectedIndex = event.currentTarget.value;
-    renderMarketDesk({ focusId: "market-workspace-index" });
-  });
+function selectMarketSector(id, focusId) {
+  if (!Object.hasOwn(MARKET_LABELS, id)) return;
+  selectedIndex = id;
+  renderMarketDesk({ focusId });
+}
+
+function selectMarketOrderSide(card, side) {
+  deskDraft = { ...(captureDeskDraft(card) || {}), side };
+  updateMarketPreview(card);
+}
+
+function selectMarketHistoryRange(range) {
+  selectedHistoryRange = range;
+  renderMarketDesk({ focusId: "market-desk-history-range" });
+}
+
+function bindLegacyMarketOrders(card) {
   card.querySelectorAll("[data-market-sector]").forEach((button, index, buttons) => {
-    button.addEventListener("click", () => {
-      selectedIndex = button.dataset.marketSector;
-      renderMarketDesk({ focusId: `market-sector-${selectedIndex}` });
-    });
+    button.addEventListener("click", () => selectMarketSector(button.dataset.marketSector, `market-sector-${button.dataset.marketSector}`));
     button.id = `market-sector-${button.dataset.marketSector}`;
     button.addEventListener("keydown", event => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
@@ -316,19 +416,21 @@ function bindMarketDesk(card) {
       buttons[next].click();
     });
   });
-  card.querySelectorAll("[data-market-view-select]").forEach(button => button.addEventListener("click", () => setMarketView(card, button.dataset.marketViewSelect)));
-  card.querySelectorAll("[data-market-order-side]").forEach(button => button.addEventListener("click", () => {
-    deskDraft = { ...(captureDeskDraft(card) || {}), side: button.dataset.marketOrderSide };
-    updateMarketPreview(card);
-  }));
-  card.querySelectorAll("[data-market-advanced]").forEach(button => button.addEventListener("click", () => onMarketAdvanced(button, card)));
-  card.querySelector("#market-desk-history-range")?.addEventListener("change", event => {
-    selectedHistoryRange = event.currentTarget.value;
-    renderMarketDesk({ focusId: "market-desk-history-range" });
-  });
+  card.querySelectorAll("[data-market-order-side]").forEach(button => button.addEventListener("click", () => selectMarketOrderSide(card, button.dataset.marketOrderSide)));
+  card.querySelector("#market-desk-history-range")?.addEventListener("change", event => selectMarketHistoryRange(event.currentTarget.value));
   card.querySelector("#market-desk-quantity")?.addEventListener("input", () => updateMarketPreview(card));
   card.querySelector("#market-desk-quantity")?.addEventListener("change", () => updateMarketPreview(card));
   card.querySelector("[data-market-basic-order]")?.addEventListener("click", event => onMarketBasicOrder(event.currentTarget, card));
+}
+
+function bindMarketDesk(card) {
+  card.querySelector("#market-modal-close")?.addEventListener("click", closeMarketDesk);
+  card.querySelector("#market-workspace-index")?.addEventListener("change", event => selectMarketSector(event.currentTarget.value, "market-workspace-index"));
+  card.querySelectorAll("[data-market-view-select]").forEach(button => button.addEventListener("click", () => setMarketView(card, button.dataset.marketViewSelect)));
+  if (!isReactMarket(card)) {
+    bindLegacyMarketOrders(card);
+    card.querySelectorAll("[data-market-advanced]").forEach(button => button.addEventListener("click", () => onMarketAdvanced(button, card)));
+  }
 }
 
 function updateMarketPreview(card) {
@@ -336,22 +438,25 @@ function updateMarketPreview(card) {
   const side = deskDraft?.side || capturedDraft.side || "buy";
   deskDraft = { ...capturedDraft, side };
   const quantity = marketQuantity(card);
-  const pending = pendingBasicOrder?.session === marketSession;
-  card.querySelectorAll("#market-desk-quantity, #market-workspace-index, [data-market-order-side], [data-market-sector]").forEach(control => { control.disabled = pending; });
-  const currentQuote = marketQuoteSummary(market(), selectedIndex).quote;
-  const preview = quantity == null || currentQuote == null ? null : marketPreview(market(), selectedIndex, quantity, side);
+  const view = marketOrderProjection({ raw: capturedDraft.quantity ?? "1", quantity, side });
+  card.querySelectorAll("#market-workspace-index, [data-market-sector]").forEach(control => { control.disabled = view.pending; });
+  if (isReactMarket(card)) {
+    renderReactMarketTicket(card, view);
+    return;
+  }
+  card.querySelectorAll("#market-desk-quantity, [data-market-order-side]").forEach(control => { control.disabled = view.pending; });
   const input = card.querySelector("#market-desk-quantity");
   input?.setAttribute("aria-invalid", String(quantity == null));
   const error = card.querySelector("#market-quantity-error");
-  if (error) error.textContent = quantity == null ? "Enter a whole number between 1 and 1,000 units." : "";
+  if (error) error.textContent = view.quantityError;
   const quote = card.querySelector("[data-market-quote]");
   const gross = card.querySelector("[data-market-gross]");
   const fee = card.querySelector("[data-market-fee]");
   const total = card.querySelector("[data-market-total]");
-  if (quote) quote.textContent = currentQuote == null ? "QUOTE UNAVAILABLE" : `QUOTE ${formatMoney(currentQuote)} / UNIT`;
-  if (gross) gross.textContent = `GROSS ${preview ? formatMoney(preview.gross) : "-"}`;
-  if (fee) fee.textContent = `FEE ${preview ? formatMoney(preview.fee) : "-"}`;
-  if (total) total.textContent = `${side === "sell" ? "NET PROCEEDS" : "TOTAL DUE"} ${preview ? formatMoney(preview.net) : "-"}`;
+  if (quote) quote.textContent = view.quote;
+  if (gross) gross.textContent = view.gross;
+  if (fee) fee.textContent = view.fee;
+  if (total) total.textContent = view.total;
   card.querySelectorAll("[data-market-order-side]").forEach(button => {
     const selected = button.dataset.marketOrderSide === side;
     button.setAttribute("aria-pressed", String(selected));
@@ -359,12 +464,12 @@ function updateMarketPreview(card) {
   });
   const button = card.querySelector("[data-market-basic-order]");
   if (button) {
-    button.disabled = pending || quantity == null || currentQuote == null;
-    if (pending) button.setAttribute("aria-busy", "true");
+    button.disabled = view.restricted;
+    if (view.pending) button.setAttribute("aria-busy", "true");
     else button.removeAttribute("aria-busy");
     button.dataset.marketSide = side;
     const label = button.querySelector(".t-label");
-    if (label) label.textContent = pending ? "PROCESSING…" : `${side.toUpperCase()} ${MARKET_LABELS[selectedIndex]}`;
+    if (label) label.textContent = view.submit;
   }
 }
 
@@ -401,7 +506,9 @@ function renderMarketQuoteChart(card, marketState) {
 function onMarketBasicOrder(button, card) {
   const quantity = marketQuantity(card);
   if (quantity == null) { updateMarketPreview(card); card.querySelector("#market-desk-quantity")?.focus(); return; }
-  if (!markPending(button)) return;
+  if (isReactMarket(card)) {
+    if (button.disabled || pendingBasicOrder?.session === marketSession) return;
+  } else if (!markPending(button)) return;
   const session = marketSession;
   const pending = { session };
   pendingBasicOrder = pending;
@@ -424,8 +531,12 @@ function renderMarketDesk({ focusId = null } = {}) {
   const bodyScrollTop = card.querySelector(".market-desk-body")?.scrollTop || 0;
   deskDraft = captureDeskDraft(card) || deskDraft;
   const marketState = market();
-  card.innerHTML = marketDeskHTML(marketState);
+  releaseReactMarket(card);
+  const react = usesReactMarket();
+  card.dataset.marketRenderer = react ? "react" : "legacy";
+  card.innerHTML = marketDeskHTML(marketState, react);
   card.dataset.marketView = selectedMarketView;
+  if (react) mountReactMarket(card, marketState);
   restoreDeskDraft(card);
   bindMarketDesk(card);
   updateMarketPreview(card);
@@ -488,7 +599,7 @@ function activeMarketCard(session) {
 
 function finishMarketPending(card, button, pending) {
   if (pending && pendingBasicOrder === pending) pendingBasicOrder = null;
-  if (button.isConnected) clearPending(button);
+  if (button.isConnected && !(pending && card && isReactMarket(card))) clearPending(button);
   if (card) updateMarketPreview(card);
 }
 

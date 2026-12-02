@@ -1,7 +1,8 @@
 // RANKINGS VIEW: the verified-ledger renderer, metric navigation, scopes,
 // pagination and empty/error states for the page and in-game rankings cards.
 import { esc } from "./clientDom.js";
-import { avatarHTML } from "./clientSprites.js";
+import { avatarFaceView, avatarHTML } from "./clientSprites.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { state } from "./clientState.js";
 import { mountResponsiveRankingControls } from "./clientResponsiveSocialSurfaces.js";
 import { surfaceCard, tableReturnBarHTML } from "./clientSharedSurfaceBits.js";
@@ -9,6 +10,10 @@ import {
   RANKING_LABELS, RANKING_ORDER, rankingDescription, rankingValueLabel,
   rankingsPageSlice, normalizeRankingMetric, leaderboardCurrentRows,
 } from "./clientRankingModel.js";
+
+const SCOPE_CHOICES = [["all", "ALL TIME"], ["month", "30 DAYS"], ["friends", "FRIENDS"]];
+const METRIC_CHOICES = RANKING_ORDER.map(id => ({ id, label: RANKING_LABELS[id] }));
+let pageRevision = 0;
 
 function rankingPosition(metric) {
   const index = Math.max(0, RANKING_ORDER.indexOf(metric));
@@ -75,21 +80,22 @@ function rankingsCloseButton(pageSurface) {
 }
 
 function scopesTabs() {
-  return [["all", "ALL TIME"], ["month", "30 DAYS"], ["friends", "FRIENDS"]].map(([id, label]) => `<button class="ranking-scope${state.leaderboard.scope === id ? " is-active" : ""}" type="button" data-ranking-scope="${id}" aria-pressed="${state.leaderboard.scope === id}"><span class="t-label f11">${label}</span></button>`).join("");
+  return SCOPE_CHOICES.map(([id, label]) => `<button class="ranking-scope${state.leaderboard.scope === id ? " is-active" : ""}" type="button" data-ranking-scope="${id}" aria-pressed="${state.leaderboard.scope === id}"><span class="t-label f11">${label}</span></button>`).join("");
 }
 
 function ledgerEmptyHTML() {
   if (state.leaderboard.loading) return `<p class="t-body ink-3 social-empty" aria-live="polite">LOADING VERIFIED RANKINGS…</p>`;
   if (state.leaderboard.error) return rankingErrorHTML(state.leaderboard.error);
-  // Every empty ranking says what to do next; the narrower scopes offer the wider ledger as one tap.
-  const scope = state.leaderboard.scope;
-  if (scope === "friends") {
-    return `<div class="social-empty"><p class="t-body ink-2">NONE OF YOUR FRIENDS ARE RANKED YET.</p><p class="t-body ink-3">Add friends from the Social tab, or look at everyone.</p><button class="btn-dark" type="button" data-ranking-scope="all"><span class="t-label f11">SHOW ALL-TIME RANKINGS</span></button></div>`;
-  }
-  if (scope === "month") {
-    return `<div class="social-empty"><p class="t-body ink-2">NO VERIFIED MATCHES IN THE LAST 30 DAYS.</p><p class="t-body ink-3">Finish a match while signed in to get on this ledger, or look at the all-time view.</p><button class="btn-dark" type="button" data-ranking-scope="all"><span class="t-label f11">SHOW ALL-TIME RANKINGS</span></button></div>`;
-  }
-  return `<div class="social-empty"><p class="t-body ink-2">NO VERIFIED PLAYERS YET.</p><p class="t-body ink-3">Sign in and finish a match to claim the first spot on the ledger.</p></div>`;
+  const { title, hint, showAll } = ledgerEmptyCopy(state.leaderboard.scope);
+  const scopeReset = showAll ? `<button class="btn-dark" type="button" data-ranking-scope="all"><span class="t-label f11">SHOW ALL-TIME RANKINGS</span></button>` : "";
+  return `<div class="social-empty"><p class="t-body ink-2">${title}</p><p class="t-body ink-3">${hint}</p>${scopeReset}</div>`;
+}
+
+// Every empty ranking says what to do next; narrower scopes can reset to all-time.
+function ledgerEmptyCopy(scope) {
+  if (scope === "friends") return { title: "NONE OF YOUR FRIENDS ARE RANKED YET.", hint: "Add friends from the Social tab, or look at everyone.", showAll: true };
+  if (scope === "month") return { title: "NO VERIFIED MATCHES IN THE LAST 30 DAYS.", hint: "Finish a match while signed in to get on this ledger, or look at the all-time view.", showAll: true };
+  return { title: "NO VERIFIED PLAYERS YET.", hint: "Sign in and finish a match to claim the first spot on the ledger.", showAll: false };
 }
 
 function rankingErrorHTML(message) {
@@ -135,6 +141,62 @@ return Array.isArray(state.rankingSearchResults) && state.rankingSearchResults.l
     : state.rankingSearchQuery ? `<span class="t-micro ink-3">NO EXACT USERNAME MATCH.</span>` : "";
 }
 
+function lookupModel() {
+  if (state.rankingSearchLoading) return { kind: "loading" };
+  if (state.rankingSearchError) return { kind: "error", message: String(state.rankingSearchError) };
+  const results = state.rankingSearchResults;
+  if (Array.isArray(results) && results.length) return {
+    kind: "results",
+    players: results.map(({ id, displayName, username }) => ({ id: String(id ?? ""), displayName: String(displayName ?? ""), username: String(username ?? "") })),
+  };
+  return { kind: state.rankingSearchQuery ? "empty" : "idle" };
+}
+
+function rankRowModel(row, index, metric) {
+  const trend = rankingTrend(row);
+  return {
+    id: String(row.accountId ?? ""),
+    place: String(index + 1).padStart(2, "0"),
+    avatar: avatarFaceView(row, 3, index),
+    displayName: String(row.displayName ?? ""),
+    byline: `@${row.username ?? ""} · ${row.games} GAMES · ${row.wins} WINS`,
+    trend: { label: trend.label, text: trend.label + trend.delta, direction: String(trend.direction) },
+    value: rankingValueLabel(metric, row.value),
+  };
+}
+
+function ledgerModel(window, metric) {
+  const { loading, error, scope } = state.leaderboard;
+  if (window.total) return {
+    kind: "rows",
+    rows: window.rows.map((row, i) => rankRowModel(row, window.start + i, metric)),
+    refresh: Boolean(loading),
+    error: !loading && error ? `${error} LAST VERIFIED SNAPSHOT SHOWN.` : null,
+  };
+  if (loading) return { kind: "loading" };
+  if (error) return { kind: "error", message: String(error) };
+  return { kind: "empty", ...ledgerEmptyCopy(scope) };
+}
+
+// The native controller remains the only consumer of snapshots, viewer
+// identity, session changes and search ACKs. Pass the renderer only the
+// viewer's already-filtered page of public rows, and the rendered self label.
+function rankingsPageModel(window, self) {
+  const { metric, scope } = state.leaderboard;
+  return {
+    revision: ++pageRevision,
+    self: { rank: self.selfRank, tone: rankingSelfTone(self.selfRow), stat: rankingSelfStat(self.selfRow) },
+    syncLabel: generatedLabel(),
+    scope: { id: scope, label: scopeLabel(), choices: SCOPE_CHOICES.map(([id, label]) => ({ id, label })) },
+    metric: { id: normalizeRankingMetric(metric), label: String(RANKING_LABELS[metric]), number: rankingPosition(metric).label,
+      description: rankingDescription(metric), choices: METRIC_CHOICES },
+    valueTone: metric === "rate" ? "g300" : "green",
+    page: { number: window.page + 1, total: window.total, count: window.pageCount },
+    search: { expanded: state.rankingSearchExpanded === true, query: String(state.rankingSearchQuery || ""), lookup: lookupModel() },
+    ledger: ledgerModel(window, metric),
+  };
+}
+
 export function renderRankingsSurface(target = "#rankings-card") {
   const card = surfaceCard(target, "#rankings-card");
   const pickerFocused = card?.querySelector("[data-ranking-metric]") === document.activeElement;
@@ -145,6 +207,14 @@ export function renderRankingsSurface(target = "#rankings-card") {
   const currentPage = rankingsPageSlice(currentRows, state.leaderboard.page);
   state.leaderboard.page = currentPage.page;
   const self = rankingSelfBits(currentRows);
+  if (pageSurface && hasClientRenderer("rankingsPage")) {
+    renderClientSlot("rankingsPage", card, rankingsPageModel(currentPage, self));
+    // There is no placeholder to fill in React. This only preserves the
+    // standard responsive observer and avoids two owners of the search form.
+    mountResponsiveRankingControls(card, { pageSurface });
+    if (pickerFocused) card.querySelector("[data-ranking-metric]")?.focus({ preventScroll: true });
+    return;
+  }
   const selfRank = self.selfRank;
   const selfTone = rankingSelfTone(self.selfRow);
   const selfStat = rankingSelfStat(self.selfRow);

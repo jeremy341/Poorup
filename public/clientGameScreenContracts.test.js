@@ -65,8 +65,9 @@ check("tile inspection and deed management share the rent ladder", () => {
 });
 
 check("deed trade action closes its inspector before opening the trade dialog", () => {
-  const listener = detail.match(/\$\("#deed-detail-trade-deed"\)\?\.addEventListener\("click",\s*event\s*=>\s*\{([\s\S]*?)\n\s{2}\}\);/)?.[1] || "";
-  assert.ok(listener, "deed trade click handler exists");
+  const listener = detail.match(/if \(action === "trade"\) \{([\s\S]*?)\n\s*\}/)?.[1] || "";
+  assert.ok(listener, "shared deed trade action exists");
+  assert.match(detail, /"deed-detail-trade-deed": "trade"/, "the legacy deed action reaches this controller");
   assert.ok(listener.indexOf("closeDeedDetail()") >= 0, "deed inspector closes");
   assert.ok(listener.indexOf("closeDeedDetail()") < listener.indexOf("openTradeModalForDeed("), "close happens before trade opens");
   assert.match(listener, /const\s+returnTrigger\s*=\s*document\.activeElement/);

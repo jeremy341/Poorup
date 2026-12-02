@@ -2,6 +2,7 @@
 // steppers. The server prices every flight, so it only renders the options it receives
 // (state.flights) and sends fly-to-airport and set-airport-fees.
 import { $, esc } from "./clientDom.js";
+import { renderClientSlot } from "./clientRenderer.js";
 import { state } from "./clientState.js";
 import { closeSurface, openSurface, setSurfaceReturnFocus } from "./clientSurfaces.js";
 import { emitWithTimeout } from "./clientRequestController.js";
@@ -59,15 +60,33 @@ function defaultSelection(options) {
   return cheapest ? cheapest.tileIndex : null;
 }
 
-function optionRowHTML(option) {
+function flightOptionProjection(option) {
   const tile = serverTile(option.tileIndex);
-  const selected = option.tileIndex === selectedTile;
-  const price = option.fare === 0 ? "FREE" : money(option.fare);
+  return {
+    tileIndex: option.tileIndex,
+    name: tile?.name || `AIRPORT ${option.tileIndex}`,
+    line: `${BASIS_LABEL[option.basis] || "FARE"} · ${ownerLine(option)}`,
+    selected: option.tileIndex === selectedTile,
+    affordable: Boolean(option.affordable),
+    free: option.fare === 0,
+    price: option.fare === 0 ? "FREE" : money(option.fare),
+  };
+}
+
+function optionRowHTML(option) {
   const need = option.affordable ? "" : `<span class="t-micro red">CAN'T AFFORD</span>`;
-  return `<button class="flight-row${selected ? " is-selected" : ""}" type="button" role="radio" aria-checked="${selected}" data-flight-tile="${option.tileIndex}" ${option.affordable ? "" : "disabled"}>
-      <span class="flight-row-main"><span class="t-label f13 g100">${esc(tile?.name || `AIRPORT ${option.tileIndex}`)}</span><span class="t-micro ink-3">${esc(BASIS_LABEL[option.basis] || "FARE")} · ${esc(ownerLine(option))}</span></span>
-      <span class="flight-row-price">${need}<strong class="t-label f16 ${option.fare === 0 ? "green" : "g100"}">${price}</strong></span>
+  return `<button class="flight-row${option.selected ? " is-selected" : ""}" type="button" role="radio" aria-checked="${option.selected}" data-flight-tile="${option.tileIndex}" ${option.affordable ? "" : "disabled"}>
+      <span class="flight-row-main"><span class="t-label f13 g100">${esc(option.name)}</span><span class="t-micro ink-3">${esc(option.line)}</span></span>
+      <span class="flight-row-price">${need}<strong class="t-label f16 ${option.free ? "green" : "g100"}">${option.price}</strong></span>
     </button>`;
+}
+
+function selectFlight(card, tileIndex) {
+  selectedTile = tileIndex;
+  renderFlightDesk();
+  const selected = card.querySelector(`[data-flight-tile="${selectedTile}"]`);
+  selected?.focus({ preventScroll: true });
+  selected?.scrollIntoView({ block: "nearest" });
 }
 
 function renderFlightDesk() {
@@ -76,27 +95,29 @@ function renderFlightDesk() {
   const { options } = flights();
   selectedTile = defaultSelection(options);
   const chosen = options.find(option => option.tileIndex === selectedTile) || null;
-  const origin = originTile();
-  const body = options.length
-    ? `<div class="flight-list" role="radiogroup" aria-label="Destination airport">${options.map(optionRowHTML).join("")}</div>`
-    : `<p class="t-body ink-2 flight-empty">No flights are available right now.</p>`;
+  const origin = originTile()?.name || "this airport";
   const label = chosen ? (chosen.fare === 0 ? "FLY · FREE" : `FLY · ${money(chosen.fare)}`) : "PICK AN AIRPORT";
+  const model = {
+    origin, options: options.map(flightOptionProjection), label: booking ? "BOOKING…" : label,
+    canBook: Boolean(chosen && !booking), onBook: bookSelectedFlight, onClose: closeFlightDesk,
+    onSelect: tileIndex => selectFlight(card, tileIndex),
+  };
+  if (renderClientSlot("flightDesk", card, model)) return;
+  const body = model.options.length
+    ? `<div class="flight-list" role="radiogroup" aria-label="Destination airport">${model.options.map(optionRowHTML).join("")}</div>`
+    : `<p class="t-body ink-2 flight-empty">No flights are available right now.</p>`;
   card.innerHTML = `<div class="flight-body">
       <div class="flight-head">
-        <div><span class="t-micro g400">FLIGHT DESK</span><h2 class="t-section g100" id="flight-card-title">Fly from ${esc(origin?.name || "this airport")}</h2></div>
+        <div><span class="t-micro g400">FLIGHT DESK</span><h2 class="t-section g100" id="flight-card-title">Fly from ${esc(origin)}</h2></div>
         ${closeButtonHTML({ id: "flight-close", label: "Close flight desk" })}
       </div>
       ${body}
-      <button class="cta-red flight-go" id="flight-go" type="button" ${chosen && !booking ? "" : "disabled"}><span class="cta-text cta-text-sm">${booking ? "BOOKING…" : label}</span></button>
+      <button class="cta-red flight-go" id="flight-go" type="button" ${model.canBook ? "" : "disabled"}><span class="cta-text cta-text-sm">${model.label}</span></button>
     </div>`;
   card.querySelector("#flight-close")?.addEventListener("click", closeFlightDesk);
   card.querySelector("#flight-go")?.addEventListener("click", bookSelectedFlight);
   card.querySelectorAll("[data-flight-tile]").forEach(button => button.addEventListener("click", () => {
-    selectedTile = Number(button.dataset.flightTile);
-    renderFlightDesk();
-    const selected = card.querySelector(`[data-flight-tile="${selectedTile}"]`);
-    selected?.focus({ preventScroll: true });
-    selected?.scrollIntoView({ block: "nearest" });
+    selectFlight(card, Number(button.dataset.flightTile));
   }));
 }
 

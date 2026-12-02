@@ -1,7 +1,10 @@
 // ROOMS UI: the browse/create/join rooms modal, the public table directory and the home screen.
 // lobbyState owns the rooms-modal mutables (importers mutate its properties, never rebind it).
 // emitServer, say, renderChat and enterParlor are injected by the entry module.
+import { updateDesktopNavigation, updateDesktopHomeTab } from './clientDesktopShell.js';
 import { $, esc, setText } from "./clientDom.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+import { paintReactJoinPanel } from "./clientRoomJoinView.js";
 import { state } from "./clientState.js";
 import { hydrateSprites, spriteHTML } from "./clientSprites.js";
 import { paintSkyline } from "./clientBoardRender.js";
@@ -121,11 +124,32 @@ function renderRoomsList() {
   if (!list) return;
   const rooms = filteredRooms();
   roomsResultsStatus();
-  list.innerHTML = lobbyState.roomsLoading
-    ? `<div class="rooms-empty t-body">CHECKING PUBLIC TABLES…</div>`
-    : rooms.length
-    ? rooms.map(roomRowHTML).join("")
-    : `<div class="rooms-empty t-body">${String(lobbyState.roomsQuery || "").trim() ? `NO TABLES MATCH "${esc(String(lobbyState.roomsQuery).trim().toUpperCase())}".` : `NO PUBLIC TABLES RIGHT NOW. HOST ONE OR ENTER A CODE.`}<div class="rooms-empty-actions"><button class="btn-dark" type="button" data-rooms-empty-action="create"><span class="t-label f12">HOST A TABLE</span></button><button class="btn-dark" type="button" data-rooms-empty-action="join"><span class="t-label f12">ENTER A CODE</span></button></div></div>`;
+  const query = String(lobbyState.roomsQuery || "").trim();
+  if (!renderClientSlot("roomsDirectory", list, {
+    rooms: rooms.map(room => ({
+      roomId: String(room.roomId || ""),
+      code: String(room.code),
+      visibility: room.visibility === "private" ? "private" : "public",
+      name: String(room.name),
+      seats: room.seats,
+      cap: room.cap,
+      bank: String(room.bank),
+      boardVariant: String(room.boardVariant || "standard-40"),
+      addOns: Array.isArray(room.addOns) ? room.addOns.map(String) : [],
+      note: String(room.note),
+      state: String(room.state),
+    })),
+    query,
+    loading: lobbyState.roomsLoading,
+    onJoin: room => joinListedRoom(room.visibility === "private" ? room.code : "", room.roomId),
+    onEmptyAction: switchRoomModalTab,
+  })) {
+    list.innerHTML = lobbyState.roomsLoading
+      ? `<div class="rooms-empty t-body">CHECKING PUBLIC TABLES…</div>`
+      : rooms.length
+      ? rooms.map(roomRowHTML).join("")
+      : `<div class="rooms-empty t-body">${String(lobbyState.roomsQuery || "").trim() ? `NO TABLES MATCH "${esc(String(lobbyState.roomsQuery).trim().toUpperCase())}".` : `NO PUBLIC TABLES RIGHT NOW. HOST ONE OR ENTER A CODE.`}<div class="rooms-empty-actions"><button class="btn-dark" type="button" data-rooms-empty-action="create"><span class="t-label f12">HOST A TABLE</span></button><button class="btn-dark" type="button" data-rooms-empty-action="join"><span class="t-label f12">ENTER A CODE</span></button></div></div>`;
+  }
 
   syncRoomsFilterButtons();
 }
@@ -141,11 +165,17 @@ function syncRoomsFilterButtons() {
 function updateCreateRoomUI() {
   const settings = lobbyState.createRoomSettings;
   const isPrivate = settings.visibility === "private";
+  const codeValid = /^[A-Z0-9]{6}$/.test(settings.code);
+  if (renderClientSlot("roomCreate", $("#rooms-panel-create"), {
+    name: settings.name, code: settings.code, visibility: settings.visibility,
+    invalid: isPrivate && !codeValid && createCodeAttempted,
+    onName: setCreateRoomName, onCode: updatePrivateCode, onVisibility: setRoomVisibility,
+    onCodeAttempted: markCreateCodeAttempted, onCreate: createRoom,
+  })) return;
   const codeField = $("#room-create-private-code-field");
   if (codeField) codeField.classList.toggle("is-hidden", !isPrivate);
   const codeInput = $("#room-create-code");
   syncCreateRoomCode(codeInput, settings);
-  const codeValid = /^[A-Z0-9]{6}$/.test(settings.code);
   paintCreateCodeStatus(isPrivate, codeValid);
   // The field is only flagged after the player has tried to leave it or submit with a bad code,
   // never the moment it appears empty.
@@ -232,6 +262,7 @@ function selectRoomModalPanel(isBrowse, isCreate, isJoin) {
 }
 
 function paintJoinRoomPanel() {
+  if (paintReactJoinPanel(state.account?.account, state.alias)) return;
   const signedIn = Boolean(state.account?.account);
   const code = $("#room-join");
   if (code) code.value = cleanJoinCodeValue(code.value);
@@ -398,6 +429,7 @@ function edgeRow(y) {
 export function setHomeTab(tab = "play") {
   const next = ["play", "rooms", "profile"].includes(tab) ? tab : "play";
   state.homeTab = next;
+  if (updateDesktopHomeTab(next)) return;
   document.querySelectorAll("[data-global-nav] [data-home-tab]").forEach((button) => {
     const active = button.dataset.homeTab === next;
     button.classList.toggle("is-active", active);
@@ -407,6 +439,7 @@ export function setHomeTab(tab = "play") {
 }
 
 export function syncGlobalNavigation(surface = "home") {
+  if (updateDesktopNavigation(surface, state.homeTab)) return;
   const activeHomeTab = surface === "home" ? state.homeTab : surface;
   document.querySelectorAll("[data-global-nav]").forEach((nav) => {
     nav.querySelectorAll("[data-home-tab], [data-top-surface]").forEach((button) => {
@@ -461,10 +494,13 @@ function onRoomsListClick(e) {
     return;
   }
   const btn = e.target.closest("[data-join], [data-join-id]");
-  if (canJoinRoomRow(btn)) {
-    closeRoomsModal();
-    host.enterParlor(btn.dataset.join ? btn.dataset.join : { roomId: btn.dataset.joinId });
-  }
+  if (canJoinRoomRow(btn)) joinListedRoom(btn.dataset.join, btn.dataset.joinId);
+}
+
+function joinListedRoom(code, roomId) {
+  if (!code && !roomId) return;
+  closeRoomsModal();
+  host.enterParlor(code || { roomId });
 }
 
 function canJoinRoomRow(btn) {
@@ -482,7 +518,10 @@ function onRoomsFilterClick(btn) {
 function onVisibilityPick(e) {
   const btn = e.target.closest("[data-vis]");
   if (!btn) return;
-  const vis = btn.dataset.vis;
+  setRoomVisibility(btn.dataset.vis);
+}
+
+function setRoomVisibility(vis) {
   if (lobbyState.createRoomSettings.visibility !== vis) {
     lobbyState.createRoomSettings.visibility = vis;
     lobbyState.createRoomSettings.code = "";
@@ -491,14 +530,31 @@ function onVisibilityPick(e) {
   }
 }
 
-function onRoomCodeInput(e) {
-  e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-  lobbyState.createRoomSettings.code = e.target.value;
+function normalizedPrivateCode(value) {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+}
+
+function setCreateRoomName(name) {
+  lobbyState.createRoomSettings.name = name;
   updateCreateRoomUI();
 }
 
+function updatePrivateCode(value) {
+  lobbyState.createRoomSettings.code = normalizedPrivateCode(value);
+  updateCreateRoomUI();
+}
+
+function onRoomCodeInput(e) {
+  e.target.value = normalizedPrivateCode(e.target.value);
+  updatePrivateCode(e.target.value);
+}
+
 function onCreateRoomClick() {
-  const name = createRoomName();
+  createRoom($("#room-create-name")?.value);
+}
+
+function createRoom(value) {
+  const name = createRoomName(value);
   const vis = lobbyState.createRoomSettings.visibility;
   const code = lobbyState.createRoomSettings.code || "";
   if (needsGuestAlias()) {
@@ -522,9 +578,8 @@ function onCreateRoomClick() {
   host.enterParlor();
 }
 
-function createRoomName() {
-  const nameInput = $("#room-create-name");
-  return (nameInput?.value || "").trim().toUpperCase().slice(0, 18) || `AFTER HOURS #${10 + Math.floor(Math.random() * 90)}`;
+function createRoomName(value) {
+  return (value || "").trim().toUpperCase().slice(0, 18) || `AFTER HOURS #${10 + Math.floor(Math.random() * 90)}`;
 }
 
 function createRoomAlias() {
@@ -644,7 +699,7 @@ function bindRoomsModal() {
   $("#rooms-tabs")?.addEventListener("click", onRoomTabsClick);
 
   // rooms directory list interactions
-  $("#rooms-list")?.addEventListener("click", onRoomsListClick);
+  if (!hasClientRenderer("roomsDirectory")) $("#rooms-list")?.addEventListener("click", onRoomsListClick);
 
   document.querySelectorAll(".rooms-filter").forEach((btn) => {
     btn.addEventListener("click", () => onRoomsFilterClick(btn));
@@ -655,7 +710,8 @@ function bindRoomsModal() {
     announceRoomsResults(350);
   });
 
-  // room creation form interactions
+  // The preview owns its room form, not the surrounding dialog shell.
+  if (hasClientRenderer("roomCreate")) return;
   $("#room-create-visibility-selector")?.addEventListener("click", onVisibilityPick);
   $("#room-create-code")?.addEventListener("input", onRoomCodeInput);
   $("#room-create-code")?.addEventListener("blur", markCreateCodeAttempted);

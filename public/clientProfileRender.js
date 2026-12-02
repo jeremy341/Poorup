@@ -3,7 +3,8 @@
 // switching stay in the entry module. The achievements renderer is a host callback.
 import { $, esc } from "./clientDom.js";
 import { state, getProfileById, getAppearanceMeta } from "./clientState.js";
-import { spriteFromGrid, avatarHTML } from "./clientSprites.js";
+import { spriteFromGrid, avatarHTML, avatarFaceView } from "./clientSprites.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { CONNECTION_COPY } from "./clientTopNavRender.js";
 import { MAX_PROFILES, profileDesignName } from "./clientSanitize.js";
 import { renderAccountRights } from "./clientAccountRights.js";
@@ -86,45 +87,14 @@ function heroAvatarMarkup(grid, color, size) {
   return avatarHTML({ color }, size, 0);
 }
 
-function renderProfileHero(source, displayName) {
-  const { account, grid, color } = source;
-  setHTML("#profile-hero-avatar", heroAvatarMarkup(grid, color, 6));
-  setHTML("#profile-overview-avatar", heroAvatarMarkup(grid, color, 5));
-  replaceText("#profile-hero-name", displayName);
-  replaceText("#profile-overview-name", displayName);
-  // The hero names the player; the subtitle also carries the design name, so a just-saved design is visible here.
-  const designLabel = source.designName ? String(source.designName).toUpperCase() : "";
-  if (source.subject) {
-    setText("#profile-hero-handle", `COMPUTER · ${String(source.subject.difficulty || "table").toUpperCase()}`);
-    const subjectState = $("#profile-hero-state");
-    if (subjectState) {
-      subjectState.textContent = "COMPUTER PLAYER · RECORD KEPT APART FROM ACCOUNTS";
-      subjectState.classList.remove("is-account");
-    }
-    return;
-  }
-  const base = account ? `@${account.username}` : "GUEST MODE";
-  setText("#profile-hero-handle", designLabel ? `${base} · ${designLabel}` : base);
-  const stateLabel = $("#profile-hero-state");
-  if (stateLabel) {
-    stateLabel.textContent = account
-      ? "ACCOUNT PLAYER · STATS SYNCED AFTER COMPLETED ROUNDS"
-      : "LOCAL PLAYER · READY FOR THE NEXT TABLE";
-    stateLabel.classList.toggle("is-account", Boolean(account));
-  }
-  const heroAction = $("#profile-hero-account-btn");
-  if (heroAction) {
-    heroAction.querySelector(".t-label").textContent = account ? "EDIT ACCOUNT" : "CREATE ACCOUNT";
-  }
-}
-
 function profileStatCells(account) {
   const accountStats = account?.stats || {};
   return {
-    games: Number(accountStats.gamesPlayed) || 0,
-    wins: Number(accountStats.wins) || 0,
+    games: String(Number(accountStats.gamesPlayed) || 0),
+    wins: String(Number(accountStats.wins) || 0),
     rate: accountRate(accountStats),
-    bankruptcies: Number(accountStats.bankruptcies) || 0,
+    bankruptcies: String(Number(accountStats.bankruptcies) || 0),
+    joined: joinedLabel(account),
   };
 }
 
@@ -134,23 +104,51 @@ function joinedLabel(account) {
   return new Date(account.createdAt).toLocaleDateString(undefined, opts).toUpperCase();
 }
 
-function renderProfileStats(source) {
+function heroLabelBits(source, previousAction) {
   if (source.subject) {
-    const { gamesPlayed, wins } = source.subject;
-    replaceText("#profile-stat-games", String(gamesPlayed));
-    replaceText("#profile-stat-wins", String(wins));
-    replaceText("#profile-stat-rate", accountRate({ gamesPlayed, wins }));
-    replaceText("#profile-stat-bankruptcies", "-");
-    setText("#profile-stat-joined", "COMPUTER");
-    return;
+    const { difficulty, gamesPlayed, wins } = source.subject;
+    return {
+      isAccount: false, action: previousAction,
+      handle: `COMPUTER · ${String(difficulty || "table").toUpperCase()}`,
+      stateLabel: "COMPUTER PLAYER · RECORD KEPT APART FROM ACCOUNTS",
+      stats: { games: String(gamesPlayed), wins: String(wins), rate: accountRate({ gamesPlayed, wins }), bankruptcies: "-", joined: "COMPUTER" },
+    };
   }
   const account = source.account;
-  const stats = profileStatCells(account);
-  replaceText("#profile-stat-games", String(stats.games));
-  replaceText("#profile-stat-wins", String(stats.wins));
-  replaceText("#profile-stat-rate", stats.rate);
-  replaceText("#profile-stat-bankruptcies", String(stats.bankruptcies));
-  setText("#profile-stat-joined", joinedLabel(account));
+  const design = source.designName ? String(source.designName).toUpperCase() : "";
+  const base = account ? `@${account.username}` : "GUEST MODE";
+  return {
+    isAccount: Boolean(account), action: account ? "EDIT ACCOUNT" : "CREATE ACCOUNT",
+    handle: design ? `${base} · ${design}` : base,
+    stateLabel: account ? "ACCOUNT PLAYER · STATS SYNCED AFTER COMPLETED ROUNDS" : "LOCAL PLAYER · READY FOR THE NEXT TABLE",
+    stats: profileStatCells(account),
+  };
+}
+
+function renderProfileHero(source, displayName) {
+  const { grid, color } = source;
+  const heroActionLabel = $("#profile-hero-account-btn")?.querySelector(".t-label");
+  const bits = heroLabelBits(source, heroActionLabel?.textContent || "ACCOUNT");
+  const root = $("#profile-main > .profile-hero");
+  setHTML("#profile-overview-avatar", heroAvatarMarkup(grid, color, 5));
+  replaceText("#profile-overview-name", displayName);
+  if (root && hasClientRenderer("profileHeader")) {
+    renderClientSlot("profileHeader", root, { ...bits, name: displayName, face: avatarFaceView({ avatarGrid: grid, color }, 6, 0) });
+    return;
+  }
+  setHTML("#profile-hero-avatar", heroAvatarMarkup(grid, color, 6));
+  replaceText("#profile-hero-name", displayName);
+  setText("#profile-hero-handle", bits.handle);
+  const stateLabel = $("#profile-hero-state");
+  if (stateLabel) {
+    stateLabel.textContent = bits.stateLabel;
+    stateLabel.classList.toggle("is-account", bits.isAccount);
+  }
+  if (heroActionLabel && !source.subject) heroActionLabel.textContent = bits.action;
+  for (const [id, value] of Object.entries(bits.stats)) {
+    if (id === "joined") setText("#profile-stat-joined", value);
+    else replaceText(`#profile-stat-${id}`, value);
+  }
 }
 
 function overviewStatusText() {
@@ -183,7 +181,6 @@ export function renderProfileSummary() {
   const safeName = String(source.name || "PLAYER").trim() || "PLAYER";
   const displayName = safeName.toUpperCase();
   renderProfileHero(source, displayName);
-  renderProfileStats(source);
   renderProfileOverview(source);
   renderProfileToggles();
   renderProfileStatistics();
@@ -416,14 +413,26 @@ export function requireGuestAlias() {
   return false;
 }
 
-function swatchHTML(c, d) {
-  const active = c.toLowerCase() === d.color.toLowerCase();
+function swatchHTML({ color: c, active }) {
   return `<button type="button" class="profile-swatch${active ? " is-active" : ""}" style="background:${c}" data-color="${c}" title="${c}" aria-label="Player color ${c}" aria-pressed="${active}"></button>`;
 }
 
-function faceSwatchHTML(c, d) {
-  const active = d.tool === "paint" && c.toLowerCase() === d.paintColor.toLowerCase();
+function faceSwatchHTML({ color: c, active }) {
   return `<button type="button" class="face-swatch${active ? " is-active" : ""}" style="background:${c}" data-ink="${c}" title="${c}" aria-label="Paint color ${c}" aria-pressed="${active}"></button>`;
+}
+
+// The delegated controller intentionally replaces existing swatch buttons on
+// a full editor redraw. Keep that focus behavior identical in the parity path.
+let paletteRedraw = 0;
+function renderProfilePalette(kind, selected, redraw) {
+  const token = kind === "token";
+  const target = $(token ? "#profile-swatches" : "#face-palette");
+  if (!target) return;
+  const colors = (token ? PROFILE_SWATCHES : FACE_PALETTE)
+    .map(color => ({ color, active: color.toLowerCase() === selected?.toLowerCase() }));
+  if (!renderClientSlot("profileSwatches", target, { kind, colors, redraw })) {
+    target.innerHTML = colors.map(token ? swatchHTML : faceSwatchHTML).join("");
+  }
 }
 
 // One tab stop for the whole face grid (roving focus): the cell last focused, moved with the arrow keys.
@@ -443,11 +452,12 @@ export function renderProfileEditor() {
   if (deleteBtn) deleteBtn.classList.toggle("is-hidden", !state.editingProfileId);
   const saveLabel = $("#profile-library-save-btn")?.querySelector(".cta-text");
   if (saveLabel) saveLabel.textContent = state.editingProfileId ? "Save Changes" : "Save Design";
-  $("#profile-swatches").innerHTML = PROFILE_SWATCHES.map((c) => swatchHTML(c, d)).join("");
+  const redraw = ++paletteRedraw;
+  renderProfilePalette("token", d.color, redraw);
   $("#profile-color-picker").value = d.color;
   $("#profile-name").value = d.designName;
 
-  $("#face-palette").innerHTML = FACE_PALETTE.map((c) => faceSwatchHTML(c, d)).join("");
+  renderProfilePalette("ink", d.tool === "paint" ? d.paintColor : null, redraw);
   $("#face-color-picker").value = d.paintColor;
   $("#face-tool-paint").classList.toggle("is-active", d.tool === "paint");
   $("#face-tool-erase").classList.toggle("is-active", d.tool === "erase");
@@ -465,11 +475,18 @@ export function updateProfilePreview() {
   const d = state.profileDraft;
   if (!d) return;
   const av = $("#profile-preview-av");
-  if (av) av.innerHTML = spriteFromGrid(d.grid, 6);
-  const nameEl = $("#profile-preview-name");
-  if (nameEl) nameEl.textContent = (d.designName || "UNTITLED DESIGN").toUpperCase();
-  const chipEl = $("#profile-preview-chip");
-  if (chipEl) chipEl.style.background = d.color;
+  const target = av?.closest(".profile-preview-row");
+  const name = (d.designName || "UNTITLED DESIGN").toUpperCase();
+  if (target && hasClientRenderer("profileAppearance")) {
+    renderClientSlot("profileAppearance", target, {
+      face: avatarFaceView({ avatarGrid: d.grid }, 6), name, color: d.color,
+    });
+  } else {
+    if (av) av.innerHTML = spriteFromGrid(d.grid, 6);
+    setText("#profile-preview-name", name);
+    const chipEl = $("#profile-preview-chip");
+    if (chipEl) chipEl.style.background = d.color;
+  }
   renderProfileLibrary();
   renderProfileSummary();
 }

@@ -2,11 +2,12 @@
 // rail. Complex computations stay in small helpers so every tab renders from
 // the same server snapshot.
 import { $, esc, setHtml, setText } from "./clientDom.js";
-import { avatarHTML, hydrateSprites } from "./clientSprites.js";
+import { avatarFaceView, avatarHTML, hydrateSprites } from "./clientSprites.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { TILES } from "./clientBoardData.js";
 import { state } from "./clientState.js";
 import { playerFinanceEnabled, isRentShare, contractLabel, collateralCreditSummary } from "./clientFinanceRules.js";
-import { propertyRowHTML } from "./clientDeedsRender.js";
+import { propertyRowHTML, propertyRowView } from "./clientDeedsRender.js";
 import { MARKET_LABELS } from "./clientMarketCatalog.js";
 import { formatMoney } from "./clientMoney.js";
 
@@ -229,19 +230,26 @@ function walletLineHTML(player) {
   return `<div class="rail-wallet"><div class="rail-wallet-cash"><span class="t-micro ink-3">CASH</span><strong class="t-label f13 g100 numeric">$${displayCash(player)}</strong></div><div class="rail-wallet-actions">${itemsButton}<button class="btn-dark rail-mini-btn" type="button" data-wallet-open="account" aria-haspopup="dialog" aria-controls="wallet-modal"><span class="t-label f11">WALLET</span></button></div></div>`;
 }
 
+function possibleTrades() {
+  if (!state.settings.trading || state.phase !== "playing") return [];
+  return state.players.filter(player => player.id !== "p1" && !player.bankrupt);
+}
+
 function tradeChipsHTML() {
-  if (!state.settings.trading || state.phase !== "playing") return "";
-  const others = state.players.filter(player => player.id !== "p1" && !player.bankrupt);
+  const others = possibleTrades();
   if (!others.length) return "";
   const chips = others.map(player => `<button class="trade-chip" type="button" data-trade="${esc(player.id)}" aria-label="Trade with ${esc(player.name)}"><span class="trade-chip-av">${avatarHTML(player, 2, state.players.indexOf(player))}</span><span class="t-label f11" style="color:${player.textColor}">${esc(player.name)}</span></button>`).join("");
   return `<section class="rail-section rail-trade" aria-labelledby="rail-trade-heading"><div class="rail-section-head"><span class="t-micro g400" id="rail-trade-heading">TRADE WITH</span></div><div class="trade-chip-row">${chips}</div></section>`;
 }
 
+function sortedDeeds(owned) {
+  return [...owned].sort((a, b) => Number(b.price || 0) - Number(a.price || 0) || a.i - b.i);
+}
+
 function propertyListHTML(owned) {
   const head = `<div class="rail-section-head"><span class="t-micro g400" id="holdings-deeds-heading">MY PROPERTIES</span><span class="t-micro ink-3">${owned.length}</span></div>`;
   if (!owned.length) return `<section class="rail-section holdings-deeds" aria-labelledby="holdings-deeds-heading">${head}<p class="t-body right-rail-empty">NO PROPERTIES YET. LAND ON A VACANT LOT AND BUY IT.</p></section>`;
-  const rows = [...owned].sort((a, b) => Number(b.price || 0) - Number(a.price || 0) || a.i - b.i)
-    .map(tile => propertyRowHTML(tile, { showRent: false })).join("");
+  const rows = sortedDeeds(owned).map(tile => propertyRowHTML(tile, { showRent: false })).join("");
   return `<section class="rail-section holdings-deeds" aria-labelledby="holdings-deeds-heading">${head}<div class="prop-list">${rows}</div></section>`;
 }
 
@@ -249,6 +257,45 @@ function railHoldingsBodyHTML(owned) {
   const player = state.players[0] || {};
   return walletLineHTML(player) + tradeChipsHTML() + propertyListHTML(owned);
 }
+
+function holdingsProjection(owned) {
+  const player = state.players[0] || {};
+  return {
+    cash: `$${displayCash(player)}`,
+    itemQuantity: itemCountForPlayer(player),
+    tradePartners: possibleTrades().map(partner => ({
+      id: partner.id, name: partner.name, textColor: partner.textColor,
+      avatar: avatarFaceView(partner, 2, state.players.indexOf(partner)),
+    })),
+    deeds: sortedDeeds(owned).map(tile => propertyRowView(tile, { showRent: false })),
+  };
+}
+
+function holdingsHost(rail) {
+  return rail?.querySelector("#react-holdings");
+}
+
+function renderReactHoldings(rail, owned) {
+  if (!rail || !hasClientRenderer("holdings")) return false;
+  let mount = holdingsHost(rail);
+  if (!mount) {
+    mount = document.createElement("div");
+    mount.id = "react-holdings";
+    mount.style.display = "contents";
+    rail.replaceChildren(mount);
+  }
+  return renderClientSlot("holdings", mount, holdingsProjection(owned));
+}
+
+function releaseReactHoldings(rail) {
+  const mount = hasClientRenderer("holdings") && holdingsHost(rail);
+  if (!mount) return;
+  // Deals, Activity, and spectator continue to own their original DOM.
+  // Unmount before those renderers replace the right-rail contents.
+  renderClientSlot("holdings", mount, null);
+  mount.remove();
+}
+
 function dealsFilterHTML() {
   const current = normalizeDealsFilter(state.dealsFilter);
   return `<div class="deals-filter-bar" role="tablist" aria-label="Deal views"><button class="deals-filter${current === "needs-you" ? " is-active" : ""}" id="deals-filter-needs-you" type="button" role="tab" aria-selected="${current === "needs-you"}" aria-controls="deals-panel" data-deals-filter="needs-you"><span class="t-label f11">NEEDS YOU</span></button><button class="deals-filter${current === "active" ? " is-active" : ""}" id="deals-filter-active" type="button" role="tab" aria-selected="${current === "active"}" aria-controls="deals-panel" data-deals-filter="active"><span class="t-label f11">ACTIVE</span></button><button class="deals-filter${current === "outgoing" ? " is-active" : ""}" id="deals-filter-outgoing" type="button" role="tab" aria-selected="${current === "outgoing"}" aria-controls="deals-panel" data-deals-filter="outgoing"><span class="t-label f11">OUTGOING</span></button></div>`;
@@ -307,6 +354,7 @@ function renderRailBody(owned) {
   const body = $("#right-rail-body");
   const tab = normalizeRailTab(state.tab);
   state.tab = tab;
+  if (tab !== "holdings") releaseReactHoldings(body);
   if (tab === "deals") {
     setHtml(body, railDealsBodyHTML());
     hydrateSprites();
@@ -316,8 +364,10 @@ function renderRailBody(owned) {
     setHtml(body, railActivityBodyHTML());
     return;
   }
-  setHtml(body, railHoldingsBodyHTML(owned));
-  hydrateSprites();
+  if (!renderReactHoldings(body, owned)) {
+    setHtml(body, railHoldingsBodyHTML(owned));
+    hydrateSprites();
+  }
 }
 
 function railTitleText(tab) {
@@ -374,6 +424,7 @@ export function renderRightRail() {
   renderRailHeader(owned);
   if (state.players[0]?.spectating || (state.players[0]?.bankrupt && !state.players[0]?.bot)) {
     const body = $("#right-rail-body");
+    releaseReactHoldings(body);
     if (body) setHtml(body, spectatorRailHTML(state.players[0]));
     return;
   }

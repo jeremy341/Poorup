@@ -1,3 +1,5 @@
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+
 const CLOSED_LINGER_MS = 8000;
 const FEEDBACK_LINGER_MS = 6000;
 
@@ -100,6 +102,7 @@ export function createVoteKickUi({
   let lastStatus = "";
   let feedback = "";
   let renderedKey = "";
+  let announcement = "";
   let dismissedVoteId = "";
   // Per-vote local memory: the public snapshot never says who voted, so the
   // panel remembers this player's own ballot (and any ineligible rejection).
@@ -144,6 +147,7 @@ export function createVoteKickUi({
     if (renderedKey === key) return;
     renderedKey = key;
     container.hidden = !feedback;
+    if (renderClientSlot("roomVote", container, feedback ? { kind: "feedback", text: feedback } : null)) return;
     container.innerHTML = feedback ? `<p class="room-vote-panel panel noise t-body" role="status" aria-live="polite">${escapeText(feedback)}</p>` : "";
   };
 
@@ -151,6 +155,7 @@ export function createVoteKickUi({
     renderedKey = "";
     const target = findPlayer(vote.confirmTargetId);
     const targetLabel = target?.name || "this player";
+    if (renderClientSlot("roomVote", container, { kind: "confirm", target: targetLabel })) return;
     container.innerHTML = `<section class="room-vote-panel panel noise" aria-labelledby="room-vote-title"><div class="room-vote-head"><div><span class="t-micro g400">ROOM VOTE · CONFIRM</span><h2 class="t-section g100" id="room-vote-title">Remove ${escapeText(targetLabel)}?</h2></div><button type="button" class="btn-dark" data-votekick-action="cancel"><span class="t-label f11">CANCEL</span></button></div><p class="t-body ink-2">If passed, this player leaves this room. Their assets and debts are settled.</p><button type="button" class="cta-red room-vote-confirm" data-votekick-action="start"><span class="cta-text cta-text-sm">START THE VOTE</span></button></section>`;
   };
 
@@ -224,7 +229,20 @@ export function createVoteKickUi({
     const view = voteView(details);
     const key = `${vote.voteId}|${details.isActive}|${details.displayStatus}|${view.isTarget}`;
     const canPatch = typeof container.querySelector === "function" && key === renderedKey;
-    if (canPatch) {
+    if (hasClientRenderer("roomVote")) {
+      // Preserve the one-shot screen-reader announcement between countdown ticks.
+      if (key !== renderedKey) announcement = previousStatus !== details.displayStatus ? resultCopy : "";
+      renderedKey = key;
+      const active = container.ownerDocument?.activeElement;
+      const focusNote = view.buttonsDisabled && active?.matches?.("[data-votekick-choice]") && !active.disabled && container.contains(active);
+      renderClientSlot("roomVote", container, {
+        kind: "ballot", voteId: vote.voteId, target: targetName(), status: details.isActive ? "OPEN" : details.displayStatus.toUpperCase(),
+        active: details.isActive, seconds: details.seconds, yes: voteCount(vote.yesCount), no: voteCount(vote.noCount),
+        needed: voteCount(vote.requiredYes), eligible: voteCount(vote.eligibleCount), progress: voteProgress(vote),
+        result: resultCopy, note: view.note, isTarget: view.isTarget, disabled: view.buttonsDisabled, announcement,
+      });
+      if (focusNote) container.querySelector("[data-votekick-note]")?.focus();
+    } else if (canPatch) {
       patchCurrentVote(details, view, resultCopy, previousStatus);
     } else {
       renderedKey = key;
@@ -347,7 +365,10 @@ export function createVoteKickUi({
       clearLinger();
       clearFeedbackTimer();
       container?.removeEventListener("click", onClick);
-      if (container) { container.innerHTML = ""; container.hidden = true; }
+      if (container) {
+        if (!renderClientSlot("roomVote", container, null)) container.innerHTML = "";
+        container.hidden = true;
+      }
       vote = null;
       players = [];
       pendingChoice = null;

@@ -1,4 +1,5 @@
 // PIXEL SPRITE ENGINE (shared by client renderers)
+import { PLAYER_RAIL_MARKS } from "./playerRailMarks.js";
 function sprite(rows, palette, size = 3) {
   const w = Math.max(...rows.map((r) => r.length));
   const h = rows.length;
@@ -25,7 +26,7 @@ const THEME_CHEST_FRAME = "var(--theme-chest-frame,#5c5033)";
 const THEME_FAUCET_METAL = "var(--theme-faucet-metal,#a79d7d)";
 const THEME_TRAIN_DARK = "var(--theme-train-dark,#5c5033)";
 const THEME_TRAIN_LIGHT = "var(--theme-train-light,#a79d7d)";
-const THEME_CROWN = "var(--theme-crown,#c88f2e)";
+const THEME_CROWN = PLAYER_RAIL_MARKS.fill;
 
 const AVATAR_FACES = [
   ["..1111..", ".111111.", "11211211", "11111111", "11311311", "11133111", ".111111.", "..1111.."],
@@ -36,6 +37,17 @@ const AVATAR_FACES = [
 
 function boardStamp(rows) {
   return (size) => sprite(rows, { 1: "currentColor" }, size);
+}
+
+const HOUSE_ART = Object.freeze(["..1..", ".111.", "11111", "1.1.1", "11111"]);
+const HOTEL_ART = Object.freeze([".1111.", "111111", "111111", "112221", "112221", "111111", "111111", "333333"]);
+const HOUSE_COLORS = Object.freeze({ 1: "#4b853d" });
+const HOTEL_COLORS = Object.freeze({ 1: "#cfa75f", 2: "#01070a", 3: "#5c5033" });
+
+function boardBuildingFaceView(isHotel) {
+  const rows = isHotel ? HOTEL_ART : HOUSE_ART;
+  const palette = isHotel ? HOTEL_COLORS : HOUSE_COLORS;
+  return { grid: rows.map(row => Array.from(row, value => palette[value] || null)), size: 1 };
 }
 
 const SPRITES = {
@@ -51,28 +63,15 @@ const SPRITES = {
   bulb: (s) => sprite([".111.", "12221", "12221", ".121.", ".333.", ".3.3."], { 1: THEME_ICON_PRIMARY, 2: THEME_ICON_SECONDARY, 3: THEME_CHEST_FRAME }, s),
   faucet: (s) => sprite(["11111..", "..1....", "..11111", ".....1.", "....22.", "....2.."], { 1: THEME_FAUCET_METAL, 2: THEME_PALM_TEAL }, s),
   train: (s) => sprite(["..1111.", ".111111", "1111111", "2222222", ".3...3."], { 1: THEME_ICON_PRIMARY, 2: THEME_TRAIN_DARK, 3: THEME_TRAIN_LIGHT }, s),
-  crown: (s) => sprite(["1.1.1", "11111", "11111"], { 1: THEME_CROWN }, s),
+  crown: (s) => sprite(PLAYER_RAIL_MARKS.crown, { 1: THEME_CROWN }, s),
   note: (s) => sprite(["1111111111", "1..2222..1", "1.2.22.2.1", "1..2222..1", "1111111111"], { 1: "var(--green-status,#35a653)", 2: THEME_ICON_SECONDARY }, s),
-  arrow: (s) => sprite(["..1..", "..11.", "11111", "..11.", "..1.."], { 1: THEME_CROWN }, s),
+  arrow: (s) => sprite(PLAYER_RAIL_MARKS.arrow, { 1: THEME_CROWN }, s),
   diamond: (s) => sprite([".1.", "111", ".1."], { 1: THEME_ICON_PRIMARY }, s),
   send: (s) => sprite(["1....", "111..", "11111", "111..", "1...."], { 1: THEME_ICON_PRIMARY }, s),
   help: (s) => sprite([".111.", "1...1", "...11", "..11.", ".....", "..1.."], { 1: THEME_ICON_PRIMARY }, s),
   dice: (s) => sprite(["1111111", "1..1..1", "1.111.1", "1..1..1", "1111111"], { 1: THEME_ICON_SECONDARY }, s),
-  house: (s, color) => sprite(["..1..", ".111.", "11111", "1.1.1", "11111"], { 1: color }, s),
-  hotel: (s, color) => sprite(
-    [
-      ".1111.",
-      "111111",
-      "111111",
-      "112221",
-      "112221",
-      "111111",
-      "111111",
-      "333333",
-    ],
-    { 1: color, 2: "#01070a", 3: "#5c5033" },
-    s,
-  ),
+  house: (s, color) => sprite(HOUSE_ART, { 1: color }, s),
+  hotel: (s, color) => sprite(HOTEL_ART, { ...HOTEL_COLORS, 1: color }, s),
   pawn: (s, color) => sprite([".11.", "1111", ".11.", "1111"], { 1: color }, s),
   "district-brown": boardStamp(["..1..", ".111.", "11111", "11.11", "11111"]),
   "district-cyan": boardStamp([".1.1.", ".1.1.", "11111", "1.1.1", ".1.1."]),
@@ -172,6 +171,14 @@ function avatarHTML(entity, size = 4, seed = 0) {
   return spriteHTML("avatar", size, entity?.color || "#cfa75f", seed);
 }
 
+// Read-only geometry for declarative renderers. Custom designs and presets
+// still use the same color allow-list and pixel source as avatarHTML.
+function avatarFaceView(entity, size = 4, seed = 0) {
+  const color = spriteColor(entity?.color || "#cfa75f");
+  const grid = entity?.avatarGrid ? cloneFaceGrid(entity.avatarGrid) : faceGridFromPreset(seed, color);
+  return { grid, size };
+}
+
 function emptyFaceGrid() {
   return Array.from({ length: FACE_SIZE }, () => Array.from({ length: FACE_SIZE }, () => null));
 }
@@ -190,6 +197,8 @@ export {
   spriteHTML,
   spriteFromGrid,
   avatarHTML,
+  avatarFaceView,
+  boardBuildingFaceView,
   emptyFaceGrid,
   faceGridFromPreset,
   cloneFaceGrid,

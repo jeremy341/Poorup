@@ -79,4 +79,27 @@ function gameOverPlayerStatus(player) {
   return match ? match[1] : 'FINISHED';
 }
 
-export { normalizeFinalPlacements, rankGameOverPlayers, gameOverScore, gameOverPlayerStatus };
+// A standings presentation record is shared by the old DOM view and React.
+function resultStandingRows(ranking, endReason) {
+  return ranking.map((player, index) => {
+    const { value } = gameOverScore(player, endReason);
+    return {
+      id: player.serverId || player.id, place: String(player.placement || index + 1).padStart(2, "0"),
+      name: player.name, color: player.textColor, status: gameOverPlayerStatus(player), winner: player.isWinner,
+      score: value === null ? "N/A" : "$" + value.toLocaleString(),
+    };
+  });
+}
+
+// End-screen highlights from the live table: the item holder, the biggest rebate and the best cash trade.
+function gameOverHighlights(players) {
+  const leader = key => players.reduce((best, player) => (Number(player[key]) || 0) > (Number(best?.[key]) || 0) ? player : best, null);
+  const rows = [
+    ["MOST ITEMS", leader("itemCount"), "itemCount", player => `${player.itemCount} HELD`],
+    ["BIGGEST REBATE", leader("matchRebate"), "matchRebate", player => `$${player.matchRebate.toLocaleString()}`],
+    ["BEST TRADE", leader("bestTradeNet"), "bestTradeNet", player => `+$${player.bestTradeNet.toLocaleString()}`],
+  ].filter(([, player, key]) => player && Number(player[key]) > 0);
+  return rows.map(([label, player, , format]) => ({ label, detail: `${player.name} · ${format(player)}` }));
+}
+
+export { normalizeFinalPlacements, rankGameOverPlayers, gameOverScore, gameOverPlayerStatus, resultStandingRows, gameOverHighlights };

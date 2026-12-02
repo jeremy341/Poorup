@@ -4,6 +4,7 @@ import { $, esc } from "./clientDom.js";
 import { hydrateSprites } from "./clientSprites.js";
 import { state } from "./clientState.js";
 import { RULES_SECTIONS } from "./rulesSections.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 
 export function rulesSectionById(id) {
   return RULES_SECTIONS.find((section) => section.id === id) || RULES_SECTIONS[0];
@@ -48,10 +49,16 @@ function rulesBookExtraHTML(active) {
   return sections ? `<div class="rules-book-extra is-hidden">${sections}</div>` : "";
 }
 
+function activeBoardNote(active) {
+  if (active?.id !== "board-tiles") return null;
+  const variant = state.ruleset?.boardVariant || state.boardVariant || "standard-40";
+  const specs = variant === "metro-52" ? "52 SPACES · 13 PER SIDE · CORNERS 0/13/26/39 · UP TO 6 PLAYERS" : "40 SPACES · 10 PER SIDE · CORNERS 0/10/20/30 · 2–4 PLAYERS";
+  return String(variant).toUpperCase() + " · " + specs;
+}
+
 function rulesArticleHTML(active, activeIndex, prevNav, nextNav) {
-  const activeVariant = state.ruleset?.boardVariant || state.boardVariant || "standard-40";
-  const isMetro = activeVariant === "metro-52";
-  const activeContract = active.id === "board-tiles" ? `<div class="rules-inline-note"><span class="t-micro g400">ACTIVE BOARD</span><span class="t-body ink-2">${esc(String(activeVariant).toUpperCase())} · ${isMetro ? "52 SPACES · 13 PER SIDE · CORNERS 0/13/26/39 · UP TO 6 PLAYERS" : "40 SPACES · 10 PER SIDE · CORNERS 0/10/20/30 · 2–4 PLAYERS"}</span></div>` : "";
+  const note = activeBoardNote(active);
+  const activeContract = note ? `<div class="rules-inline-note"><span class="t-micro g400">ACTIVE BOARD</span><span class="t-body ink-2">${esc(note)}</span></div>` : "";
   return `<article class="rules-book-page noise" aria-labelledby="rules-book-page-heading"><div class="rules-book-page-scroll thin-scroll" id="rules-book-page-scroll"><span id="rules-${active.id}"></span><div class="rules-article-head"><div><h2 class="t-section g100" id="rules-book-page-heading" tabindex="-1">${active.title}</h2><p class="t-body ink-2 rules-article-summary">${active.summary}</p></div></div>${activeContract}<div class="rules-article-body">${active.content}${rulesBookExtraHTML(active)}</div></div><footer class="rules-book-page-footer"><button class="btn-dark rules-page-turn" type="button" data-rules-section="${prevNav.id}" ${prevNav.disabled}><span aria-hidden="true">‹</span><span class="t-label f11">${prevNav.label}</span></button><span class="t-micro ink-3">${String(activeIndex + 1).padStart(2, "0")} / ${String(RULES_SECTIONS.length).padStart(2, "0")}</span><button class="btn-dark rules-page-turn" type="button" data-rules-section="${nextNav.id}" ${nextNav.disabled}><span aria-hidden="true">›</span><span class="t-label f11">${nextNav.label}</span></button></footer></article>`;
 }
 
@@ -61,6 +68,24 @@ function rulesEmptyArticleHTML() {
 
 // Chapters most players need are always listed; the optional systems sit behind one fold.
 const MORE_SECTION_IDS = new Set(["support-spaces", "cards", "prison-vacation", "wallet-items", "loans", "global-events", "casino-market", "bots", "social-profile", "achievements", "lobby-settings", "reconnect-accessibility", "rulesets-market"]);
+
+// Only static, version-controlled rulesSections content enters officialRulesHtml.
+// The board variant and requested chapter never enter that HTML string.
+const RULES_INDEX = RULES_SECTIONS.map(({ id, label }, i) => ({ id, label, number: String(i + 1).padStart(2, "0") }));
+const CORE_INDEX = RULES_INDEX.filter(({ id }) => !MORE_SECTION_IDS.has(id));
+const MORE_INDEX = RULES_INDEX.filter(({ id }) => MORE_SECTION_IDS.has(id));
+
+function rulesPageModel(active, index, indexExpanded, previous, next) {
+  return {
+    core: CORE_INDEX, more: MORE_INDEX, indexExpanded,
+    chapter: active ? {
+      id: active.id, title: active.title, summary: active.summary, number: RULES_INDEX[index].number,
+      boardNote: activeBoardNote(active), officialRulesHtml: active.content + rulesBookExtraHTML(active),
+    } : null,
+    previous: { ...previous, disabled: Boolean(previous.disabled) },
+    next: { ...next, disabled: Boolean(next.disabled) },
+  };
+}
 
 function rulesIndexLinkHTML(section, index, active) {
   const current = section.id === active?.id ? ` aria-current="page"` : "";
@@ -82,6 +107,20 @@ function indexLinkClasses(section, active) {
   return selected;
 }
 
+// Replacing the server-rendered, crawlable book after an async React boot can
+// discard the browser's initial #rules-* jump. Only restore an actual initial
+// document fragment, on the reader's own scroller: normal chapter turns keep
+// their existing scroll/focus behavior, and no document/outer view is moved.
+function preserveInitialRulesFragment(root, id) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (location.hash !== "#rules-" + id || state.rulesSection !== id || state.rulesIndexExpanded) return;
+    const scroller = root.querySelector("#rules-book-page-scroll");
+    const anchor = document.getElementById("rules-" + id);
+    if (!scroller || !anchor || !scroller.contains(anchor)) return;
+    scroller.scrollTop += anchor.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  }));
+}
+
 export function renderRulesSurface(target = "#rules-page-content") {
   const root = $(target);
   if (!root) return;
@@ -93,8 +132,16 @@ export function renderRulesSurface(target = "#rules-page-content") {
   const next = nextSection(activeIndex);
   const prevNav = rulesPrevNav(previous);
   const nextNav = rulesNextNav(next);
-  const article = active ? rulesArticleHTML(active, activeIndex, prevNav, nextNav) : rulesEmptyArticleHTML();
   const indexExpanded = state.rulesIndexExpanded === true;
+  if (hasClientRenderer("rulesBook")) {
+    const initialHash = active && globalThis.location?.pathname === "/rules"
+      && location.hash === "#rules-" + active.id && root.querySelector(".rules-book-page-head");
+    renderClientSlot("rulesBook", root, rulesPageModel(active, activeIndex, indexExpanded, prevNav, nextNav));
+    hydrateSprites(root);
+    if (initialHash) preserveInitialRulesFragment(root, active.id);
+    return;
+  }
+  const article = active ? rulesArticleHTML(active, activeIndex, prevNav, nextNav) : rulesEmptyArticleHTML();
   root.innerHTML = `<div class="rules-shell">
     <div class="rules-intro panel noise">
       <div class="rules-intro-icon"><img src="/assets/rules-book.svg" alt="" width="36" height="36"></div>

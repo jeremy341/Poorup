@@ -2,7 +2,14 @@
 import { $, esc } from "./clientDom.js";
 import { state, activeAppearance, getAppearanceMeta, getProfileById } from "./clientState.js";
 import { APPEARANCES, MAX_PROFILES, profileDesignName } from "./clientSanitize.js";
-import { avatarHTML } from "./clientSprites.js";
+import { avatarFaceView, avatarHTML } from "./clientSprites.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+
+let onSelectDesign = () => {};
+
+export function configureSetupRenderer(onSelect) {
+  onSelectDesign = onSelect;
+}
 
 function setupSeatColor() {
   const seat = state.players.find((p) => p.clientId === state.clientId);
@@ -97,11 +104,40 @@ function paintSetupTabs() {
 }
 
 function paintSetupGrid(choice) {
-  if (state.setupTab === "custom") {
-    $("#setup-grid").innerHTML = customDesignsHTML(choice);
+  const grid = $("#setup-grid");
+  const isCustom = state.setupTab === "custom";
+  if (hasClientRenderer("setupGrid")) {
+    renderClientSlot("setupGrid", grid, {
+      choices: isCustom ? customDesignViews(choice) : presetDesignViews(choice),
+      onSelect: onSelectDesign,
+    });
     return;
   }
-  $("#setup-grid").innerHTML = presetDesignsHTML(choice);
+  grid.innerHTML = isCustom ? customDesignsHTML(choice) : presetDesignsHTML(choice);
+}
+
+function customDesignViews(choice) {
+  return state.profiles.map((profile, index) => {
+    const active = choice === profile.id;
+    return {
+      id: profile.id, custom: true, active, taken: false,
+      name: profileDesignName(profile), color: profile.color,
+      avatar: avatarFaceView(profile, 5, index), status: customStatusText(active, profile.id),
+    };
+  });
+}
+
+function presetDesignViews(choice) {
+  const takenIdentities = setupTakenIdentities();
+  return APPEARANCES.map((preset, id) => {
+    const active = choice === id;
+    const taken = !active && takenIdentities.has(setupIdentityKey(preset.color, null));
+    return {
+      id, custom: false, active, taken, name: preset.label,
+      color: taken ? "var(--text-muted)" : preset.textColor,
+      avatar: avatarFaceView(preset, 5, id), status: presetStatusText(active, taken, id),
+    };
+  });
 }
 
 function customDesignsHTML(choice) {

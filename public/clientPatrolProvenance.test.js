@@ -37,8 +37,8 @@ test('profile labels legacy and verified patrol values independently', () => {
 test('unlocked patrol achievements disclose uncertain provenance and guest local origin', () => {
   const source = fs.readFileSync(new URL('./clientAccountIdentity.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '')
-    .replace(/^export /gm, '') + '\n;globalThis.renderCard = achievementCardHTML; globalThis.details = achievementDetailBits;';
-  const context = { state: { clientId: 'test', account: { account: {} }, achievementRecords: new Map() }, esc: String, achievementIconHTML: () => '' };
+    .replace(/^export /gm, '') + '\n;globalThis.renderCard = (achievement, unlocked) => achievementCardHTML(achievementCardModel(achievement, unlocked)); globalThis.details = achievementDetailBits;';
+  const context = { state: { clientId: 'test', account: { account: {} }, achievementRecords: new Map() }, esc: String, achievementIconHTML: () => '', achievementIconHref: () => '#fixture-icon' };
   vm.runInNewContext(source, context);
   const achievement = { id: 'clean-run', category: 'minigame', title: 'CLEAN RUN', short: 'No misses', rarity: 'EPIC' };
   assert.match(context.renderCard(achievement, true), /MAY INCLUDE LEGACY OR LOCAL UNLOCKS/);

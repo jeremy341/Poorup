@@ -92,8 +92,12 @@ function loadAchievementRecords() {
   } catch { return new Map(); }
 }
 
-function achievementIconHTML(id) {
-  return `<svg class="achievement-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><use href="/assets/achievements.svg#achievement-${esc(id)}"></use></svg>`;
+function achievementIconHref(id) {
+  return "/assets/achievements.svg#achievement-" + id;
 }
 
-export { ACHIEVEMENTS, ACHIEVEMENT_STORAGE_KEY, loadAchievementRecords, achievementIconHTML };
+function achievementIconHTML(id) {
+  return `<svg class="achievement-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><use href="${esc(achievementIconHref(id))}"></use></svg>`;
+}
+
+export { ACHIEVEMENTS, ACHIEVEMENT_STORAGE_KEY, loadAchievementRecords, achievementIconHref, achievementIconHTML };

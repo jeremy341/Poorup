@@ -10,7 +10,7 @@ import globals from "globals";
 
 export default [
   {
-    ignores: ["node_modules/**", "coverage/**", "server/data/**", "supplied/**", "public/vendor/**"],
+    ignores: ["node_modules/**", "coverage/**", "server/data/**", "supplied/**", "public/vendor/**", "public/client-v2-dist/**"],
   },
   js.configs.recommended,
   {

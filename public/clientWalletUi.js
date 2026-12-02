@@ -5,7 +5,8 @@ import { $, esc } from "./clientDom.js";
 import { state } from "./clientState.js";
 import { closeSurface, openSurface, setSurfaceReturnFocus } from "./clientSurfaces.js";
 import { emitWithTimeout } from "./clientRequestController.js";
-import { spriteHTML } from "./clientSprites.js";
+import { hydrateSprites, spriteHTML } from "./clientSprites.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { closeButtonHTML } from "./clientCloseButton.js";
 
 let host = { emitServer: noop, renderRightRail: noop, renderHud: noop };
@@ -14,6 +15,7 @@ const itemRequestIds = new Map();
 let itemStatus = "";
 let itemContext = null;
 let itemContextGeneration = {};
+let pendingUpgradeContext = null;
 function noop() {}
 
 const TIER_NAMES = {
@@ -32,6 +34,7 @@ function syncItemContext() {
   if (current !== itemContext) {
     itemContext = current;
     itemContextGeneration = {};
+    pendingUpgradeContext = null;
     pendingItems.clear();
     itemRequestIds.clear();
     itemStatus = "";
@@ -108,11 +111,13 @@ function itemBankValue(item) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function itemActionHTML(item) {
+function itemActionsProjection(item) {
   const id = String(item.itemId || item.id || "");
-  const busy = pendingItems.has(id);
+  const pending = pendingItems.has(id);
   const actions = [];
-  const button = (action, label, available, reason) => `<button class="btn-dark" type="button" data-wallet-item-action="${action}" data-wallet-item-id="${esc(id)}" ${available && !busy ? "" : "disabled"} ${busy ? 'aria-busy="true"' : ""} ${reason ? `title="${esc(reason)}"` : ""}><span class="t-label f11">${busy ? "PROCESSING…" : esc(label)}</span></button>`;
+  const button = (action, label, available, reason) => ({
+    action, available, pending, title: pending ? "PROCESSING…" : label, reason: reason ? String(reason) : "",
+  });
   if (item.catalogId === "prison-key" || item.catalogId === "parlor-bond" || item.canUse === true) {
     const label = String(item.actionLabel || "USE").toUpperCase();
     const payout = typeof item.redeemValue === "number" && Number.isFinite(item.redeemValue) && item.redeemValue > 0 ? ` ${money(item.redeemValue)}` : "";
@@ -120,7 +125,12 @@ function itemActionHTML(item) {
   }
   const value = itemBankValue(item);
   if (value !== null && value > 0) actions.push(button("sell", `SELL ${money(value)}`, item.canSell === true, item.sellReason));
-  return actions.length ? `<div class="wallet-item-actions">${actions.join("")}</div>` : "";
+  return actions;
+}
+
+function itemActionHTML(id, actions) {
+  const buttons = actions.map(({ action, title, available, pending, reason }) => `<button class="btn-dark" type="button" data-wallet-item-action="${action}" data-wallet-item-id="${esc(id)}" ${available && !pending ? "" : "disabled"} ${pending ? 'aria-busy="true"' : ""} ${reason ? `title="${esc(reason)}"` : ""}><span class="t-label f11">${esc(title)}</span></button>`);
+  return buttons.length ? `<div class="wallet-item-actions">${buttons.join("")}</div>` : "";
 }
 
 function itemDetailHTML(item) {
@@ -134,21 +144,37 @@ function itemValueLabel(item) {
   return value === null ? "BANK VALUE UNAVAILABLE" : `BANK ${money(value)}`;
 }
 
-function itemGlyphHTML(item) {
-  const icons = ["prison-key", "parlor-bond", "silver-keepsake"];
-  if (!icons.includes(item.catalogId)) return spriteHTML("chest", 3);
-  return `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/item-icons.svg#${item.catalogId}"/></svg>`;
+const ITEM_GLYPHS = ["prison-key", "parlor-bond", "silver-keepsake"];
+
+function itemGlyphHTML(glyph) {
+  if (!glyph) return spriteHTML("chest", 3);
+  return `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/item-icons.svg#${glyph}"/></svg>`;
+}
+
+function walletItemProjection(item, selectedId) {
+  const id = String(item.itemId || item.id || "");
+  const matures = Number.isFinite(item.maturesRound);
+  const reason = item.canUse === false && ["prison-key", "parlor-bond"].includes(item.catalogId) ? item.useReason : "";
+  const saleReason = item.canSell === false ? item.sellReason : "";
+  const maturityReason = matures ? `Matures in round ${item.maturesRound}.` : "";
+  return {
+    id,
+    selected: selectedId !== null && id === selectedId,
+    name: itemLabel(item),
+    description: String(item.description || "No item description available."),
+    glyph: ITEM_GLYPHS.includes(item.catalogId) ? item.catalogId : "",
+    value: itemValueLabel(item),
+    actions: itemActionsProjection(item),
+    maturity: matures ? `${state.roundNumber >= item.maturesRound ? "MATURE SINCE" : "MATURES"} ROUND ${item.maturesRound}` : "",
+    note: [...new Set([reason === maturityReason ? "" : reason, saleReason].filter(Boolean))].join(" "),
+  };
 }
 
 export function itemRowHTML(item, selected) {
-  const itemId = String(item.itemId || item.id || "");
-  const selectedClass = selected && String(selected.itemId || selected.id || "") === itemId ? " is-selected" : "";
-  const maturity = Number.isFinite(item.maturesRound) ? `<span class="wallet-item-maturity">${state.roundNumber >= item.maturesRound ? "MATURE SINCE" : "MATURES"} ROUND ${item.maturesRound}</span>` : "";
-  const reason = item.canUse === false && ["prison-key", "parlor-bond"].includes(item.catalogId) ? item.useReason : "";
-  const saleReason = item.canSell === false ? item.sellReason : "";
-  const maturityReason = Number.isFinite(item.maturesRound) ? `Matures in round ${item.maturesRound}.` : "";
-  const note = [...new Set([reason === maturityReason ? "" : reason, saleReason].filter(Boolean))].join(" ");
-  return `<article class="wallet-item-row${selectedClass}"><button class="wallet-item-select" type="button" data-wallet-item-select="${esc(itemId)}" aria-label="View details for ${esc(itemLabel(item))}"><span class="holding-item-glyph" aria-hidden="true">${itemGlyphHTML(item)}</span><span class="wallet-item-copy"><strong class="t-label f12 g100">${esc(itemLabel(item))}</strong><span class="wallet-item-meta t-micro g300"><span>${itemValueLabel(item)}</span>${maturity}</span>${note ? `<span class="t-micro ink-3">${esc(note)}</span>` : ""}</span></button>${itemActionHTML(item)}</article>`;
+  const row = walletItemProjection(item, selected ? String(selected.itemId || selected.id || "") : null);
+  const maturity = row.maturity ? `<span class="wallet-item-maturity">${row.maturity}</span>` : "";
+  const selectedClass = row.selected ? " is-selected" : "";
+  return `<article class="wallet-item-row${selectedClass}"><button class="wallet-item-select" type="button" data-wallet-item-select="${esc(row.id)}" aria-label="View details for ${esc(row.name)}"><span class="holding-item-glyph" aria-hidden="true">${itemGlyphHTML(row.glyph)}</span><span class="wallet-item-copy"><strong class="t-label f12 g100">${esc(row.name)}</strong><span class="wallet-item-meta t-micro g300"><span>${row.value}</span>${maturity}</span>${row.note ? `<span class="t-micro ink-3">${esc(row.note)}</span>` : ""}</span></button>${itemActionHTML(row.id, row.actions)}</article>`;
 }
 
 function itemsView(player) {
@@ -160,11 +186,15 @@ function itemsView(player) {
   return `<section class="wallet-view" id="wallet-view-items" role="tabpanel" aria-labelledby="wallet-tab-items"><div class="wallet-items-head"><span class="t-micro g400">ROUND INVENTORY</span><span class="t-micro ink-3">${items.length} HELD</span></div><div class="wallet-items-list thin-scroll" id="wallet-items-list" tabindex="0" aria-label="Your items">${rows}</div>${itemDetailHTML(selected)}${status}</section>`;
 }
 
+function changeWalletTab(card, view) {
+  state.walletView = normalizeView(view);
+  renderWalletModal();
+  card.querySelector(`#wallet-tab-${state.walletView}`)?.focus({ preventScroll: true });
+}
+
 function bindWalletTabs(card) {
   card.querySelectorAll("[data-wallet-view]").forEach(button => button.addEventListener("click", () => {
-    state.walletView = normalizeView(button.dataset.walletView);
-    renderWalletModal();
-    card.querySelector(`#wallet-tab-${state.walletView}`)?.focus({ preventScroll: true });
+    changeWalletTab(card, button.dataset.walletView);
   }));
   card.querySelector(".wallet-tabs")?.addEventListener("keydown", event => {
     const current = event.target.closest("[role=tab]");
@@ -179,14 +209,18 @@ function bindWalletTabs(card) {
   });
 }
 
+function selectWalletItem(card, id) {
+  state.walletView = "items";
+  state.walletItemId = id || null;
+  renderWalletModal();
+  [...card.querySelectorAll("[data-wallet-item-select]")]
+    .find(node => node.dataset.walletItemSelect === state.walletItemId)
+    ?.focus({ preventScroll: true });
+}
+
 function bindWalletItems(card) {
   card.querySelectorAll("[data-wallet-item-select]").forEach(button => button.addEventListener("click", () => {
-    state.walletView = "items";
-    state.walletItemId = button.dataset.walletItemSelect || null;
-    renderWalletModal();
-    [...card.querySelectorAll("[data-wallet-item-select]")]
-      .find(node => node.dataset.walletItemSelect === state.walletItemId)
-      ?.focus({ preventScroll: true });
+    selectWalletItem(card, button.dataset.walletItemSelect);
   }));
   card.querySelectorAll("[data-wallet-item-action]").forEach(button => button.addEventListener("click", () => {
     submitWalletItemAction(button.dataset.walletItemAction, button.dataset.walletItemId);
@@ -265,6 +299,76 @@ function bindWalletUpgrade(card) {
   });
 }
 
+function accountProjection(player) {
+  const account = walletAccount(player);
+  const next = account.next;
+  return {
+    enabled: account.enabled,
+    tier: account.tier,
+    name: account.name,
+    rebate: account.rebatePct ? `${account.rebatePct}% OF FEES` : "NONE YET",
+    cashback: money(account.earned),
+    next: next ? {
+      title: String(next.name || "NEXT TIER").toUpperCase(),
+      rebate: `${Number(next.rebatePct) || 0}% REBATE ON FEES`,
+      price: money(next.cost), available: Boolean(next.available),
+      reason: next.available || !next.reason ? "" : String(next.reason),
+    } : null,
+    ledger: account.ledger.slice(0, 5).map(entry => {
+      const credit = Number(entry.amount) >= 0;
+      return {
+        title: String(entry.label || entry.type || "LEDGER").toUpperCase(),
+        amount: `${credit ? "+" : "−"}$${Math.abs(Number(entry.amount) || 0).toLocaleString()}`,
+        credit,
+      };
+    }),
+  };
+}
+
+function walletProjection(card, player, view) {
+  const selectedId = String(state.walletItemId || "");
+  const items = itemEntries(player).map(item => walletItemProjection(item, selectedId));
+  return {
+    view, items, selected: items.find(item => item.selected) || null,
+    status: itemStatus, rewardsEnabled: Boolean(state.settings.itemRewards),
+    account: accountProjection(player), cash: money(player.cash), reserved: money(player.reservedCash),
+    upgrading: pendingUpgradeContext === itemContextGeneration,
+    onClose: closeWalletModal,
+    onTab: next => changeWalletTab(card, next),
+    onSelect: id => selectWalletItem(card, id),
+    onItem: submitWalletItemAction,
+    onUpgrade: submitReactWalletUpgrade,
+  };
+}
+
+function submitReactWalletUpgrade() {
+  const context = syncItemContext();
+  if (pendingUpgradeContext || !walletAccount(localPlayer()).next?.available) return;
+  pendingUpgradeContext = context;
+  renderWalletModal();
+  const requestId = host.createRequestId?.("bank-account");
+  const clear = () => {
+    if (syncItemContext() !== context || pendingUpgradeContext !== context) return false;
+    pendingUpgradeContext = null;
+    renderWalletModal();
+    return true;
+  };
+  emitWithTimeout(host.emitServer, "upgrade-bank-account", { requestId }, {
+    onResponse: response => {
+      if (!clear()) return;
+      if (response?.success === false) {
+        host.notice?.(response.error || "Account upgrade could not be completed.");
+        return;
+      }
+      host.renderRightRail();
+      host.renderHud();
+    },
+    onTimeout: () => {
+      if (clear()) host.notice?.("Account upgrade timed out. Your wallet will refresh when the connection returns.");
+    },
+  });
+}
+
 function renderWalletModal() {
   syncItemContext();
   const card = $("#wallet-card");
@@ -277,11 +381,16 @@ function renderWalletModal() {
   const player = localPlayer();
   const view = normalizeView(state.walletView);
   state.walletView = view;
-  card.innerHTML = `<div class="wallet-modal-body"><div class="wallet-modal-head"><div><span class="t-micro g400">PRIVATE ROUND LEDGER</span><h2 class="t-section g100" id="wallet-modal-title">Wallet &amp; Items</h2><p class="sr-only" id="wallet-modal-description">Your cash, account tier, and earned items stay in one place.</p></div>${closeButtonHTML({ id: "wallet-modal-close", label: "Close wallet and items" })}</div><div class="wallet-tabs" role="tablist" aria-label="Wallet views"><button class="wallet-tab${view === "account" ? " is-active" : ""}" id="wallet-tab-account" type="button" role="tab" aria-selected="${view === "account"}" aria-controls="wallet-view-account" data-wallet-view="account"><span class="t-label f11">ACCOUNT</span></button><button class="wallet-tab${view === "items" ? " is-active" : ""}" id="wallet-tab-items" type="button" role="tab" aria-selected="${view === "items"}" aria-controls="wallet-view-items" data-wallet-view="items"><span class="t-label f11">ITEMS</span><span class="t-micro ink-3">${itemEntries(player).length}</span></button></div>${view === "account" ? accountView(player) : itemsView(player)}</div>`;
-  card.querySelector("#wallet-modal-close")?.addEventListener("click", closeWalletModal);
-  bindWalletTabs(card);
-  bindWalletItems(card);
-  bindWalletUpgrade(card);
+  if (hasClientRenderer("wallet")) {
+    renderClientSlot("wallet", card, walletProjection(card, player, view));
+    hydrateSprites(card);
+  } else {
+    card.innerHTML = `<div class="wallet-modal-body"><div class="wallet-modal-head"><div><span class="t-micro g400">PRIVATE ROUND LEDGER</span><h2 class="t-section g100" id="wallet-modal-title">Wallet &amp; Items</h2><p class="sr-only" id="wallet-modal-description">Your cash, account tier, and earned items stay in one place.</p></div>${closeButtonHTML({ id: "wallet-modal-close", label: "Close wallet and items" })}</div><div class="wallet-tabs" role="tablist" aria-label="Wallet views"><button class="wallet-tab${view === "account" ? " is-active" : ""}" id="wallet-tab-account" type="button" role="tab" aria-selected="${view === "account"}" aria-controls="wallet-view-account" data-wallet-view="account"><span class="t-label f11">ACCOUNT</span></button><button class="wallet-tab${view === "items" ? " is-active" : ""}" id="wallet-tab-items" type="button" role="tab" aria-selected="${view === "items"}" aria-controls="wallet-view-items" data-wallet-view="items"><span class="t-label f11">ITEMS</span><span class="t-micro ink-3">${itemEntries(player).length}</span></button></div>${view === "account" ? accountView(player) : itemsView(player)}</div>`;
+    card.querySelector("#wallet-modal-close")?.addEventListener("click", closeWalletModal);
+    bindWalletTabs(card);
+    bindWalletItems(card);
+    bindWalletUpgrade(card);
+  }
   const list = card.querySelector(".wallet-items-list");
   if (list) list.scrollTop = scrollTop;
   if (focused) {

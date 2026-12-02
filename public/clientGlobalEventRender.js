@@ -2,6 +2,7 @@
 // voting rail. Dual-state compact/expand HUD inside center-field.
 import { $, esc } from "./clientDom.js";
 import { formatMoney } from "./clientMoney.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { state } from "./clientState.js";
 import { spriteHTML } from "./clientSprites.js";
 
@@ -124,22 +125,26 @@ function effectShownValue(key, value) {
   return String(value);
 }
 
-function directionSprite(key, value) {
+function directionSprite(value) {
+  const direction = effectDirection(value);
+  if (!direction) return "";
+  const icon = direction === "up" ? "trendUp" : "trendDown";
+  return `<span class="global-event-trend global-event-trend-${direction}" aria-hidden="true">${spriteHTML(icon, 1)}</span> `;
+}
+
+function effectDirection(value) {
   if (typeof value === "boolean") return "";
-  const num = Number(value);
-  if (Number.isNaN(num)) return "";
-  if (num > 1) return `<span class="global-event-trend global-event-trend-up" aria-hidden="true">${spriteHTML("trendUp", 1)}</span> `;
-  if (num < 1) return `<span class="global-event-trend global-event-trend-down" aria-hidden="true">${spriteHTML("trendDown", 1)}</span> `;
-  return "";
+  if (Number(value) > 1) return "up";
+  return Number(value) < 1 ? "down" : "";
 }
 
 function globalEventEffectHTML([key, value]) {
-  const dir = directionSprite(key, value);
+  const dir = directionSprite(value);
   return `<span class="global-event-effect t-micro">${dir}${esc(effectLabel(key))} · ${esc(effectShownValue(key, value))}</span>`;
 }
 
 function globalEventCompactEffectHTML([key, value]) {
-  const dir = directionSprite(key, value);
+  const dir = directionSprite(value);
   return `<span class="global-event-compact-chip t-micro">${dir}${esc(effectLabel(key))} ${esc(effectShownValue(key, value))}</span>`;
 }
 
@@ -204,8 +209,10 @@ function showEventRibbon(event, key) {
   ribbonEventKey = key;
   const title = String(event.title || "GLOBAL EVENT");
   const cue = announcementCue(event);
-  $("#global-event-ribbon-title").textContent = title;
-  $("#global-event-ribbon-cue").textContent = cue;
+  if (!renderClientSlot("eventRibbon", ribbon, { title, cue })) {
+    $("#global-event-ribbon-title").textContent = title;
+    $("#global-event-ribbon-cue").textContent = cue;
+  }
   announcer.textContent = `Global event: ${title}. ${cue === "VOTE NOW" ? "A vote is open." : "Activates next round."}`;
   ribbon.classList.remove("is-hidden");
   ribbon.classList.add("is-visible");
@@ -296,26 +303,22 @@ function toggleCompactMode() {
   isCompact = !isCompact;
   state.globalEventCompact = isCompact;
   const banner = $("#global-event-banner");
-  if (banner) updateCompactState(banner);
+  if (hasClientRenderer("eventBanner")) renderGlobalEvent();
+  else if (banner) updateCompactState(banner);
 }
 
 function bindGlobalEventControls() {
   if (listenerAttached) return;
-  const toggleBtn = $("#global-event-toggle");
-  if (toggleBtn) {
-    toggleBtn.addEventListener("click", (e) => {
+  // The host survives renderer swaps; individual controls do not.
+  $("#global-event-banner")?.addEventListener("click", e => {
+    if (e.target.closest?.("#global-event-toggle")) {
       e.stopPropagation();
       toggleCompactMode();
-    });
-  }
-  const compactVote = $("#global-event-compact-vote");
-  if (compactVote) {
-    compactVote.addEventListener("click", () => {
-      if (!isCompact) return;
+    } else if (isCompact && e.target.closest?.("#global-event-compact-vote")) {
       toggleCompactMode();
       $("#global-event-toggle")?.focus({ preventScroll: true });
-    });
-  }
+    }
+  });
   window.addEventListener("keydown", (e) => {
     if (e.key === "h" || e.key === "H") {
       const tag = document.activeElement?.tagName;
@@ -326,6 +329,35 @@ function bindGlobalEventControls() {
     }
   });
   listenerAttached = true;
+}
+
+function paintEventBanner(event, banner) {
+  if (!hasClientRenderer("eventBanner")) {
+    renderGlobalEventHead(event, banner);
+    renderGlobalEventTimer();
+    renderGlobalEventEffects(event);
+    renderCompactRow(event);
+    $("#global-event-rounds").textContent = globalEventRoundsText(event);
+    renderGlobalEventChoices(event);
+    updateCompactState(banner);
+    return;
+  }
+  banner.classList.toggle("is-compact", isCompact);
+  banner.style.setProperty("--event-accent", globalEventAccent(event.category));
+  renderClientSlot("eventBanner", banner, {
+    compact: isCompact, voting: event.phase === "voting",
+    locked: voterHasVoted(event) || Boolean(state.globalEventVotePending),
+    categoryIcon: categorySpriteName(event.category), kicker: globalEventKicker(event),
+    title: String(event.title || "GLOBAL EVENT"), compactTitle: String(event.title || "EVENT"),
+    summary: String(event.summary || "The table is under a global effect."), rounds: globalEventRoundsText(event),
+    effects: Object.entries(event.effects || {}).map(([key, value]) => ({
+      key, label: effectLabel(key), value: effectShownValue(key, value), direction: effectDirection(value),
+    })),
+    choices: Array.isArray(event.choices) ? event.choices.map(c => ({
+      id: String(c.id), label: String(c.label), title: String(c.description || "Cast your vote"),
+    })) : [],
+    sprite: spriteHTML,
+  });
 }
 
 export function renderGlobalEvent() {
@@ -345,12 +377,6 @@ export function renderGlobalEvent() {
   if (observation.announce) showEventRibbon(event, observation.key);
   banner.classList.toggle("is-hidden", Boolean(delayedBannerKey && delayedBannerKey === observation.key));
   bindGlobalEventControls();
-  renderGlobalEventHead(event, banner);
-  renderGlobalEventTimer();
-  renderGlobalEventEffects(event);
-  renderCompactRow(event);
-  $("#global-event-rounds").textContent = globalEventRoundsText(event);
-  renderGlobalEventChoices(event);
-  updateCompactState(banner);
+  paintEventBanner(event, banner);
   banner.tabIndex = event.phase === "warning" && banner.scrollHeight > banner.clientHeight ? 0 : -1;
 }

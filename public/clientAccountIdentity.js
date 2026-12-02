@@ -2,12 +2,13 @@
 // collection. Socket calls and chat announcements are injected by
 // the entry module; profile/home renderers are imported directly.
 import { $, esc } from "./clientDom.js";
-import { ACHIEVEMENTS, achievementIconHTML } from "./clientAchievements.js";
+import { ACHIEVEMENTS, achievementIconHref, achievementIconHTML } from "./clientAchievements.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { PARLOR_PATROL_ENABLED } from "./clientParlorPatrolFlag.js";
 import { state, saveAccountSession, saveUnlockedAchievements, activeAppearance, buildPlayers } from "./clientState.js";
 import { clearLocalPlayerData, loadGuestAlias } from "./clientSanitize.js";
 import { DEFAULT_THEME_ID } from "./clientThemeData.js";
-import { openSurface, closeSurface, focusSurface, setSurfaceReturnFocus } from "./clientSurfaces.js";
+import { openSurface, closeSurface, focusSurface, setSurfaceReturnFocus, MODAL_EXIT_MS } from "./clientSurfaces.js";
 import { adoptAccountAppearance } from "./clientAccountAppearance.js";
 import { renderAccountPanel, applyProfileToHomeUI, renderProfileEditor, renderProfileLibrary, formatStatDate } from "./clientProfileRender.js";
 import { closeButtonHTML } from "./clientCloseButton.js";
@@ -500,18 +501,29 @@ function achievementProvenance(achievement, unlocked) {
   return state.account?.account ? "MAY INCLUDE LEGACY OR LOCAL UNLOCKS" : "LOCAL UNLOCK";
 }
 
-function achievementCardHTML(achievement, isUnlocked) {
-  const isSecretLocked = Boolean(achievement.secret && !isUnlocked);
-  const title = isSecretLocked ? "SECRET ACHIEVEMENT" : achievement.title;
-  const short = isSecretLocked ? "A hidden parlor record" : achievement.short;
-  const stateLabel = unlockedStateLabel(isUnlocked, isSecretLocked);
+// Copy only this viewer's visible card projection. The unlock condition,
+// clue, timestamp, account and computer records stay in the controller.
+function achievementCardModel(achievement, isUnlocked) {
+  const hidden = Boolean(achievement.secret && !isUnlocked);
+  const title = hidden ? "SECRET ACHIEVEMENT" : achievement.title;
+  const short = hidden ? "A hidden parlor record" : achievement.short;
+  const stateLabel = unlockedStateLabel(isUnlocked, hidden);
   const provenance = achievementProvenance(achievement, isUnlocked);
-  return `<button class="achievement-card rarity-${achievement.rarity.toLowerCase()}${isUnlocked ? " is-unlocked" : ""}${isSecretLocked ? " is-secret" : ""}" type="button" data-achievement-id="${esc(achievement.id)}" aria-haspopup="dialog" aria-label="${esc(`${title}, ${stateLabel}.${provenance ? ` ${provenance}.` : ""} Open details.`)}"><span class="achievement-icon-wrap">${achievementIconHTML(achievement.id)}</span><span class="achievement-card-main"><span class="achievement-card-top"><span class="t-micro achievement-category">${achievement.category.toUpperCase()}</span><span class="t-micro achievement-rarity rarity-${achievement.rarity.toLowerCase()}">${achievement.rarity}</span></span><strong class="t-label f13 achievement-title">${esc(title)}</strong><span class="t-micro ink-3 achievement-short">${esc(short)}</span>${provenance ? `<span class="t-micro ink-3">${esc(provenance)}</span>` : ""}</span></button>`;
+  const { id, rarity } = achievement;
+  const rarityClass = "rarity-" + rarity.toLowerCase();
+  return {
+    id, rarity, rarityClass, title, short, provenance,
+    iconHref: achievementIconHref(id), category: achievement.category.toUpperCase(),
+    cardClass: `achievement-card ${rarityClass}${isUnlocked ? " is-unlocked" : ""}${hidden ? " is-secret" : ""}`,
+    accessibleName: `${title}, ${stateLabel}.${provenance ? ` ${provenance}.` : ""} Open details.`,
+  };
 }
 
-function emptyAchievementsHTML() {
-  return `<p class="t-body ink-3 achievements-empty">NO ACHIEVEMENTS IN THIS FILTER.</p>`;
+function achievementCardHTML(card) {
+  return `<button class="${card.cardClass}" type="button" data-achievement-id="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(card.accessibleName)}"><span class="achievement-icon-wrap">${achievementIconHTML(card.id)}</span><span class="achievement-card-main"><span class="achievement-card-top"><span class="t-micro achievement-category">${card.category}</span><span class="t-micro achievement-rarity ${card.rarityClass}">${card.rarity}</span></span><strong class="t-label f13 achievement-title">${esc(card.title)}</strong><span class="t-micro ink-3 achievement-short">${esc(card.short)}</span>${card.provenance ? `<span class="t-micro ink-3">${esc(card.provenance)}</span>` : ""}</span></button>`;
 }
+
+const NO_ACHIEVEMENTS = "NO ACHIEVEMENTS IN THIS FILTER.";
 
 export function renderAchievements() {
   const root = $("#achievements-grid");
@@ -524,9 +536,9 @@ export function renderAchievements() {
   setCountText("#achievements-progress-value", count);
   syncAchievementFilterButtons();
   syncAchievementSelects();
-  const visible = visibleAchievements();
-  root.innerHTML = visible.map((achievement) => achievementCardHTML(achievement, unlocked.has(achievement.id))).join("");
-  if (!visible.length) root.innerHTML = emptyAchievementsHTML();
+  const cards = visibleAchievements().map((achievement) => achievementCardModel(achievement, unlocked.has(achievement.id)));
+  if (renderClientSlot("achievements", root, { cards, emptyMessage: NO_ACHIEVEMENTS })) return;
+  root.innerHTML = cards.length ? cards.map(achievementCardHTML).join("") : `<p class="t-body ink-3 achievements-empty">${NO_ACHIEVEMENTS}</p>`;
 }
 
 function achievementAccent(achievement) {
@@ -563,7 +575,8 @@ function achievementDetailBits(achievement, unlocked) {
 export function openAchievementModal(id, trigger = null) {
   const achievement = ACHIEVEMENTS.find((entry) => entry.id === id);
   if (!achievement) return;
-  const bits = achievementDetailBits(achievement, state.unlockedAchievements.has(achievement.id));
+  const collection = state.unlockedAchievements;
+  const bits = achievementDetailBits(achievement, collection.has(achievement.id));
   const card = $("#achievement-detail-card");
   if (!card) return;
   card.innerHTML = `<div class="achievement-modal-rail" style="--achievement-accent:${bits.accent}"></div><div class="achievement-detail-body"><div class="achievement-detail-head"><div class="achievement-detail-icon rarity-${achievement.rarity.toLowerCase()}${bits.lockCls}">${achievementIconHTML(achievement.id)}</div><div><div class="achievement-detail-kicker"><span class="t-micro g400">${esc(achievement.category.toUpperCase())}</span><span class="t-micro rarity-${achievement.rarity.toLowerCase()}">${esc(achievement.rarity)}</span></div><h2 class="t-section achievement-detail-title" id="achievement-detail-title">${esc(bits.title)}</h2></div><span class="achievement-detail-state t-micro">${bits.status}</span></div><div class="achievement-detail-copy"><p class="t-body ink-2" id="achievement-detail-description">${esc(bits.copy)}</p><p class="t-micro achievement-detail-note">${bits.note}</p></div><button class="btn-dark achievement-detail-close" id="achievement-detail-close" type="button"><span class="cta-text cta-text-sm">CLOSE DETAILS</span></button></div>`;
@@ -735,15 +748,15 @@ function accountFocusTarget(mode) {
   return "#account-username-input";
 }
 
-function accountSubmitEventName() {
-  if (accountModalMode === "register") return "account-register";
-  if (accountModalMode === "edit") return "account-update";
+function accountSubmitEventName(mode) {
+  if (mode === "register") return "account-register";
+  if (mode === "edit") return "account-update";
   return "account-login";
 }
 
-function accountSubmitSuccessMessage() {
-  if (accountModalMode === "register") return "Account created. Your identity is saved.";
-  if (accountModalMode === "edit") return "Account name updated.";
+function accountSubmitSuccessMessage(mode = accountModalMode) {
+  if (mode === "register") return "Account created. Your identity is saved.";
+  if (mode === "edit") return "Account name updated.";
   return "Signed in. Your identity is ready.";
 }
 
@@ -755,7 +768,16 @@ function editPrivacyPayload(payload) {
   delete payload.roomInvitesVisibility;
 }
 
-function createUsernameGate(mode) {
+// Only the opt-in form shares this one pending submit across its native
+// remounts. The stock renderer keeps its existing submit/focus contract.
+let accountEntryView = null;
+let accountEntryRequestPending = false;
+
+function currentAccountEntry(gate) {
+  return accountEntryView?.active && accountEntryView.gate === gate && accountEntryView.target.isConnected;
+}
+
+function createUsernameGate(mode, preview) {
   let checkTimer = null;
   let checkVersion = 0;
   let availability = mode !== "register";
@@ -777,8 +799,8 @@ function createUsernameGate(mode) {
     usernameInput?.setAttribute("aria-busy", String(kind === "checking"));
   };
   const syncSubmit = () => {
-    if (!submit || mode !== "register") return;
-    submit.disabled = pending || availability === false;
+    if (!submit || (!preview && mode !== "register")) return;
+    submit.disabled = (preview && accountEntryRequestPending) || (mode === "register" && (pending || availability === false));
   };
   const markInvalid = (message) => {
     availability = false;
@@ -832,6 +854,13 @@ function createUsernameGate(mode) {
     }, 180);
   };
   return {
+    preview,
+    mode,
+    syncSubmit,
+    cancelCheck: () => {
+      clearTimeout(checkTimer);
+      checkVersion += 1;
+    },
     availability: () => availability,
     pending: () => pending,
     setError,
@@ -840,7 +869,8 @@ function createUsernameGate(mode) {
       if (submit) submit.disabled = off;
     },
     restoreSubmitDisabled: () => {
-      if (submit) submit.disabled = accountModalMode === "register" && availability === false;
+      if (preview) syncSubmit();
+      else if (submit) submit.disabled = accountModalMode === "register" && availability === false;
     },
     markUsernameTaken: () => {
       availability = false;
@@ -854,56 +884,114 @@ function createUsernameGate(mode) {
   };
 }
 
-function markTakenIfRejected(response, gate) {
-  if (accountModalMode !== "register") return;
+function markTakenIfRejected(response, gate, mode) {
+  if (mode !== "register") return;
   const error = String(response?.error || "");
   if (!/already taken/i.test(error)) return;
   gate.markUsernameTaken();
 }
 
-function accountSubmitFailure(response, gate) {
+function accountSubmitFailure(response, gate, mode) {
   const message = response?.error || "Account action failed.";
   gate.setError(message);
-  markTakenIfRejected(response, gate);
+  markTakenIfRejected(response, gate, mode);
   host.announceActionStatus(message, $("#account-form-error"));
   gate.restoreSubmitDisabled();
 }
 
-function accountSubmitAck(response, gate) {
+function accountSubmitAck(response, gate, mode = accountModalMode) {
   if (!response?.success) {
-    accountSubmitFailure(response, gate);
+    accountSubmitFailure(response, gate, mode);
     return;
   }
   updateAccountFromResponse(response);
   closeAccountModal();
-  host.notice("ACCOUNT", accountSubmitSuccessMessage());
+  if (gate.preview) host.notice("ACCOUNT", accountSubmitSuccessMessage(mode));
+  else host.notice("ACCOUNT", accountSubmitSuccessMessage());
 }
 
 function accountFormSubmit(event, gate) {
   event.preventDefault();
+  if (gate.preview && (accountEntryRequestPending || !currentAccountEntry(gate))) return;
+  const mode = gate.preview ? gate.mode : accountModalMode;
   const form = event.currentTarget;
   const payload = Object.fromEntries(new FormData(form).entries());
-  if (accountModalMode === "edit") editPrivacyPayload(payload);
+  if (mode === "edit") editPrivacyPayload(payload);
   gate.setError("");
-  if (accountModalMode === "register" && gate.availability() === false) {
+  if (mode === "register" && gate.availability() === false) {
     const message = "Choose an available username before creating your account.";
     gate.setError(message);
     host.announceActionStatus(message, $("#account-form-error"));
     gate.focusUsername();
     return;
   }
-  if (accountModalMode === "register" && gate.pending()) {
+  if (mode === "register" && gate.pending()) {
     const message = "Wait for the username availability check to finish.";
     gate.setError(message);
     host.announceActionStatus(message, $("#account-form-error"));
     return;
   }
-  const eventName = accountSubmitEventName();
+  const eventName = accountSubmitEventName(mode);
   gate.setSubmitDisabled(true);
   const generation = eventName === "account-login" || eventName === "account-register"
     ? beginAccountAuthTransition()
     : getAccountAuthGeneration();
-  emitAccountRequest(eventName, payload, (response) => accountSubmitAck(response, gate), generation, () => gate.restoreSubmitDisabled());
+  if (!gate.preview) {
+    emitAccountRequest(eventName, payload, response => accountSubmitAck(response, gate), generation, () => gate.restoreSubmitDisabled());
+    return;
+  }
+  accountEntryRequestPending = true;
+  const unlock = () => {
+    accountEntryRequestPending = false;
+    accountEntryView?.gate.syncSubmit();
+  };
+  emitAccountRequest(eventName, payload, response => {
+    unlock();
+    // A reply may authenticate the user normally, but an error from a form
+    // they left must not overwrite the error box of the newly opened form.
+    if (response?.success || currentAccountEntry(gate)) accountSubmitAck(response, gate, mode);
+  }, generation, unlock);
+}
+
+let editFieldRoots = [];
+
+function releaseAccountEditFields() {
+  for (const root of editFieldRoots) renderClientSlot("accountEditField", root, null);
+  editFieldRoots = [];
+}
+
+function renderAccountEditFields(card) {
+  if (!hasClientRenderer("accountEditField")) return;
+  const account = state.account?.account;
+  for (const [kind, selector] of [["username", "#account-username-input"], ["displayName", "#account-display-input"]]) {
+    const target = card.querySelector(selector)?.closest("label");
+    if (renderClientSlot("accountEditField", target, { kind, value: account?.[kind] || "" })) editFieldRoots.push(target);
+  }
+}
+
+function releaseAccountEntry(view = accountEntryView) {
+  if (!view) return;
+  if (accountEntryView === view) accountEntryView = null;
+  clearTimeout(view.releaseTimer);
+  view.gate.cancelCheck();
+  renderClientSlot("accountEntry", view.target, null);
+}
+
+function mountAccountEntry(card, mode) {
+  if ((mode !== "register" && mode !== "login") || !hasClientRenderer("accountEntry")) return null;
+  const register = mode === "register";
+  // A root on this exact existing body keeps its markup and CSS hierarchy,
+  // and lets the separate Edit/Account Data Desk continue to own the card.
+  const body = document.createElement("div");
+  body.className = "account-modal-body";
+  card.replaceChildren(body);
+  renderClientSlot("accountEntry", body, {
+    mode,
+    title: accountModalTitle(false, register),
+    description: accountModalDescription(false, register),
+    submitLabel: accountSubmitLabel(false, register),
+  });
+  return body;
 }
 
 export function openAccountModal(mode = "register", trigger = null) {
@@ -911,19 +999,35 @@ export function openAccountModal(mode = "register", trigger = null) {
   const card = $("#account-card");
   if (!card) return;
   if (trigger instanceof HTMLElement && !trigger.closest("#account-modal")) setSurfaceReturnFocus(trigger);
-  card.innerHTML = accountModalHTML(mode);
+  releaseAccountEditFields();
+  releaseAccountEntry();
+  const entryTarget = mountAccountEntry(card, mode);
+  if (!entryTarget) card.innerHTML = accountModalHTML(mode);
+  if (mode === "edit") renderAccountEditFields(card);
   openSurface("#account-modal", accountFocusTarget(mode));
   $("#account-modal-close")?.addEventListener("click", closeAccountModal);
   $("#account-tab-register")?.addEventListener("click", () => openAccountModal("register"));
   $("#account-tab-login")?.addEventListener("click", () => openAccountModal("login"));
-  const gate = createUsernameGate(mode);
+  const gate = createUsernameGate(mode, Boolean(entryTarget));
+  if (entryTarget) accountEntryView = { target: entryTarget, gate, active: true, releaseTimer: null };
   gate.installCheck();
+  if (entryTarget) gate.syncSubmit();
   gate.installSubmit((event) => accountFormSubmit(event, gate));
   focusSurface("#account-modal", accountFocusTarget(mode));
 }
 
 export function closeAccountModal() {
   closeSurface("#account-modal");
+  const view = accountEntryView;
+  if (!view?.active) return;
+  view.active = false;
+  view.gate.cancelCheck();
+  const password = view.target.querySelector("#account-password-input");
+  if (password) password.value = "";
+  // Do not unmount the preview card during its existing exit animation.
+  if ($("#account-modal")?.classList.contains("is-closing")) {
+    view.releaseTimer = setTimeout(() => releaseAccountEntry(view), MODAL_EXIT_MS + 60);
+  } else releaseAccountEntry(view);
 }
 
 export function logoutAccount() {

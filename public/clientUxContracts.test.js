@@ -25,6 +25,7 @@ const gameModalsSource = fs.readFileSync(new URL("./clientGameModalsUi.js", impo
 const styles = siteCss();
 const { state: liveState } = await import("./clientState.js");
 const { turnTagText } = await import("./clientTopNavRender.js");
+const { configurePlayerRail, renderPlayers } = await import("./clientPlayerRail.js");
 
 let passed = 0;
 let failed = 0;
@@ -52,7 +53,28 @@ check("lobby player preview does not manufacture bot rows", () => {
   assert.match(lobby, /state\.players\s*=\s*buildPlayers\(activeAppearance\(\), state\.alias\)\.slice\(0, 1\)/);
   assert.match(stateSync, /isHost:\s*Boolean\(player\.isHost\)/);
   assert.equal(lobby.includes("Players At Table"), false, "the settings rail no longer lists players");
-  assert.match(main, /player-row-tag-host/);
+  // Verify the visible role on an actual rendered seat. The marker moved
+  // out of main.js and the role can also be inherited from the room host ID.
+  const list = { innerHTML: "", firstChild: null };
+  const query = document.querySelector;
+  const previous = { players: liveState.players, hostId: liveState.hostId, phase: liveState.phase, settings: liveState.settings };
+  try {
+    document.querySelector = selector => selector === "#player-list" ? list : null;
+    Object.assign(liveState, {
+      hostId: "seat-a", phase: "lobby", settings: { ...liveState.settings, maxPlayers: 4 },
+      players: [{ id: "p1", serverId: "seat-a", name: "HOST SEAT" }, { id: "p2", serverId: "seat-b", name: "GUEST SEAT" }],
+    });
+    configurePlayerRail({ currentServerTime: () => 1_000 });
+    renderPlayers();
+    assert.equal((list.innerHTML.match(/data-player-id=/g) || []).length, 2);
+    assert.equal((list.innerHTML.match(/player-row-tag-host/g) || []).length, 1);
+    const hostRow = list.innerHTML.match(/data-player-id="seat-a"[^>]*>[\s\S]*?<\/button>/)?.[0];
+    assert.match(hostRow, /player-row-tag-host t-micro">HOST</);
+    assert.doesNotMatch(list.innerHTML, /player-row-tag-computer/);
+  } finally {
+    document.querySelector = query;
+    Object.assign(liveState, previous);
+  }
 });
 
 check("guest social gate gives a clear account message and inert content contract", () => {

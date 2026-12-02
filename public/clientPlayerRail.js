@@ -1,24 +1,36 @@
 // Left rail: the seated-player list, lobby seat markers and presence dots.
 import { $, esc, setHtml } from "./clientDom.js";
 import { state } from "./clientState.js";
-import { spriteHTML, avatarHTML } from "./clientSprites.js";
-import { inactiveBadgeHTML } from "./clientInactivityUi.js";
+import { spriteHTML, avatarHTML, avatarFaceView } from "./clientSprites.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+import { PLAYER_RAIL_MARKS } from "./playerRailMarks.js";
+import { inactiveBadgeHTML, inactiveBadgeModel, formatInactiveTime, URGENT_MS } from "./clientInactivityUi.js";
 
 let host = null;
 
-// Host/lobby markers and server-time offset stay owned by the entry module.
+// The entry module supplies the authoritative server-adjusted presentation clock.
 export function configurePlayerRail(deps) {
   host = deps;
 }
 
-function lobbyHostIsLocal() {
-  const me = state.players[0];
-  return Boolean(me && (me.isHost || (me.serverId && me.serverId === state.hostId)));
+function hasHostSeat(player) {
+  return Boolean(player && (player.isHost || (player.serverId && player.serverId === state.hostId)));
+}
+
+function lobbyRole(player) {
+  if (state.phase === "playing") return null;
+  if (hasHostSeat(player)) return "host";
+  return player.bot ? "computer" : null;
+}
+
+function lobbyTagHTML(player) {
+  const role = lobbyRole(player);
+  return role ? `<span class="player-row-tag player-row-tag-${role} t-micro">${role.toUpperCase()}</span>` : "";
 }
 
 // Before the round starts, the host can add a computer player straight from the empty seat.
 function lobbyAddSeatAvailable(seatedCount) {
-  return state.phase === "lobby" && lobbyHostIsLocal() && seatedCount < state.settings.maxPlayers;
+  return state.phase === "lobby" && hasHostSeat(state.players[0]) && seatedCount < state.settings.maxPlayers;
 }
 
 function lobbyAddSeatHTML() {
@@ -41,7 +53,7 @@ function playerRowHTML(p, i, serverNow = host.currentServerTime()) {
           <div class="player-row-nameline">
             ${active ? spriteHTML("crown", 2) : ""}
             <span class="t-label player-row-name" style="color:${p.textColor}">${esc(p.name)}</span>
-            ${host.lobbyTagHTML(p)}
+            ${lobbyTagHTML(p)}
             ${state.phase === "playing" ? inactiveBadgeHTML(p, serverNow) : ""}
           </div>
           ${spectating ? `<span class="t-micro player-row-spectating-label">SPECTATING</span>` : ""}
@@ -79,8 +91,33 @@ function playerStatusLabel(p) {
 
 export function renderPlayers() {
   const seated = state.players.slice(0, state.settings.maxPlayers);
+  const list = $("#player-list");
+  if (hasClientRenderer("players")) {
+    renderClientSlot("players", list, {
+      players: seated.map((p, index) => ({
+        id: String(p.serverId || p.id),
+        name: String(p.name),
+        active: index === state.turnIndex && state.phase === "playing",
+        spectating: isSpectatingPlayer(p),
+        eliminated: Boolean(p.bankrupt),
+        online: Boolean(p.online),
+        nameColor: p.textColor,
+        role: lobbyRole(p),
+        status: playerStatusLabel(p),
+        cash: Number(p.visualCash ?? p.cash ?? 0).toLocaleString(),
+        avatar: avatarFaceView(p, 4, index),
+        timer: state.phase === "playing" ? inactiveBadgeModel(p) : null,
+      })),
+      addSeat: lobbyAddSeatAvailable(seated.length),
+      marks: PLAYER_RAIL_MARKS,
+      now: host.currentServerTime,
+      formatTime: formatInactiveTime,
+      urgentMs: URGENT_MS,
+    });
+    return;
+  }
   const serverNow = host.currentServerTime();
   const rows = seated.map((p, i) => playerRowHTML(p, i, serverNow));
   if (lobbyAddSeatAvailable(seated.length)) rows.push(lobbyAddSeatHTML());
-  setHtml($("#player-list"), rows.join(""));
+  setHtml(list, rows.join(""));
 }

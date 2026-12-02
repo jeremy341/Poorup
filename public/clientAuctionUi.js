@@ -4,10 +4,11 @@
 import { $, esc } from "./clientDom.js";
 import { state } from "./clientState.js";
 import { TILES } from "./clientBoardData.js";
-import { avatarHTML } from "./clientSprites.js";
+import { avatarHTML, avatarFaceView } from "./clientSprites.js";
 import { AUCTION_MS } from "./clientStateSync.js";
 import { accentOf, popIconHTML, kindLabel } from "./clientPopupUi.js";
 import { closeSurface } from "./clientSurfaces.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { emitIntent } from "./clientRequestController.js";
 
 let host = { emitServer: noop, say: noop, renderChat: noop, captureActionStatusNode: () => null, announceActionStatus: noop };
@@ -28,6 +29,66 @@ let auctionActionPending = false;
 let auctionActionTimer = null;
 let auctionActionStatusNode = null;
 
+// The room controller is the only owner of the timer, command and ACK. React
+// reads a clock subscription; its deadline cannot change the room or sell a deed.
+const clockListeners = new Set();
+let clockRemaining = null;
+const clock = {
+  durationMs: AUCTION_MS,
+  read: () => clockRemaining,
+  subscribe(listener) { clockListeners.add(listener); return () => clockListeners.delete(listener); },
+};
+function publishClock(deadline) {
+  const next = deadline == null ? null : Math.max(0, deadline - serverNow());
+  if (next === clockRemaining) return;
+  clockRemaining = next;
+  for (const listener of clockListeners) listener();
+}
+
+const tilePainters = new WeakMap();
+function fixedDeedArt(tile) {
+  if (!tilePainters.has(tile)) {
+    // popIconHTML only selects the game's bundled, fixed graphics.
+    const markup = popIconHTML(tile);
+    tilePainters.set(tile, node => { node.innerHTML = markup; });
+  }
+  return tilePainters.get(tile);
+}
+let shown = null;
+function releaseReactAuction(card) {
+  if (!shown) return;
+  if (card) renderClientSlot("liveAuction", card, null);
+  shown = null;
+}
+function showReactAuction(card, a, tile) {
+  const id = a.id ?? String(a.tileIndex);
+  publishClock(a.deadline);
+  if (shown?.auction === a && shown.people === state.players && shown.pending === auctionActionPending) return;
+  const leader = findAuctionLeader(a);
+  const key = String(a.bid) + ":" + (a.leaderId || "");
+  const first = !shown || shown.id !== id;
+  const announcement = !first && shown.key === key ? shown.announcement : leader
+    ? `Auction update: ${leader.name} leads with $${a.bid}.`
+    : first ? "Auction update: no bids yet." : "Auction update: no bids remain.";
+  shown = { id, key, announcement, auction: a, people: state.players, pending: auctionActionPending };
+  const cash = state.players[0]?.cash ?? 0;
+  renderClientSlot("liveAuction", card, {
+    name: tile.name, kind: kindLabel(tile), accent: accentOf(tile), paintDeedIcon: fixedDeedArt(tile),
+    bid: a.bid, clock, leader: leader && { name: leader.name, color: leader.textColor }, announcement,
+    raises: BID_STEPS.map(step => {
+      const amount = (a.bid + step).toLocaleString();
+      const awaitingClock = a.deadline == null;
+      return { step, amount, disabled: awaitingClock ? undefined : auctionActionPending || cash < a.bid + step,
+        title: awaitingClock ? "" : `Raise to $${amount} · you hold $${Number(cash).toLocaleString()}` };
+    }),
+    people: a.deadline == null ? [] : state.players.map((p, index) => {
+      const { status, cls } = auctionPlayerStatus(p, a);
+      return { id: p.id, name: p.name, color: p.textColor, leading: p.id === a.leaderId, status, tone: cls, avatar: avatarFaceView(p, 2, index) };
+    }),
+    onRaise: humanBid, onClose: () => closeSurface("#auction-modal"),
+  });
+  card.dataset.auctionTile = String(a.tileIndex);
+}
 function clearAuctionActionTimer() {
   clearTimeout(auctionActionTimer);
   auctionActionTimer = null;
@@ -73,6 +134,7 @@ export function startAuctionTimer() {
 export function stopAuctionTimer() {
   clearInterval(auctionTimer);
   auctionTimer = null;
+  if (!state.auction && shown) releaseReactAuction($("#auction-card"));
 }
 
 export function startAuction(tile, control = document.activeElement, onFailure = noop) {
@@ -128,6 +190,7 @@ export function renderAuction() {
   if (!a) {
     clearAuctionActionTimer();
     auctionActionPending = false;
+    if (shown) releaseReactAuction($("#auction-card"));
     return;
   }
   const tile = TILES[a.tileIndex];
@@ -135,7 +198,12 @@ export function renderAuction() {
   if (!card) return;
   // Stale/variant-mismatched tile reference: never render a phantom auction.
   if (!tile) {
+    releaseReactAuction(card);
     card.innerHTML = "";
+    return;
+  }
+  if (hasClientRenderer("liveAuction")) {
+    showReactAuction(card, a, tile);
     return;
   }
   const focusKey = auctionFocusKey(document.activeElement);
@@ -304,6 +372,12 @@ function renderAuctionPlayers(a) {
 function updateAuctionLive() {
   const a = state.auction;
   if (!a) return;
+  if (hasClientRenderer("liveAuction")) {
+    const card = $("#auction-card");
+    const tile = TILES[a.tileIndex];
+    if (card && tile) showReactAuction(card, a, tile);
+    return;
+  }
   if (a.deadline == null) {
     const timerEl = $("#auction-timer");
     if (timerEl) timerEl.textContent = "SYNCING";

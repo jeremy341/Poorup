@@ -130,7 +130,7 @@ export function financingDealProgressHTML(contract) {
   return `<div class="financing-repayment-progress"><div class="financing-repayment-labels"><span class="t-micro ink-3">REPAID</span><strong class="t-label f12 g100">$${progress.paid.toLocaleString()} <span class="ink-3">of $${progress.total.toLocaleString()}</span></strong></div>${financingDealProgressBarHTML(progress)}<p class="t-micro ink-3">${progress.pct}% paid</p></div>`;
 }
 
-export function financingDealTermsHTML(contract) {
+export function financingDealTermRows(contract) {
   const principal = Number(contract.amount || contract.principal || 0);
   const total = Number(contract.totalDue || principal);
   const interest = Math.max(0, total - principal);
@@ -138,7 +138,10 @@ export function financingDealTermsHTML(contract) {
   const terms = contract.kind === "equity"
     ? [["Property", financingPropertyTile(contract.propertyIndex)?.name || "-"], ["Term", contract.expiresRound == null ? "Ongoing" : `Through round ${Number(contract.expiresRound)}`]]
     : [["Advanced", `$${principal.toLocaleString()}`], ["Total interest", `$${interest.toLocaleString()} (${Number(contract.premiumRate || 0)}%)`], ["Agreed total", `$${total.toLocaleString()}`], ["Due", `Round ${Number(contract.dueRound || contract.durationRounds || 0)}`], [contract.kind === "hybrid" ? "Default conversion" : "Collateral", contract.kind === "hybrid" ? `${Number(contract.conversionShare || 0)}% · ${financingPropertyTile(contract.propertyIndex)?.name || "property not set"}` : collateral.length ? collateral.join(", ") : "None"]];
-  return `<dl class="financing-contract-terms">${terms.map(([label, value]) => `<div><dt class="t-micro ink-3">${esc(label)}</dt><dd class="t-label f12 g100">${esc(value)}</dd></div>`).join("")}</dl>`;
+  return terms;
+}
+export function financingDealTermsHTML(contract) {
+  return `<dl class="financing-contract-terms">${financingDealTermRows(contract).map(([label, value]) => `<div><dt class="t-micro ink-3">${esc(label)}</dt><dd class="t-label f12 g100">${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
 export function financingDealIsDue(contract) {
@@ -204,27 +207,35 @@ export function financingLedgerRowsHTML(rows) {
   return `<dl class="financing-ledger-rows">${rows.map(([label, value]) => `<div><dt class="t-micro ink-3">${esc(label)}</dt><dd class="t-label f12 g100">${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
-export function financingActiveTermsHTML(contract) {
+export function financingActiveTermRows(contract) {
   const principal = Number(contract.amount || contract.principal || 0);
   const property = financingPropertyTile(contract.propertyIndex)?.name || "Not recorded";
-  if (isRentShare(contract)) return financingLedgerRowsHTML([["Investment", `$${principal.toLocaleString()}`], ["Property", property], ["Collected rent", `${Number(contract.equityShare || 0)}%`], ["Expiry", `Start of round ${Number(contract.expiresRound)}`]]);
+  if (isRentShare(contract)) return [["Investment", `$${principal.toLocaleString()}`], ["Property", property], ["Collected rent", `${Number(contract.equityShare || 0)}%`], ["Expiry", `Start of round ${Number(contract.expiresRound)}`]];
   if (contract.kind === "equity") {
-    return financingLedgerRowsHTML([["Investment", `$${principal.toLocaleString()}`], ["Property", property], ["Control", String(contract.equityControl || "passive").toUpperCase()], ["Term", contract.expiresRound == null ? "Permanent" : `Through round ${Number(contract.expiresRound)}`]]);
+    return [["Investment", `$${principal.toLocaleString()}`], ["Property", property], ["Control", String(contract.equityControl || "passive").toUpperCase()], ["Term", contract.expiresRound == null ? "Permanent" : `Through round ${Number(contract.expiresRound)}`]];
   }
   const total = Number(contract.totalDue || principal);
   const collateral = contractCollateralIndices(contract).map(index => financingPropertyTile(index)?.name).filter(Boolean);
   const rows = [["Cash advanced", `$${principal.toLocaleString()}`], ["Total interest", `$${Math.max(0, total - principal).toLocaleString()} (${Number(contract.premiumRate || 0)}%)`], ["Agreed total", `$${total.toLocaleString()}`], ["Due round", `Round ${Number(contract.dueRound || 0)}`]];
   rows.push(contract.kind === "hybrid" ? ["Conversion property", property] : ["Collateral", collateral.length ? collateral.join(", ") : "None · unsecured"]);
-  return financingLedgerRowsHTML(rows);
+  return rows;
 }
 
-export function financingActiveRightsHTML(contract) {
-  if (isRentShare(contract)) return `<h4 class="t-label f12 g100">Temporary rent share</h4><p class="t-body ink-2">${esc(rentShareDisclosure(contract))}</p>`;
+export function financingActiveRights(contract) {
+  if (isRentShare(contract)) return ['Temporary rent share', `${rentShareDisclosure(contract)}`];
   const credit = collateralCreditSummary(contract);
-  if (credit) return `<h4 class="t-label f12 g100">Collateral credit at default</h4><p class="t-body ink-2">${esc(credit)}</p>`;
-  if (contract.kind === "equity") return `<h4 class="t-label f12 g100">Ownership & returns</h4><p class="t-body ink-2">${Number(contract.equityShare || 0)}% of collected rent and sale proceeds goes to ${esc(financingContractPartyName(contract, "from"))}.</p>`;
-  if (contract.kind === "hybrid") return `<h4 class="t-label f12 g100">Uncured default</h4><p class="t-body ink-2">The lender converts ${Number(contract.conversionShare || 0)}% of the linked property's economic share after cure. No collateral is seized.</p>`;
-  return `<h4 class="t-label f12 g100">Ownership & default</h4><p class="t-body ink-2">${contractCollateralIndices(contract).length ? "The borrower keeps every pledged deed while payments are current. Uncured default transfers all pledged deeds to the lender." : "No deed is pledged. The borrower owes the agreed total interest."}</p>`;
+  if (credit) return ['Collateral credit at default', `${credit}`];
+  if (contract.kind === "equity") return ['Ownership & returns', `${Number(contract.equityShare || 0)}% of collected rent and sale proceeds goes to ${financingContractPartyName(contract, "from")}.`];
+  if (contract.kind === "hybrid") return ['Uncured default', `The lender converts ${Number(contract.conversionShare || 0)}% of the linked property's economic share after cure. No collateral is seized.`];
+  return ['Ownership & default', `${contractCollateralIndices(contract).length ? "The borrower keeps every pledged deed while payments are current. Uncured default transfers all pledged deeds to the lender." : "No deed is pledged. The borrower owes the agreed total interest."}`];
+}
+
+export function financingActiveTermsHTML(contract) {
+  return financingLedgerRowsHTML(financingActiveTermRows(contract));
+}
+export function financingActiveRightsHTML(contract) {
+  const [title,copy] = financingActiveRights(contract);
+  return `<h4 class="t-label f12 g100">${esc(title)}</h4><p class="t-body ink-2">${esc(copy)}</p>`;
 }
 
 export function financingActiveOwnershipHTML(contract) {

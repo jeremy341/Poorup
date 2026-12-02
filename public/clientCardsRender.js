@@ -57,6 +57,22 @@ function sequenceHTML(index, total) {
   return `<span class="card-reveal-sequence t-micro ink-3">${String(index + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}</span>`;
 }
 
+// The icon HTML comes only from the same shipped tile-art renderer as legacy.
+export function cardFaceView(tile, ev, { index = null, total = null } = {}) {
+  const amount = Number(ev.cash) || 0;
+  const meta = cardDeckMeta(tile.kind);
+  const variable = VARIABLE_ACTIONS.includes(ev.action);
+  return {
+    kind: tile.kind, tone: amountClass(amount), accent: meta.color,
+    iconHTML: tileIconHTML(tile), deck: meta.label, text: String(ev.text ?? ''),
+    sequence: Number.isInteger(index) && Number.isInteger(total)
+      ? `${String(index + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}` : null,
+    outcome: amount || variable ? {
+      label: outcomeLabelFor(ev.action), amount: amountLabelFor(amount, variable),
+    } : null,
+  };
+}
+
 export function cardFaceHTML(tile, ev, { index = null, total = null, buttonId = null } = {}) {
   const amount = Number(ev.cash) || 0;
   const meta = cardDeckMeta(tile.kind);

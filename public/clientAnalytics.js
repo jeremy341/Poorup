@@ -1,3 +1,4 @@
+import { renderClientSlot } from './clientRenderer.js';
 import { state } from './clientState.js';
 import { renderAnalyticsChart, disposeAnalyticsChart } from './clientAnalyticsCharts.js';
 import { ANALYTICS_RANGES, ANALYTICS_VIEWS, BALANCE_TABS, SECTIONS, SECTION_LABELS, SERVER_TABS, TAB_LABELS, sectionOf, tabForSection } from './clientAnalyticsCatalog.js';
@@ -542,7 +543,10 @@ let analyticsController = null;
 export function initAnalytics() {
   if (!isAnalyticsPath(globalThis.window?.location?.pathname)) return false;
   const view = query('#view-admin-analytics'); if (!view) return false;
-  document.querySelectorAll?.('.view').forEach(candidate => candidate.classList.toggle('is-hidden', candidate !== view)); view.classList.remove('is-hidden');
+  if (!renderClientSlot('desktopView', document.body, 'analytics')) {
+    document.querySelectorAll?.('.view').forEach(candidate => candidate.classList.toggle('is-hidden', candidate !== view));
+    view.classList.remove('is-hidden');
+  }
   analyticsController?.destroy(); analyticsController = createAnalyticsController();
   analyticsController.activate(); return true;
 }

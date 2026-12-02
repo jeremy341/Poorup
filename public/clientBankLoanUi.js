@@ -1,5 +1,6 @@
 import { esc } from "./clientDom.js";
 import { state } from "./clientState.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { collateralCreditSummary } from "./clientFinanceRules.js";
 import { emitWithTimeout } from "./clientRequestController.js";
 
@@ -20,19 +21,28 @@ function money(value) {
 
 function defaultConsequence(offer) {
   const credit = collateralCreditSummary(offer);
-  if (credit) return `Final deadline: round ${esc(String(offer.cureRound ?? "-"))}. Default transfers pledged deeds. ${esc(credit)}`;
-  const deadline = `Final deadline: round ${esc(String(offer.cureRound ?? "-"))}.`;
+  if (credit) return `Final deadline: round ${String(offer.cureRound ?? "-")}. Default transfers pledged deeds. ${credit}`;
+  const deadline = `Final deadline: round ${String(offer.cureRound ?? "-")}.`;
   return offer.collateralName && offer.collateralName !== "NONE"
-    ? `${deadline} If the loan is still unpaid, the bank seizes ${esc(offer.collateralName)}.`
+    ? `${deadline} If the loan is still unpaid, the bank seizes ${offer.collateralName}.`
     : `${deadline} Remaining debt enters settlement.`;
 }
 
-export function bankLoanConfirmationHTML(offer) {
-  if (!offer?.available) return "";
+export function bankLoanConfirmationView(offer) {
+  if (!offer?.available) return null;
   const collateral = offer.collateralName && offer.collateralName !== "NONE" ? offer.collateralName : "None";
   const interestRate = Number(offer.principal) > 0
     ? `${(Number(offer.premium || 0) / Number(offer.principal) * 100).toFixed(0)}%`
     : "-";
+  return {
+    principal: money(offer.principal), total: money(offer.totalDue), premium: money(offer.premium), interestRate,
+    collateral, due: String(offer.dueRound ?? "-"), consequence: defaultConsequence(offer),
+  };
+}
+
+export function bankLoanConfirmationHTML(offer) {
+  const view = bankLoanConfirmationView(offer);
+  if (!view) return "";
   return `<div class="bank-offer-content">
     <header class="bank-offer-head">
       <h2 class="t-section g100" id="bank-loan-title">Emergency bank loan</h2>
@@ -40,18 +50,18 @@ export function bankLoanConfirmationHTML(offer) {
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="4" y1="4" x2="12" y2="12"/><line x1="12" y1="4" x2="4" y2="12"/></svg>
       </button>
     </header>
-    <p class="t-body ink-2" id="bank-loan-description">You receive <strong class="g100">${money(offer.principal)}</strong> now.</p>
+    <p class="t-body ink-2" id="bank-loan-description">You receive <strong class="g100">${view.principal}</strong> now.</p>
     <dl class="bank-offer-terms">
-      <div><dt class="t-body ink-2">Repay</dt><dd class="t-label g100"><strong>${money(offer.totalDue)}</strong><span class="bank-offer-interest t-body ink-2">${money(offer.premium)} interest · ${interestRate}</span></dd></div>
-      <div><dt class="t-body ink-2">Due</dt><dd class="t-label g100">Round ${esc(String(offer.dueRound ?? "-"))}</dd></div>
-      <div class="bank-offer-collateral"><dt class="t-body ink-2">Collateral</dt><dd class="t-label g100">${esc(collateral)}</dd></div>
+      <div><dt class="t-body ink-2">Repay</dt><dd class="t-label g100"><strong>${view.total}</strong><span class="bank-offer-interest t-body ink-2">${view.premium} interest · ${view.interestRate}</span></dd></div>
+      <div><dt class="t-body ink-2">Due</dt><dd class="t-label g100">Round ${esc(view.due)}</dd></div>
+      <div class="bank-offer-collateral"><dt class="t-body ink-2">Collateral</dt><dd class="t-label g100">${esc(view.collateral)}</dd></div>
     </dl>
-    <p class="t-body ink-2 bank-offer-consequence">${defaultConsequence(offer)}</p>
+    <p class="t-body ink-2 bank-offer-consequence">${esc(view.consequence)}</p>
     <p class="t-body bank-offer-status" data-bank-offer-status role="status" aria-live="off" aria-atomic="true"></p>
   </div>
   <div class="bank-offer-actions">
     <button class="btn-dark" type="button" data-bank-offer-cancel><span class="t-label f13">Cancel</span></button>
-    <button class="cta-red" type="button" data-bank-offer-confirm><span class="cta-text cta-text-sm">Borrow ${money(offer.principal)}</span></button>
+    <button class="cta-red" type="button" data-bank-offer-confirm><span class="cta-text cta-text-sm">Borrow ${view.principal}</span></button>
   </div>`;
 }
 
@@ -104,7 +114,14 @@ export function openBankLoanOffer(trigger) {
   if (!offer?.available || state.settings.bankLoans !== true) return false;
   const card = document.querySelector("#bank-loan-card");
   if (!card) return false;
-  card.innerHTML = bankLoanConfirmationHTML(offer);
+  if (hasClientRenderer("bankLoanOffer")) {
+    // Each legacy opening creates fresh controls, dropping stale rejection,
+    // busy and focus state. Preserve that boundary without another listener.
+    if (card.dataset.clientRenderer === "react") renderClientSlot("bankLoanOffer", card, null);
+    renderClientSlot("bankLoanOffer", card, bankLoanConfirmationView(offer));
+  } else {
+    card.innerHTML = bankLoanConfirmationHTML(offer);
+  }
   host.openSurface("#bank-loan-modal", "[data-bank-offer-cancel]", { trigger });
   return true;
 }

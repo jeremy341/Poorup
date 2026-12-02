@@ -1,9 +1,10 @@
 // SOCIAL VIEW: the friends/requests/invites/recent/inbox surface markup, its
 // focus-preserving renderer and the guest gate shown to signed-out players.
 import { esc } from "./clientDom.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { state } from "./clientState.js";
 import { friendRequestPending } from "./clientSocialRuntime.js";
-import { surfaceCard, tableReturnBarHTML, socialPlayerRowHTML } from "./clientSharedSurfaceBits.js";
+import { surfaceCard, tableReturnBarHTML, socialFriendRowView, socialPlayerRowHTML } from "./clientSharedSurfaceBits.js";
 
 function socialRoomRosterHTML() {
   const activeRoom = state.phase !== "home" && state.players?.length;
@@ -78,8 +79,17 @@ export function socialGuestGateHTML(surfaceKey = "social") {
   </section>`;
 }
 
+const FRIENDS_EMPTY_COPY = "NO FRIENDS YET. Search by username or open someone from the table.";
+
 function friendsBodyHTML(social) {
-  return social.friends?.length ? social.friends.map((player) => socialPlayerRowHTML(player)).join("") : `<p class="t-body ink-3 social-empty">NO FRIENDS YET. Search by username or open someone from the table.</p>`;
+  return social.friends?.length ? social.friends.map((player) => socialPlayerRowHTML(player)).join("") : `<p class="t-body ink-3 social-empty">${FRIENDS_EMPTY_COPY}</p>`;
+}
+
+function friendsFeedView(friends = []) {
+  return {
+    emptyMessage: friends?.length ? null : FRIENDS_EMPTY_COPY,
+    rows: (friends || []).filter(Boolean).map(socialFriendRowView),
+  };
 }
 
 function requestsBodyHTML(social) {
@@ -144,10 +154,12 @@ function socialSurfaceView(card) {
   const signedIn = Boolean(state.account?.account);
   const pageSurface = card.id === "social-page-content";
   const surfaceKey = pageSurface ? "page" : "modal";
+  const friendsFeed = signedIn && state.socialTab === "friends" && hasClientRenderer("socialFriends")
+    ? friendsFeedView(social.friends) : null;
   return {
     social, signedIn, pageSurface, surfaceKey, tabs: SOCIAL_TABS,
     count: requestsTotal(social), pending: pendingTotal(social),
-    body: socialTabBody(social, signedIn), activeLabel: activeTabLabel(SOCIAL_TABS),
+    body: friendsFeed ? "" : socialTabBody(social, signedIn), friendsFeed, activeLabel: activeTabLabel(SOCIAL_TABS),
     searchResults: signedIn ? socialSearchResultsHTML() : "",
     searchValue: esc(state.socialSearchQuery || ""), hero: socialHeroContext(social, pageSurface),
     rail: socialRailContext(signedIn), info: socialTableContext(), syncStatus: socialSyncStatusHTML(),
@@ -213,12 +225,25 @@ function restoreSocialFocus(card, focus) {
   }
 }
 
+const mountedFriendsFeeds = new WeakMap();
+
 export function renderSocialSurface(target = "#social-card") {
   const card = surfaceCard(target, "#social-card");
   if (!card) return;
   const focus = captureSocialFocus(card);
   const view = socialSurfaceView(card);
+  // The legacy shell replaces its descendants on each refresh. Release its
+  // optional leaf first, then mount before the existing focus restoration.
+  const previousFeed = mountedFriendsFeeds.get(card);
+  if (previousFeed) {
+    renderClientSlot("socialFriends", previousFeed, null);
+    mountedFriendsFeeds.delete(card);
+  }
   card.innerHTML = socialHeroMarkup(view);
+  if (view.friendsFeed) {
+    const feed = card.querySelector(".social-surface-body");
+    if (renderClientSlot("socialFriends", feed, view.friendsFeed)) mountedFriendsFeeds.set(card, feed);
+  }
   const guestContent = card.querySelector("[data-social-guest-content]");
   if (guestContent) guestContent.inert = !view.signedIn;
   restoreSocialFocus(card, focus);

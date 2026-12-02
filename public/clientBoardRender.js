@@ -1,7 +1,8 @@
 // BOARD RENDERING: builds the 40 tiles, owner/building marks,
 // and the walking game pieces. Pure view layer over clientState.
 import { $, REDUCED_MOTION, setHtml } from "./clientDom.js";
-import { spriteHTML, avatarHTML, hydrateSprites } from "./clientSprites.js";
+import { spriteHTML, avatarHTML, avatarFaceView, boardBuildingFaceView, hydrateSprites } from "./clientSprites.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import {
   GROUP_COLOR,
   TILES,
@@ -257,12 +258,94 @@ function bindBoardRoving(grid) {
   });
 }
 
+let reactBoardGeneration = 0;
+let reactInspector = null;
+const tileViews = new WeakMap();
+const houseView = boardBuildingFaceView(false);
+const hotelView = boardBuildingFaceView(true);
+
+function inspectReactTile(index, anchor) {
+  const tile = TILES.find(candidate => candidate.i === index);
+  if (tile && tileSupportsInspection(tile)) reactInspector?.(tile, anchor);
+}
+
+function tileLevel(tile) {
+  return tile.kind === "property" ? state.houses[tile.i] || 0 : 0;
+}
+
+function tileLabel(tile, owner, level, mortgaged) {
+  return tileAriaLabel(tile, {
+    ownerName: owner?.name,
+    houses: level > 0 && level < HOTEL_LEVEL ? Math.min(level, MAX_HOUSES) : 0,
+    hotel: level === HOTEL_LEVEL,
+    mortgaged,
+  });
+}
+
+function boardTileView(tile) {
+  const corner = tile.kind.startsWith("corner");
+  const owner = state.players.find(p => p.id === state.owners[tile.i]);
+  const ownerIndex = state.players.indexOf(owner);
+  const level = tileLevel(tile);
+  const mortgaged = Boolean(state.mortgaged[tile.i]);
+  const highlighted = state.highlight === tile.i;
+  const ownerKey = owner ? JSON.stringify([owner.id, owner.name, owner.color, ownerIndex, owner.avatarGrid || null]) : "";
+  const previous = tileViews.get(tile);
+  if (previous && previous.ownerKey === ownerKey && previous.level === level
+    && previous.mortgaged === mortgaged && previous.highlighted === highlighted) return previous.view;
+  const view = {
+    index: tile.i, name: tile.name, kind: tile.kind, side: tile.side, col: tile.col, row: tile.row,
+    group: tile.group || "", groupColor: GROUP_COLOR[tile.group] || "", price: tile.price ?? null,
+    corner, plate: specialPlateName(tile) || "", className: tileClassName(tile),
+    inspectable: tileSupportsInspection(tile), label: tileLabel(tile, owner, level, mortgaged),
+    mortgaged, highlighted, level,
+    owner: !corner && owner ? { id: owner.id, color: owner.color, avatar: avatarFaceView(owner, 1, ownerIndex) } : null,
+    building: level > 0 ? { count: level === HOTEL_LEVEL ? 1 : Math.min(level, MAX_HOUSES), face: level === HOTEL_LEVEL ? hotelView : houseView } : null,
+  };
+  tileViews.set(tile, { view, ownerKey, level, mortgaged, highlighted });
+  return view;
+}
+
+let lastBoardFrame = null;
+
+function renderReactBoard(grid) {
+  const mount = grid.querySelector("#react-board-tiles");
+  if (!mount) return;
+  const tiles = TILES.map(boardTileView);
+  const generation = reactBoardGeneration;
+  if (lastBoardFrame?.mount === mount && lastBoardFrame.generation === generation
+    && tiles.length === lastBoardFrame.tiles.length
+    && tiles.every((tile, index) => tile === lastBoardFrame.tiles[index])) return lastBoardFrame.tiles;
+  if (!renderClientSlot("boardTiles", mount, { generation, tiles, onInspect: inspectReactTile })) return;
+  lastBoardFrame = { mount, generation, tiles };
+  return tiles;
+}
+
+function buildReactBoard(grid, onTileClick) {
+  let mount = grid.querySelector("#react-board-tiles");
+  if (!mount) {
+    mount = document.createElement("div");
+    mount.id = "react-board-tiles";
+    // The tiles are still direct grid layout items while React gets an
+    // exclusive subtree. The skyline, HUD and movement pieces keep their
+    // original hosts, event listeners, focus and positioning.
+    mount.style.display = "contents";
+    grid.insertBefore(mount, $("#center-field"));
+  }
+  reactInspector = onTileClick;
+  reactBoardGeneration++;
+  renderReactBoard(grid);
+}
+
 export function buildBoard(onTileClick) {
   const grid = $("#board-grid");
-  grid.querySelectorAll(".tile").forEach((n) => n.remove());
   const theme = getTheme(state.themeId);
   paintSkyline($("#board-skyline"), theme.skyline.board || BOARD_SKYLINE, theme.palette);
-  TILES.forEach((tile) => buildTile(tile, onTileClick));
+  if (hasClientRenderer("boardTiles")) buildReactBoard(grid, onTileClick);
+  else {
+    grid.querySelectorAll(".tile").forEach(n => n.remove());
+    TILES.forEach(tile => buildTile(tile, onTileClick));
+  }
   hydrateSprites(grid);
   setRovingTile(grid, grid.querySelector(`.tile[data-tile="${rovingTileIndex}"]`) || grid.querySelector(".tile"));
   bindBoardRoving(grid);
@@ -375,13 +458,7 @@ function renderTileBuild(el, tile) {
 
 function renderTileLabel(el, tile) {
   const owner = state.players.find((p) => p.id === state.owners[tile.i]);
-  const level = tile.kind === "property" ? (state.houses[tile.i] || 0) : 0;
-  const label = tileAriaLabel(tile, {
-    ownerName: owner?.name,
-    houses: level > 0 && level < HOTEL_LEVEL ? Math.min(level, MAX_HOUSES) : 0,
-    hotel: level === HOTEL_LEVEL,
-    mortgaged: !!state.mortgaged[tile.i],
-  });
+  const label = tileLabel(tile, owner, tileLevel(tile), Boolean(state.mortgaged[tile.i]));
   if (el.getAttribute("aria-label") !== label) el.setAttribute("aria-label", label);
 }
 
@@ -413,9 +490,27 @@ function playBoardMoments(moments) {
   }
 }
 
+function collectReactBoardMoments(grid, views, moments) {
+  for (const tile of views) {
+    const el = grid.querySelector(`.tile[data-tile="${tile.index}"]`);
+    if (!el) continue;
+    if (!tile.corner && changedSince(el, "ownerSeen", tile.owner?.id ?? "", (before, after) => after !== "" && before !== after)) {
+      moments.stamps.push(el);
+    }
+    if (changedSince(el, "buildSeen", tile.level, (before, after) => Number(after) > Number(before))) {
+      const build = el.querySelector(".tile-build");
+      if (build) moments.builds.push(build);
+    }
+  }
+}
+
 export function renderBoardState() {
   const moments = { stamps: [], builds: [] };
-  TILES.forEach((tile) => renderBoardTile(tile, moments));
+  if (hasClientRenderer("boardTiles")) {
+    const grid = $("#board-grid");
+    const views = grid && renderReactBoard(grid);
+    if (views) collectReactBoardMoments(grid, views, moments);
+  } else TILES.forEach(tile => renderBoardTile(tile, moments));
   playBoardMoments(moments);
 }
 

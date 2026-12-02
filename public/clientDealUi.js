@@ -1,3 +1,4 @@
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 // DEAL DETAIL SURFACE: one read-only view for pending trades and player
 // contracts. Editing is delegated to the existing trade/finance editors;
 // it owns only role-aware actions and focus-safe presentation.
@@ -59,10 +60,11 @@ function contractTerms(contract) {
   return terms.concat([collateral, equity, duration, hybrid, property].filter(Boolean));
 }
 
+function action(action, label, primary = false, reason = "") { return { action, label, primary, reason }; }
 function dealActions(needsResponse) {
   return needsResponse
-    ? `${dealActionButton("decline", "DECLINE")}${dealActionButton("negotiate", "NEGOTIATE")}${dealActionButton("accept", "ACCEPT", true)}`
-    : `${dealActionButton("cancel", "CANCEL OFFER")}${dealActionButton("adjust", "ADJUST", true)}`;
+    ? [action("decline","DECLINE"),action("negotiate","NEGOTIATE"),action("accept","ACCEPT",true)]
+    : [action("cancel","CANCEL OFFER"),action("adjust","ADJUST",true)];
 }
 
 function unavailableContractNotice(contract) {
@@ -71,7 +73,7 @@ function unavailableContractNotice(contract) {
   return "This offer uses earlier rules or an unsupported type. Decline or cancel it, then create a new offer.";
 }
 
-export function contractDetailHTML(contract) {
+export function playerContractOfferModel(contract) {
   const contractDepth = Math.max(0, Math.floor(Number(contract.counterDepth) || 0));
   const proposerId = contract.lastProposerId || (contractDepth % 2 === 0 ? contract.fromPlayerId : contract.toPlayerId);
   const self = localServerId();
@@ -85,18 +87,24 @@ export function contractDetailHTML(contract) {
   const atLimit = contractDepth >= 2;
   const rulesNotice = !participant ? (!playerFinanceEnabled(state.settings) ? "Player Finance is off." : !supported ? "This offer uses earlier rules or an unsupported type." : atLimit ? "This offer has reached the negotiation limit." : "") : enabled && atLimit ? "This offer has reached the negotiation limit." : enabled ? "" : legacyLoan ? "This offer uses earlier rules. Update the terms before sending a new offer." : unavailableContractNotice(contract);
   const disabledCurrent = !playerFinanceEnabled(state.settings) && supported;
-  const unavailableActions = disabledCurrent
-    ? needsResponse
-      ? `${dealActionButton("accept", "ACCEPT", false, rulesNotice)}${dealActionButton("negotiate", "NEGOTIATE", false, rulesNotice)}`
-      : dealActionButton("adjust", "ADJUST", false, rulesNotice)
-    : legacyLoan ? dealActionButton(needsResponse ? "negotiate" : "adjust", needsResponse ? "NEGOTIATE" : "ADJUST", true) : "";
-  const limitActions = needsResponse
-    ? `${dealActionButton("decline", "DECLINE")}${dealActionButton("negotiate", "NEGOTIATE", false, rulesNotice)}${dealActionButton("accept", "ACCEPT", true)}`
-    : `${dealActionButton("adjust", "ADJUST", false, rulesNotice)}${dealActionButton("cancel", "CANCEL OFFER", true)}`;
-  const dismissal = dealActionButton(needsResponse ? "decline" : "cancel", needsResponse ? "DECLINE" : "CANCEL OFFER", !legacyLoan);
-  const actions = !participant ? "" : enabled ? (atLimit ? limitActions : dealActions(needsResponse)) : legacyLoan ? `${dismissal}${unavailableActions}` : `${unavailableActions}${dismissal}`;
-  const disclosure = isRentShare(contract) ? rentShareDisclosure(contract) : collateralCreditSummary(contract);
-  return `<div class="deal-detail-body"><div class="deal-detail-head"><div class="deal-detail-title-wrap"><img class="deal-detail-mark" src="/assets/negotiation.svg" alt="" aria-hidden="true"/><div><span class="t-micro g400">${kind} · ${participant ? (needsResponse ? "NEEDS YOU" : "AWAITING REVIEW") : "OFFER DETAILS"}</span><h2 class="t-section g100" id="deal-detail-title">${esc(contract.fromPlayerName || "PLAYER")} → ${esc(contract.toPlayerName || "PLAYER")}</h2></div></div>${closeButtonHTML({ id: "deal-detail-close", label: "Close deal details" })}</div><div class="deal-detail-terms">${terms.map(term => `<span class="deal-term t-label f11 g100">${esc(term)}</span>`).join("")}</div><p class="t-body ink-2 deal-detail-copy"><span id="deal-unavailable-reason">${esc(rulesNotice)}</span> ${esc(disclosure)} No cash moves until acceptance.</p><div class="deal-detail-actions">${actions}</div></div>`;
+  const limited = needsResponse
+    ? [action("decline","DECLINE"), action("negotiate","NEGOTIATE",false,rulesNotice), action("accept","ACCEPT",true)]
+    : [action("adjust","ADJUST",false,rulesNotice), action("cancel","CANCEL OFFER",true)];
+  const unavailable = disabledCurrent ? (needsResponse
+    ? [action("accept","ACCEPT",false,rulesNotice),action("negotiate","NEGOTIATE",false,rulesNotice)]
+    : [action("adjust","ADJUST",false,rulesNotice)])
+    : legacyLoan ? [action(needsResponse?"negotiate":"adjust",needsResponse?"NEGOTIATE":"ADJUST",true)] : [];
+  const dismiss = action(needsResponse ? "decline" : "cancel", needsResponse ? "DECLINE" : "CANCEL OFFER", !legacyLoan);
+  const actions = !participant ? [] : enabled ? (atLimit ? limited : dealActions(needsResponse)) : legacyLoan ? [dismiss,...unavailable] : [...unavailable,dismiss];
+  return { title:(contract.fromPlayerName || "PLAYER")+" → "+(contract.toPlayerName || "PLAYER"),
+    status:kind+" · "+(participant?(needsResponse?"NEEDS YOU":"AWAITING REVIEW"):"OFFER DETAILS"),
+    terms, notice:rulesNotice, disclosure:isRentShare(contract)?rentShareDisclosure(contract):collateralCreditSummary(contract), actions };
+}
+
+export function contractDetailHTML(contract) {
+  const m = playerContractOfferModel(contract);
+  const actions = m.actions.map(a => dealActionButton(a.action,a.label,a.primary,a.reason)).join("");
+  return `<div class="deal-detail-body"><div class="deal-detail-head"><div class="deal-detail-title-wrap"><img class="deal-detail-mark" src="/assets/negotiation.svg" alt="" aria-hidden="true"/><div><span class="t-micro g400">${esc(m.status)}</span><h2 class="t-section g100" id="deal-detail-title">${esc(m.title)}</h2></div></div>${closeButtonHTML({ id:"deal-detail-close",label:"Close deal details" })}</div><div class="deal-detail-terms">${m.terms.map(term => `<span class="deal-term t-label f11 g100">${esc(term)}</span>`).join("")}</div><p class="t-body ink-2 deal-detail-copy"><span id="deal-unavailable-reason">${esc(m.notice)}</span> ${esc(m.disclosure)} No cash moves until acceptance.</p><div class="deal-detail-actions">${actions}</div></div>`;
 }
 
 function findDeal() {
@@ -112,6 +120,14 @@ function renderDealDetails() {
   const card = $("#deal-detail-card");
   const found = findDeal();
   if (!card || !found?.deal) return false;
+  if (hasClientRenderer("playerContractOffer")) {
+    if (found.kind === "contract") {
+      renderClientSlot("playerContractOffer", card, { ...playerContractOfferModel(found.deal), onClose:closeDealDetails,
+        onAction:(action, button) => handleDealAction(action, "contract", found.deal, button) });
+      return true;
+    }
+    renderClientSlot("playerContractOffer", card, null); // the legacy trade view reuses this card
+  }
   card.innerHTML = found.kind === "trade" ? tradeDetailHTML(found.deal) : contractDetailHTML(found.deal);
   $("#deal-detail-close")?.addEventListener("click", closeDealDetails);
   card.querySelectorAll("[data-deal-action]").forEach(button => button.addEventListener("click", () => handleDealAction(button.dataset.dealAction, found.kind, found.deal, button)));

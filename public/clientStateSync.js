@@ -172,9 +172,9 @@ function turnOrderOf(game, remotePlayers) {
   return remotePlayers.map((player) => player.id);
 }
 
-export function serverPlayerView(player) {
+export function serverPlayerView(player, core = null) {
   return {
-    id: clientPlayerId(player),
+    id: core?.clientViewId ?? clientPlayerId(player),
     serverId: player.id,
     clientId: player.clientId,
     accountId: orNull(player.accountId),
@@ -183,9 +183,9 @@ export function serverPlayerView(player) {
     name: String(orDefault(player.nickname, "PLAYER")).toUpperCase(),
     color: hexColor(player.color, "#cfa75f"),
     textColor: hexColor(player.textColor ?? player.color, "#e8d3ab"),
-    cash: num(player.cash),
+    cash: core?.cash ?? num(player.cash),
     finalNetWorth: Number.isFinite(player.finalNetWorth) ? player.finalNetWorth : null,
-    pos: num(player.position),
+    pos: core?.position ?? num(player.position),
     online: !player.disconnected,
     presence: player.isBot ? null : {
       state: player.presence?.state === "inactive" ? "inactive" : "active",
@@ -225,7 +225,7 @@ function byLocalThenTurnOrder(a, b, turnOrder) {
 }
 
 function syncPlayers(remotePlayers, turnOrder) {
-  const views = remotePlayers.map(serverPlayerView);
+  const views = remotePlayers.map(player => serverPlayerView(player));
   views.sort((a, b) => byLocalThenTurnOrder(a, b, turnOrder));
   state.players = views;
 }
@@ -584,6 +584,7 @@ function syncDebtModal(game, host) {
     return;
   }
   const meServerId = localServerId();
+  host.refreshDebtDecision?.();
   if (debt.playerId !== meServerId) return;
   if (state.debtRescueDismissed) return;
   if (!host.bankruptcyHidden()) return;
@@ -621,7 +622,7 @@ export function syncActionLockFromSnapshot() {
   if (!state.presentationBusy) state.rolling = false;
 }
 
-export function applyServerState(snapshot, host) {
+export function applyServerState(snapshot, host, core = null) {
   if (!snapshotIsPlayable(snapshot)) return;
   syncClock(snapshot);
   if (state.suppressRoomUpdates) return;
@@ -643,24 +644,38 @@ export function applyServerState(snapshot, host) {
   }
   syncServerTiles(game);
   const remotePlayers = remotePlayersOf(game, room);
-  const turnOrder = turnOrderOf(game, remotePlayers);
-  syncPlayers(remotePlayers, turnOrder);
-  syncTurnPointer(game);
+  if (core) {
+    // The projected core is immutable. Legacy presentation still owns its
+    // mutable views (visualCash, animation state and optional game features).
+    const rawById = new Map(remotePlayers.map(player => [player.id, player]));
+    state.players = core.seats.map(seat => serverPlayerView(rawById.get(seat.serverId), seat));
+    state.turnIndex = core.turnIndex;
+  } else {
+    syncPlayers(remotePlayers, turnOrderOf(game, remotePlayers));
+    syncTurnPointer(game);
+  }
   syncRoundFlags(game);
   syncContractOffer(host);
   syncEconomy(game);
   syncFlights(game);
   state.pool = num(game.vacationPool);
-  syncDeedLayers();
-  syncJail(remotePlayers);
+  if (core) {
+    state.owners = { ...core.owners };
+    state.houses = { ...core.houses };
+    state.mortgaged = { ...core.mortgaged };
+    state.jail = { ...core.jail };
+  } else {
+    syncDeedLayers();
+    syncJail(remotePlayers);
+  }
   state.phase = phaseOf(game);
   const movementPlans = movementPlansFrom(previousPositions, game.lastFlight || null);
-  state.turnStage = turnStageOf(game);
+  state.turnStage = core?.turnStage ?? turnStageOf(game);
   syncActionLockFromSnapshot();
   syncLog(game);
   syncRoomSettings(room);
-  state.pendingBuyTile = game.pendingPurchaseOffer?.playerId === localServerId()
-    ? nullish(game.pendingPurchaseOffer?.tileIndex, null) : null;
+  state.pendingBuyTile = core ? core.pendingBuyTile : (game.pendingPurchaseOffer?.playerId === localServerId()
+    ? nullish(game.pendingPurchaseOffer?.tileIndex, null) : null);
   state.sponsorship = game.pendingSponsoredPurchase || null;
   syncAuction(game);
   presentationHost = host;

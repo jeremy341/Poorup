@@ -3,24 +3,32 @@ import { $, esc, clamp } from "./clientDom.js";
 import { closeButtonHTML } from "./clientCloseButton.js";
 import { state } from "./clientState.js";
 import { TILES, GROUP_COLOR } from "./clientBoardData.js";
-import { spriteHTML, avatarHTML } from "./clientSprites.js";
+import { spriteHTML, avatarHTML, avatarFaceView } from "./clientSprites.js";
 import { openSurface, closeSurface } from "./clientSurfaces.js";
 import { host, financingMyServerId, tradeBuildingBlockReason } from "./clientDealHost.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { dropdownHTML, bindDropdowns } from "./clientParlorDropdown.js";
 
 let tradeInitialDeedIndex = null;
 
+function deedGuard(tile, side) {
+  const building = tradeBuildingBlockReason(tile);
+  const authority = side === "me" ? state.serverTiles.find(entry => Number(entry.index) === Number(tile.i))?.propertyActions?.tradeDeed : null;
+  return building || (authority?.enabled === false ? (authority.reason || "This deed cannot be traded right now.") : "");
+}
+
+function deedRail(tile) {
+  return tile.group ? GROUP_COLOR[tile.group] : tile.kind === "railroad" ? "#5c5033" : "#3e7d7b";
+}
+
 export function tradeDeedRowHTML(tile, side, selected, readOnly = false) {
-  const rail = tile.group ? GROUP_COLOR[tile.group] : tile.kind === "railroad" ? "#5c5033" : "#3e7d7b";
+  const rail = deedRail(tile);
   const mortgaged = !!state.mortgaged[tile.i];
   if (readOnly) {
     const value = Number.isFinite(tile.price) ? `$${tile.price.toLocaleString()}` : "-";
     return `<li class="trade-deed offer-deed"><span class="trade-deed-rail" style="background:${rail}"></span><span class="trade-deed-name">${esc(tile.name)}${mortgaged ? '<span class="t-micro red"> · MORTGAGED</span>' : ""}</span><span class="trade-deed-price">${value}</span></li>`;
   }
-  const buildingReason = tradeBuildingBlockReason(tile);
-  const authority = side === "me" ? state.serverTiles.find(entry => Number(entry.index) === Number(tile.i))?.propertyActions?.tradeDeed : null;
-  const authorityReason = authority?.enabled === false ? (authority.reason || "This deed cannot be traded right now.") : "";
-  const blockedReason = buildingReason || authorityReason;
+  const blockedReason = deedGuard(tile, side);
   return `<button type="button" class="trade-deed${selected ? " is-selected" : ""}${mortgaged ? " is-mortgaged" : ""}" data-side="${side}" data-deed="${tile.i}" ${blockedReason ? `disabled aria-label="${esc(tile.name)}. ${esc(blockedReason)}" title="${esc(blockedReason)}"` : ""}>
     <span class="trade-deed-rail" style="background:${rail}"></span>
     <span class="trade-deed-name">${esc(tile.name)}${blockedReason ? `<span class="trade-deed-block-reason">${esc(blockedReason)}</span>` : ""}</span>
@@ -30,9 +38,24 @@ export function tradeDeedRowHTML(tile, side, selected, readOnly = false) {
   </button>`;
 }
 
-export function tradeReviewSideHTML({ player, seed, heading, cash, deedIndexes }) {
+function reviewDeeds(deedIndexes) {
   const indexes = [...new Set(Array.isArray(deedIndexes) ? deedIndexes : [])];
-  const deeds = indexes.map(index => TILES[Number(index)] || { i: index, name: `Deed ${index}` });
+  return indexes.map(index => TILES[Number(index)] || { i: index, name: `Deed ${index}` });
+}
+
+export function tradeReviewSideView({ player, seed, heading, cash, deedIndexes }) {
+  return {
+    heading, name: player.name, face: avatarFaceView(player, 4, seed),
+    cash: "$" + Math.max(0, Number(cash) || 0).toLocaleString(),
+    deeds: reviewDeeds(deedIndexes).map(tile => ({
+      index: tile.i, name: tile.name, rail: deedRail(tile), mortgaged: !!state.mortgaged[tile.i],
+      price: Number.isFinite(tile.price) ? "$" + tile.price.toLocaleString() : "-",
+    })),
+  };
+}
+
+export function tradeReviewSideHTML({ player, seed, heading, cash, deedIndexes }) {
+  const deeds = reviewDeeds(deedIndexes);
   const rows = deeds.length
     ? `<ul class="trade-deed-list thin-scroll" tabindex="0" aria-label="${esc(heading)} deeds">${deeds.map(tile => tradeDeedRowHTML(tile, "", false, true)).join("")}</ul>`
     : '<p class="t-body trade-empty">No deeds</p>';
@@ -74,12 +97,12 @@ function tradeSideHTML({ player, seed, side, deeds, selectedSet, cashValue, cash
         </div>`;
 }
 
-function tradeModalHTML({ me, other, otherSeed, myDeeds, theirDeeds }) {
+function tradeModalHTML({ me, other, otherSeed, myDeeds, theirDeeds }, useReact = false) {
   const negotiating = Boolean(state.tradeCounterId || state.tradeAdjustId);
   const adjustment = Boolean(state.tradeAdjustId);
   const recipientOptions = state.players.filter((p) => p.id !== "p1").map((p) => ({ value: p.id, label: p.name }));
-  const mySide = tradeSideHTML({ player: me, seed: 0, side: "me", deeds: myDeeds, selectedSet: state.tradeMyDeeds, cashValue: state.tradeMyCash, cashMax: me.cash, inputId: "trade-my-cash", cashLabel: "CASH TO OFFER", emptyText: "NO DEEDS TO OFFER" });
-  const theirSide = tradeSideHTML({ player: other, seed: otherSeed, side: "them", deeds: theirDeeds, selectedSet: state.tradeTheirDeeds, cashValue: state.tradeTheirCash, cashMax: other.cash, inputId: "trade-their-cash", cashLabel: "CASH TO REQUEST", emptyText: "NO DEEDS TO REQUEST" });
+  const mySide = useReact ? "" : tradeSideHTML({ player: me, seed: 0, side: "me", deeds: myDeeds, selectedSet: state.tradeMyDeeds, cashValue: state.tradeMyCash, cashMax: me.cash, inputId: "trade-my-cash", cashLabel: "CASH TO OFFER", emptyText: "NO DEEDS TO OFFER" });
+  const theirSide = useReact ? "" : tradeSideHTML({ player: other, seed: otherSeed, side: "them", deeds: theirDeeds, selectedSet: state.tradeTheirDeeds, cashValue: state.tradeTheirCash, cashMax: other.cash, inputId: "trade-their-cash", cashLabel: "CASH TO REQUEST", emptyText: "NO DEEDS TO REQUEST" });
   return `
     <div class="trade-body">
       <div class="trade-head">
@@ -97,12 +120,12 @@ function tradeModalHTML({ me, other, otherSeed, myDeeds, theirDeeds }) {
         ${theirSide}
       </div>
 
-      <div class="trade-summary">
+      <div class="trade-summary">${useReact ? "" : `
         <span class="t-micro ink-3">YOU SEND</span>
         <span class="t-label f12 g300" id="trade-send-summary">${tradeSummaryText(state.tradeMyDeeds, state.tradeMyCash)}</span>
         <span class="trade-arrow">⇄</span>
         <span class="t-micro ink-3">YOU RECEIVE</span>
-        <span class="t-label f12 green" id="trade-receive-summary">${tradeSummaryText(state.tradeTheirDeeds, state.tradeTheirCash)}</span>
+        <span class="t-label f12 green" id="trade-receive-summary">${tradeSummaryText(state.tradeTheirDeeds, state.tradeTheirCash)}</span>`}
       </div>
 
       <div class="trade-actions">
@@ -185,10 +208,42 @@ function wireTradeModal(me, other) {
   $("#trade-cancel").addEventListener("click", closeTradeModal);
   $("#trade-send").addEventListener("click", sendTrade);
   bindDropdowns($("#trade-card"), onTradeRecipientSelect);
+  if ($("#trade-card").dataset.tradeRenderer === "react") return;
   $("#trade-my-cash").addEventListener("input", tradeCashInput(me, "tradeMyCash"));
   $("#trade-their-cash").addEventListener("input", tradeCashInput(other, "tradeTheirCash"));
   for (const id of ["trade-my-cash", "trade-their-cash"]) bindCashSlider(id);
   $("#trade-card").querySelectorAll(".trade-deed").forEach((btn) => btn.addEventListener("click", toggleTradeDeed));
+}
+
+function reactTradeDraft(card, me, other) {
+  function side(player, id, selected, cash) {
+    return {
+      side: id, name: player.name, textColor: player.textColor, avatar: avatarFaceView(player, 4, state.players.indexOf(player)),
+      max: Math.max(0, Number(player.cash) || 0), balance: "$" + player.cash.toLocaleString(), cash,
+      deeds: TILES.filter(tile => state.owners[tile.i] === player.id).map(tile => ({
+        index: tile.i, name: tile.name, rail: deedRail(tile), price: "$" + tile.price,
+        mortgaged: Boolean(state.mortgaged[tile.i]), selected: selected.has(tile.i), reason: deedGuard(tile, id),
+      })),
+    };
+  }
+  renderClientSlot("tradeColumns", card.querySelector(".trade-cols"), {
+    sides: [side(me, "me", state.tradeMyDeeds, state.tradeMyCash), side(other, "them", state.tradeTheirDeeds, state.tradeTheirCash)],
+    onCash(id, input) {
+      const amount = clamp(Math.round(Number(input.value) || 0), 0, id === "me" ? me.cash : other.cash);
+      if (input.type === "number" && String(amount) !== input.value) input.value = String(amount);
+      state[id === "me" ? "tradeMyCash" : "tradeTheirCash"] = amount;
+      reactTradeDraft(card, me, other);
+    },
+    onDeed(id, index) {
+      const picked = id === "me" ? state.tradeMyDeeds : state.tradeTheirDeeds;
+      if (picked.has(index)) picked.delete(index); else picked.add(index);
+      reactTradeDraft(card, me, other);
+    },
+  });
+  renderClientSlot("tradeTotals", card.querySelector(".trade-summary"), {
+    sentCount: state.tradeMyDeeds.size, receivedCount: state.tradeTheirDeeds.size,
+    sentCash: "$" + state.tradeMyCash.toLocaleString(), receivedCash: "$" + state.tradeTheirCash.toLocaleString(),
+  });
 }
 
 export function renderTradeModal() {
@@ -199,7 +254,15 @@ export function renderTradeModal() {
   const myDeeds = TILES.filter((t) => state.owners[t.i] === "p1");
   const theirDeeds = TILES.filter((t) => state.owners[t.i] === other.id);
   const otherSeed = state.players.indexOf(other);
-  $("#trade-card").innerHTML = tradeModalHTML({ me, other, otherSeed, myDeeds, theirDeeds });
+  const card = $("#trade-card");
+  const react = hasClientRenderer("tradeColumns") && hasClientRenderer("tradeTotals");
+  if (card.dataset.tradeRenderer === "react") {
+    renderClientSlot("tradeColumns", card.querySelector(".trade-cols"), null);
+    renderClientSlot("tradeTotals", card.querySelector(".trade-summary"), null);
+  }
+  card.dataset.tradeRenderer = react ? "react" : "legacy";
+  card.innerHTML = tradeModalHTML({ me, other, otherSeed, myDeeds, theirDeeds }, react);
+  if (react) reactTradeDraft(card, me, other);
   wireTradeModal(me, other);
 }
 
@@ -339,7 +402,8 @@ function emitTradeOffer(other, myCash, theirCash, statusNode) {
   const tradeId = state.tradeCounterId || state.tradeAdjustId;
   const giveDeeds = [...state.tradeMyDeeds];
   const wantDeeds = [...state.tradeTheirDeeds];
-  host.emitServer(tradeEventName(), {
+  const eventName = tradeEventName();
+  const payload = {
     ...(tradeId ? { tradeId } : {}),
     requestId: host.createRequestId("trade"),
     toPlayerId: other.serverId || other.id,
@@ -347,14 +411,16 @@ function emitTradeOffer(other, myCash, theirCash, statusNode) {
     requestPropertyIndexes: wantDeeds,
     giveCash: myCash,
     requestCash: theirCash,
-  }, (response) => {
+  };
+  const complete = response => {
     if (tradeRejected(response)) {
       host.announceActionStatus(response.error || "Trade could not be sent.", statusNode);
       return;
     }
     state.tradeCounterId = null;
     closeTradeModal();
-  });
+  };
+  host.emitServer(eventName, payload, complete);
 }
 
 export function openTradeNegotiation(trade, trigger = null) {

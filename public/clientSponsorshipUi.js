@@ -1,3 +1,4 @@
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 // SPONSORED PURCHASE SURFACE: a small, escrow-aware contribution flow for
 // an open bank purchase. It never moves a player out of the current lobby or
 // game surface; the server owns every reservation and forced purchase.
@@ -161,6 +162,8 @@ function actionsHTML(sponsorship, isBuyer, mine) {
   return contributionFormHTML(sponsorship);
 }
 
+let composerRevision = 0;
+
 function renderSponsorshipModal(sponsorship) {
   const card = $("#sponsorship-card");
   if (!card || !sponsorship) return;
@@ -168,6 +171,22 @@ function renderSponsorshipModal(sponsorship) {
   const mine = localContribution(sponsorship);
   const tile = TILES[Number(sponsorship.tileIndex)] || TILES[0];
   const reservedPct = Math.max(0, Math.min(100, Math.round((Number(sponsorship.totalContributed || 0) / Math.max(1, Number(sponsorship.price || 0))) * 100)));
+  if (hasClientRenderer("sponsorship")) {
+    const price = Number(sponsorship.price || 0), reserved = Number(sponsorship.totalContributed || 0);
+    const enabled = playerFinanceEnabled(state.settings);
+    const canAccept = enabled && (buyerCanAcceptEquity(sponsorship, Math.max(0, price - reserved), Number(state.players[0]?.cash || 0)) || buyerCanAcceptGift(sponsorship));
+    renderClientSlot("sponsorship", card, {
+      kind: "funding", id: sponsorship.id || sponsorship.requestId || String(tile.i),
+      title: tile?.name || sponsorship.tileName, onClose: closeSponsorshipModal, price, reserved,
+      needed: Number(sponsorship.amountNeeded || 0), percent: reservedPct, equity: sponsorship.mode === "equity",
+      share: Number(sponsorship.sharePct || 0), copy: sponsorshipCopy(sponsorship, isBuyer, mine),
+      disclosure: rentShareDisclosure(sponsorship), summary: sponsorshipFundingSummary(sponsorship.mode, sponsorship.sharePct, sponsorship.durationRounds),
+      contributors: (sponsorship.contributions || []).map(x => ({name: x.sponsorName, amount: Number(x.amount || 0)})),
+      financeEnabled: enabled, buyer: isBuyer, mine: mine ? formatMoney(mine.amount) : null, locked: investorReservationLocked(sponsorship),
+      acceptReason: canAccept ? "" : !enabled ? "Player finance is off for this table, so this request cannot be accepted." : "Accept opens once the sponsors cover the price.",
+    });
+    return;
+  }
   card.innerHTML = `<div class="slip-rail slip-rail-gold"></div><div class="sponsorship-body"><div class="sponsorship-head"><div class="slip-head"><span class="slip-icon" aria-hidden="true">${spriteHTML("chest", 5)}</span><div><span class="t-micro g400">${sponsorship.mode === "equity" ? "RENT SHARE PURCHASE · ESCROWED" : "COMMUNITY FINANCE · ESCROWED"}</span><h2 class="t-section g100" id="sponsorship-card-title">${esc(tile?.name || sponsorship.tileName)}</h2></div></div><button class="btn-dark" type="button" id="sponsorship-close"><span class="t-label f11">CLOSE</span></button></div><div class="sponsorship-bar" role="img" aria-label="${reservedPct}% of the price reserved" style="--fill:${reservedPct}%"><span></span></div><div class="sponsorship-meter"><div><span class="t-micro ink-3">PURCHASE PRICE</span><strong class="t-money g100">$${Number(sponsorship.price || 0).toLocaleString()}</strong></div><div><span class="t-micro ink-3">RESERVED</span><strong class="t-money green">$${Number(sponsorship.totalContributed || 0).toLocaleString()}</strong></div><div><span class="t-micro ink-3">STILL NEEDED</span><strong class="t-money ${sponsorship.amountNeeded ? "red" : "green"}">$${Number(sponsorship.amountNeeded || 0).toLocaleString()}</strong></div></div>${sponsorship.mode === "equity" ? `<div class="sponsorship-equity-terms"><span class="t-micro ink-3">INVESTOR RENT SHARE</span><strong class="t-label f13 g100">${Number(sponsorship.sharePct || 0)}%</strong><span class="t-micro ink-3">BUYER CONTRIBUTION AT ACCEPTANCE</span><strong class="t-label f13 g100">$${Math.max(0, Number(sponsorship.price || 0) - Number(sponsorship.totalContributed || 0)).toLocaleString()}</strong></div>` : ""}<p class="t-body ink-2 sponsorship-copy">${esc(sponsorshipCopy(sponsorship, isBuyer, mine))}</p>${sponsorship.mode === "equity" ? `<p class="t-micro ink-3">${esc(rentShareDisclosure(sponsorship))}</p>` : ""}<div class="sponsorship-list"><span class="t-micro g400">${sponsorship.mode === "equity" ? "INVESTOR RESERVATION" : "RESERVATIONS"}</span>${contributionsHTML(sponsorship)}</div>${actionsHTML(sponsorship, isBuyer, mine)}</div>`;
   card.querySelector(".sponsorship-head")?.insertAdjacentHTML("afterend", sponsorshipFundingTypeHTML(sponsorship));
   $("#sponsorship-close")?.addEventListener("click", closeSponsorshipModal);
@@ -178,6 +197,8 @@ function renderSponsorshipRequestComposer(tileIndex) {
   const tile = TILES[Number(tileIndex)] || TILES[0];
   if (!card || !tile) return;
   sponsorshipRequestDraft = { tileIndex: Number(tileIndex), requestId: null };
+  if (renderClientSlot("sponsorship", card, { kind:"request", revision: ++composerRevision, title:tile.name,
+    price:Number(tile.price || 0), disclosure:rentShareDisclosure(), summary:sponsorshipFundingSummary, onClose:closeSponsorshipModal })) return;
   card.innerHTML = `<div class="slip-rail slip-rail-gold"></div><div class="sponsorship-body"><div class="sponsorship-head"><div class="slip-head"><span class="slip-icon" aria-hidden="true">${spriteHTML("chest", 5)}</span><div><span class="t-micro g400">PURCHASE FUNDING</span><h2 class="t-section g100" id="sponsorship-card-title">${esc(tile.name)}</h2></div></div><button class="btn-dark" type="button" id="sponsorship-close"><span class="t-label f11">CLOSE</span></button></div><p class="t-body ink-2">Price <strong>$${Number(tile.price || 0).toLocaleString()}</strong>. Ask the table to chip in.</p><form class="sponsorship-request-form" data-sponsorship-request-form><fieldset class="sponsorship-mode-options"><legend class="t-label f11 g-muted">FUNDING MODE</legend><label><input type="radio" name="mode" value="gift" checked><span><strong class="t-label f11 g100">GIFT</strong><small class="t-micro ink-3">No ownership or rent share.</small></span></label><label><input type="radio" name="mode" value="equity"><span><strong class="t-label f11 g100">RENT SHARE</strong><small class="t-micro ink-3">One investor reserves cash for a passive rent share.</small></span></label></fieldset><label class="financing-field sponsorship-share-field" data-equity-share-field hidden><span class="t-label f11 g-muted">Investor share of collected rent <output id="sponsorship-share-output">10%</output></span><input class="field" type="range" name="sharePct" min="5" max="100" step="5" value="10" disabled></label><label class="financing-field sponsorship-share-field" data-equity-duration-field hidden><span class="t-label f11 g-muted">Duration in rounds</span><input class="field" name="durationRounds" type="number" min="1" max="20" step="1" value="3" disabled></label><p class="t-micro ink-3" data-sponsorship-rent-terms hidden>${esc(rentShareDisclosure())}</p><p class="t-micro ink-3">Cash stays in escrow until you accept. You pay any remainder.</p><div class="sponsorship-actions"><button class="cta-red" type="submit"><span class="cta-text cta-text-sm">REQUEST FUNDING</span></button></div></form></div>`;
   card.querySelector('[name="durationRounds"]')?.addEventListener("input", event => updateSponsorshipModePreview(event.currentTarget.closest("form")));
   const requestForm = card.querySelector(".sponsorship-request-form");

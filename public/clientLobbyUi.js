@@ -1,6 +1,8 @@
 // LOBBY UI BARREL: parlor entry/lobby orchestration and the public lobby UI API.
 // Pure rendering, wire and settings helpers live in the clientLobby* sibling modules.
 import { $, esc, clamp } from "./clientDom.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+import { updateRoomJoinView } from "./clientRoomJoinView.js";
 import {
   state,
   activeAppearance,
@@ -23,7 +25,7 @@ import { closeAllSurfaces, focusSurface } from "./clientSurfaces.js";
 import { parlorNotice } from "./clientSocialSurfaces.js";
 import { stopAuctionTimer } from "./clientAuctionUi.js";
 import { sendRoomEntryWithRetries, roomEntryAckFromSnapshot, chooseQuickTableRoom } from "./clientLobbyWire.js";
-import { renderSetup } from "./clientLobbyAppearance.js";
+import { configureSetupRenderer, renderSetup } from "./clientLobbyAppearance.js";
 import { normalizeSettingValue, isSettingField, stepperLimits, clampBotsToSeats, isStepperEnabled } from "./clientLobbySettings.js";
 
 let host = {
@@ -126,11 +128,35 @@ function clearTableAppearanceOverride() {
 }
 
 function tog(id, value) {
-  const label = id.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
-  return `<button class="tog${value ? " is-on" : ""}" data-setting="${id}" aria-label="${label}" aria-pressed="${value}" title="${label}"></button>`;
+  return { kind: "toggle", id, value: Boolean(value) };
 }
 
 function stepper(id, value, min, max) {
+  return { kind: "stepper", id, value, min, max };
+}
+
+function sel(id, value, options) {
+  return { kind: "select", id, value: String(value), options };
+}
+
+function settingRow(label, description, control) {
+  return { label, description, ...control };
+}
+
+function settingRowNum(label, description, control) {
+  return { ...settingRow(label, description, control), numeric: true };
+}
+
+function lobbySection(title, rows) {
+  return { title, rows };
+}
+
+function legacyToggle(id, value) {
+  const label = id.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase());
+  return `<button class="tog${value ? " is-on" : ""}" data-setting="${id}" aria-label="${label}" aria-pressed="${value}" title="${label}"></button>`;
+}
+
+function legacyStepper({ id, value, min, max }) {
   return `<div class="stepper">
     <button class="stepper-btn" data-step="${id}" data-dir="-1" ${value <= min ? "disabled" : ""}>−</button>
     <div class="stepper-val">${value}</div>
@@ -138,39 +164,32 @@ function stepper(id, value, min, max) {
   </div>`;
 }
 
-function sel(id, value, options) {
-  const label = id === "rulesProfile" ? "Starting Preset" : id.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase());
+function legacySelect({ id, value, options }) {
+  const label = id === "rulesProfile" ? "Starting Preset" : id.replace(/([A-Z])/g, " $1").replace(/^./, letter => letter.toUpperCase());
   return `<select class="setting-select" data-setting="${id}" aria-label="${esc(label)}">
-    ${options.map(([v, l]) => `<option value="${v}" ${String(v) === String(value) ? "selected" : ""}>${l}</option>`).join("")}
+    ${options.map(([v, l]) => `<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`).join("")}
   </select>`;
 }
 
-function settingRow(label, desc, control) {
-  return `<div class="setting-row">
-    <div class="setting-label">
-      <span class="t-label f12 g100">${label}</span>
-      <span class="setting-desc">${desc}</span>
-    </div>
-    ${control}
-  </div>`;
+function legacyControl(row) {
+  if (row.kind === "toggle") return legacyToggle(row.id, row.value);
+  if (row.kind === "stepper") return legacyStepper(row);
+  if (row.kind === "brain") return legacyBotBrain(row);
+  return legacySelect(row);
 }
 
-function settingRowNum(label, desc, control) {
-  return `<div class="setting-row-num">
-    <div class="setting-label">
-      <span class="t-label f12 g100">${label}</span>
-      <span class="setting-desc">${desc}</span>
-    </div>
-    ${control}
-  </div>`;
-}
-
-function lobbySection(title, rows) {
+function legacySection({ title, rows }) {
   return `<div class="lobby-section">
     <div class="lobby-section-head">
       <span class="t-label">${title}</span>
     </div>
-    ${rows.join("")}
+    ${rows.map(row => `<div class="${row.numeric ? "setting-row-num" : "setting-row"}">
+      <div class="setting-label">
+        <span class="t-label f12 g100">${row.label}</span>
+        <span class="setting-desc">${row.description}</span>
+      </div>
+      ${legacyControl(row)}
+    </div>`).join("")}
   </div>`;
 }
 
@@ -188,8 +207,15 @@ function lobbySetupNotice(locked, hostLocked) {
 }
 
 function botBrainControl(settings) {
-  const exhausted = state.botProviderStatus?.state === "quota-exhausted";
-  const selected = String(settings.botBrain || "ai").toLowerCase() === "no-ai" ? "no-ai" : "ai";
+  return {
+    kind: "brain",
+    id: "botBrain",
+    exhausted: state.botProviderStatus?.state === "quota-exhausted",
+    value: String(settings.botBrain || "ai").toLowerCase() === "no-ai" ? "no-ai" : "ai",
+  };
+}
+
+function legacyBotBrain({ exhausted, value: selected }) {
   const aiLabel = exhausted ? "AI COMPUTER · CREDITS EXHAUSTED" : "AI COMPUTER";
   const aiDisabled = exhausted ? "disabled" : "";
   const status = exhausted ? '<span class="setting-status setting-status-error" data-bot-provider-copy>AI CREDITS EXHAUSTED</span>' : "";
@@ -251,28 +277,26 @@ function lobbyAdvancedSystems(s) {
   return lobbySection("Advanced Systems", rows);
 }
 
-function lobbySectionsMarkup(s, locked, hostLocked) {
-  return [
-    lobbySetupNotice(locked, hostLocked),
-    lobbyTableRules(s),
-    lobbyEconomy(s),
-    lobbyAdvancedSystems(s),
-  ].join("");
-}
-
-function applyLobbyLockState(locked, hostLocked) {
+function renderLobbyRailContent(settings, locked, hostLocked) {
+  const body = $("#lobby-settings-body");
+  const sections = [lobbyTableRules(settings), lobbyEconomy(settings), lobbyAdvancedSystems(settings)];
+  const rendered = renderClientSlot("lobbySettings", body, {
+    sections,
+    setupLocked: locked,
+    hostLocked,
+    onToggle: toggleLobbySetting,
+    onStep: stepLobbySetting,
+    onSelect: (key, value) => applyLobbySetting(key, value, undefined, "value"),
+  });
   const startBtn = $("#lobby-start-btn");
   startBtn.disabled = locked || hostLocked;
   startBtn.querySelector(".cta-text").textContent = locked ? "Finish Setup First" : hostLocked ? "Host Starts Round" : "Start Round";
-  $("#lobby-settings-body").querySelectorAll("[data-setting], [data-step]").forEach((control) => {
+  if (rendered) return;
+  body.innerHTML = lobbySetupNotice(locked, hostLocked) + sections.map(legacySection).join("");
+  body.querySelectorAll("[data-setting], [data-step]").forEach(control => {
     control.disabled = locked || hostLocked;
     if (control.disabled) control.setAttribute("aria-disabled", "true");
   });
-}
-
-function renderLobbyRailContent(s, locked, hostLocked) {
-  $("#lobby-settings-body").innerHTML = lobbySectionsMarkup(s, locked, hostLocked);
-  applyLobbyLockState(locked, hostLocked);
 }
 
 // Removes one computer seat through the same server setting the Bots stepper uses.
@@ -455,13 +479,13 @@ function rejectParlorEntry(response) {
   // closeAllSurfaces), the still-open branch below reopens it with the
   // code the user typed.
   if (joinOpen) {
-    const joinError = $("#join-form-error");
-    if (joinError) joinError.textContent = response?.error || "ROOM NOT FOUND.";
-    const codeInput = $("#room-join");
-    if (codeInput) {
-      codeInput.setAttribute("aria-invalid", "true");
-      codeInput.focus({ preventScroll: true });
+    const error = response?.error || "ROOM NOT FOUND.";
+    if (!updateRoomJoinView({ error, invalidCode: true })) {
+      const joinError = $("#join-form-error");
+      if (joinError) joinError.textContent = error;
+      $("#room-join")?.setAttribute("aria-invalid", "true");
     }
+    $("#room-join")?.focus({ preventScroll: true });
   }
   activeRoomEntryStatusNode = null;
   state.roomEntryPending = false;
@@ -490,12 +514,15 @@ function rejectParlorEntry(response) {
     // the code and name lost. Quick-table joins carry no code, so they keep
     // their own notice-and-retry path.
     host.openRoomsModal?.("join");
-    const joinError = $("#join-form-error");
-    if (joinError) joinError.textContent = response?.error || "ROOM NOT FOUND.";
-    const codeInput = $("#room-join");
-    if (codeInput) {
-      codeInput.value = reopenJoinCode;
-      codeInput.setAttribute("aria-invalid", "true");
+    const error = response?.error || "ROOM NOT FOUND.";
+    if (!updateRoomJoinView({ error, code: reopenJoinCode, invalidCode: true })) {
+      const joinError = $("#join-form-error");
+      if (joinError) joinError.textContent = error;
+      const codeInput = $("#room-join");
+      if (codeInput) {
+        codeInput.value = reopenJoinCode;
+        codeInput.setAttribute("aria-invalid", "true");
+      }
     }
   }
 }
@@ -654,11 +681,13 @@ export function enterParlor(code, options = {}) {
 // Visual clamp for the join form's own submit: roomEntryPending already
 // blocks a second entry, the button must also say so while an ack is owed.
 function setJoinSubmitPending(pending) {
+  const buttonText = pending ? "CONNECTING…" : "JOIN ROOM";
+  if (updateRoomJoinView({ pending, buttonText })) return;
   const submit = $("#join-room-submit");
   if (!submit) return;
   submit.disabled = pending;
   const label = submit.querySelector(".cta-text");
-  if (label) label.textContent = pending ? "CONNECTING…" : "JOIN ROOM";
+  if (label) label.textContent = buttonText;
 }
 
 function enterLobby() {
@@ -788,17 +817,23 @@ function onLobbySettingsClick(e) {
   if (isStepperEnabled(stepBtn)) onStepperSetting(stepBtn);
 }
 
-function onToggleSetting(togBtn) {
-  if (togBtn.disabled) return;
-  const key = togBtn.dataset.setting;
+function lobbyControlsLocked() {
+  return state.phase !== "lobby" || !state.players[0]?.isHost;
+}
+
+function toggleLobbySetting(key) {
+  if (lobbyControlsLocked()) return;
   state.settings[key] = !state.settings[key];
   host.updateServerSetting(key, state.settings[key]);
   renderLobbyRail();
 }
 
-function onStepperSetting(stepBtn) {
-  const key = stepBtn.dataset.step;
-  const dir = Number(stepBtn.dataset.dir);
+function onToggleSetting(togBtn) {
+  if (!togBtn.disabled) toggleLobbySetting(togBtn.dataset.setting);
+}
+
+function stepLobbySetting(key, dir) {
+  if (lobbyControlsLocked()) return;
   const [mn, mx] = stepperLimits(key);
   state.settings[key] = clamp((Number(state.settings[key]) || 0) + dir, mn, mx);
   if (key === "maxPlayers") clampBotsToSeats();
@@ -806,20 +841,23 @@ function onStepperSetting(stepBtn) {
   renderLobbyRail();
 }
 
-const applySettingField = (e) => {
-  const sel = e.target.closest("[data-setting]");
-  if (!isSettingField(sel) || sel.disabled) return;
-  const key = sel.dataset.setting;
-  const setting = normalizeSettingValue({
-    key,
-    value: sel.value,
-    checked: sel.checked,
-    inputType: sel.matches("input[type=checkbox]") ? "checkbox" : "value",
-  });
+function onStepperSetting(stepBtn) {
+  stepLobbySetting(stepBtn.dataset.step, Number(stepBtn.dataset.dir));
+}
+
+function applyLobbySetting(key, value, checked, inputType) {
+  if (lobbyControlsLocked()) return;
+  const setting = normalizeSettingValue({ key, value, checked, inputType });
   if (!setting.valid) return;
   state.settings[key] = setting.value;
   host.updateServerSetting(key, state.settings[key]);
   renderLobbyRail();
+}
+
+const applySettingField = (e) => {
+  const sel = e.target.closest("[data-setting]");
+  if (!isSettingField(sel) || sel.disabled) return;
+  applyLobbySetting(sel.dataset.setting, sel.value, sel.checked, sel.matches("input[type=checkbox]") ? "checkbox" : "value");
 };
 
 // Joining a table skips the appearance step once a design is saved. The lobby seat card
@@ -829,6 +867,7 @@ function appearanceStepSkipped() {
 }
 
 export function bindLobbyUi() {
+  configureSetupRenderer(setTableAppearanceOverride);
   $("#setup-tabs")?.addEventListener("click", (e) => {
     const tabBtn = e.target.closest("[data-su-tab]");
     if (!tabBtn) return;
@@ -852,14 +891,12 @@ export function bindLobbyUi() {
     syncServerAppearance();
     focusSurface("#setup-wrap", "#setup-start-btn");
   });
-  $("#setup-grid").addEventListener("click", (e) => {
+  if (!hasClientRenderer("setupGrid")) $("#setup-grid").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-app]");
-    if (!btn) return;
-    if (btn.disabled) return;
+    if (!btn || btn.disabled) return;
     const raw = btn.dataset.app;
-    // preset appearance = "0".."3"; custom profile ids look like "pf_xxxx"
-    const choice = /^\d+$/.test(raw) ? Number(raw) : raw;
-    setTableAppearanceOverride(choice);
+    // Presets are numbers; custom profile IDs are permanent strings.
+    setTableAppearanceOverride(/^\d+$/.test(raw) ? Number(raw) : raw);
   });
   $("#setup-start-btn").addEventListener("click", enterLobby);
   $("#setup-close")?.addEventListener("click", () => host.goHome());
@@ -883,8 +920,10 @@ export function bindLobbyUi() {
   });
 
   // lobby settings interactions
-  $("#lobby-settings-body").addEventListener("click", onLobbySettingsClick);
-  $("#lobby-settings-body").addEventListener("change", applySettingField);
+  if (!hasClientRenderer("lobbySettings")) {
+    $("#lobby-settings-body").addEventListener("click", onLobbySettingsClick);
+    $("#lobby-settings-body").addEventListener("change", applySettingField);
+  }
 }
 
 export {

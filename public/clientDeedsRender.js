@@ -47,14 +47,19 @@ function houseLevel(tile) {
   return state.houses[tile.i] || 0;
 }
 
+const PROPERTY_RENT_LABELS = ["BASE RENT", "1 HOUSE", "2 HOUSES", "3 HOUSES", "4 HOUSES", "HOTEL"];
+
+// This is the displayed rent schedule only. The server's current quote and
+// command permissions remain separate from the printed tiers.
+export function propertyRentSteps(table, level) {
+  return PROPERTY_RENT_LABELS.map((label, index) => ({ index, label, rent: table.rents[index], current: index === level }));
+}
+
 function propertyLadderHTML(table, level) {
-  const labels = ["BASE RENT", "1 HOUSE", "2 HOUSES", "3 HOUSES", "4 HOUSES", "HOTEL"];
   const pad = LADDER_PADS.property;
-  return labels
-    .map((label, lvl) => {
-      const isCurrent = lvl === level;
-      return ladderRowHTML(ladderLabelHTML(propertyLadderPips(lvl), label, isCurrent, pad), table.rents[lvl], isCurrent, pad);
-    })
+  return propertyRentSteps(table, level)
+    .map(({ index, label, rent, current }) =>
+      ladderRowHTML(ladderLabelHTML(propertyLadderPips(index), label, current, pad), rent, current, pad))
     .join("");
 }
 
@@ -148,22 +153,32 @@ function bulbOrFaucetHTML(tile) {
   return spriteHTML("faucet", 2);
 }
 
-/* One flat line per owned property: colour dot, name, buildings, rent. The
-   whole row opens the deed manager (build / sell / mortgage). */
-export function propertyRowHTML(tile, { showRent = true } = {}) {
-  const isMortgaged = !!state.mortgaged[tile.i];
+// Both holdings renderers share the authoritative deed display projection.
+export function propertyRowView(tile, { showRent = true } = {}) {
+  const mortgaged = Boolean(state.mortgaged[tile.i]);
   const level = houseLevel(tile);
   const isProperty = tile.kind === "property";
   const fullSet = isProperty && ownsFullGroup("p1", tile.group);
-  let meta = "";
-  if (isMortgaged) meta = `<span class="prop-meta prop-meta-bad">MORTGAGED</span>`;
-  else if (isProperty && level >= 5) meta = `<span class="prop-meta prop-meta-good">HOTEL</span>`;
-  else if (isProperty && level > 0) meta = `<span class="prop-meta prop-meta-good">${level} HOUSE${level === 1 ? "" : "S"}</span>`;
-  else if (fullSet) meta = `<span class="prop-meta prop-meta-good">FULL SET</span>`;
-  return `<button class="prop-row${isMortgaged ? " is-mortgaged" : ""}" type="button" data-deed="${tile.i}" data-deed-open="${tile.i}" aria-label="Manage ${esc(tile.name)}">
-    <span class="prop-dot" style="background:${deedRailColor(tile)}"></span>
-    <span class="prop-name t-label">${esc(tile.name)}</span>
+  let meta = null;
+  if (mortgaged) meta = { kind: "bad", text: "MORTGAGED" };
+  else if (isProperty && level >= 5) meta = { kind: "good", text: "HOTEL" };
+  else if (isProperty && level > 0) meta = { kind: "good", text: `${level} HOUSE${level === 1 ? "" : "S"}` };
+  else if (fullSet) meta = { kind: "good", text: "FULL SET" };
+  return {
+    index: tile.i, name: tile.name, color: deedRailColor(tile),
+    meta, mortgaged, rent: showRent && !mortgaged ? deedCurrentRentLabel(tile) : "",
+  };
+}
+
+/* One flat line per owned property: colour dot, name, buildings, rent. The
+   whole row opens the deed manager (build / sell / mortgage). */
+export function propertyRowHTML(tile, { showRent = true } = {}) {
+  const row = propertyRowView(tile, { showRent });
+  const meta = row.meta ? `<span class="prop-meta prop-meta-${row.meta.kind}">${row.meta.text}</span>` : "";
+  return `<button class="prop-row${row.mortgaged ? " is-mortgaged" : ""}" type="button" data-deed="${row.index}" data-deed-open="${row.index}" aria-label="Manage ${esc(row.name)}">
+    <span class="prop-dot" style="background:${row.color}"></span>
+    <span class="prop-name t-label">${esc(row.name)}</span>
     ${meta}
-    ${showRent ? `<span class="prop-rent numeric">${isMortgaged ? "" : deedCurrentRentLabel(tile)}</span>` : ""}
+    ${showRent ? `<span class="prop-rent numeric">${row.rent}</span>` : ""}
   </button>`;
 }

@@ -248,7 +248,8 @@ export function syncFinancingSendButton() {
   send.classList.toggle("financing-disabled-action", send.disabled);
 }
 
-export function refreshFinancingPreview() {
+export function refreshFinancingPreview(paintReact) {
+  if (paintReact?.()) return;
   const preview = $("#financing-preview");
   if (preview) preview.innerHTML = financingPreviewHTML();
   syncFinancingAmountField(financingAmountError());
@@ -274,7 +275,7 @@ export function applyFinanceRangeField(id, value) {
   $(cfg.outputId).textContent = `${financingState.previewDraft[cfg.key]}%`;
 }
 
-export function onFinancingInput(card, event) {
+export function onFinancingInput(card, event, paintReact) {
   const { id, value } = event.target;
   const setter = FINANCE_INPUT_FIELDS[id];
   if (setter) setter(value);
@@ -282,15 +283,15 @@ export function onFinancingInput(card, event) {
   if (id === "finance-equity-duration") event.target.value = financingState.previewDraft.equityDuration;
   applyFinanceRangeField(id, value);
   if (event.target.matches("input[type=range]")) syncFinancingRanges(card);
-  refreshFinancingPreview();
+  refreshFinancingPreview(paintReact);
 }
 
-export function onFinancingChange(card, event) {
+export function onFinancingChange(card, event, paintReact) {
   const input = event.target.closest?.("[data-finance-collateral]");
   if (!input) return;
   onFinancingCollateralChange(input);
   updateCollateralPickerLabel(input.closest("[data-collateral-root]"));
-  refreshFinancingPreview();
+  refreshFinancingPreview(paintReact);
 }
 export function onFinancingCollateralChange(input) {
   const index = Number(input.value);

@@ -3,7 +3,7 @@ import { $ } from "./clientDom.js";
 import { state } from "./clientState.js";
 import { focusSurface, syncSurfaceA11y } from "./clientSurfaces.js";
 import { applyPanelVisibility } from "./clientPanelMenu.js";
-import { logLineHTML } from "./clientBoardFeed.js";
+import { logLineHTML, renderGameLogRows } from "./clientBoardFeed.js";
 
 let renderedLogSignature = "";
 let drawerEscapeBound = false;
@@ -15,10 +15,6 @@ function drawerLineHTML(line, index, total) {
 
 export function renderLogDrawer() {
   const filtered = state.log;
-  const empty = '<p class="t-body ink-3">NO ENTRIES YET.</p>';
-  const body = filtered.length
-    ? filtered.map((l, i) => drawerLineHTML(l, i, filtered.length)).join("")
-    : empty;
   const bodyEl = $("#drawer-body");
   const previousScrollTop = bodyEl?.scrollTop || 0;
   const wasAtBottom = !bodyEl
@@ -26,7 +22,11 @@ export function renderLogDrawer() {
   const nextSignature = state.log.join("\u0000");
   const logChanged = renderedLogSignature !== "" && nextSignature !== renderedLogSignature;
   if (bodyEl) {
-    bodyEl.innerHTML = body;
+    if (!renderGameLogRows(bodyEl, "drawer", filtered)) {
+      bodyEl.innerHTML = filtered.length
+        ? filtered.map((line, i) => drawerLineHTML(line, i, filtered.length)).join("")
+        : '<p class="t-body ink-3">NO ENTRIES YET.</p>';
+    }
     bodyEl.scrollTop = wasAtBottom ? bodyEl.scrollHeight : Math.min(previousScrollTop, bodyEl.scrollHeight);
   }
   const countEl = $("#drawer-count");

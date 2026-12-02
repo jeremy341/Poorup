@@ -19,6 +19,7 @@ dist-ssr
 # serve it without a build step; only other dist/ directories stay ignored.
 !public/dist/
 !public/dist/**
+public/client-v2-dist/
 *.local
 coverage/
 qa-artifacts/

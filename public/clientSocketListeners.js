@@ -3,6 +3,7 @@
 // Event names and payload shapes must stay byte-identical to the inline block in main.js.
 import { state, saveAccountSession, activeAppearance, buildPlayers } from "./clientState.js";
 import { $ } from "./clientDom.js";
+import { roomIngress } from "./clientRoomProjection.js";
 import { afterPieceMovement, applyServerState, markContractOfferAnnounced } from "./clientStateSync.js";
 import { TILES, TILE_COUNT } from "./clientBoardData.js";
 import { serverTileFor } from "./clientDeedRules.js";
@@ -34,6 +35,7 @@ let host = {
   setConnectionStatus: noop,
   emitServer: noop,
   handleRestoreSessionResponse: noop,
+  reconcileParlorEntrySnapshot: noop,
   say: noop,
   notice: noop,
   renderChat: noop,
@@ -431,9 +433,18 @@ function onTradeOffer({ trade }) {
 function attachConnectionListeners(socket) {
   socket.on("connect", onSocketConnect);
   socket.on("connect_error", () => host.setConnectionStatus("offline", true));
-  socket.on("update-state", (snapshot) => {
-    applyServerState(snapshot, host.serverSyncHost);
-    host.renderDealDetailsIfOpen();
+  roomIngress.bindBoard(socket, {
+    viewerClientId: () => state.clientId,
+    apply: (snapshot, core) => {
+      applyServerState(snapshot, host.serverSyncHost, core);
+      host.renderDealDetailsIfOpen();
+    },
+    reconcile: snapshot => host.reconcileParlorEntrySnapshot(snapshot),
+    // No forced reload, room action, automatic restore or clearSave. The
+    // next valid packet is sufficient; a normal same-tab reload remains available.
+    warn: () => {
+      if (!state.suppressRoomUpdates) host.notice("TABLE SYNC", "A table update could not be read. Wait for the next update, or reload this tab to reconnect.", "warning");
+    },
   });
   socket.on("rooms-updated", applyRoomsUpdated);
   socket.on("maintenance-state", (snapshot) => host.applyMaintenanceState(snapshot));

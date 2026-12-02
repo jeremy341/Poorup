@@ -1,6 +1,7 @@
 // ENTRY MODULE: game logic, renderers, and event wiring.
 // Shared data and state live in the client*.js modules imported here.
 import { $, esc } from "./clientDom.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { hydrateSprites } from "./clientSprites.js";
 import {
   state,
@@ -14,7 +15,7 @@ import {
   cancelPieceWalk,
   configureBoardSound,
 } from "./clientBoardRender.js";
-import { renderHud, configureHudSound, dismissTurnCoach } from "./clientHudRender.js";
+import { renderHud, configureHudControls, configureHudSound, dismissTurnCoach } from "./clientHudRender.js";
 import { showDiceRollTotal } from "./clientDiceRollEffect.js";
 import { announceSystemLine } from "./clientAnnouncer.js";
 import { DICE_SHAKE_CYCLE_MS } from './gamePresentationTiming.js';
@@ -175,8 +176,9 @@ import {
   syncGlobalNavigation,
 } from "./clientRoomsUi.js";
 import { configureSocketListeners, reconcileSignedOutState } from "./clientSocketListeners.js";
+import { roomIngress } from "./clientRoomProjection.js";
 import { syncLog } from "./clientStateSync.js";
-import { getChatRenderPlan, hasUnrenderedMessages } from "./clientChatView.js";
+import { getChatRenderPlan, hasUnrenderedMessages, renderChatFeed } from "./clientChatView.js";
 import {
   bindGameModalSurfaces,
   closeCardGallery,
@@ -185,6 +187,7 @@ import {
   openCardReveal,
   openCardPreviewFromUrl,
   openBankruptcyModal,
+  refreshDebtDecision,
   presentPurchaseChoice,
   renderInlineChoice,
   openOfferModal,
@@ -354,6 +357,7 @@ const serverSyncHost = {
   retireButton: () => $("#game-retire-btn"),
   bankruptcyHidden: () => Boolean($("#bankruptcy-modal")?.classList.contains("is-hidden")),
   hideBankruptcyModal: () => hideSurfaceResolved("#bankruptcy-modal"),
+  refreshDebtDecision,
   syncOfferSurface: closeOfferIfWithdrawn,
   placePiecesSoon: () => requestAnimationFrame(() => placePieces()),
   rebuildBoard: () => buildBoard(onTileClick),
@@ -380,6 +384,7 @@ configureSocketListeners(socket, {
   emitServer,
   notice: parlorNotice,
   handleRestoreSessionResponse,
+  reconcileParlorEntrySnapshot,
   say,
   renderChat,
   renderAll,
@@ -589,16 +594,6 @@ function retryAudioAfterGesture() {
 
 // GAME RENDERERS
 
-/* Before the game starts the left rail is the only seat list, so it carries the
-   host and computer player markers of the lobby panel. */
-function lobbyTagHTML(p) {
-  if (state.phase === "playing") return "";
-  const isHost = Boolean(p.isHost) || Boolean(p.serverId && p.serverId === state.hostId);
-  if (isHost) return `<span class="player-row-tag player-row-tag-host t-micro">HOST</span>`;
-  if (p.bot) return `<span class="player-row-tag player-row-tag-computer t-micro">COMPUTER</span>`;
-  return "";
-}
-
 let hasRenderedChat = false;
 let lastRenderedChatRoomCode = "";
 let lastRenderedChatCount = 0;
@@ -634,12 +629,14 @@ function renderChatMessages(body) {
   const tailIndex = hasRenderedChat && state.roomCode === lastRenderedChatRoomCode && lastRenderedChatTail
     ? recent.lastIndexOf(lastRenderedChatTail)
     : -1;
-  if (tailIndex >= 0) {
-    const fresh = recent.slice(tailIndex + 1);
-    if (fresh.length) body.insertAdjacentHTML("beforeend", fresh.map(chatMessageHTML).join(""));
-    while (body.childElementCount > recent.length) body.firstElementChild.remove();
-  } else {
-    body.innerHTML = recent.map(chatMessageHTML).join("");
+  if (!renderChatFeed(body, recent, tailIndex)) {
+    if (tailIndex >= 0) {
+      const fresh = recent.slice(tailIndex + 1);
+      if (fresh.length) body.insertAdjacentHTML("beforeend", fresh.map(chatMessageHTML).join(""));
+      while (body.childElementCount > recent.length) body.firstElementChild.remove();
+    } else {
+      body.innerHTML = recent.map(chatMessageHTML).join("");
+    }
   }
   hasRenderedChat = true;
   lastRenderedChatRoomCode = state.roomCode;
@@ -755,7 +752,7 @@ function ensureRoomPresenceMonitor() {
 function ensureRoomInactivityUi() {
   if (!roomInactivityUi) {
     roomInactivityUi = createInactivityUi({
-      listHost: $("#player-list"),
+      listHost: hasClientRenderer("players") ? null : $("#player-list"),
     });
   }
 }
@@ -788,6 +785,7 @@ function syncRoomPresenceUi() {
 
 // ROUTING + EVENTS
 function syncViewVisibility(name) {
+  if (renderClientSlot("desktopView", document.body, name)) return;
   $("#view-home").classList.toggle("is-hidden", name !== "home");
   $("#view-game").classList.toggle("is-hidden", name !== "game");
   $("#view-profile").classList.toggle("is-hidden", name !== "profile");
@@ -906,7 +904,7 @@ function bindGameActions() {
     if (event.currentTarget.disabled) return;
     openWalletModal("account", event.currentTarget);
   });
-  $("#global-event-choices")?.addEventListener("click", onGlobalEventVoteClick);
+  $("#global-event-banner")?.addEventListener("click", onGlobalEventVoteClick);
 
   // lobby start round
   $("#lobby-start-btn").addEventListener("click", startGame);
@@ -914,12 +912,10 @@ function bindGameActions() {
   $("#player-list").addEventListener("click", (e) => {
     if (e.target.closest("[data-add-computer]")) addComputerPlayer();
   });
-  $("#pay-jail-fine")?.addEventListener("click", () => {
-    emitWithChatError("pay-jail-fine", {}, "The jail fine could not be paid.");
-  });
-  $("#use-jail-free")?.addEventListener("click", () => {
-    emitWithChatError("use-jail-free", {}, "The card could not be used.");
-  });
+  if (!hasClientRenderer("hudActions")) {
+    $("#pay-jail-fine")?.addEventListener("click", payJailFine);
+    $("#use-jail-free")?.addEventListener("click", useJailFree);
+  }
 }
 
 const onChatFormSubmit = createChatSender({
@@ -947,6 +943,14 @@ $("#chat-body")?.addEventListener("scroll", () => {
   }
 });
 
+function payJailFine() {
+  emitWithChatError("pay-jail-fine", {}, "The jail fine could not be paid.");
+}
+
+function useJailFree() {
+  emitWithChatError("use-jail-free", {}, "The card could not be used.");
+}
+
 function bindBoardLayout() {
   // keep tokens glued to tiles when the board resizes
   if (window.ResizeObserver) {
@@ -956,8 +960,10 @@ function bindBoardLayout() {
   window.addEventListener("resize", () => placePieces());
 
   // the main arcade button rolls first, then ends the resolved turn
-  $("#roll-btn").addEventListener("click", primaryTurnAction);
-  $("#open-flight-desk")?.addEventListener("click", event => openFlightDesk(event.currentTarget));
+  if (!hasClientRenderer("hudActions")) {
+    $("#roll-btn").addEventListener("click", primaryTurnAction);
+    $("#open-flight-desk")?.addEventListener("click", event => openFlightDesk(event.currentTarget));
+  }
 }
 
 // Rail tab/deep-link bindings live in clientRailBindings.js.
@@ -1058,13 +1064,14 @@ configureGameActions({
 });
 configureHomeNavigation({ showView, homeProfileEditTarget });
 configureRailBindings({ refreshEconomySnapshot });
-configurePlayerRail({ currentServerTime, lobbyTagHTML });
+configurePlayerRail({ currentServerTime });
 document.documentElement.style.setProperty('--dice-shake-cycle', `${DICE_SHAKE_CYCLE_MS}ms`);
 // Dialogs rise over 200ms and fall away faster (see clientSurfaces.js MODAL_EXIT_MS); public/css/17-popups-rules-social-and-rankings.css owns the keyframes.
 document.documentElement.style.setProperty('--modal-enter-duration', `${MODAL_ENTER_MS}ms`);
 document.documentElement.style.setProperty('--modal-exit-duration', `${MODAL_EXIT_MS}ms`);
 configureBoardSound(playSound);
 configureHudSound(playSound);
+configureHudControls({ onPrimary: primaryTurnAction, onPayFine: payJailFine, onUseCard: useJailFree, onFlight: openFlightDesk });
 configureSurfaces({ notice: parlorNotice });
 bindBeforeUnloadGuard();
 configureSocialSurfaces({ emitServer, showView });
@@ -1128,7 +1135,7 @@ configureLobbyUi({
   openRoomsModal,
   createRequestId,
 });
-socket?.on("update-state", reconcileParlorEntrySnapshot);
+roomIngress.bindLegacyEntry(socket, reconcileParlorEntrySnapshot);
 socket?.on("patrol-state", applyPatrolState);
 socket?.on("disconnect", handlePatrolDisconnect);
 socket?.on("connect", retryPatrolAfterAuthReady);
