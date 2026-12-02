@@ -3,17 +3,19 @@ import { $ } from "./clientDom.js";
 import { state } from "./clientState.js";
 
 let audioCtx = null;
+let diceCompletionSoundPolicy = null;
 
 function announceSoundMessage(message) {
   const status = $("#music-status");
   if (status && status.textContent !== message) status.textContent = message;
 }
 
-function tone(freq, dur, vol = 0.035, when = 0) {
-  if (!state.sound) return;
+function tone(freq, dur, vol = 0.035, when = 0, requiresRunning = false) {
+  if (!state.sound) return false;
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume()?.catch(() => announceSoundMessage("Sound is blocked. Activate a control to retry."));
+    if (requiresRunning && audioCtx.state !== 'running') return false;
     const t0 = audioCtx.currentTime + when;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -24,7 +26,8 @@ function tone(freq, dur, vol = 0.035, when = 0) {
     osc.connect(gain).connect(audioCtx.destination);
     osc.start(t0);
     osc.stop(t0 + dur);
-  } catch { /* audio blocked */ }
+    return true;
+  } catch { return false; /* audio blocked */ }
 }
 
 const SOUND_TRACKS = {
@@ -42,8 +45,25 @@ const SOUND_TRACKS = {
   step: [{ freq: 180, dur: 0.03, vol: 0.02 }],
 };
 
+// Replacement is opt-in and limited to the old landing cue. The click rattle and
+// every unrelated game sound keep their existing behavior.
+export function registerDiceCompletionSoundPolicy(shouldReplace) {
+  if (typeof shouldReplace !== 'function') return () => {};
+  diceCompletionSoundPolicy = shouldReplace;
+  return () => { if (diceCompletionSoundPolicy === shouldReplace) diceCompletionSoundPolicy = null; };
+}
+
+export function playDiceContact({ die, contact, gain } = {}) {
+  if (![0, 1].includes(die) || ![1, 2, 3].includes(contact) || !Number.isFinite(gain) || gain <= 0) return false;
+  const pitch = (contact === 1 ? 108 : contact === 2 ? 157 : 188) + die * 13;
+  return tone(pitch, contact === 1 ? .048 : .027, Math.min(1, gain) * .039, 0, true);
+}
+
 export function playSound(name) {
   if (!state.sound) return;
+  if (name === 'thud' && diceCompletionSoundPolicy) {
+    try { if (diceCompletionSoundPolicy()) return; } catch { /* keep normal audio if the preview fails */ }
+  }
   const track = SOUND_TRACKS[name];
   if (!track) return;
   track.forEach((note) => tone(note.freq, note.dur, note.vol, note.when || 0));

@@ -1,0 +1,321 @@
+import { DICE_ROLL_MS } from '../gamePresentationTiming.js';
+import { createDiceSnapshotTracker } from './identity.js';
+
+const STYLES = new WeakMap();
+const PIPS = Object.freeze({ 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] });
+const MAX_CONTACT_LATENESS_MS = 90;
+const CLOCK_JITTER_PAD_MS = 95;
+const LEGACY_TOTAL_END_MS = DICE_ROLL_MS + 900 + 65;
+
+function loadStyles(doc) {
+  const known = STYLES.get(doc);
+  if (known) return known;
+  const sheet = doc.createElement('link');
+  sheet.rel = 'stylesheet';
+  sheet.href = new URL('./overlay.css', import.meta.url).href;
+  const ready = new Promise(resolve => {
+    sheet.addEventListener('load', () => resolve(true), { once: true });
+    sheet.addEventListener('error', () => { STYLES.delete(doc); sheet.remove(); resolve(false); }, { once: true });
+  });
+  STYLES.set(doc, ready);
+  doc.head.append(sheet);
+  return ready;
+}
+
+function node(doc, name, className) {
+  const element = doc.createElement(name);
+  element.className = className;
+  return element;
+}
+
+function createStage(doc, placement) {
+  const stage = node(doc, 'div', 'poorup-dice-stage');
+  stage.dataset.placement = placement;
+  stage.hidden = true;
+  stage.setAttribute('aria-hidden', 'true'); // The existing game HUD/ARIA total supplies the accessible result.
+  const canvas = node(doc, 'canvas', 'poorup-dice-canvas');
+  const pair = node(doc, 'div', 'poorup-dice-pair');
+  const total = node(doc, 'div', 'poorup-dice-total');
+  const label = doc.createElement('span');
+  label.textContent = 'Total';
+  const value = doc.createElement('strong');
+  total.append(label, value);
+  stage.append(canvas, pair, total);
+  return { stage, canvas, pair, total, value };
+}
+
+function renderStaticFaces(doc, pair, faces) {
+  pair.replaceChildren(...faces.map(face => {
+    const die = node(doc, 'span', 'poorup-dice-face');
+    for (let site = 0; site < 9; site++) die.append(node(doc, 'i', `poorup-dice-pip${PIPS[face].includes(site) ? ' is-on' : ''}`));
+    return die;
+  }));
+}
+
+const disabledMount = Object.freeze({
+  prepare: () => Promise.resolve('disabled'), receive: () => ({ reason: 'disabled' }),
+  suspend: () => {}, dispose: () => {}, inspect: () => ({ enabled: false, renderer: 'disabled' }),
+});
+
+/**
+ * Mounts the explicitly opted-in presentation only. Calls subscribe outside this module so the
+ * legacy preview and React can consume their existing single socket/store; nothing here ever emits
+ * actions, modifies a game snapshot, adds an action lock, or awaits the scene on the game's behalf.
+ */
+export function mountDicePresentation({
+  mount, enabled = false, placement = 'upper', legacyRoot = null, replaceHud = false,
+  canPresent = () => true, soundEnabled = () => false, onContact = () => {},
+} = {}) {
+  if (!enabled || !mount?.ownerDocument) return disabledMount;
+  const doc = mount.ownerDocument;
+  const win = doc.defaultView;
+  if (!win) return disabledMount;
+  const media = win.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const resolvePlacement = () => (typeof placement === 'function' ? placement() : placement) === 'center' ? 'center' : 'upper';
+  const { stage, canvas, pair, total, value } = createStage(doc, resolvePlacement());
+  const tracker = createDiceSnapshotTracker();
+  let disposed = false;
+  let status = 'deferred';
+  let styleReady = false;
+  let preparation = null;
+  let renderer = null;
+  let context = null;
+  let clock = null;
+  let active = null;
+  let animationFrame = null;
+  let visualTimer = null;
+  let settleTimer = null;
+  let suppressionTimer = null;
+  let presentations = 0;
+  let last = null;
+  mount.append(stage);
+  void loadStyles(doc).then(ready => {
+    styleReady = ready;
+    // Keep the original HUD if this optional surface could not load.
+    // Once mounted, the board presentation owns the only visible dice pair.
+    if (ready && !disposed && replaceHud && legacyRoot) legacyRoot.dataset.poorupDiceHud = 'board';
+  });
+  function isVisible() { return !disposed && !doc.hidden && mount.isConnected && mount.clientWidth > 0 && mount.clientHeight > 0 && canPresent(); }
+
+  function releaseDecoration() {
+    if (suppressionTimer !== null) win.clearTimeout(suppressionTimer);
+    suppressionTimer = null;
+    if (legacyRoot) delete legacyRoot.dataset.poorupDiceDecorated;
+  }
+  function suppressLegacyVisual(elapsed) {
+    if (!legacyRoot) return;
+    releaseDecoration();
+    legacyRoot.dataset.poorupDiceDecorated = 'true';
+    // Legacy announcement stays accessible at +800ms. Its old green badge must not flash
+    // back after this overlay clears at +1240ms and the pawn starts moving.
+    suppressionTimer = win.setTimeout(releaseDecoration, Math.max(0, LEGACY_TOTAL_END_MS - elapsed));
+  }
+  function cancelDrawing() {
+    if (animationFrame !== null) win.cancelAnimationFrame(animationFrame);
+    if (settleTimer !== null) win.clearTimeout(settleTimer);
+    animationFrame = settleTimer = null;
+  }
+  function stop({ preserveAnnouncement = false } = {}) {
+    cancelDrawing();
+    if (visualTimer !== null) win.clearTimeout(visualTimer);
+    visualTimer = null;
+    active = null;
+    stage.hidden = true;
+    stage.removeAttribute('data-phase');
+    if (!preserveAnnouncement) releaseDecoration();
+  }
+  function clearAtDeadline() { stop({ preserveAnnouncement: true }); }
+  function loseRenderer() {
+    const current = renderer;
+    const gl = context;
+    renderer = null;
+    context = null;
+    status = 'unavailable';
+    try {
+      if (current) current.dispose();
+      else if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch { /* a lost context can no longer be deleted by the driver */ }
+  }
+  function handleContextLost(event) {
+    event.preventDefault();
+    if (disposed || status === 'unavailable') return;
+    loseRenderer();
+    if (active && isVisible()) showInstant(active);
+  }
+  canvas.addEventListener('webglcontextlost', handleContextLost);
+
+  function prepare() {
+    if (!isVisible()) return Promise.resolve(status);
+    if (!preparation) preparation = loadStyles(doc).then(async ready => {
+      styleReady = ready;
+      if (!ready || disposed || !isVisible() || media?.matches || status !== 'deferred') return status;
+      try {
+        context = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'default' });
+      } catch { /* the static paired result does not need a context */ }
+      if (!context) { status = 'unavailable'; return status; }
+      status = 'loading';
+      try {
+        const { createDiceRenderer } = await import('./renderer.js');
+        if (disposed || status === 'unavailable') return status;
+        renderer = createDiceRenderer(canvas, context);
+        status = 'ready';
+      } catch { loseRenderer(); }
+      return status;
+    }).finally(() => { preparation = null; });
+    return preparation;
+  }
+
+  function elapsedOf(current) { return current.event.elapsedMs + win.performance.now() - current.receivedAt; }
+  function showInstant(current) {
+    cancelDrawing();
+    current.animation = null;
+    current.settled = true;
+    canvas.hidden = true;
+    pair.hidden = false;
+    total.hidden = false;
+    stage.dataset.phase = 'instant';
+    renderStaticFaces(doc, pair, current.event.faces);
+    last.phase = 'instant';
+    last.top = [...current.event.faces];
+  }
+  function emitDueContacts(current, elapsed) {
+    const contacts = current.animation.contacts;
+    while (current.contactCursor < contacts.length && contacts[current.contactCursor].atMs <= elapsed) {
+      const contact = contacts[current.contactCursor++];
+      // Do not play catch-up sounds from a hidden buffer, lag spike or delayed first frame.
+      if (elapsed - contact.atMs > MAX_CONTACT_LATENESS_MS || !soundEnabled()) continue;
+      try { if (onContact({ ...contact }) === true) last.contactSounds++; } catch { /* sounds must not take down the game or the animation */ }
+    }
+  }
+  function draw(current, elapsed, playContacts) {
+    const top = renderer.draw(current.animation, elapsed, mount.clientWidth, mount.clientHeight, win.devicePixelRatio);
+    last.frames++;
+    if (playContacts) emitDueContacts(current, elapsed);
+    if (!top) return;
+    if (top[0] !== current.event.faces[0] || top[1] !== current.event.faces[1]) throw new Error('Rendered dice did not settle on the server faces.');
+    current.settled = true;
+    cancelDrawing();
+    last.top = top;
+    last.phase = 'settled';
+    stage.dataset.phase = 'settled';
+    total.hidden = false;
+  }
+  function step() {
+    animationFrame = null;
+    const current = active;
+    if (!current || current.settled) return;
+    if (!isVisible()) { stop(); return; }
+    const elapsed = elapsedOf(current);
+    if (elapsed >= current.event.endMs) { clearAtDeadline(); return; }
+    if (!renderer || media?.matches) { showInstant(current); return; }
+    try {
+      draw(current, elapsed, true);
+      if (!current.settled) animationFrame = win.requestAnimationFrame(step);
+    } catch { loseRenderer(); showInstant(current); }
+  }
+
+  function finishDrawing() {
+    settleTimer = null;
+    const current = active;
+    if (!current || current.settled) return;
+    const elapsed = elapsedOf(current);
+    if (!isVisible() || elapsed >= current.event.endMs) { stop(); return; }
+    try { draw(current, Math.max(DICE_ROLL_MS, elapsed), true); } catch { loseRenderer(); showInstant(current); }
+  }
+
+  function present(event) {
+    stop();
+    if (!styleReady || !isVisible()) return { reason: 'style-or-mount-unavailable' };
+    presentations++;
+    last = { id: event.id, key: event.key, faces: [...event.faces], total: event.total, edge: event.edge, phase: 'flight', top: null, frames: 0, contactSounds: 0 };
+    const current = active = { event, receivedAt: win.performance.now(), contactCursor: 0, animation: null, settled: false };
+    stage.hidden = false;
+    stage.dataset.phase = 'flight';
+    total.hidden = true;
+    pair.hidden = true;
+    canvas.hidden = false;
+    value.textContent = String(event.total);
+    const currentPlacement = stage.dataset.placement = resolvePlacement();
+    suppressLegacyVisual(event.elapsedMs);
+    visualTimer = win.setTimeout(clearAtDeadline, Math.max(0, event.endMs - event.elapsedMs));
+    if (event.mode === 'instant' || !renderer || media?.matches) {
+      showInstant(current);
+      return { event, rendered: 'static' };
+    }
+    try {
+      current.animation = renderer.build(event, currentPlacement);
+      // A late packet never produces new audio for contacts that preceded receipt.
+      while (current.animation.contacts[current.contactCursor]?.atMs <= event.elapsedMs) current.contactCursor++;
+      // Leave the socket callback quickly; the first real GPU draw belongs to the next frame.
+      animationFrame = win.requestAnimationFrame(step);
+      settleTimer = win.setTimeout(finishDrawing, Math.max(0, DICE_ROLL_MS - event.elapsedMs));
+    } catch { loseRenderer(); showInstant(current); }
+    return { event, rendered: current.animation ? 'webgl2' : 'static' };
+  }
+  function observedServerTime(serverTime) {
+    // Preserve a lower age bound if a delayed packet still carries its old serverTime.
+    // Never use the local wall clock (cross-client skew) or move the anchor backward.
+    const localNow = win.performance.now();
+    const estimate = clock ? clock.serverTime + localNow - clock.localNow : -Infinity;
+    if (Number.isSafeInteger(serverTime) && serverTime > 0) {
+      if (serverTime > estimate) clock = { serverTime, localNow };
+      return Math.max(serverTime, estimate - CLOCK_JITTER_PAD_MS);
+    }
+    return estimate - CLOCK_JITTER_PAD_MS;
+  }
+  function receive(snapshot, options = {}) {
+    if (disposed) return { reason: 'disposed' };
+    const now = observedServerTime(snapshot?.serverTime);
+    const decision = tracker.receive(snapshot, { now: options.now ?? now, canPresent: options.canPresent !== false && isVisible() });
+    if (decision.clear) stop();
+    void prepare();
+    return decision.event ? present(decision.event) : decision;
+  }
+  function suspend({ baseline = true } = {}) {
+    stop();
+    if (baseline) { tracker.reset(); clock = null; }
+  }
+  function visibilityChanged() { if (isVisible()) void prepare(); else suspend({ baseline: false }); }
+  function preferenceChanged() {
+    if (!isVisible()) return;
+    if (media?.matches && active) showInstant(active);
+    else void prepare();
+  }
+  function refreshSize() {
+    if (!isVisible()) { suspend({ baseline: false }); return; }
+    if (active?.settled && active.animation && renderer) {
+      try { draw(active, DICE_ROLL_MS, false); } catch { loseRenderer(); showInstant(active); }
+    }
+  }
+  function pageHidden() { suspend(); }
+  const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(refreshSize) : null;
+  observer?.observe(mount);
+  doc.addEventListener('visibilitychange', visibilityChanged);
+  win.addEventListener('pagehide', pageHidden);
+  if (media?.addEventListener) media.addEventListener('change', preferenceChanged);
+  else media?.addListener?.(preferenceChanged);
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    stop();
+    if (replaceHud && legacyRoot) delete legacyRoot.dataset.poorupDiceHud;
+    observer?.disconnect();
+    doc.removeEventListener('visibilitychange', visibilityChanged);
+    win.removeEventListener('pagehide', pageHidden);
+    if (media?.removeEventListener) media.removeEventListener('change', preferenceChanged);
+    else media?.removeListener?.(preferenceChanged);
+    canvas.removeEventListener('webglcontextlost', handleContextLost);
+    loseRenderer();
+    stage.remove();
+  }
+  function inspect() {
+    return {
+      enabled: !disposed, renderer: status, visible: !stage.hidden, presentations,
+      canvas: [canvas.width, canvas.height],
+      last: last ? { ...last, faces: [...last.faces], top: last.top && [...last.top] } : null,
+    };
+  }
+  void prepare();
+  return { prepare, receive, suspend, dispose, inspect };
+}

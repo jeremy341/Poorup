@@ -689,7 +689,16 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
 
 const PAWN_HTML = spriteHTML("board-pawn", 2);
 
-function ensurePiece(layer, player) {
+let pieceAppearance = null;
+
+// The optional local redesign can paint the existing token without owning
+// its element, placement, collision stack, animation or player state.
+export function setBoardPieceAppearance(paint) {
+  pieceAppearance = paint;
+  ensurePieces();
+}
+
+function ensurePiece(layer, player, index) {
   let el = layer.querySelector(`.piece[data-player="${player.id}"]`);
   if (!el) {
     el = document.createElement("div");
@@ -700,6 +709,7 @@ function ensurePiece(layer, player) {
   }
   el.style.setProperty("--piece-color", player.color);
   el.title = player.name;
+  pieceAppearance?.(el, player, index);
 }
 
 function pruneStrayPieces(layer) {
@@ -712,7 +722,7 @@ function pruneStrayPieces(layer) {
 function ensurePieces() {
   const layer = $("#token-layer");
   if (!layer) return;
-  state.players.filter(p => !p.bankrupt && !p.spectating).forEach(player => ensurePiece(layer, player));
+  state.players.filter(p => !p.bankrupt && !p.spectating).forEach((player, index) => ensurePiece(layer, player, index));
   pruneStrayPieces(layer);
 }
 
@@ -755,6 +765,14 @@ function stackOffset(stack, idx, pos, pieceEl) {
   return defaultStackOffset(stack.length, idx);
 }
 
+let makeStartTilePlacement = null;
+
+// An opt-in board skin can reserve its own Start artwork without changing
+// the default stack or the authoritative movement path.
+export function configureLocalStartTilePlacement(makePlacement) {
+  makeStartTilePlacement = makePlacement;
+}
+
 function isTurnPlayer(player) {
   if (state.phase !== "playing") return false;
   const current = state.players[state.turnIndex];
@@ -768,7 +786,9 @@ function placeOnePiece(player, ctx) {
   if (!c) return;
   const stack = ctx.occupants[player.pos] || [player.id];
   const idx = Math.max(0, stack.indexOf(player.id));
-  const off = stackOffset(stack, idx, player.pos, el);
+  const off = Number(player.pos) === 0 && ctx.startPlacement
+    ? ctx.startPlacement(idx, el)
+    : stackOffset(stack, idx, player.pos, el);
   el.classList.toggle("is-active", isTurnPlayer(player));
   if (pieceWalks.has(player.id)) {
     el.classList.add("is-moving");
@@ -786,6 +806,8 @@ export function placePieces(opts = {}) {
   const layer = $("#token-layer");
   if (!layer) return;
   pruneFinishedWalks();
-  const ctx = { layer, occupants: occupantsByPosition(), movingId, hop };
+  const occupants = occupantsByPosition();
+  const startPlacement = makeStartTilePlacement?.(occupants[0]?.length ?? 0);
+  const ctx = { layer, occupants, movingId, hop, startPlacement };
   state.players.forEach((p) => placeOnePiece(p, ctx));
 }

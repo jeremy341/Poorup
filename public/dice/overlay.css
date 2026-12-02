@@ -1,0 +1,75 @@
+/* This sheet is requested only by the optional dice mount, not the parity client. */
+.poorup-dice-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+  user-select: none;
+  container-type: inline-size;
+  --dice-y: 26.4%;
+}
+.poorup-dice-stage[data-placement='center'] { --dice-y: 46%; }
+.poorup-dice-stage[hidden], .poorup-dice-canvas[hidden], .poorup-dice-pair[hidden], .poorup-dice-total[hidden] { display: none; }
+.poorup-dice-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.poorup-dice-pair {
+  position: absolute;
+  left: 50%;
+  top: var(--dice-y);
+  translate: -50% -53%;
+  display: flex;
+  gap: 5.8cqw;
+  align-items: center;
+}
+.poorup-dice-face {
+  width: 9.5cqw;
+  height: 9.1cqw;
+  border: 1px solid #fff4d8;
+  border-radius: 17%;
+  background: linear-gradient(130deg, #fff4dd, #e1cc9f);
+  box-shadow: .14cqw .47cqw 0 #9c8058, .37cqw .64cqw .85cqw #080d086e;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  place-items: center;
+  padding: 1.12cqw;
+  rotate: -9deg;
+}
+.poorup-dice-face:nth-child(2) { rotate: 9deg; translate: 0 -12%; }
+.poorup-dice-pip { width: 1.10cqw; height: 1.10cqw; border-radius: 50%; }
+.poorup-dice-pip.is-on { background: #23281d; box-shadow: inset 0 1px 1px #0e120d, 0 0 0 .11cqw #ac986f; }
+.poorup-dice-total {
+  position: absolute;
+  left: 68%;
+  top: calc(var(--dice-y) - 1.2%);
+  translate: -50% -50%;
+  display: flex;
+  gap: 1.1cqw;
+  min-width: max(42px, 11.4cqw);
+  align-items: center;
+  justify-content: center;
+  padding: .64cqw .86cqw;
+  border-radius: 3px;
+  border: 1px solid #b79b5f;
+  color: #eadcb9;
+  background: #16271feb;
+  box-shadow: 0 3px 9px #0e170f73;
+  font: 600 clamp(7px, 1.43cqw, 12px)/1 var(--font-numeric, system-ui);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.poorup-dice-total strong { color: #fff0c8; font: 700 clamp(14px, 3.2cqw, 26px)/.90 var(--font-display, system-ui); }
+.poorup-dice-stage[data-placement='center'] .poorup-dice-total { left: 50%; top: 60%; }
+/* An active board presentation replaces the HUD dice even between rolls.
+   Leave the Roll button (including its original icon) and announcer alone. */
+#view-game[data-poorup-dice-hud='board'] .hud-dice-cell { display: none; }
+
+/* The old live region remains accessible during an overlay roll. */
+[data-poorup-dice-decorated='true'] .dice-roll-total {
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  animation: none !important;
+}
+[data-poorup-dice-decorated='true'] #hud-dice .die.dice-rolling { visibility: hidden; animation: none; }

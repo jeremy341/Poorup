@@ -34,14 +34,40 @@ async function start() {
   }
   await import("./main.js");
   document.documentElement.dataset.poorupClient = renderer;
+  return renderer;
+}
+
+async function startLocalPreviews(renderer) {
+  if (renderer !== "react" || !LOOPBACK.test(location.hostname)) return;
+  const query = new URLSearchParams(location.search);
+  let parlorActive = false;
+  if (query.get("design") === "parlor") {
+    try {
+      const { activateLocalParlorPreview } = await import("./design-v2/preview-loader.js");
+      parlorActive = await activateLocalParlorPreview();
+    } catch (error) {
+      console.warn("Poorup Parlor preview could not start; using the original layout.", error);
+    }
+  }
+  const diceChoice = query.get("dice");
+  if (diceChoice === "three" || (parlorActive && diceChoice !== "legacy")) {
+    try {
+      const { mountLocalDicePreview } = await import("./dice/legacy-preview.js");
+      mountLocalDicePreview({ replaceHud: true });
+    } catch (error) {
+      console.warn("Poorup 3D dice preview could not start; using the original dice.", error);
+    }
+  }
 }
 
 // Module imports are asynchronous here. Keep the unbound shell from accepting
 // a first click before its transport and form handlers exist.
 const shell = document.body;
 shell.inert = true;
+let renderer;
 try {
-  await start();
+  renderer = await start();
 } finally {
   shell.inert = false;
 }
+void startLocalPreviews(renderer);

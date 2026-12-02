@@ -119,20 +119,23 @@ test('React preview has one atomic ingress; legacy retains two raw listeners and
   const {createRoomIngress}=await import('../../public/clientRoomProjection.js');
   const {room,host}=table();const valid=decoded(room,host);const bad={...valid,game:{...valid.game,tiles:[]}};
   for(const mode of ['legacy','react']) {
-    const ingress=createRoomIngress();const listeners=[];const applied=[],entries=[],faults=[],order=[];
+    const ingress=createRoomIngress();const listeners=[];const applied=[],entries=[],observed=[],faults=[],order=[];
     const socket={on(event,fn){assert.equal(event,'update-state');listeners.push(fn);}};
     const consumers={viewerClientId:()=>host.clientId, apply:p=>{applied.push(p);order.push('state');},
       reconcile:p=>{entries.push(p);order.push('entry');}, warn:reason=>faults.push(reason)};
     if(mode==='react')ingress.install(createRoomProjectionDispatch);
     ingress.bindBoard(socket,consumers);ingress.bindLegacyEntry(socket,consumers.reconcile);
+    const stop=ingress.observeApplied(p=>{observed.push(p);order.push('visual');});
     assert.equal(listeners.length,mode==='react'?1:2);
     const deliver=p=>listeners.forEach(listener=>listener(p));
     const added={...valid,extraFutureInfo:{label:'untouched'}};
     deliver(valid);deliver(bad);deliver(bad);deliver(added);deliver(bad);
     const expected=mode==='react'?[valid,added]:[valid,bad,bad,added,bad];
     assert.deepEqual(applied,expected);assert.deepEqual(entries,expected);
-    assert.deepEqual(order,expected.flatMap(()=>['state','entry']));
+    assert.deepEqual(observed,expected);
+    assert.deepEqual(order,expected.flatMap(()=>['state','entry','visual']));
     assert.deepEqual(faults,mode==='react'?['board','board']:[],'at most one warning per streak, no last-good replay');
     assert.equal(applied[0],entries[0]);assert.equal(applied.at(mode==='react'?-1:-2),added);
+    stop();deliver(valid);assert.deepEqual(observed,expected,'teardown stops optional observers');
   }
 });
