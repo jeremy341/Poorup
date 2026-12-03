@@ -86,6 +86,10 @@ jobs:
         run: npm run typecheck:server && npm run check:server-build && npm run check:typed-clients
       - run: npm run lint
       - run: npm run lint:client
+      - name: Run TypeScript client and dice contracts in Node
+        run: |
+          npm run test:client-parity
+          node --experimental-strip-types --test qa/v2-dice/*.test.mjs
       - name: Validate the unique test manifest
         run: node scripts/test-manifest.test.mjs
       - name: Docs contract suites
