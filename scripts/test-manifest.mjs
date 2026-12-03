@@ -11,6 +11,7 @@ export const TEST_GROUPS = Object.freeze({
     'server/turnAuctionRules.test.js', 'server/gamePresentation.test.js', 'public/clientPresentation.test.js', 'server/telemetryModule.test.js', 'server/marketExpansion.test.js',
     'server/backupStore.test.js', 'server/backup-wire.test.js', 'server/storage-permissions.test.js', 'server/httpRateLimiter.test.js', 'server/rate-limit-coverage.test.js', 'server/httpErrors.test.js', 'server/requestId.test.js', 'server/persistenceMode.test.js',
     'server/authoritativeStore.test.js', 'server/pubsubAdapter.test.js', 'server/balanceMetrics.test.js',
+    'server/publicActionHistory.test.js',
     'server/gameLogic.test.js', 'server/applyCard.test.js', 'server/rent.test.js', 'server/metro-rent-tiers.test.js', 'server/margin-carry-rule.test.js', 'server/round-limit.test.js', 'server/store-persistence.test.js',
     'server/leaderboard.test.js', 'server/game-results.test.js', 'server/property-actions.test.js', 'server/hotel-sale-supply.test.js', 'server/bot-trade-counter.test.js', 'server/trade-expiry.test.js', 'server/airport-flights.test.js', 'server/bank-account.test.js', 'server/bank-tier-perks.test.js', 'server/about-page.test.js', 'server/rules-page.test.js', 'server/staticAssets.test.js',
     'server/contracts-market.test.js', 'server/market-order-guards.test.js', 'server/sponsorship.test.js', 'server/sponsorship-equity-net.test.js', 'server/double-go.test.js',
