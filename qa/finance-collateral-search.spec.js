@@ -1,7 +1,8 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 
 async function openCollateralSurface(page, surface) {
-  await page.goto('/');
+  await openApp(page, '/');
   return page.evaluate(async (view) => {
     const { state } = await import('/clientState.js');
     const { TILES } = await import('/clientBoardData.js');
@@ -109,7 +110,7 @@ test('negotiation collateral selector preserves existing selections', async ({ p
 
 
 test('legacy loan negotiation sends the correct action and refuses stale limits', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const { state } = await import('/clientState.js');
     const trade = await import('/clientTradeUi.js');

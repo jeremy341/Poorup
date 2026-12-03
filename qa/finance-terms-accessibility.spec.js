@@ -1,6 +1,7 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 test('finance tabs retain keyboard focus and loan terms match the offer', async ({ page }, info) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const { state } = await import('/clientState.js');
     const { configureTradeUi, openFinancingModal } = await import('/clientTradeUi.js');

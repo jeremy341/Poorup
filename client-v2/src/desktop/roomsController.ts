@@ -143,8 +143,8 @@ export function createRoomsController(ui: RoomUiHost) {
 
   function noop() {}
 
-  function configureRoomsUi(hooks: RoomActionHost) {
-    host = hooks;
+  function configureRoomsUi(hooks: Partial<RoomActionHost>) {
+    host = { ...host, ...hooks };
   }
 
   function roomStateColor(stateName: string | undefined) {

@@ -32,7 +32,7 @@ export function createRoomsController(ui) {
     let roomsResultsTimer;
     function noop() { }
     function configureRoomsUi(hooks) {
-        host = hooks;
+        host = { ...host, ...hooks };
     }
     function roomStateColor(stateName) {
         if (stateName === "live")

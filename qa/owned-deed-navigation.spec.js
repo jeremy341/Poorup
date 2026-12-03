@@ -1,10 +1,11 @@
 /* global window, document, process */
+import { openApp } from './support/open-app.mjs';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
 async function prepareBoard(page) {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const [{ state }, data, board, popup, deeds] = await Promise.all([
       import('/clientState.js'), import('/clientBoardData.js'), import('/clientBoardRender.js'),

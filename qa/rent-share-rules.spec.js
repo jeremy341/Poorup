@@ -1,4 +1,5 @@
 /* global window, document */
+import { openApp } from './support/open-app.mjs';
 import {test,expect} from '@playwright/test';
 import {readFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import {captureScreenshot} from './visual-capture/screenshot.mjs';
 async function fixture(page){
   const source=await readFile(new URL('./visual-capture/ipad-modal-fixture.browser.js',import.meta.url),'utf8');
   await page.route('**/qa/rent-rules-fixture.js',route=>route.fulfill({status:200,contentType:'text/javascript',body:source}));
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async()=>{const {state}=await import('/clientState.js');state.players=[{id:'p1',serverId:'visual-host',clientId:'visual-host-client',name:'HOST',cash:1450,pos:0,color:'#d74438',textColor:'#d74438'},{id:'p2',serverId:'visual-guest',clientId:'visual-guest-client',name:'GUEST',cash:1200,pos:0,color:'#286ea1',textColor:'#286ea1'}];state.clientId='visual-host-client';state.roomCode='RENTQA';document.querySelector('#view-home').classList.add('is-hidden');document.querySelector('#view-game').classList.remove('is-hidden');});
   await page.addScriptTag({url:'/qa/rent-rules-fixture.js',type:'module'});await page.evaluate(()=>window.__installIpadModalCapture());
 }
@@ -20,7 +21,7 @@ async function shot(page,info,id,label,selector){
 async function noPageOverflow(page){expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1)).toBe(true);}
 
 test('host can customize every module with either starting preset and preserve choices',async({page},info)=>{
-  await page.goto('/');await page.locator('#home-alias').fill('RULESHOST');await page.locator('#open-create-btn').click();
+  await openApp(page, '/');await page.locator('#home-alias').fill('RULESHOST');await page.locator('#open-create-btn').click();
   await page.locator('#room-create-visibility-selector [data-vis=private]').click();
   const code=('P'+Math.random().toString(36).slice(2,7)).toUpperCase();await page.locator('#room-create-code').fill(code);await page.locator('#room-create-btn').click();await page.locator('#setup-start-btn').click();
   const profile=page.locator('[data-setting=rulesProfile]');await expect(profile).toHaveValue('standard');

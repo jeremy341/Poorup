@@ -1,8 +1,9 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 
 test('Metro captions and artwork stay inside their cells at 1440x900', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const board = await import('/clientBoardData.js');
     const render = await import('/clientBoardRender.js');
@@ -24,7 +25,7 @@ test('Metro captions and artwork stay inside their cells at 1440x900', async ({ 
 
 test('optional Patrol hint stays clear of the Home entry card at 1280x720', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     document.querySelector('#home-patrol-score').hidden = false;
     document.querySelector('#home-night-shift-start').hidden = false;
