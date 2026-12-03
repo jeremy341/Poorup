@@ -1,33 +1,8 @@
-interface RulesIndexItem {
-  readonly id: string;
-  readonly label: string;
-  readonly number: string;
-}
+import type { RulesPageModel } from "./desktop/rulesView.js";
+export type { RulesPageModel } from "./desktop/rulesView.js";
 
-interface TurnButton {
-  readonly id: string;
-  readonly label: string;
-  readonly disabled: boolean;
-}
-
-interface ActiveChapter {
-  readonly id: string;
-  readonly title: string;
-  readonly summary: string;
-  readonly number: string;
-  readonly boardNote: string | null;
-  /** Version-controlled book HTML only. The projector never interpolates player, server or route data here. */
-  readonly officialRulesHtml: string;
-}
-
-export interface RulesPageModel {
-  readonly core: readonly RulesIndexItem[];
-  readonly more: readonly RulesIndexItem[];
-  readonly indexExpanded: boolean;
-  readonly chapter: ActiveChapter | null;
-  readonly previous: TurnButton;
-  readonly next: TurnButton;
-}
+type RulesIndexItem = RulesPageModel["core"][number];
+type TurnButton = RulesPageModel["previous"];
 
 function ChapterLink({ entry, active }: { entry: RulesIndexItem; active: string | undefined }) {
   const selected = entry.id === active;

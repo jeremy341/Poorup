@@ -166,6 +166,14 @@ assert.match(campaign, /uses: actions\/upload-artifact@v6[\s\S]*path: campaign\.
 // a .dockerignore keeps live data and secrets out of the image, and the health
 // check uses readiness so a draining container is not reported healthy.
 const dockerfile = read('Dockerfile');
+const [buildStage, runStage] = dockerfile.split(/^FROM /m).slice(1);
+for (const directory of ['public', 'server', 'client-ts', 'client-v2', 'client-entry', 'scripts']) {
+  assert.ok(buildStage.indexOf(`COPY ${directory} ./${directory}\n`) >= 0, `the compiler receives ${directory}`);
+  assert.ok(buildStage.indexOf(`COPY ${directory} ./${directory}\n`) < buildStage.indexOf('RUN npm run build:server'), `${directory} is copied before compilation`);
+}
+assert.match(runStage, /^COPY --from=0 \/app\/public \.\/public$/m, 'the image serves the complete built browser tree');
+assert.doesNotMatch(runStage, /^COPY public \.\/public$/m, 'a stale raw browser tree cannot replace the built tree');
+
 assert.equal((dockerfile.match(/^VOLUME /gm) || []).length, 1, 'the Dockerfile declares one VOLUME');
 // Production refuses to boot without positive rate limits, so the image must
 // carry them (its first boot otherwise crash-loops).

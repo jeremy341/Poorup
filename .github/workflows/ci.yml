@@ -82,6 +82,8 @@ jobs:
         if: steps.node-modules.outputs.cache-hit != 'true'
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
+      - name: Verify typed source and checked runtime outputs
+        run: npm run typecheck:server && npm run check:server-build && npm run check:typed-clients
       - run: npm run lint
       - run: npm run lint:client
       - name: Validate the unique test manifest

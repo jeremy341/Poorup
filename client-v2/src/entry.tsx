@@ -18,9 +18,10 @@ import { RulesPage } from './RulesPage';
 import { RankingsPage } from './RankingsPage';
 import { ProfileHeader } from './ProfileHeader';
 import { ProfileHistory } from './ProfileHistory';
+import { ProfileStatistics } from './ProfileStatistics';
 import { EventBanner, EventRibbon } from './EventBanner';
 import { RoomVote } from './RoomVote';
-import { AchievementCards } from './AchievementCards';
+import { AchievementCards, AchievementDetails } from './AchievementCards';
 import { LiveAuction } from './LiveAuction';
 import { DebtDecision } from './DebtDecision';
 import { RoundResults } from './RoundResults';
@@ -43,7 +44,7 @@ import { ChatFeed } from './ChatFeed';
 import { ThemeChoices } from './ThemeChoices';
 import { SocialFriends } from './SocialFriends';
 import { AccountEntry } from './AccountEntry';
-import { AccountEditField, ProfileAppearance, ProfileSwatches } from './ProfileSettings';
+import { AccountEditField, ProfileAppearance, ProfileSwatches, ProfileDesignLibrary, ProfileFaceCanvas } from './ProfileSettings';
 
 const roots = new WeakMap<HTMLElement, Root>();
 
@@ -86,6 +87,8 @@ export const clientRenderers: ClientRenderers = {
   accountEditField: (node, model) => { if (model) render(node, <AccountEditField {...model} />); else release(node); },
   profileAppearance: (node, model) => render(node, <ProfileAppearance {...model} />),
   profileSwatches: (node, model) => render(node, <ProfileSwatches {...model} />),
+  profileLibrary: (node, model) => render(node, <ProfileDesignLibrary key={model.revision} {...model} />),
+  profileFaceCanvas: (node, model) => render(node, <ProfileFaceCanvas key={model.revision} {...model} />),
   roomsDirectory: (node, model) => render(node, <RoomsDirectory {...model} />),
   lobbySettings: (node, model) => render(node, <LobbySettings {...model} />),
   setupGrid: (node, model) => render(node, <SetupGrid {...model} />),
@@ -94,6 +97,7 @@ export const clientRenderers: ClientRenderers = {
   rankingsPage: (node, model) => render(node, <RankingsPage {...model} />),
   profileHeader: (node, model) => render(node, <ProfileHeader {...model} />),
   profileHistory: (node, model) => render(node, <ProfileHistory {...model} />),
+  profileStatistics: (node, model) => render(node, <ProfileStatistics key={model.revision} {...model} />),
   eventBanner: (node, model) => render(node, <EventBanner {...model} />),
   eventRibbon: (node, model) => render(node, <EventRibbon {...model} />),
   roomVote: (node, model) => {
@@ -101,6 +105,7 @@ export const clientRenderers: ClientRenderers = {
     else { release(node); delete node.dataset.clientRenderer; }
   },
   achievements: (node, model) => render(node, <AchievementCards {...model} />),
+  achievementDetails: (node, model) => render(node, <AchievementDetails {...model} />),
   liveAuction: (node, model) => { if (model) render(node, <LiveAuction {...model} />); else release(node); },
   debtDecision: (node, model) => {
     if (model) render(node, <DebtDecision {...model} />);

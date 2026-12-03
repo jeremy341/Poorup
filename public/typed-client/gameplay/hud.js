@@ -1,0 +1,283 @@
+// Generated from client-v2/src/gameplay; do not edit.
+import { isLocalTurn } from './turnState.js';
+import { DICE_FACE_TICK_MS, DIE_PIPS, hudActionView, isDiePip, localHudPlayer, nextRollingFace, normalizeDieFace } from './hudView.js';
+// Cash feedback is view-local. A first paint, seat change or exit never animates.
+const CASH_TWEEN_MS = 300;
+const CASH_TWEEN_STEPS = 6;
+const CASH_FLASH_MS = 340;
+const CASH_CHIP_MS = 1_100;
+const MAX_CASH_CHIPS = 3;
+const COACH_SEEN_KEY = 'poorup-coach-seen-v1';
+const GOLD = '#cfa75f';
+const BLANK_DICE_HTML = '<div class="die-blank" role="img" aria-label="Die: not rolled yet">-</div>'.repeat(2);
+const formatCash = (value) => `$${Number(value).toLocaleString()}`;
+function dieHTML(value, rolling) {
+    const face = normalizeDieFace(value);
+    let cells = '';
+    for (let i = 0; i < 9; i++)
+        cells += `<span class="${isDiePip(DIE_PIPS[face], i) ? 'on' : ''}"></span>`;
+    return `<div class="die${rolling ? ' dice-rolling' : ''}" role="img" aria-label="${rolling ? 'Die: rolling' : `Die: ${face}`}">${cells}</div>`;
+}
+export function createHudRenderer(runtime) {
+    const { document, window, state, setText, setHtml } = runtime;
+    const get = (id) => document.querySelector(`#${id}`);
+    const button = (id) => get(id);
+    const cashFx = {
+        owner: null, shown: 0, target: 0, tweenTimer: undefined, flashTimer: undefined,
+    };
+    let diceFaceTimer;
+    let rollingFaces = [1, 1];
+    let coachSeenThisPage = false;
+    let coachOffered = false;
+    let hudControls = null;
+    let hudSound = () => { };
+    function stopCashTween() {
+        window.clearInterval(cashFx.tweenTimer);
+        cashFx.tweenTimer = undefined;
+    }
+    function resetCashFx(owner, value) {
+        stopCashTween();
+        cashFx.owner = owner;
+        cashFx.shown = value;
+        cashFx.target = value;
+    }
+    function startCashTween(el, from) {
+        stopCashTween();
+        let step = 0;
+        cashFx.tweenTimer = window.setInterval(() => {
+            step += 1;
+            const done = step >= CASH_TWEEN_STEPS;
+            cashFx.shown = done ? cashFx.target : Math.round(from + ((cashFx.target - from) * step) / CASH_TWEEN_STEPS);
+            setText(el, formatCash(cashFx.shown));
+            if (done)
+                stopCashTween();
+        }, CASH_TWEEN_MS / CASH_TWEEN_STEPS);
+    }
+    function flashCash(el, delta) {
+        window.clearTimeout(cashFx.flashTimer);
+        el.classList.remove('is-cash-up', 'is-cash-down');
+        void el.offsetWidth;
+        el.classList.add(delta > 0 ? 'is-cash-up' : 'is-cash-down');
+        cashFx.flashTimer = window.setTimeout(() => el.classList.remove('is-cash-up', 'is-cash-down'), CASH_FLASH_MS);
+    }
+    function floatCashChip(delta) {
+        const host = get('hud-cash-action');
+        if (!host)
+            return;
+        const chip = document.createElement('span');
+        chip.className = `cash-chip${delta < 0 ? ' is-loss' : ''}`;
+        chip.setAttribute('aria-hidden', 'true');
+        chip.textContent = `${delta > 0 ? '+' : '-'}$${Math.abs(delta).toLocaleString()}`;
+        host.append(chip);
+        const chips = host.querySelectorAll('.cash-chip');
+        for (let i = 0; i < chips.length - MAX_CASH_CHIPS; i++)
+            chips[i]?.remove();
+        chip.addEventListener('animationend', () => chip.remove());
+        window.setTimeout(() => chip.remove(), CASH_CHIP_MS);
+    }
+    function renderHudCash(me, waiting) {
+        const el = get('hud-cash');
+        if (!el)
+            return;
+        const value = waiting ? 0 : Number(me?.visualCash ?? me?.cash ?? 0);
+        const owner = waiting ? null : me?.id ?? null;
+        if (owner === null || owner !== cashFx.owner) {
+            resetCashFx(owner, value);
+            setText(el, formatCash(value));
+            return;
+        }
+        if (value === cashFx.target) {
+            if (cashFx.tweenTimer === undefined)
+                setText(el, formatCash(value));
+            return;
+        }
+        const delta = value - cashFx.target;
+        cashFx.target = value;
+        hudSound(delta > 0 ? 'cash' : 'spend');
+        if (runtime.reducedMotion()) {
+            resetCashFx(owner, value);
+            setText(el, formatCash(value));
+            return;
+        }
+        flashCash(el, delta);
+        floatCashChip(delta);
+        startCashTween(el, cashFx.shown);
+    }
+    function stopDiceFaceCycle() {
+        window.clearInterval(diceFaceTimer);
+        diceFaceTimer = undefined;
+    }
+    function paintRollingFaces() {
+        const dice = get('hud-dice')?.querySelectorAll('.die');
+        if (dice?.length !== 2)
+            return;
+        rollingFaces = [nextRollingFace(rollingFaces[0]), nextRollingFace(rollingFaces[1])];
+        dice.forEach((die, index) => {
+            const pips = DIE_PIPS[normalizeDieFace(rollingFaces[index])];
+            die.querySelectorAll('span').forEach((cell, i) => cell.classList.toggle('on', isDiePip(pips, i)));
+        });
+    }
+    function renderHudDice(waiting) {
+        const container = get('hud-dice');
+        const animateFaces = !waiting && state.rolling && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const faces = [normalizeDieFace(state.dice[0]), normalizeDieFace(state.dice[1])];
+        if (runtime.renderDice(container, { faces, pips: DIE_PIPS, waiting, animateFaces }))
+            return;
+        if (waiting || !animateFaces) {
+            stopDiceFaceCycle();
+            setHtml(container, waiting ? BLANK_DICE_HTML : dieHTML(faces[0], false) + dieHTML(faces[1], false));
+            return;
+        }
+        if (!container)
+            return;
+        if (diceFaceTimer === undefined || container.querySelectorAll('.die.dice-rolling').length !== 2) {
+            stopDiceFaceCycle();
+            rollingFaces = [1, 1];
+            container.innerHTML = dieHTML(1, true) + dieHTML(1, true);
+            paintRollingFaces();
+            diceFaceTimer = window.setInterval(paintRollingFaces, DICE_FACE_TICK_MS);
+        }
+    }
+    function renderLegacyActions(view) {
+        const roll = button('roll-btn');
+        if (roll)
+            roll.disabled = view.primary.disabled;
+        setText(get('roll-label'), view.primary.label);
+        for (const [id, visible] of [
+            ['pay-jail-fine', view.jailFine], ['use-jail-free', view.jailCard], ['open-flight-desk', view.flight],
+        ]) {
+            const control = button(id);
+            if (!control)
+                continue;
+            control.classList.toggle('is-hidden', !visible);
+            control.disabled = view.otherDisabled;
+        }
+    }
+    function renderReactActions(view) {
+        if (!runtime.hasReactActions() || !hudControls)
+            return false;
+        const host = get('hud-primary-actions');
+        if (!host)
+            return false;
+        let mount = get('react-hud-actions');
+        const rebuilding = !mount;
+        let rollWasHidden = false;
+        if (!mount) {
+            const originalRoll = button('roll-btn');
+            if (!originalRoll)
+                return false;
+            mount = document.createElement('div');
+            mount.id = 'react-hud-actions';
+            mount.style.display = 'contents';
+            rollWasHidden = originalRoll.hidden;
+            host.querySelector('.hud-jail-actions')?.remove();
+            originalRoll.remove();
+            host.append(mount);
+        }
+        const rendered = runtime.renderActions(mount, { ...view, ...hudControls });
+        // The acquisition UI independently hides/restores this control. It never
+        // owns the text, actual click handler or disabled state.
+        if (rendered && rebuilding) {
+            const roll = button('roll-btn');
+            if (roll)
+                roll.hidden = rollWasHidden;
+            runtime.hydrateSprites(mount);
+        }
+        return rendered;
+    }
+    function coachAlreadySeen() {
+        if (coachSeenThisPage)
+            return true;
+        try {
+            return runtime.storage().getItem(COACH_SEEN_KEY) === '1';
+        }
+        catch {
+            return false;
+        }
+    }
+    function retireTurnCoach() {
+        coachSeenThisPage = true;
+        try {
+            runtime.storage().setItem(COACH_SEEN_KEY, '1');
+        }
+        catch { /* The page flag still holds. */ }
+    }
+    function setCoachVisible(coach, visible) {
+        if (coach.hidden !== !visible)
+            coach.hidden = !visible;
+    }
+    // This tip never steals focus. It retires after dismissal or the first turn.
+    function renderTurnCoach() {
+        const coach = get('turn-coach');
+        if (!coach)
+            return;
+        if (coachAlreadySeen() || state.phase !== 'playing') {
+            setCoachVisible(coach, false);
+            return;
+        }
+        if (isLocalTurn(state) && (coachOffered || state.turnStage === 'roll')) {
+            coachOffered = true;
+            setCoachVisible(coach, true);
+            return;
+        }
+        if (coachOffered)
+            retireTurnCoach();
+        setCoachVisible(coach, false);
+    }
+    function dismissTurnCoach() {
+        retireTurnCoach();
+        const coach = get('turn-coach');
+        if (!coach)
+            return;
+        const hadFocus = coach.contains(document.activeElement);
+        setCoachVisible(coach, false);
+        const rollBtn = button('roll-btn');
+        if (hadFocus && rollBtn && !rollBtn.disabled)
+            rollBtn.focus({ preventScroll: true });
+    }
+    function renderHud() {
+        const waiting = state.phase !== 'playing';
+        const current = state.players[state.turnIndex] ?? null;
+        const heading = get('hud-turn-label');
+        const name = get('hud-name');
+        const wallet = button('hud-cash-action');
+        const actions = hudActionView(state, current);
+        renderTurnCoach();
+        if (state.phase === 'lobby') {
+            setText(heading, 'In Lobby');
+            heading?.removeAttribute('aria-label');
+            setText(name, 'Configure');
+            if (name)
+                name.style.color = GOLD;
+            resetCashFx(null, 0);
+            setText(get('hud-cash'), formatCash(state.settings.startingCash));
+            if (wallet)
+                wallet.disabled = true;
+            setText(get('hud-pool'), '$0');
+        }
+        else {
+            const me = localHudPlayer(state);
+            setText(heading, waiting ? 'Waiting For Game' : 'Current Turn');
+            heading?.setAttribute('aria-label', waiting ? 'Waiting for game' : `Current turn: ${current?.name || 'Syncing'}`);
+            setText(name, waiting ? 'Stand By' : current?.name || 'Syncing…');
+            if (name)
+                name.style.color = waiting ? GOLD : current?.textColor || GOLD;
+            renderHudCash(me, waiting);
+            if (wallet) {
+                wallet.disabled = waiting || !me;
+                wallet.setAttribute('aria-label', me ? `Open ${me.name}'s wallet and items` : 'Open wallet and items');
+            }
+            setText(get('hud-pool'), `$${waiting ? 0 : state.pool}`);
+        }
+        renderHudDice(waiting);
+        if (!renderReactActions(actions))
+            renderLegacyActions(actions);
+    }
+    return {
+        renderHud, dismissTurnCoach,
+        configureHudControls(controls) { hudControls = controls; },
+        configureHudSound(playSound) {
+            hudSound = typeof playSound === 'function' ? playSound : () => { };
+        },
+    };
+}

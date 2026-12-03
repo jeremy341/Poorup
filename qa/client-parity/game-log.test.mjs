@@ -74,3 +74,43 @@ test('drawer keeps full supplied feed while board retains exactly its existing 4
   assert.equal(rows.at(-1).model.rows.length,62);
   assert.equal(rows.at(-1).model.rows.at(-1).ordinal,'01');
 });
+
+test('drawer keeps the reading offset on a changed snapshot and announces only away from the bottom',()=>{
+  const drawerBody=elements['#drawer-body'];
+  const attributes=new Map();
+  const statuses=[];
+  const footer={
+    querySelector:selector=>selector==='[data-log-new-status]' ? statuses[0]??null : null,
+    appendChild:node=>statuses.push(node),
+  };
+  const setup={
+    '#log-drawer':{querySelector:selector=>selector==='.log-drawer-foot' ? footer : null},
+    '#drawer-count':{setAttribute:(key,value)=>attributes.set(key,value)},
+  };
+  Object.assign(elements,setup);
+  document.createElement=()=>({dataset:{},setAttribute(){}});
+  try {
+    state.log=['RECEIPT 13'];
+    drawerBody.scrollTop=137;
+    renderLogDrawer();
+    state.log=['RECEIPT 14','RECEIPT 13'];
+    renderLogDrawer();
+    assert.equal(drawerBody.scrollTop,137);
+    assert.equal(statuses.length,1);
+    assert.equal(statuses[0].textContent,'NEW ENTRIES AVAILABLE');
+    assert.equal(elements['#drawer-count'].textContent,'2 ENTRIES');
+    assert.equal(attributes.get('aria-live'),'polite');
+    renderLogDrawer();
+    assert.equal(statuses[0].textContent,'');
+
+    drawerBody.scrollTop=drawerBody.scrollHeight-drawerBody.clientHeight-4;
+    state.log=['RECEIPT 15',...state.log];
+    renderLogDrawer();
+    // The browser clamps this write to its maximum valid scroll position.
+    assert.equal(drawerBody.scrollTop,drawerBody.scrollHeight);
+    assert.equal(statuses[0].textContent,'');
+  } finally {
+    for (const key of Object.keys(setup)) delete elements[key];
+    delete document.createElement;
+  }
+});

@@ -2,33 +2,10 @@ import { memo, useEffect, useReducer } from 'react';
 import { PixelFace } from './PixelFace';
 import type { PixelFace as PixelFaceModel } from './contracts';
 
-interface Seat {
-  readonly id: string;
-  readonly name: string;
-  readonly active: boolean;
-  readonly spectating: boolean;
-  readonly eliminated: boolean;
-  readonly online: boolean;
-  readonly nameColor?: string;
-  readonly role: 'host' | 'computer' | null;
-  readonly status: string;
-  readonly cash: string;
-  readonly avatar: PixelFaceModel;
-  readonly timer: { readonly playerId: string; readonly deadline: number } | null;
-}
+import type { PlayerRailSeat, PlayerRailView } from './gameplay/playerRail';
 
-export interface PlayerRailModel {
-  readonly players: readonly Seat[];
-  readonly addSeat: boolean;
-  readonly marks: {
-    readonly arrow: readonly string[];
-    readonly crown: readonly string[];
-    readonly fill: string;
-  };
-  readonly now: () => number;
-  readonly formatTime: (remaining: number) => string;
-  readonly urgentMs: number;
-}
+type Seat = PlayerRailSeat<PixelFaceModel>;
+export type PlayerRailModel = PlayerRailView<PixelFaceModel>;
 
 function Mark({ rows, size, fill }: { rows: readonly string[]; size: number; fill: string }) {
   const width = Math.max(...rows.map(row => row.length));

@@ -13,6 +13,7 @@ const artifacts = process.env.POORUP_QA_ARTIFACTS;
 if (artifacts) await mkdir(artifacts, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BROWSER || undefined, args: ['--disable-dev-shm-usage'] });
 const errors = [];
+const passingBallot = process.env.POORUP_QA_BALLOT_PASS === '1';
 const rows = [];
 
 async function seat(viewport, mode, base = url) {
@@ -125,9 +126,22 @@ async function awaitBallot(players, status) {
   return uiAtNotice;
 }
 
+async function captureBallot(viewport, seats, status) {
+  if (!artifacts) return;
+  for (const [index,role] of ['host','voter','target'].slice(0, seats.length).entries()) {
+    const page = seats[index];
+    await page.mouse.move(8, 8);
+    await page.locator('#room-votekick-host').screenshot({
+      path: resolve(artifacts, `${viewport.width}-ballot-${status}-${role}.png`),
+      animations: 'disabled',
+    });
+  }
+}
+
 async function roomJourney(viewport) {
-  const [host, guest, target] = await Promise.all(['react', 'react', 'legacy'].map(mode => seat(viewport, mode)));
-  const code = 'EV' + viewport.width;
+  const modes = passingBallot ? ['react', 'legacy', 'legacy'] : ['react', 'react', 'legacy'];
+  const [host, guest, target] = await Promise.all(modes.map(mode => seat(viewport, mode)));
+  const code = (passingBallot ? 'PV' : 'EV') + viewport.width;
   try {
     const seats = [host, guest, target];
     for (const page of seats) await page.evaluate(async () => {
@@ -143,6 +157,12 @@ async function roomJourney(viewport) {
     await host.locator('#setup-start-btn').click();
     await join(guest, 'JUNO', code);
     await join(target, 'PIP', code);
+    if (passingBallot) {
+      await host.locator('#player-list [data-player-id]').filter({ hasText:'PIP' }).waitFor();
+      await host.locator('#lobby-start-btn').click();
+      await host.locator('#view-game').waitFor();
+      await host.locator('#roll-btn:not([disabled])').waitFor();
+    }
     await host.locator('#player-list [data-player-id]').filter({ hasText: 'PIP' }).click();
     const initiate = host.locator('[data-player-action="vote-kick"]');
     await initiate.click();
@@ -151,6 +171,7 @@ async function roomJourney(viewport) {
     if (await host.locator('#player-modal-close').isVisible()) await host.locator('#player-modal-close').click();
     const panel = host.locator('#room-votekick-host');
     assert.match(await panel.innerText(), /Remove PIP\?/i);
+    if (passingBallot) await captureBallot(viewport,[host],'confirm');
     await panel.locator('[data-votekick-action="cancel"]').click();
     assert.equal(await panel.isHidden(), true);
     await host.locator('#player-list [data-player-id]').filter({ hasText: 'PIP' }).click();
@@ -158,14 +179,36 @@ async function roomJourney(viewport) {
     if (await host.locator('#player-modal-close').isVisible()) await host.locator('#player-modal-close').click();
     await panel.locator('[data-votekick-action="start"]').click();
     const openAtNotice = await awaitBallot(seats, 'open');
+    if (!passingBallot) await captureBallot(viewport, seats, 'open');
     assert.equal(await panel.locator('[data-votekick-yes]').innerText(), '1');
     assert.equal(await panel.locator('[data-votekick-needed]').innerText(), '2');
     assert.equal(await target.locator('[data-votekick-choice]').count(), 0);
     assert.match(await target.locator('[data-votekick-note]').innerText(), /about you/);
-    const ballot = guest.locator('[data-votekick-choice="no"]');
+    const ballot = guest.locator(passingBallot ? '[data-votekick-choice="yes"]' : '[data-votekick-choice="no"]');
     await ballot.focus();
     await ballot.click();
+    if (passingBallot) {
+      const passedAtNotice = await awaitBallot([host,guest], 'passed');
+      await captureBallot(viewport,[host,guest],'passed');
+      for (const page of [host,guest]) {
+        assert.equal(await page.locator('[data-votekick-yes]').innerText(),'2');
+        assert.match(await page.locator('[data-votekick-consequence]').innerText(),/settling this seat/);
+        await page.locator('[data-votekick-action="dismiss"]').click();
+        assert.equal(await page.locator('#room-votekick-host').isHidden(),true);
+      }
+      const targetRestored = await target.evaluate(async () => {
+        const { emitServer } = await import('/clientSocketAdapter.js');
+        return new Promise(resolve => emitServer('restore-session',{},resolve));
+      });
+      assert.notEqual(targetRestored.success,true,'the removed seat does not restore');
+      await host.locator('#roll-btn:not([disabled])').click();
+      await host.locator('#hud-choice-buy:visible,#choice-buy:visible').first().waitFor();
+      rows.push({width:viewport.width,openAtNotice,passedAtNotice,
+        realRoom:'Three live seats; cancellation, confirmation, two-thirds vote, target seat removed; next roll and buy window still work.'});
+      return;
+    }
     const failedAtNotice = await awaitBallot(seats, 'failed');
+    await captureBallot(viewport, seats, 'failed');
     for (const p of seats) {
       assert.equal(await p.locator('[data-votekick-no]').innerText(), '1');
       assert.match(await p.locator('[data-votekick-consequence]').innerText(), /without removing/);
@@ -179,15 +222,15 @@ async function roomJourney(viewport) {
 try {
   for (const viewport of [{ width: 1920, height: 1080 }, { width: 2560, height: 1440 }]) {
     const clips = {};
-    for (const mode of ['legacy', 'react']) {
+    if (!process.env.POORUP_QA_BALLOTS_ONLY) for (const mode of ['legacy', 'react']) {
       const page = await seat(viewport, mode, mode === 'legacy' ? legacyUrl : url);
       try { clips[mode] = await eventFixture(page, mode, viewport.width); }
       finally { await page.close(); }
     }
-    for (const key of ['compact', 'expanded']) {
+    if (!process.env.POORUP_QA_BALLOTS_ONLY) for (const key of ['compact', 'expanded']) {
       assert.ok(clips.legacy[key].equals(clips.react[key]), 'Event ' + key + ' differed at ' + viewport.width);
     }
-    rows.push({ width: viewport.width, eventFixture: 'pixels matched (expanded and compact); keyboard, focus, receipt and recovery passed' });
+    if (!process.env.POORUP_QA_BALLOTS_ONLY) rows.push({ width: viewport.width, eventFixture: 'pixels matched (expanded and compact); keyboard, focus, receipt and recovery passed' });
     await roomJourney(viewport);
     console.log(JSON.stringify(rows.at(-1)));
   }

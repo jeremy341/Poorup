@@ -1,8 +1,9 @@
 import type { RoomCreateModel } from './contracts';
+import { isValidRoomCode } from './desktop/rooms.js';
 
 export function RoomCreate({ name, code, visibility, invalid, onName, onCode, onVisibility, onCodeAttempted, onCreate }: RoomCreateModel) {
   const privateRoom = visibility === 'private';
-  const validCode = /^[A-Z0-9]{6}$/.test(code);
+  const validCode = isValidRoomCode(code);
   const blocked = privateRoom && !validCode;
   return <>
     <p className="t-body ink-2 rooms-copy">Set the table. Pick who can find it.</p>

@@ -33,7 +33,7 @@ else
   tar -xzf "$RELEASE_ARCHIVE" -C "$RELEASE_DIR"
 fi
 
-if [ ! -f "$RELEASE_DIR/package.json" ] || [ ! -f "$RELEASE_DIR/server/server.js" ]; then
+if [ ! -f "$RELEASE_DIR/package.json" ] || [ ! -f "$RELEASE_DIR/server/typed/bootstrap.js" ] || [ ! -f "$RELEASE_DIR/public/client-v2-dist/entry.js" ]; then
   echo "Release archive is missing the server contract"
   exit 2
 fi

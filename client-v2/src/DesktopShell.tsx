@@ -1,17 +1,9 @@
-export type HeaderPage = 'home' | 'profile' | 'rankings' | 'social' | 'rules' | 'about';
-export type ViewName = HeaderPage | 'game' | 'analytics';
-export interface PageHeaderModel {
-  readonly page: HeaderPage;
-  readonly activeHomeTab?: string;
-  readonly activeSurface?: string;
-}
-export interface GameRoomHeaderModel {
-  readonly publicRoom: boolean;
-  readonly room: string;
-  readonly copyLabel: string;
-  readonly lobby: string;
-  readonly online: string;
-}
+import type { GameRoomHeaderModel, PageHeaderModel } from './desktop/headers.js';
+import type { HeaderPage } from './desktop/pages.js';
+export type { GameRoomHeaderModel, PageHeaderModel } from './desktop/headers.js';
+export type { ViewName } from './desktop/pages.js';
+export { showDesktopView } from './desktop/pages.js';
+
 const destinations = ['play', 'rooms', 'profile', 'rankings', 'social', 'rules'] as const;
 
 function Brand({ page }: { page: HeaderPage }) {
@@ -95,11 +87,4 @@ export function GameRoomHeader({ publicRoom, room, copyLabel, lobby, online }: G
 
 export function GameTurnLabel({ turn }: { turn: string }) {
   return <span className="t-label f13 g300" id="topnav-turn-label" aria-label={'Current turn: ' + turn}>{turn}</span>;
-}
-
-// The route owns the visibility of the original top-level surfaces, but not their
-// subtrees. Keeping those subtrees mounted preserves form state and focus targets.
-export function showDesktopView(host: HTMLElement, view: ViewName) {
-  const id = 'view-' + (view === 'analytics' ? 'admin-analytics' : view);
-  host.querySelectorAll<HTMLElement>('.view[id^="view-"]').forEach(node => node.classList.toggle('is-hidden', node.id !== id));
 }

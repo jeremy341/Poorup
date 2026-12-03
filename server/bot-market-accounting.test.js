@@ -263,6 +263,41 @@ check('open positions are not offered while buy-in debt is unpaid', () => {
   assert.equal(kinds.includes('open-margin'), false);
 });
 
+check('spot market candidates preserve quote and position order with exact fee and risk on a flat market', () => {
+  const { game, a } = marketRoom('basic');
+  a.isBot = true;
+  game.roundNumber = 4;
+  game.marketQuotes = { airports: 100, brazil: 100 };
+  game.marketQuoteHistory = [{ round: 3, quotes: { ...game.marketQuotes }, eventId: null }];
+  a.marketPositions = {
+    brazil: { quantity: 2, averageCost: 90, realizedPnl: 0 },
+    airports: { quantity: 1, averageCost: 90, realizedPnl: 0 }
+  };
+  assert.deepEqual(game.botMarketCandidates(a).map(({ id, risk, score, fee }) => [id, risk, score, fee]), [
+    ['market:airports', 0, -2, 2],
+    ['market:brazil', 0, -2, 2],
+    ['market:sell:brazil', 0, -4, 4],
+    ['market:sell:airports', 0, -2, 2]
+  ]);
+});
+
+check('equally good short openings keep the first available quote', () => {
+  const { game, a } = marketRoom('shorting');
+  a.isBot = true;
+  game.marketQuotes = { airports: 100, brazil: 100 };
+  game.marketQuoteHistory = [{ round: 0, quotes: { ...game.marketQuotes }, eventId: null }];
+  game.globalEvent = { id: 'crash', phase: 'active', startedRound: 1 };
+  game.activeEventEffects = () => ({ marketPriceMultiplier: 0.6 });
+  const expected = { kind: 'open-short', instrumentId: 'airports', quantity: 1, risk: 0, score: 33 };
+  const pick = () => {
+    const { kind, instrumentId, quantity, risk, score } = game.botMarketExpansionCandidates(a).find(row => row.kind === 'open-short');
+    return { kind, instrumentId, quantity, risk, score };
+  };
+  assert.deepEqual(pick(), expected);
+  game.marketShortInventory.airports = 0;
+  assert.deepEqual(pick(), { ...expected, instrumentId: 'brazil' });
+});
+
 const failed = results.filter(ok => !ok).length;
 console.log(`bot market accounting: ${results.length - failed} passed, ${failed} failed`);
 if (failed) process.exitCode = 1;

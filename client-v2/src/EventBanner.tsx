@@ -1,20 +1,5 @@
-type Effect = Readonly<{ key: string; label: string; value: string; direction: 'up' | 'down' | '' }>;
-type SpriteName = 'civic' | 'crisis' | 'infrastructure' | 'hourglass' | 'chevronDown' | 'chevronUp' | 'trendUp' | 'trendDown' | 'ballot';
-export type EventBannerModel = Readonly<{
-  compact: boolean;
-  voting: boolean;
-  locked: boolean;
-  categoryIcon: 'civic' | 'crisis' | 'infrastructure';
-  kicker: string;
-  title: string;
-  compactTitle: string;
-  summary: string;
-  rounds: string;
-  effects: readonly Effect[];
-  choices: readonly Readonly<{ id: string; label: string; title: string }>[];
-  sprite: (name: SpriteName, size: number) => string;
-}>;
-export type EventRibbonModel = Readonly<{ title: string; cue: string }>;
+import type { Effect, SpriteName, EventBannerModel, EventRibbonModel } from './gameplay/globalEvent';
+export type { EventBannerModel, EventRibbonModel } from './gameplay/globalEvent';
 
 export function EventRibbon({ title, cue }: EventRibbonModel) {
   return <><span className="global-event-ribbon-label">GLOBAL EVENT</span>

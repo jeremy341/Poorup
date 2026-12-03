@@ -1,31 +1,5 @@
-interface HistoryFilter {
-  readonly id: string;
-  readonly label: string;
-  readonly pressed: boolean;
-}
-
-interface HistoryToolbar {
-  readonly results: readonly HistoryFilter[];
-  readonly boards: readonly string[];
-  readonly selectedBoard: string;
-  readonly houseRules: HistoryFilter | null;
-  readonly bulk: boolean;
-}
-
-interface HistoryRound {
-  readonly date: string;
-  readonly result: string;
-  readonly tone: 'green' | 'g100';
-  readonly description: string;
-}
-
-type History =
-  | { readonly kind: 'computer'; readonly matches: readonly HistoryRound[] }
-  | { readonly kind: 'empty'; readonly message: string }
-  | { readonly kind: 'account'; readonly count: string; readonly note: string; readonly toolbar: HistoryToolbar; readonly showRows: boolean;
-      readonly summary: { readonly cells: readonly (readonly [string,string,string])[]; readonly showTrend: boolean } };
-
-export type ProfileHistoryModel = History & { readonly revision: number };
+import type { HistoryFilter, HistoryToolbar, ProfileHistoryModel } from './desktop/profileHistory.js';
+export type { ProfileHistoryModel } from './desktop/profileHistory.js';
 
 function HistoryHeading({count}: {count?: string}) {
   return <div className="section-title"><span data-sprite="diamond" data-size="3" /><h2 className="t-section g300">Completed rounds</h2>
@@ -57,7 +31,7 @@ function Toolbar({results,boards,selectedBoard,houseRules,bulk}: HistoryToolbar)
 }
 
 export function ProfileHistory(model: ProfileHistoryModel) {
-  // The old controller deliberately retires account-owned charts and restores
+  // The checked controller retires account-owned charts and restores
   // open detail tabs and focus after a new list. It keeps both responsibilities;
   // React owns only the surrounding controls, summary and public/empty shells.
   switch(model.kind) {

@@ -68,6 +68,19 @@ check('threat matrix prices developed deeds, ignores bank', () => {
   assert.equal(matrix[0], 'C');
 });
 
+check('circuit threat uses the canonical board length, not sparse fixture size', () => {
+  const game = fakeGame();
+  assert.equal(threatPerCircuit({ ...game, boardVariant: 'standard-40' }, 'A', 'C'), 63);
+  assert.equal(threatPerCircuit({ ...game, boardVariant: 'metro-52' }, 'A', 'C'), 48);
+  assert.equal(threatPerCircuit({ ...game, boardVariant: 'unknown-variant' }, 'A', 'C'), 63);
+});
+
+check('standings stringify seat IDs for ties and omit disconnected seats', () => {
+  const game = { players: [{ id: 2, cash: 100 }, { id: 10, cash: 100 }, { id: 'guest', cash: 900, disconnected: true }] };
+  assert.deepEqual(standings(game), [{ id: 10, netWorth: 100 }, { id: 2, netWorth: 100 }]);
+  assert.equal(tableBrain(game, 2).rank, 2);
+});
+
 check('near-complete groups spot one-away sets', () => {
   const groups = nearCompleteGroups(fakeGame(), 'A').map(entry => entry.group);
   assert.ok(groups.includes('Brown'));

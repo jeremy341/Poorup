@@ -1,13 +1,11 @@
 // FINANCING: the deal-builder form, live contract preview and the collateral deed picker.
 // Generated from client-ts/clientFinancingPreview.ts. Do not edit directly.
-import { baseRentOf, boundedInteger, financingAmount, financingAmountError, financingEligibleCollateralIndex, financingEligibleCollateralIndices, financingEquityDurationRounds, financingHasEligibleProperty, financingLoanErrors, financingLoanTerms, financingPropertyMissing, financingPropertyOptions, financingPropertyRequired, financingPropertyTile, financingRecipientCollateralDeeds, financingRecipientDeeds, financingRecipientId, financingRecipients, financingSendBlocked, financingState as legacyFinanceState, recipientPlayer } from "./clientFinancingState.js";
+import { baseRentOf, boundedInteger, financingAmount, financingAmountError, financingEligibleCollateralIndex, financingEligibleCollateralIndices, financingEquityDurationRounds, financingHasEligibleProperty, financingLoanErrors, financingLoanTerms, financingPropertyMissing, financingPropertyOptions, financingPropertyRequired, financingPropertyTile, financingRecipientCollateralDeeds, financingRecipientDeeds, financingRecipientId, financingRecipients, financingSendBlocked, financingState, recipientPlayer } from "./clientFinancingState.js";
 import { TILES } from "./clientBoardData.js";
 import { dropdownHTML } from "./clientParlorDropdown.js";
 import { collateralCreditSummary, rentShareDisclosure } from "./clientFinanceRules.js";
 import { state } from "./clientState.js";
 import { $, esc } from "./clientDom.js";
-const financingState = legacyFinanceState;
-const financingAmountFromField = financingAmount;
 export function financingPreviewTile() {
     if (financingState.previewMode === "loan") {
         const collateralIndex = financingEligibleCollateralIndex();
@@ -66,7 +64,7 @@ export function loanPreviewCopy(tile, amount) {
     const { premiumRate: rate, durationRounds: duration } = financingLoanTerms();
     const premium = Math.ceil((amount * rate) / 100);
     const total = amount + premium;
-    const collateral = financingEligibleCollateralIndices().map(index => financingPropertyTile(index)).filter((deed) => Boolean(deed));
+    const collateral = financingEligibleCollateralIndices().map(index => financingPropertyTile(index)).filter(deed => deed !== null);
     const secured = collateral.length > 0;
     return {
         title: secured ? `SECURED LOAN · ${tile.name}` : "UNSECURED LOAN",
@@ -260,7 +258,7 @@ export function refreshFinancingPreview(paintReact) {
     syncFinancingSendButton();
 }
 export const FINANCE_INPUT_FIELDS = {
-    "finance-amount": (value) => { financingState.previewDraft.amount = financingAmountFromField(value); },
+    "finance-amount": (value) => { financingState.previewDraft.amount = financingAmount(value); },
     "finance-loan-rate": (value) => { financingState.previewDraft.loanRate = value; },
     "finance-loan-duration": (value) => { financingState.previewDraft.loanDuration = value; },
     "finance-equity-duration": (value) => { financingState.previewDraft.equityDuration = boundedInteger(value, 3, 1, 20); },

@@ -266,6 +266,30 @@ assert.notEqual(stateFingerprint(fingerprintGame), unchangedFingerprint, 'auctio
 fingerprintGame.auction.highestBid -= 1;
 fingerprintGame.surpriseDeck.reverse();
 assert.equal(stateFingerprint(fingerprintGame), unchangedFingerprint, 'hidden deck order is excluded from the strategy fingerprint');
+
+// A stable dictionary ordering must not hide an order change in the payable
+// queue. These JSON snapshots are also the simulator's stall-detection inputs.
+const orderedFingerprint = {
+  ...fingerprintGame,
+  pendingPayment: { playerId: 'player-a', creditorId: null, amountRemaining: 25 },
+  pendingPaymentQueue: [
+    { payment: { playerId: 'player-b', creditorId: 'player-a', amountRemaining: 10 } },
+    { payment: { playerId: 'player-a', creditorId: 'player-b', amountRemaining: 15 } },
+  ],
+  marketQuotes: { ZULU: 15, ALPHA: 10 },
+  marketShortInventory: { ZULU: 3, ALPHA: 7 },
+  globalEvent: { id: 'city-election', phase: 'voting', votes: { 'player-b': 'low-tax', 'player-a': 'bank-first' } },
+};
+const stableDecisionState = stateFingerprint(orderedFingerprint);
+assert.equal(stableDecisionState, stateFingerprint({
+  ...orderedFingerprint,
+  marketQuotes: { ALPHA: 10, ZULU: 15 },
+  marketShortInventory: { ALPHA: 7, ZULU: 3 },
+  globalEvent: { ...orderedFingerprint.globalEvent, votes: { 'player-a': 'bank-first', 'player-b': 'low-tax' } },
+}), 'different insertion orders in visible dictionaries describe the same decision state');
+assert.notEqual(stableDecisionState, stateFingerprint({
+  ...orderedFingerprint, pendingPaymentQueue: orderedFingerprint.pendingPaymentQueue.toReversed()
+}), 'reordering pending obligations changes the visible decision state');
 const publicContextRoom = createSimulationRoom({ settings: { seatCount: 2 } });
 const publicBot = publicContextRoom.game.players[0];
 const publicContextBefore = buildBotStrategicContext(publicContextRoom.game, publicBot, 'pre-roll', 1);
@@ -422,6 +446,35 @@ await runCliWithEnv({ POORUP_AI_MODEL: 'policy-cli-model' });
 const cliStubPolicy = cliEnvRuns.at(-1).policySets.flat().find(policy => policy.policyId === 'ai-stub');
 assert.equal(cliStubPolicy.createAdvisor().model, 'policy-cli-model',
   'the CLI environment reaches the default advisor');
+
+// Exercise the explicit provider opt-in with fake collaborators only: no
+// actual callback is made to an advisor endpoint and the key is not real.
+const cliCapInputs = [];
+const offlineTracker = { maxCalls: 2, calls: 1, fetchImpl: () => { throw new Error('test must not fetch'); } };
+const cliWrites = [];
+const cliProviderFixture = env => runTournamentCli({
+  env,
+  createCappedFetch: options => { cliCapInputs.push(options); return offlineTracker; },
+  runBotTournament: async ({ callCapTracker }) => {
+    assert.equal(callCapTracker, env.POORUP_BOT_LIVE_AI === '1' ? offlineTracker : null);
+    return { matches: [{ stepLimit: 37 }], strategyMetricsByPolicy: { 'ai-stub': { providerCalls: 6 } } };
+  },
+  write: value => cliWrites.push(JSON.parse(value)),
+});
+await cliProviderFixture({ POORUP_BOT_LIVE_AI: 'true' });
+assert.equal(cliCapInputs.length, 0, 'only 1 opts the CLI into live tracking');
+assert.deepEqual([cliWrites.at(-1).liveAi, cliWrites.at(-1).actualCalls, cliWrites.at(-1).stepLimit], [false, 6, 37]);
+await assert.rejects(cliProviderFixture({ POORUP_BOT_LIVE_AI: '1' }),
+  /Live AI requires POORUP_BOT_LIVE_AI_MAX_CALLS to be a positive integer/);
+await assert.rejects(cliProviderFixture({ POORUP_BOT_LIVE_AI: '1', POORUP_BOT_LIVE_AI_MAX_CALLS: '2' }),
+  /Live AI requires POORUP_AI_API_KEY or DEEPSEEK_API_KEY/);
+assert.equal(cliCapInputs.length, 0, 'invalid opt-ins never create a transport');
+await cliProviderFixture({
+  POORUP_BOT_LIVE_AI: '1', POORUP_BOT_LIVE_AI_MAX_CALLS: '2', DEEPSEEK_API_KEY: 'synthetic-only'
+});
+assert.equal(cliCapInputs.length, 1);
+assert.deepEqual(cliCapInputs[0], { maxCalls: 2, fetchImpl: globalThis.fetch });
+assert.deepEqual([cliWrites.at(-1).liveAi, cliWrites.at(-1).liveCallCap, cliWrites.at(-1).actualCalls], [true, 2, 1]);
 
 // The tournament reports and orders seats on the canonical net worth
 // (netWorth.js): short-default debt counts against a seat's worth.

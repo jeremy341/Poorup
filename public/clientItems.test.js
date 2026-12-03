@@ -1,4 +1,25 @@
 import assert from 'node:assert/strict';
+import * as catalog from './itemCatalog.js';
+
+// Keep the public module's complete metadata contract and declaration order.
+assert.deepEqual(Object.keys(catalog), ['ITEM_CATALOG']);
+assert.equal((await import('./itemCatalog.js')).ITEM_CATALOG, catalog.ITEM_CATALOG);
+assert.ok(Object.isFrozen(catalog.ITEM_CATALOG));
+assert.deepEqual(Object.entries(catalog.ITEM_CATALOG), [
+  ['prison-key', {
+    id: 'prison-key', name: 'Prison Key', description: 'Leave prison before rolling using one Get Out of Prison card.',
+    bankSellValue: 25, redeemValue: 0, actionLabel: 'Use', maturityRounds: 0
+  }],
+  ['parlor-bond', {
+    id: 'parlor-bond', name: 'Parlor Bond', description: 'Redeem for $800 after two rounds, or sell to the bank for $400.',
+    bankSellValue: 400, redeemValue: 800, actionLabel: 'Redeem', maturityRounds: 2
+  }],
+  ['silver-keepsake', {
+    id: 'silver-keepsake', name: 'Silver Keepsake', description: 'A collectible worth $600 when sold to the bank.',
+    bankSellValue: 600, redeemValue: 0, actionLabel: null, maturityRounds: 0
+  }]
+]);
+for (const item of Object.values(catalog.ITEM_CATALOG)) assert.ok(Object.isFrozen(item));
 
 globalThis.window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
 const { state } = await import('./clientState.js');

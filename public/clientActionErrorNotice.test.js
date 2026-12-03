@@ -1,32 +1,37 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const owners = ['clientRailEvents.js', 'clientAuctionUi.js', 'clientCasinoUi.js', 'clientDealUi.js', 'clientGameModalsUi.js', 'clientMarketUi.js', 'clientSponsorshipUi.js', 'clientFinancingModal.js', 'clientGameActions.js', 'clientTradeModal.js', 'clientDeedDetailUi.js', 'clientLobbyUi.js', 'clientRoomsUi.js'];
-const [source, account, socketListeners, ...ownerSources] = await Promise.all([
+const owners = ['clientRailEvents.js', 'clientAuctionUi.js', 'clientCasinoUi.js', 'clientDealUi.js', 'clientGameModalsUi.js', 'clientMarketUi.js', 'clientSponsorshipUi.js', 'clientFinancingModal.js', '../client-v2/src/gameplay/turnController.ts', 'clientTradeModal.js', 'clientDeedDetailUi.js', '../client-v2/src/desktop/lobbyEntry.ts', 'typed-client/desktop/roomsController.js'];
+const [source, feedback, communications, account, dialog, socketEntry, tableSocketEffects, ...ownerSources] = await Promise.all([
   readFile(new URL('./main.js', import.meta.url), 'utf8'),
+  readFile(new URL('../client-v2/src/gameplay/actionFeedback.ts', import.meta.url), 'utf8'),
+  readFile(new URL('../client-v2/src/gameplay/tableCommunication.ts', import.meta.url), 'utf8'),
   readFile(new URL('./clientAccountIdentity.js', import.meta.url), 'utf8'),
+  readFile(new URL('./typed-client/desktop/accountDialog.js', import.meta.url), 'utf8'),
   readFile(new URL('./clientSocketListeners.js', import.meta.url), 'utf8'),
+  readFile(new URL('../client-v2/src/gameplay/socketEffects.ts', import.meta.url), 'utf8'),
   ...owners.map(owner => readFile(new URL(`./${owner}`, import.meta.url), 'utf8')),
 ]);
-const report = source.slice(source.indexOf('function reportChatError'), source.indexOf('function homeProfileEditTarget'));
+const socketListeners = socketEntry + '\n' + tableSocketEffects;
+const report = feedback.slice(feedback.indexOf('function reportChatError'), feedback.indexOf('type TimerId'));
+assert.match(source, /createActionFeedback\(document,/);
 assert.match(source, /announceActionStatus/);
-assert.match(source, /statusNode/);
-assert.match(source, /function captureActionStatusNode/);
-assert.match(source, /statusNode\.textContent = text/);
-assert.match(source, /\$\("#error-announcer"\)/);
-assert.match(source, /function emitWithChatError\(event, payload, message, statusNode = captureActionStatusNode\(\)\)/);
-assert.match(source, /announceActionStatus\(text, statusNode\)/);
+assert.match(feedback, /function captureActionStatusNode/);
+assert.match(feedback, /statusNode\.textContent = text/);
+assert.match(feedback, /document\.querySelector\('#error-announcer'\)/);
+assert.match(report, /statusNode = captureActionStatusNode\(\)/);
+assert.match(report, /announceActionStatus\(response\.error \|\| message, statusNode\)/);
 assert.doesNotMatch(source, /CHAT_ERRORISH|test\(String\(text\)\)/);
-assert.match(source, /function say\(text, who\) \{\s*if \(!who\) return;/);
+assert.match(communications, /function say\([\s\S]*?if \(!who\) return;/);
 assert.doesNotMatch(report, /say\(text\)|renderChat\(\)|parlorNotice/);
 console.log('PASS keepsRejectionBesideActionAndAnnouncesOnceWithoutChatLine');
 assert.ok(ownerSources.every(owner => /host\.announceActionStatus\(/.test(owner)), 'each action owner must announce failures through the shared hook');
 assert.ok(ownerSources.every(owner => /captureActionStatusNode\(/.test(owner)), 'each action owner must capture the originating control status node');
 assert.ok(ownerSources.every(owner => !/host\.say\(/.test(owner)), 'action owners must not route errors through generic say');
 console.log('PASS eachSubmittingControlProvidesItsOwnStatusNode');
-assert.match(account, /host\.notice\("ACCOUNT", accountSubmitSuccessMessage\(\)\)/);
+assert.match(dialog, /host\.notice\("ACCOUNT", accountSubmitSuccessMessage\(\)\)/);
 assert.match(account, /host\.notice\("ACCOUNT", "Signed out\. Guest mode is active\."\)/);
-assert.doesNotMatch(account, /host\.say\(/);
-assert.match(account, /host\.announceActionStatus\(message, \$\("#account-form-error"\)\)/);
+assert.doesNotMatch(account + dialog, /host\.say\(/);
+assert.match(dialog, /host\.announceActionStatus\(message, \$\("#account-form-error"\)\)/);
 assert.match(socketListeners, /host\.notice\("ACCOUNT"/);
 assert.match(socketListeners, /host\.say\(text, sender/);
 assert.doesNotMatch(ownerSources.join('\n'), /host\.say\(/);
@@ -44,7 +49,7 @@ assert.equal(friendlyActionError('Resolve the open sponsorship before managing t
 assert.doesNotMatch(friendlyActionError('Another trade is already pending.'), /Another trade is already pending/);
 assert.match(friendlyActionError('You cannot message a blocked player in this room.'), /Room chat is paused/);
 assert.equal(friendlyActionError(''), '');
-assert.match(source, /friendlyActionError\(message \|\| "Action could not be completed\."\)/, 'the shared notice maps codes before showing them');
+assert.match(feedback, /friendlyActionError\(message \|\| 'Action could not be completed\.'\)/, 'the shared notice maps codes before showing them');
 console.log('PASS rawServerCodesBecomeFriendlyCopy');
 
 // The chat draft survives a failed send and clears only on acknowledgement.
@@ -78,7 +83,7 @@ function chatHarness(respond) {
   pending.acks[0]({ success: true });
   assert.equal(pending.input.value, 'something newer', 'newer typing is never wiped by an old ack');
 }
-assert.match(source, /createChatSender\(\{/);
+assert.match(communications, /createChatSender\(\{/);
 assert.doesNotMatch(source, /input\.value = "";\s*emitWithChatError\("send-chat"/);
 console.log('PASS chatDraftSurvivesFailedSend');
 

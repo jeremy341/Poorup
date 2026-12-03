@@ -3,6 +3,24 @@
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
 import { BOT_PRESETS, resolveBotPreset } from './roomSettings.js';
+import * as displaySettings from './botAdvisorDifficulty.js';
+import * as compiledSettings from './typed/botAdvisorDifficulty.js';
+
+assert.equal(displaySettings.DIFFICULTY_CONFIG, compiledSettings.DIFFICULTY_CONFIG);
+assert.equal(displaySettings.normalizeBrain, compiledSettings.normalizeBrain);
+assert.equal(displaySettings.normalizeDifficulty, compiledSettings.normalizeDifficulty);
+assert.deepEqual(displaySettings.DIFFICULTY_CONFIG, {
+  house: { confidence: 0.45, rolloutBudget: 0 },
+  table: { confidence: 0.55, rolloutBudget: 0 },
+  expert: { confidence: 0.7, rolloutBudget: 0 }
+});
+for (const [value, expected] of [['  NO_AI  ', 'no-ai'], ['no__ai', 'ai'], ['all', 'ai'], ['auto', 'ai'], [null, 'ai'], [false, 'ai']]) {
+  assert.equal(displaySettings.normalizeBrain(value), expected);
+}
+for (const [value, expected] of [[' HOUSE ', 'house'], [' eXpErT ', 'expert'], ['unknown', 'table'], [null, 'table'], [0, 'table']]) {
+  assert.equal(displaySettings.normalizeDifficulty(value), expected);
+}
+
 
 const manager = new RoomManager();
 const room = manager.createRoom({ socketId: 'bot-settings-a', clientId: 'bot-settings-a', nickname: 'Host' });

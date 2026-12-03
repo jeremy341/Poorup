@@ -1,0 +1,12 @@
+import type { createBotCandidates } from './typed-src/botCandidates.js';
+export { contractResponderId } from './contractLogic.js';
+export { auctionWillingness } from './botAuctionPolicy.js';
+type Candidates = ReturnType<typeof createBotCandidates>;
+export const findPendingCounterpart: Candidates['findPendingCounterpart'];
+export const declineForCheapAuction: Candidates['declineForCheapAuction'];
+export const debtMortgageCandidates: Candidates['debtMortgageCandidates'];
+export const debtSellCandidates: Candidates['debtSellCandidates'];
+export const tradeCounterBlocked: Candidates['tradeCounterBlocked'];
+export const counterTradeOfferOutcome: Candidates['counterTradeOfferOutcome'];
+export const counterTradeOffer: Candidates['counterTradeOffer'];
+export const counterContractOffer: Candidates['counterContractOffer'];

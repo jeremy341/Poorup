@@ -9,6 +9,9 @@ import {
   allianceScore,
   coalitionAgainst,
   tickLedger,
+  tradePairKey,
+  coolOffTradePair,
+  tradePairCoolingOff,
   addGrudge,
   addGratitude,
   readMind,
@@ -105,6 +108,25 @@ check('ledger decays per round and records both directions', () => {
   assert.equal(bot.grudge.H, 9); // same round: no double decay
   tickLedger(bot, 8);
   assert.equal(bot.grudge.H, 8);
+});
+
+check('only the exact deed pair cools off, until the first eligible round', () => {
+  const ledger = { grudge: { H: 10 } };
+  const key = tradePairKey('H', [3, '1', 3], [9]);
+  assert.equal(key, tradePairKey('H', [1, 3], ['9']));
+  assert.notEqual(key, tradePairKey('H', [9], [1, 3]));
+  const alternate = tradePairKey('H', [1, 4], [9]);
+  coolOffTradePair(ledger, key, 8);
+  coolOffTradePair(ledger, key, 6);
+  coolOffTradePair(ledger, alternate, 10);
+  tickLedger(ledger, 7);
+  assert.equal(tradePairCoolingOff(ledger, key, 7), true);
+  assert.equal(tradePairCoolingOff(ledger, key, 8), false);
+  tickLedger(ledger, 7);
+  assert.equal(ledger.grudge.H, 9);
+  tickLedger(ledger, 8);
+  assert.deepEqual(ledger.tradeCooldowns, { [alternate]: 10 });
+  assert.equal(tradePairCoolingOff(ledger, alternate, 8), true);
 });
 
 check('readMind composes the full readout', () => {

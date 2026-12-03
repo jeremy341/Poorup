@@ -184,3 +184,37 @@ check("aChartWithNoDataStillMountsAndDoesNotCrashOnKeys", () => {
   assert.doesNotThrow(() => container.fire("keydown", { key: "ArrowRight" }));
   assert.doesNotThrow(() => container.fire("pointermove", { pointerType: "mouse", clientX: 3, clientY: 3 }));
 });
+
+check("windowResizeFallbackCancelsAQueuedFrameOnDispose", () => {
+  const keys = ["ResizeObserver", "requestAnimationFrame", "cancelAnimationFrame", "addEventListener",
+    "removeEventListener", "setTimeout", "clearTimeout"];
+  const previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const pending = new Map();
+  const windowListeners = new Map();
+  let nextTimer = 1;
+  try {
+    Object.assign(globalThis, {
+      ResizeObserver: undefined, requestAnimationFrame: undefined, cancelAnimationFrame: undefined,
+      addEventListener: (type, listener) => windowListeners.set(type, listener),
+      removeEventListener: type => windowListeners.delete(type),
+      setTimeout: callback => { const timer = nextTimer++; pending.set(timer, callback); return timer; },
+      clearTimeout: timer => pending.delete(timer),
+    });
+    const container = fakeContainer();
+    mountChart(container, quotes);
+    assert.equal(windowListeners.has("resize"), true);
+    container.clientWidth = 720;
+    windowListeners.get("resize")();
+    windowListeners.get("resize")();
+    assert.equal(pending.size, 1, "resize bursts schedule only one repaint");
+    disposeChart(container);
+    assert.equal(windowListeners.has("resize"), false);
+    assert.equal(pending.size, 0, "a queued timeout cannot repaint the disposed chart");
+    assert.equal(container.innerHTML, "");
+  } finally {
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+});

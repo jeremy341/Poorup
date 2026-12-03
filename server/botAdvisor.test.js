@@ -508,6 +508,27 @@ const unboundSecond = await unbound.chooseAction({ candidates, botBrain: 'ai', g
 assert.equal(unboundSecond.provider, 'ai', 'an answer that names no legal candidate is not billed');
 assert.equal(unboundCalls, 2);
 
+// Skipping a decision never spends a provider call. An unusable response
+// refunds the seat's decision but still counts against the process call cap.
+let admissionCalls = 0;
+const admissionAdvisor = new AiAdvisor({
+  apiKey: 'fixture-key',
+  maxDecisionsPerGame: 1,
+  maxCallsPerHour: 1,
+  fetchImpl: async () => {
+    admissionCalls += 1;
+    return { ok: true, json: async () => ({ choices: [{ message: { content: '{bad-json' } }] }) };
+  }
+});
+const admissionContext = { candidates, botBrain: 'ai', gameId: 'fixture-admission', botId: 'fixture-seat' };
+const skippedAdmission = await admissionAdvisor.chooseAction({ ...admissionContext, candidates: candidates.slice(0, 1) });
+assert.equal(skippedAdmission.fallbackReason, 'phase-resolution');
+assert.equal(admissionCalls, 0);
+assert.equal((await admissionAdvisor.chooseAction(admissionContext)).fallbackReason, 'invalid-response');
+assert.equal((await admissionAdvisor.chooseAction(admissionContext)).fallbackReason, 'process-budget');
+assert.equal(admissionCalls, 1);
+assert.deepEqual(admissionAdvisor.getPublicStatus(), { state: 'healthy', revision: 1, reason: null });
+
 // An edit that does not touch the connection (a renamed profile) leaves the
 // health and the quota of the running provider alone; a rotated key is a new
 // connection and does clear it.
@@ -595,6 +616,54 @@ for (const [protocol, systemPrompt] of [['chat', chatSystemPrompt], ['responses'
   assert.ok(auctionPrompt.includes('140'));
   assert.equal(auctionPrompt.includes('secret-player-id'), false, 'identifier fields stay private');
 }
+// Chat and Responses get the same bounded auction snapshot, even after the
+// shortlist and shuffle. The only model-visible bid identifier is its token.
+{
+  const fixture = {
+    gameId: 'fixture-auction', decisionSequence: 4, phase: 'auction',
+    board: [{ index: 4, type: 'property' }, { index: 5, type: 'railroad', ownerId: 'private-fixture' }],
+    obligations: { auction: { tileIndex: 5, highestBid: 140, bidderId: 'private-fixture', text: 'private-fixture' } },
+    candidates: [
+      ...Array.from({ length: 34 }, (_, index) => ({
+        id: `bid-private-${index}`, kind: 'auction-bid', score: 40 - index,
+        amountOptions: [150, 155.5, 170],
+        parameterRanges: { amount: { type: 'integer', minimum: 150, maximum: 170 } }
+      })),
+      { id: 'wait-private', kind: 'auction-wait', score: 50 }
+    ]
+  };
+  const prompts = [];
+  for (const protocol of ['chat', 'responses']) {
+    const advisor = new AiAdvisor({
+      apiKey: 'fixture-key', endpoint: 'https://provider.test/v1', protocol,
+      fetchImpl: async (_url, options) => {
+        const body = JSON.parse(options.body);
+        const prompt = body.messages?.[1]?.content || body.input[1].content[0].text;
+        prompts.push(prompt);
+        const snapshot = JSON.parse(prompt);
+        const wait = snapshot.candidates.find(candidate => candidate.kind === 'auction-wait');
+        const reply = { actionId: wait.actionId, confidence: 0.8 };
+        return { ok: true, json: async () => protocol === 'chat' ? advisorPayload(reply) : { output_text: JSON.stringify(reply) } };
+      }
+    });
+    const reply = await advisor.requestAdvisorAction(fixture);
+    const prompt = prompts.at(-1);
+    const snapshot = JSON.parse(prompt);
+    assert.equal(snapshot.candidates.length, 32);
+    assert.deepEqual(snapshot.candidateCoverage, {
+      totalCount: 35, sentCount: 32, omittedCount: 3, omittedByKind: { 'auction-bid': 3 }, phase: 'auction'
+    });
+    assert.deepEqual(snapshot.board, [{ index: 5, type: 'railroad' }]);
+    assert.equal(snapshot.obligations.auction.highestBid, 140);
+    assert.doesNotMatch(prompt, /private-fixture|bid-private|wait-private/);
+    const bid = snapshot.candidates.find(candidate => candidate.kind === 'auction-bid');
+    assert.deepEqual(bid.amountOptions, [150, 170]);
+    assert.deepEqual(bid.parameterRanges, { amount: { type: 'integer', minimum: 150, maximum: 170 } });
+    assert.match(snapshot.candidates.find(candidate => candidate.kind === 'auction-wait')?.actionId || '', /^act-\d{2}$/);
+    assert.equal(reply.decision?.actionId, 'wait-private');
+  }
+  assert.equal(prompts[0], prompts[1], 'both protocol envelopes contain byte-identical user snapshots');
+}
 const noAiCapabilities = new DeterministicAdvisor();
 for (const [phase, supported] of [
   ['trade', true],
@@ -679,4 +748,45 @@ const expertDecision = await noiseProbe.chooseAction({
   decisionSequence: 1
 });
 assert.equal(expertDecision.rolloutBudget, 0);
+// A synthetic clock proves the request deadline lasts through the response
+// body read. No provider is configured and the injected sender never leaves this process.
+{
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const timers = new Map();
+  globalThis.setTimeout = (callback, delay) => {
+    const handle = {};
+    timers.set(handle, { callback, delay });
+    return handle;
+  };
+  globalThis.clearTimeout = handle => timers.delete(handle);
+  try {
+    for (const protocol of ['chat', 'responses']) {
+      let bodyEntered;
+      const bodyReading = new Promise(resolve => { bodyEntered = resolve; });
+      const advisor = new AiAdvisor({
+        endpoint: 'https://provider.test/v1', protocol, timeoutMs: '750',
+        fetchImpl: (_url, options) => ({
+          ok: true, json: () => new Promise((_resolve, reject) => {
+            options.signal.addEventListener('abort', () => reject(Object.assign(new Error('synthetic timeout'), { name: 'AbortError' })), { once: true });
+            bodyEntered(options.signal);
+          })
+        })
+      });
+      const request = advisor.requestAdvisorAction({ candidates, phase: 'pre-roll' });
+      const signal = await bodyReading;
+      assert.equal(signal.aborted, false);
+      assert.equal(timers.size, 1, 'a successful header still has one deadline during the JSON body');
+      const [deadline] = timers.values();
+      assert.equal(deadline.delay, '750', 'keep the timer’s existing coercion of string settings');
+      deadline.callback();
+      assert.equal(signal.aborted, true);
+      assert.deepEqual(await request, { decision: null, reason: 'timeout', refund: false });
+      assert.equal(timers.size, 0, 'retire the deadline after the response settles');
+    }
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+}
 console.log('bot advisor modes and fallback: phase capability and projection tests passed');

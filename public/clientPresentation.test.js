@@ -71,4 +71,37 @@ assert.equal(queue.busy, true, 'the server presentation deadline still keeps gam
 await advance(9640);
 assert.equal(queue.busy, false, 'the queue unlocks only when the authoritative presentation deadline is reached');
 queue.reset();
+
+let settleStaleMove;
+const delayedMoves = [];
+const generationQueue = createPresentationQueue({
+  now: () => time,
+  setTimer(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, at: time + ms }); return id; },
+  clearTimer: id => timers.delete(id),
+  animateSegment: segment => {
+    delayedMoves.push(segment);
+    return new Promise(resolve => { settleStaleMove = resolve; });
+  },
+});
+generationQueue.receive('OLD', null);
+assert.equal(generationQueue.receive('OLD', {
+  ...record, startedAt: time, readyAt: time + 2640,
+  segments: [null, { path: null }, { ...record.segments[0], pacing: 'accelerated' }],
+  cashEvents: [null, { atMs: 2000, deltas: [null, { playerId: 'me', amount: -50 }] }],
+}), true);
+assert.equal(generationQueue.positionFor('me'), 0, 'only a valid movement establishes the origin');
+assert.equal(generationQueue.pendingCashFor('me'), -50, 'only a valid delta stages a balance');
+await advance(time + 800);
+await advance(time + 440);
+assert.equal(delayedMoves.length, 1);
+assert.equal(delayedMoves[0].pacing, 'accelerated');
+const abandonedQueue = generationQueue.whenIdle();
+generationQueue.receive('NEW', null);
+await abandonedQueue;
+settleStaleMove({ motionSkipped: true });
+await advance(time + 3000);
+assert.equal(generationQueue.positionFor('me'), undefined, 'late completion cannot leak an old pawn position into a new room');
+assert.equal(generationQueue.pendingCashFor('me'), 0);
+assert.equal(generationQueue.busy, false);
+
 console.log('client presentation event ordering and cash staging: passed');

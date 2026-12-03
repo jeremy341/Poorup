@@ -1,47 +1,7 @@
-import type { PixelFace as PixelFaceModel } from './contracts';
 import { PixelFace } from './PixelFace';
+import type { RankingsPageModel } from './desktop/rankingModel.js';
 
-interface Choice {
-  readonly id: string;
-  readonly label: string;
-}
-
-interface RankedPlayer {
-  readonly id: string;
-  readonly place: string;
-  readonly avatar: PixelFaceModel;
-  readonly displayName: string;
-  readonly byline: string;
-  readonly trend: { readonly direction: string; readonly label: string; readonly text: string };
-  readonly value: string;
-}
-
-interface SearchResult {
-  readonly id: string;
-  readonly displayName: string;
-  readonly username: string;
-}
-
-type Lookup = { readonly kind: 'idle' | 'loading' | 'empty' }
-  | { readonly kind: 'error'; readonly message: string }
-  | { readonly kind: 'results'; readonly players: readonly SearchResult[] };
-
-type Ledger = { readonly kind: 'rows'; readonly rows: readonly RankedPlayer[]; readonly refresh: boolean; readonly error: string | null }
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'error'; readonly message: string }
-  | { readonly kind: 'empty'; readonly title: string; readonly hint: string; readonly showAll: boolean };
-
-export interface RankingsPageModel {
-  readonly revision: number;
-  readonly self: { readonly rank: string; readonly tone: 'green' | 'g-muted'; readonly stat: string };
-  readonly syncLabel: string;
-  readonly scope: { readonly id: string; readonly label: string; readonly choices: readonly Choice[] };
-  readonly metric: { readonly id: string; readonly label: string; readonly number: string; readonly description: string; readonly choices: readonly Choice[] };
-  readonly valueTone: 'green' | 'g300';
-  readonly page: { readonly number: number; readonly total: number; readonly count: number };
-  readonly search: { readonly expanded: boolean; readonly query: string; readonly lookup: Lookup };
-  readonly ledger: Ledger;
-}
+export type { RankingsPageModel } from './desktop/rankingModel.js';
 
 function MetricStep({direction}: {direction: -1 | 1}) {
   const title = direction === -1 ? 'Previous ranking category' : 'Next ranking category';
@@ -65,7 +25,7 @@ function MetricControls({metric}: Pick<RankingsPageModel, 'metric'>) {
   </div>;
 }
 
-function SearchResults({lookup}: {lookup: Lookup}) {
+function SearchResults({lookup}: {lookup: RankingsPageModel["search"]["lookup"]}) {
   switch(lookup.kind) {
     case 'loading': return <span className="t-micro ink-3" data-ranking-search-status="" aria-live="polite">SEARCHING…</span>;
     case 'error': return <span className="t-micro red" data-ranking-search-status="" role="alert">{lookup.message}</span>;

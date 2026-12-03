@@ -20,7 +20,7 @@ function onceMessage(child, kind, timeout = 20_000) {
   });
 }
 
-export async function serverFixture({ checkout=repo, dice=null, neutralMarket=false } = {}) {
+export async function serverFixture({ checkout=repo, dice=null, neutralMarket=false, cardIndex=null, electionSample=false, diceMatchEpoch=null } = {}) {
   const temp = await mkdtemp(path.join(tmpdir(), 'poorup-room-qa-'));
   // No parent POORUP_* variables or credentials are inherited. Keep the
   // regular socket budgets. The child binds only to a loopback ephemeral port.
@@ -29,6 +29,9 @@ export async function serverFixture({ checkout=repo, dice=null, neutralMarket=fa
     POORUP_DATA_DIR:temp,
     ...(neutralMarket ? { POORUP_QA_NEUTRAL_MARKET:'1' } : {}),
     ...(dice ? { POORUP_QA_DICE:JSON.stringify(dice) } : {}),
+    ...(cardIndex === null ? {} : { POORUP_QA_CARD_INDEX:String(cardIndex) }),
+    ...(electionSample ? { POORUP_QA_ELECTION_SAMPLE:'1' } : {}),
+    ...(diceMatchEpoch === null ? {} : { POORUP_QA_DICE_MATCH_EPOCH:String(diceMatchEpoch) }),
   };
   const entry = 'server/server.js';
   const child = fork(path.resolve(checkout, entry), [], {cwd:checkout,env,execArgv:['--import',hook],silent:true});

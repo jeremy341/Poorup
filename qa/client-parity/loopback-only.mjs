@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { Server } from 'node:net';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 assert(process.send && process.env.NODE_ENV === 'test' && process.env.PORT === '0');
 // If the test runner exits unexpectedly, do not leave a listening fixture.
 process.once('disconnect', () => process.exit(0));
@@ -22,10 +24,33 @@ const faces = process.env.POORUP_QA_DICE ? JSON.parse(process.env.POORUP_QA_DICE
 assert(Array.isArray(faces) && faces.length > 0 && faces.length <= 24
   && faces.every(face => Number.isInteger(face) && face >= 1 && face <= 6));
 let die = 0;
+const cardIndex = process.env.POORUP_QA_CARD_INDEX === undefined ? null : Number(process.env.POORUP_QA_CARD_INDEX);
+assert(cardIndex === null || (Number.isInteger(cardIndex) && cardIndex >= 0 && cardIndex < 16));
 crypto.randomInt = (min, max, ...rest) => {
   if (min === 1 && max === 7 && !rest.length) return faces[die++ % faces.length];
+  // The optional fixture selects the first ordinary card from a fresh,
+  // full 16-card Standard deck. Its effect still runs through the server.
+  if (cardIndex !== null && min === 0 && max === 16 && !rest.length) return cardIndex;
   // Hold a quote flat only in the repayment journey: random negative drift can
   // correctly liquidate a position before its owner gets a chance to repay.
+  // With the market switched off, this room chooses the first eligible
+  // headline once the actual round-based trigger permits it.
+  if (process.env.POORUP_QA_ELECTION_SAMPLE === '1' && min === 0 && max === 1_000_000 && !rest.length) return 0;
   if (process.env.POORUP_QA_NEUTRAL_MARKET === '1' && min === 0 && max === 1_000_000 && !rest.length) return 500_000;
   return randomInt(min, max, ...rest);
 };
+
+// The optical comparison needs both live rooms to draw the same key-seeded
+// path and yaw. Pin only the match identifier after a successful real start.
+// Do not alter the wall clock, roll results, roll timers or user input.
+if (process.env.POORUP_QA_DICE_MATCH_EPOCH !== undefined) {
+  const matchEpoch = Number(process.env.POORUP_QA_DICE_MATCH_EPOCH);
+  assert(Number.isSafeInteger(matchEpoch) && matchEpoch > 0 && matchEpoch < Date.now());
+  const { Room } = await import(pathToFileURL(resolve('server/gameLogic.js')).href);
+  const startGame = Room.prototype.startGame;
+  Room.prototype.startGame = function () {
+    const result = startGame.call(this);
+    if (result?.success && this.roomCode === 'PIP822') this.game.startedAt = matchEpoch;
+    return result;
+  };
+}

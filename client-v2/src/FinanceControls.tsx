@@ -2,7 +2,7 @@ import type {ReactNode} from 'react';
 export type Pair = readonly [string,string];
 export type Scalar = string | number;
 export interface Option {readonly value:Scalar; readonly label:string}
-export interface Picker {readonly id:string; readonly label:string; readonly value:Scalar; readonly options:readonly Option[]}
+export interface Picker {readonly id:string; readonly label:string; readonly value:Scalar | null; readonly options:readonly Option[]}
 export interface Deed {readonly i:number; readonly name:string; readonly price:number}
 export interface Slip {readonly kicker?:string; readonly title?:string; readonly focal?:Pair; readonly metrics?:readonly Pair[]; readonly copy?:string; readonly note?:string}
 

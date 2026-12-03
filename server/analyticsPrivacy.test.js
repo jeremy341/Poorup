@@ -4,6 +4,7 @@ import {
   PSEUDONYM_VERSION,
   createPseudonymizer,
   sanitizeAnalyticsRow,
+  sanitizeAnalyticsRows,
   suppressedRow,
   sanitizeAnalyticsResponse
 } from './analyticsPrivacy.js';
@@ -86,4 +87,37 @@ check('redacts identity-shaped values in free-text dimension keys', () => {
   assert.equal(row.label, '[redacted]');
   assert.equal(row.name, 'Orange');
   assert.equal(row.count, 3);
+});
+
+check('expands a colliding pseudonym without publishing the source account', () => {
+  const scope = { seasonId: 'fixture-season', rulesetRevision: 3, balanceRevision: 2 };
+  const pseudonymizer = {
+    pseudonymize: () => 'P-TRUNCATED',
+    pseudonymizeExpanded: (accountId, givenScope) => {
+      assert.equal(accountId, 'fixture-second');
+      assert.equal(givenScope, scope);
+      return 'P-EXPANDED-FIXTURE';
+    },
+  };
+  assert.deepEqual(sanitizeAnalyticsRows([
+    { accountId: 'fixture-first', observations: 6 },
+    { accountId: 'fixture-second', observations: 7 },
+  ], { pseudonymizer, scope }), [
+    { pseudonymId: 'P-TRUNCATED', observations: 6 },
+    { pseudonymId: 'P-EXPANDED-FIXTURE', observations: 7 },
+  ]);
+});
+
+check('preserves the separate row and response collection bounds', () => {
+  const actions = Object.fromEntries(Array.from({ length: 81 }, (_, index) => ['action-' + index, index]));
+  const rows = Array.from({ length: 101 }, (_, index) => ({ observations: index, actions, chat: 'fixture-only' }));
+  const limitedRows = sanitizeAnalyticsRows(rows);
+  assert.equal(limitedRows.length, 100);
+  assert.equal(limitedRows[99].observations, 99);
+  assert.equal(Object.keys(limitedRows[0].actions).length, 80);
+  assert.equal(limitedRows[0].chat, undefined);
+
+  const envelope = sanitizeAnalyticsResponse({ series: Array.from({ length: 201 }, (_, index) => ({ value: index, rawData: 'fixture-only' })) });
+  assert.equal(envelope.series.length, 200);
+  assert.deepEqual(envelope.series[199], { value: 199 });
 });

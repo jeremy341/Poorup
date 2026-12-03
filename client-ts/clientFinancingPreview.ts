@@ -1,26 +1,17 @@
 // FINANCING: the deal-builder form, live contract preview and the collateral deed picker.
-import { baseRentOf, boundedInteger, financingAmount, financingAmountError, financingEligibleCollateralIndex, financingEligibleCollateralIndices, financingEquityDurationRounds, financingHasEligibleProperty, financingLoanErrors, financingLoanTerms, financingPropertyMissing, financingPropertyOptions, financingPropertyRequired, financingPropertyTile, financingRecipientCollateralDeeds, financingRecipientDeeds, financingRecipientId, financingRecipients, financingSendBlocked, financingState as legacyFinanceState, recipientPlayer } from "./clientFinancingState.js";
+import { baseRentOf, boundedInteger, financingAmount, financingAmountError, financingEligibleCollateralIndex, financingEligibleCollateralIndices, financingEquityDurationRounds, financingHasEligibleProperty, financingLoanErrors, financingLoanTerms, financingPropertyMissing, financingPropertyOptions, financingPropertyRequired, financingPropertyTile, financingRecipientCollateralDeeds, financingRecipientDeeds, financingRecipientId, financingRecipients, financingSendBlocked, financingState, recipientPlayer } from "./clientFinancingState.js";
 import { TILES } from "./clientBoardData.js";
 import { dropdownHTML } from "./clientParlorDropdown.js";
 import { collateralCreditSummary, rentShareDisclosure } from "./clientFinanceRules.js";
 import { state } from "./clientState.js";
 import { $, esc } from "./clientDom.js";
 
-type Tile = (typeof TILES)[number];
+import type { FinanceTile } from "./clientFinanceTypes.js";
+
+type Tile = FinanceTile;
 type FinanceMode = "loan" | "equity";
 type FinancePreviewPainter = () => boolean | void;
 type FinanceInputValue = string | number;
-
-interface FinanceDraft {
-  recipientId: string | null;
-  collateralTileIndices: number[];
-  propertyIndex: number | string;
-  amount: number;
-  loanRate: FinanceInputValue;
-  loanDuration: FinanceInputValue;
-  equityShare: number;
-  equityDuration: number;
-}
 
 interface FinancePreview {
   title: string;
@@ -43,8 +34,6 @@ interface CollateralPicker {
   readonly checkboxAttribute: string;
 }
 
-const financingState: { previewMode: string; previewDraft: FinanceDraft } = legacyFinanceState;
-const financingAmountFromField: (value: FinanceInputValue) => number = financingAmount as (value: FinanceInputValue) => number;
 
 export function financingPreviewTile() {
   if (financingState.previewMode === "loan") {
@@ -108,7 +97,7 @@ export function loanPreviewCopy(tile: Tile | null | undefined, amount: number): 
   const { premiumRate: rate, durationRounds: duration } = financingLoanTerms();
   const premium = Math.ceil((amount * rate) / 100);
   const total = amount + premium;
-  const collateral = financingEligibleCollateralIndices().map(index => financingPropertyTile(index)).filter((deed): deed is Tile => Boolean(deed));
+  const collateral = financingEligibleCollateralIndices().map(index => financingPropertyTile(index)).filter(deed => deed !== null);
   const secured = collateral.length > 0;
   return {
     title: secured ? `SECURED LOAN · ${tile!.name}` : "UNSECURED LOAN",
@@ -300,7 +289,7 @@ export function refreshFinancingPreview(paintReact?: FinancePreviewPainter) {
 }
 
 export const FINANCE_INPUT_FIELDS: Readonly<Partial<Record<string, (value: FinanceInputValue) => void>>> = {
-  "finance-amount": (value) => { financingState.previewDraft.amount = financingAmountFromField(value); },
+  "finance-amount": (value) => { financingState.previewDraft.amount = financingAmount(value); },
   "finance-loan-rate": (value) => { financingState.previewDraft.loanRate = value; },
   "finance-loan-duration": (value) => { financingState.previewDraft.loanDuration = value; },
   "finance-equity-duration": (value) => { financingState.previewDraft.equityDuration = boundedInteger(value, 3, 1, 20); },

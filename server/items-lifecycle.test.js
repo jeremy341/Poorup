@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
 import { runBotTurn } from './botLogic.js';
+import { inventoryValue } from './itemApi.js';
 
 function fixture() {
   const manager = new RoomManager();
@@ -83,4 +84,19 @@ test('normal bot phase redeems a mature bond through the real item action before
   assert.equal(borrower.cash, before + 800);
   assert.equal(game.hasRolled, false);
   assert.equal(borrower.items.length, 0);
+});
+
+test('the replay valuation ignores unknown legacy rows and uses the original bond maturity', () => {
+  const player = { items: [
+    null,
+    { catalogId: 'old-keepsake', bankSellValue: 9_999 },
+    { catalogId: 'silver-keepsake', bankSellValue: 600 },
+    { catalogId: 'parlor-bond', bankSellValue: 400, redeemValue: 800, maturesRound: 3 },
+  ] };
+  const ensured = [];
+  const game = { roundNumber: 2, ensurePrisonItems: seat => { ensured.push(seat); } };
+  assert.equal(inventoryValue(game, player), 1_000);
+  game.roundNumber = 3;
+  assert.equal(inventoryValue(game, player), 1_400);
+  assert.deepEqual(ensured, [player, player]);
 });

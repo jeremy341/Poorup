@@ -1,9 +1,5 @@
-type Ballot = Readonly<{
-  kind: 'ballot'; voteId: string; target: string; status: string; active: boolean; seconds: number;
-  yes: number; no: number; needed: number; eligible: number; progress: number;
-  result: string; note: string; isTarget: boolean; disabled: boolean; announcement: string;
-}>;
-export type RoomVoteModel = Ballot | Readonly<{kind: 'confirm'; target: string}> | Readonly<{kind: 'feedback'; text: string}>;
+import type { RoomVoteModel } from './gameplay/roomVote';
+export type { RoomVoteModel } from './gameplay/roomVote';
 
 function Count({ label, value, attribute }: {label: string; value: number; attribute: string}) {
   return <div><span className="t-micro ink-3">{label}</span><strong {...{ [attribute]: '' }}>{value}</strong></div>;

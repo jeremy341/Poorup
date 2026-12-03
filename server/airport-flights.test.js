@@ -247,6 +247,31 @@ check('fees reject null, blank, array and boolean values instead of zeroing them
   assert.equal(game.setAirportFees('b', ACC, null).success, false, 'a null fees object is "nothing to change", not a throw');
 });
 
+check('a bankrupt destination owner yields to the solvent departure owner without allowing a purchase', () => {
+  const { game, a, b } = flightRoom();
+  const c = { id: 'bankrupt-owner', nickname: 'C', bankrupt: true, cash: 0 };
+  game.players.push(c);
+  giveAirport(game, b, ACC, { departureFee: 70 });
+  game.getTile(BKK).ownerId = c.id;
+  game.getTile(BKK).arrivalFee = 20;
+  const quote = game.getGameSummary(a.id).flights.options.find(option => option.tileIndex === BKK);
+  assert.deepEqual(quote, { tileIndex: BKK, fare: 70, basis: 'departure', payeeId: b.id, affordable: true });
+  assert.deepEqual(game.flyToAirport('a', BKK), { success: true, fare: 70, basis: 'departure' });
+  assert.equal(a.cash, 930);
+  assert.equal(b.cash, 1070);
+  assert.equal(c.cash, 0);
+  assert.equal(game.pendingPurchaseOffer, null, 'the deed is still owned');
+});
+
+check('an invalid second fee does not apply the valid first one; a single fee leaves the other unchanged', () => {
+  const { game, b } = flightRoom();
+  const airport = giveAirport(game, b, ACC, { departureFee: 40, arrivalFee: 60 });
+  assert.equal(game.setAirportFees('b', ACC, { departure: '50', arrival: 201 }).success, false);
+  assert.equal(airport.departureFee, 40);
+  assert.equal(airport.arrivalFee, 60);
+  assert.deepEqual(game.setAirportFees('b', ACC, { arrival: '000000' }), { success: true, departureFee: 40, arrivalFee: 0 });
+});
+
 if (failures.length) {
   console.log(`airport flights: ${failures.length} failed`);
   process.exit(1);

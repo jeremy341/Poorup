@@ -1,4 +1,4 @@
-// Emit checked economy controllers at their established public URLs.
+// Emit checked transitional controllers at their established public URLs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +12,16 @@ if (args.length > 1 || (args[0] !== undefined && args[0] !== '--check')) {
 }
 const check = spawnSync(process.execPath, [path.join(root, 'node_modules/typescript/bin/tsc'), '-p', 'client-ts/tsconfig.economy.json'], { cwd: root, stdio: 'inherit' });
 if (check.error) throw check.error;
-if (check.status !== 0) throw new Error(`Economy typecheck failed (${check.status ?? check.signal}).`);
-const names = ['clientBankLoanUi', 'clientWalletUi', 'clientMarketUi', 'clientFinancingPreview', 'clientDealUi', 'clientSponsorshipUi', 'clientTradeModal', 'clientFinancingUi', 'clientTradeUi'];
-for (const name of names) {
+if (check.status !== 0) throw new Error(`Public client typecheck failed (${check.status ?? check.signal}).`);
+const names = ['clientBankLoanUi', 'clientWalletUi', 'clientMarketUi', 'clientFinancingPreview', 'clientDealUi', 'clientSponsorshipUi', 'clientTradeModal', 'clientFinancingUi', 'clientTradeUi', 'clientFinanceRules', 'clientFinancingTransfer', 'clientFinancePresentation', 'clientDealHost', 'clientFinancingState', 'clientFinancingDeal', 'clientFinancingNegotiation', 'clientFinancingModal', 'clientTradeOfferDismissal', 'clientMarketCatalog', 'clientAuctionUi', 'clientDeedDetailUi', 'clientDeedRules', 'clientDeedsRender', 'clientFlightUi', 'clientCasinoUi', 'clientCasinoReel', 'clientGameModalsUi', 'clientDebtDecision', 'clientCardsRender', 'clientRailRender', 'clientRailEvents', 'clientRailBindings', 'clientMusicData', 'clientMusicPlayer', 'clientMaintenance', 'clientAccountRights', 'clientSurfaces', 'clientKeyboard', 'clientThemeData', 'clientThemeRender', 'clientTheme', 'clientBoardFeed', 'clientChatDock', 'clientSharedSurfaceBits', 'clientLogDrawer', 'clientNightShiftState', 'clientNightShiftArt', 'clientNightShiftEffects', 'clientNightShift', 'clientNightShiftPending', 'clientNightShiftSettlement', 'clientNightShiftServer', 'clientPopupUi', 'clientPanelMenu', 'clientSprites', 'clientAudioControls', 'clientSfx', 'dice/identity', 'design-v2/parlor-board-art', 'design-v2/parlor-player-pieces', 'design-v2/preview-loader', 'client-v2-loader', 'rulesSections', 'clientSocialControllers', 'clientResponsiveSocialSurfaces', 'clientSocialData', 'clientSocialToast', 'itemCatalog', 'clientParlorDropdown', 'clientRenderer', 'clientActionErrorCopy', 'clientMoney', 'clientPlayerRail', 'clientAdminConsole', 'clientAdminOps'];
+names.push('clientShortcutPrefs', 'clientAnnouncer', 'clientCloseButton');
+names.push('clientRequestController');
+names.push('clientParlorPatrolFlag', 'playerRailMarks');
+names.push('clientAdminAiProvider', 'clientSocialSurfaces');
+names.push('clientTileInteraction');
+const diceMathNames = ['dice/motion', 'dice/die-geometry'];
+const dicePreviewNames = ['dice/renderer', 'dice/legacy-preview', 'dice/entry'];
+for (const name of [...names, ...diceMathNames, ...dicePreviewNames]) {
   const relative = `client-ts/${name}.ts`;
   const options = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true };
   const compiled = ts.transpileModule(fs.readFileSync(path.join(root, relative), 'utf8'), { fileName: relative, compilerOptions: options, reportDiagnostics: true });

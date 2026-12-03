@@ -109,3 +109,31 @@ console.log('socket action history classification: focused checks passed');
   listeners.get('purchase-property')({ tileIndex: 1 });
   assert.deepEqual(activity, ['purchase-property'], 'a real gameplay handler records success without a client acknowledgement');
 }
+
+// A failing synchronous or asynchronous handler returns the same generic ack
+// and is never counted as accepted input.
+{
+  const listeners = new Map();
+  const socket = { id: 'handler-fixture', on(event, listener) { listeners.set(event, listener); } };
+  const accepted = [];
+  const on = socketHandlerSupport.createSafeEmitter(socket, { onAccepted: (_id, event) => accepted.push(event) });
+  const errors = [];
+  const originalError = console.error;
+  const fixtureFailure = () => { throw new Error('test handler failed'); };
+  on('fixture-sync', fixtureFailure);
+  on('fixture-async', async () => fixtureFailure());
+  try {
+    console.error = (...parts) => errors.push(parts);
+    for (const event of ['fixture-sync', 'fixture-async']) {
+      const ack = await new Promise(resolve => listeners.get(event)({}, resolve));
+      assert.deepEqual(ack, { success: false, error: 'The server could not process that request.' });
+    }
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(accepted, []);
+  assert.deepEqual(errors.map(parts => parts[0]), [
+    'Unhandled error in fixture-sync handler:',
+    'Unhandled error in fixture-async handler:',
+  ]);
+}

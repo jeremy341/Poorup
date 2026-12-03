@@ -43,6 +43,17 @@ check('rejects unauthorized summaries', () => {
   assert.deepEqual(result, { success: false, status: 403, error: 'Forbidden.' });
 });
 
+check('unauthorized reports never read the live metrics or rollup', () => {
+  const unexpected = () => { throw new Error('an unauthorized report accessed analytics data'); };
+  const registry = { snapshotMetrics: unexpected };
+  const rollup = { health: unexpected, query: unexpected };
+  const denied = { success: false, status: 403, error: 'Forbidden.' };
+  const inputs = { accountId: 'ordinary-fixture', adminIds: ['operator-fixture'], registry, rollup };
+  assert.deepEqual(buildAnalyticsSummary(registry, inputs.accountId, inputs.adminIds), denied);
+  assert.deepEqual(buildAnalyticsBalance(inputs), denied);
+  assert.deepEqual(buildAnalyticsDrilldown(inputs), denied);
+});
+
 check('builds versioned aggregate models without identity fields', () => {
   const rollup = {
     health: () => ({ loaded: true, fresh: true }),

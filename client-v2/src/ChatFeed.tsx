@@ -1,15 +1,10 @@
 import { memo } from 'react';
 
-type ChatRow = { readonly key: number; readonly text: string } & (
-  | { readonly kind: 'system' }
-  | { readonly kind: 'player'; readonly who: string; readonly color: string }
-);
+import type { ChatFeedModel } from "./gameplay/tableCommunication.js";
 
-export interface ChatFeedModel {
-  readonly rows: readonly ChatRow[];
-}
+export type { ChatFeedModel } from "./gameplay/tableCommunication.js";
 
-const Message = memo(function Message({ row }: { readonly row: ChatRow }) {
+const Message = memo(function Message({ row }: { readonly row: ChatFeedModel["rows"][number] }) {
   if (row.kind === 'system') {
     return <p className="t-body chat-line"><span className="ink-3">{'» '}</span><span className="g-muted">{row.text}</span></p>;
   }

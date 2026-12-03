@@ -1,15 +1,7 @@
-import type { PixelFace as Face } from './contracts';
 import { PixelFace } from './PixelFace';
+import type { ProfileHeaderModel } from './desktop/profileOverview.js';
 
-export interface ProfileHeaderModel {
-  readonly face: Face;
-  readonly name: string;
-  readonly handle: string;
-  readonly stateLabel: string;
-  readonly isAccount: boolean;
-  readonly action: string;
-  readonly stats: { readonly games: string; readonly wins: string; readonly rate: string; readonly bankruptcies: string; readonly joined: string };
-}
+export type { ProfileHeaderModel } from './desktop/profileOverview.js';
 
 export function ProfileHeader({face,name,handle,stateLabel,isAccount,action,stats}: ProfileHeaderModel) {
   return <>

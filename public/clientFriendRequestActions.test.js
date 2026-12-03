@@ -7,9 +7,17 @@ const timers = new Map();
 let nextTimer = 0;
 globalThis.setTimeout = callback => { timers.set(++nextTimer, callback); return nextTimer; };
 globalThis.clearTimeout = id => timers.delete(id);
+// Match browser event targets: an inner element reaches its action button
+// through closest(), while the delegated currentTarget is an HTMLElement.
+class FixtureElement {}
+class FixtureHTMLElement extends FixtureElement {}
+globalThis.Element = FixtureElement;
+globalThis.HTMLElement = FixtureHTMLElement;
+const element = properties => Object.assign(new FixtureElement(), properties);
+const htmlElement = properties => Object.assign(new FixtureHTMLElement(), properties);
 const nodes = new Map();
 function surface(id) {
-  const node = { id, innerHTML: "", listeners: {}, querySelector: () => null, addEventListener(event, callback) { this.listeners[event] = callback; } };
+  const node = htmlElement({ id, innerHTML: "", listeners: {}, querySelector: () => null, addEventListener(event, callback) { this.listeners[event] = callback; } });
   nodes.set(`#${id}`, node);
   return node;
 }
@@ -32,11 +40,17 @@ function resetRows() { state.social = { requests: [{ id: "in", from: player }], 
 function click(target, id, action) {
   const cancel = action === "cancel";
   const selector = cancel ? "[data-social-request-cancel]" : "[data-social-request]";
-  const label = { textContent: action };
-  const button = { disabled: false, dataset: { friendshipId: id, ...(cancel ? {} : { socialRequest: action }) }, querySelector: () => label, setAttribute() {}, removeAttribute() {}, closest: query => query === "#social-page-content" && target === page ? page : null };
-  target.listeners.click({ currentTarget: target, target: { closest: query => query === selector ? button : null } });
+  const button = htmlElement({
+    disabled: false,
+    dataset: { friendshipId: id, ...(cancel ? {} : { socialRequest: action }) },
+    hasAttribute: name => name === "data-social-request-cancel" && cancel,
+    closest: query => query === "#social-page-content" && target === page ? page : null,
+  });
+  target.listeners.click({ currentTarget: target, target: element({ closest: query => query === selector ? button : null }) });
 }
 resetRows();
+page.listeners.click({ currentTarget: page, target: { closest() { assert.fail("non-Element target was handled"); } } });
+assert.equal(calls.length, 0, "the delegated handler ignores a non-Element event target");
 click(page, "in", "accept");
 click(page, "in", "accept");
 click(modal, "in", "decline");
@@ -102,9 +116,9 @@ Object.defineProperty(page, "innerHTML", {
   set(html) {
     if (this.contains(document.activeElement)) document.activeElement = document.body;
     this.html = html;
-    this.feed = { matches: selector => selector === ".social-feed", focus() { document.activeElement = this; } };
+    this.feed = htmlElement({ matches: selector => selector === ".social-feed", focus() { document.activeElement = this; } });
     this.actions = [...html.matchAll(/<button[^>]*data-(?:social-request="(accept|decline)"|social-request-cancel)[^>]*data-friendship-id="([^"]+)"[^>]*>/g)].map(match => {
-      const node = { dataset: { friendshipId: match[2], socialRequest: match[1] }, disabled: / disabled/.test(match[0]), hasAttribute: name => name === "data-social-request-cancel" && !match[1], focus() { document.activeElement = this; } };
+      const node = htmlElement({ dataset: { friendshipId: match[2], socialRequest: match[1] }, disabled: / disabled/.test(match[0]), hasAttribute: name => name === "data-social-request-cancel" && !match[1], focus() { document.activeElement = this; } });
       node.closest = selector => selector === ".social-request-row" ? { contains: active => active === node } : selector === "#social-page-content" ? page : null;
       return node;
     });
@@ -116,7 +130,7 @@ surfaces.renderSocialSurface("#social-page-content");
 function keyboardAccept() {
   const button = page.actions.find(node => node.dataset.socialRequest === "accept");
   button.focus();
-  page.listeners.click({ currentTarget: page, target: { closest: selector => selector === "[data-social-request]" ? button : null } });
+  page.listeners.click({ currentTarget: page, target: element({ closest: selector => selector === "[data-social-request]" ? button : null }) });
 }
 keyboardAccept();
 assert.equal(document.activeElement, page.feed, "pending replacement focuses the stable feed");
