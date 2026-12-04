@@ -55,7 +55,7 @@ async function captureLobbySurface(page, testInfo, outputDir, surface) {
 async function captureRoomBrowser(page, testInfo, outputDir) {
   await page.goto('/');
   await page.locator('#home-alias').fill('UXHOST');
-  await page.locator('#open-join-btn').click();
+  await page.locator('#play-now-btn').click();
   await expect(page.locator('#rooms-modal')).not.toHaveClass(/is-hidden/);
   await page.locator('#rooms-tab-browse').click();
   await expect(page.locator('#rooms-tab-browse')).toHaveAttribute('aria-selected', 'true');
@@ -80,7 +80,7 @@ async function createCaptureRoom(page, testInfo, outputDir, roomCode) {
 async function joinCaptureGuest(guest, page, testInfo, outputDir, roomCode) {
   await guest.goto('/');
   await guest.locator('#home-alias').fill('UXGUEST');
-  await guest.locator('#open-join-btn').click();
+  await guest.locator('#play-now-btn').click();
   await guest.locator('#room-join').fill(roomCode);
   await guest.locator('#join-nickname').fill('UXGUEST');
   await guest.locator('#join-room-submit').click();
@@ -91,6 +91,7 @@ async function joinCaptureGuest(guest, page, testInfo, outputDir, roomCode) {
     group: 'lobby', surfaceId: 'waiting-lobby', label: 'Two-player waiting lobby',
     fixtureId: 'synthetic-two-player-lobby', fallbackPath: path.join(outputDir, 'lobby-waiting-room.png'),
   });
+  await guest.locator('#lobby-ready-btn').click();
   await page.locator('#lobby-start-btn').click();
   await expect(page.locator('#view-game')).toBeVisible();
 }

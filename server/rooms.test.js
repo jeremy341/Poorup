@@ -217,6 +217,9 @@ async function capacityAndRejoin(ctx) {
       { success: false, error: 'Only the host can change settings.' }));
   ctx.check('host can queue one bot via settings',
     ackEquals(await ctx.ask(ctx.host, 'set-setting', { key: 'bots', value: 1 }), { success: true }));
+  ctx.check('host start is refused while a guest has not pressed Ready',
+    ackEquals(await ctx.ask(ctx.host, 'start-game', {}), { success: false, code: 'players-not-ready', error: 'Waiting for Guest Three to press Ready.' }));
+  ctx.check('a seated guest can mark themselves ready', ackEquals(await ctx.ask(ctx.joiner, 'set-ready', { ready: true }), { success: true, ready: true }));
   ctx.check('host can start the game', ackEquals(await ctx.ask(ctx.host, 'start-game', {}), { success: true }));
   ctx.check('started-room setting change is rejected with the pinned lock error',
     ackEquals(await ctx.ask(ctx.host, 'set-setting', { key: 'maxPlayers', value: 3 }),
@@ -391,6 +394,8 @@ async function contractGateSetup(ctx) {
   ctx.check('B joins CT0001', (await ctx.ask(ctx.sockCB, 'join-room', { clientId: 'cb-1', roomCode: 'CT0001', nickname: 'Betty' }))?.success === true);
   const sockC = await ctx.open();
   ctx.check('C joins CT0001', (await ctx.ask(sockC, 'join-room', { clientId: 'cc-1', roomCode: 'CT0001', nickname: 'Cleo' }))?.success === true);
+  await ctx.ask(ctx.sockCB, 'set-ready', { ready: true });
+  await ctx.ask(sockC, 'set-ready', { ready: true });
   ctx.check('A starts the CT0001 game', ackEquals(await ctx.ask(ctx.sockCT, 'start-game', {}), { success: true }));
   await wait(300);
   ctx.ctSeatC = seatId(ctx.latestCB, 'Cleo');
@@ -438,6 +443,7 @@ async function seatOwnershipGuards(ctx) {
   await ctx.ask(fullHost, 'create-room', { clientId: 'full-host', nickname: 'Full Host', visibility: 'private', roomCode: 'FULL02' });
   await ctx.ask(fullHost, 'set-setting', { key: 'maxPlayers', value: 2 });
   await ctx.ask(fullGuest, 'join-room', { clientId: 'full-guest', roomCode: 'FULL02', nickname: 'Full Guest' });
+  await ctx.ask(fullGuest, 'set-ready', { ready: true });
   await ctx.ask(fullHost, 'start-game', {});
   ctx.check('a failed join does not abandon the existing room seat',
     ackEquals(await ctx.ask(owner, 'join-room', { clientId: 'owned-seat', roomCode: 'FULL02', nickname: 'Owner' }),
@@ -467,6 +473,7 @@ async function contractRelayRecipients(ctx) {
     (await ctx.ask(firstResponder, 'join-room', { clientId: 'rly-b', roomCode: 'RLY001', nickname: 'Relay B' }))?.success === true);
   ctx.check('relay host opts in to Advanced player finance',
     ackEquals(await ctx.ask(proposer, 'set-setting', { key: 'rulesProfile', value: 'advanced' }), { success: true }));
+  await ctx.ask(firstResponder, 'set-ready', { ready: true });
   ctx.check('A starts RLY001', ackEquals(await ctx.ask(proposer, 'start-game', {}), { success: true }));
   const responderId = (latestResponder()?.game?.players || []).find(player => player.nickname === 'Relay B')?.id || '';
   const initial = await ctx.ask(proposer, 'propose-player-contract', { toPlayerId: responderId, kind: 'loan', amount: 50, requestId: 'rly-initial' });
@@ -510,6 +517,7 @@ async function contractRelayRecipients(ctx) {
     (await ctx.ask(borrower, 'join-room', { clientId: 'rly-d', roomCode: 'RLY002', nickname: 'Relay D' }))?.success === true);
   ctx.check('lender-response host opts in to Advanced player finance',
     ackEquals(await ctx.ask(lenderResponder, 'set-setting', { key: 'rulesProfile', value: 'advanced' }), { success: true }));
+  await ctx.ask(borrower, 'set-ready', { ready: true });
   ctx.check('C starts RLY002', ackEquals(await ctx.ask(lenderResponder, 'start-game', {}), { success: true }));
   const borrowerId = (latestBorrower()?.game?.players || []).find(player => player.nickname === 'Relay D')?.id || '';
   const secondProposal = await ctx.ask(lenderResponder, 'propose-player-contract', { toPlayerId: borrowerId, kind: 'loan', amount: 50, requestId: 'rly-response-initial' });

@@ -90,11 +90,12 @@ The system uses square, retro pixel and monospace families. All are open-license
 | Role | CSS variable | Font |
 | --- | --- | --- |
 | Display / brand | `--font-display`, `--font-brand` | `Jersey 15`, falling back to `Pixelify Sans` |
-| UI, game text and body | `--font-ui`, `--font-body` | `Pixelify Sans` |
+| UI and game text | `--font-ui` | `Pixelify Sans` |
+| Body copy and form text | `--font-body` | `DotGothic16` (dot-matrix face; falls back to the system sans stack) |
 | Small pixel labels | `--font-pixel` | `Silkscreen` |
 | Small numbers | `--font-numeric` | the system monospace stack (`IBM Plex Mono` is also shipped) |
 
-Every stack ends in `"Courier New", monospace`.
+The retro display faces end in `"Courier New", monospace`; body copy ends in the system sans-serif stack.
 
 ## Type scale
 
@@ -105,7 +106,7 @@ Every stack ends in `"Courier New", monospace`.
 | `heading.section` | 15–17 px | 1.2 | 700 | `0.04em` | UPPERCASE |
 | `heading.panel` | 14–16 px | 1.2 | 700 | `0.03em` | UPPERCASE |
 | `label.control` | 12–14 px | 1.2 | 700 | `0.02em` | UPPERCASE |
-| `body.normal` | 14–16 px | 1.45 | 500 | `0` | normal |
+| `body.normal` | 17–20 px | 1.5–1.62 | 400 | `0` | normal (`font-variant-numeric: palt`) |
 | `body.compact` | 12–13 px | 1.35 | 500 | `0` | normal |
 | `money.large` | 38–44 px | 1.0 | 700 | `0` | normal |
 | `cta.large` | 34–38 px | 1.0 | 600 | `0.01em` | Title Case |

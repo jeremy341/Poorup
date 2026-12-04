@@ -135,6 +135,7 @@ async function sameClientIdAcrossRooms(session) {
   const s1 = await session.track();
   assert.equal((await ask(s1, 'join-room', { roomCode: roomA, clientId: G, nickname: 'GuestG' })).success, true);
   // Lobby seats never time out on a dropped connection, so start the game first.
+  assert.equal((await ask(s1, 'set-ready', { ready: true })).success, true);
   assert.equal((await ask(hostA, 'start-game', {})).success, true, 'room A starts so its graced seat can expire');
   s1.disconnect();
   await wait(150);

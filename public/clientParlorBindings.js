@@ -89,13 +89,6 @@ function onRankingScope(scope, inGameModal) {
   openRankingsSurface(state.leaderboard.metric, scope.dataset.rankingScope);
 }
 
-function focusRankingStep(surface, direction) {
-  requestAnimationFrame(() => {
-    const button = document.querySelector(`${surface} [data-ranking-step="${direction}"]`);
-    button?.focus({ preventScroll: true });
-  });
-}
-
 function focusRankingPage(surface, direction) {
   requestAnimationFrame(() => {
     const fallback = direction === "1" ? "-1" : "1";
@@ -103,19 +96,6 @@ function focusRankingPage(surface, direction) {
       || document.querySelector(`${surface} [data-ranking-page="${fallback}"]:not(:disabled)`);
     button?.focus({ preventScroll: true });
   });
-}
-
-function onRankingStep(step, inGameModal, surface) {
-  const current = Math.max(0, RANKING_ORDER.indexOf(state.leaderboard.metric));
-  const next = (current + step + RANKING_ORDER.length) % RANKING_ORDER.length;
-  state.leaderboard.metric = RANKING_ORDER[next];
-  if (inGameModal) {
-    renderRankingsSurface(surface);
-    requestLeaderboardSnapshot(surface);
-  } else {
-    openRankingsSurface(state.leaderboard.metric, state.leaderboard.scope);
-  }
-  focusRankingStep(surface, String(step > 0 ? 1 : -1));
 }
 
 function closeRankingsFromEvent(event) {
@@ -135,11 +115,6 @@ function handleRankingClick(event) {
     state.rankingSearchExpanded = !state.rankingSearchExpanded;
     renderRankingsSurface(surface);
     focusRankingControl(surface, state.rankingSearchExpanded ? "[data-ranking-search-input]" : "[data-ranking-search-toggle]");
-    return;
-  }
-  const step = event.target.closest("[data-ranking-step]");
-  if (step) {
-    onRankingStep(Number(step.dataset.rankingStep) || 1, inGameModal, surface);
     return;
   }
   const page = event.target.closest("[data-ranking-page]");
@@ -172,7 +147,6 @@ function handleRankingKeydown(event) {
   event.preventDefault();
   const current = Math.max(0, RANKING_ORDER.indexOf(state.leaderboard.metric));
   const next = event.key === "Home" ? 0 : event.key === "End" ? RANKING_ORDER.length - 1 : (current + step + RANKING_ORDER.length) % RANKING_ORDER.length;
-  const direction = next > current || event.key === "End" ? 1 : -1;
   const surface = event.currentTarget?.id === "rankings-page-content" ? "#rankings-page-content" : "#rankings-card";
   const inGameModal = event.currentTarget?.id === "rankings-card" && rankingScopeInGame();
   state.leaderboard.metric = RANKING_ORDER[next];
@@ -182,7 +156,7 @@ function handleRankingKeydown(event) {
   } else {
     openRankingsSurface(state.leaderboard.metric, state.leaderboard.scope);
   }
-  focusRankingStep(surface, String(direction));
+  focusRankingControl(surface, "[data-ranking-metric]");
 }
 
 function rankingSearchSurface(event) {

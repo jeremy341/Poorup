@@ -200,7 +200,9 @@ const { renderLobbyRail } = await import('./clientLobbyUi.js');
 const lobbyBody = { innerHTML: '', querySelectorAll: () => [] };
 const startButton = { querySelector: () => ({ textContent: '' }) };
 const rail = { classList: { toggle() {} } };
-globalThis.document = { querySelector: selector => selector === '#lobby-settings-body' ? lobbyBody : selector === '#lobby-start-btn' ? startButton : rail };
+globalThis.document = { querySelector: selector => selector.startsWith('#lobby-ready-')
+  ? null
+  : selector === '#lobby-settings-body' ? lobbyBody : selector === '#lobby-start-btn' ? startButton : rail };
 state.phase = 'lobby';
 state.players = [{ isHost: true }];
 for (const rulesProfile of ['standard', 'advanced']) {

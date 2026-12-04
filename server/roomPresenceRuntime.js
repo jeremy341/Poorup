@@ -208,7 +208,7 @@ export function createRoomPresenceRuntime({
   // still playing goes back to active, or its removal deadline would evict a live player. Keep this list to table interactions and
   // client presence changes. Callers that pass no event name keep the internal legacy behavior.
   const ACTIVITY_EVENTS = new Set([
-    'player-presence', 'send-chat', 'set-setting', 'set-player-appearance', 'start-game',
+    'player-presence', 'send-chat', 'set-setting', 'set-player-appearance', 'set-ready', 'start-game',
     'roll-dice', 'purchase-property', 'upgrade-bank-account', 'fly-to-airport', 'set-airport-fees',
     'decline-property', 'auction-bid', 'end-turn', 'manage-property', 'propose-trade',
     'counter-trade', 'adjust-trade', 'cancel-trade', 'respond-trade', 'propose-player-contract',

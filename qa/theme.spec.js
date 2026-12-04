@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { clickPageNav } from './page-nav-test-helper.js';
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -6,7 +7,7 @@ const themeIds = ["original", "spring", "summer", "autumn", "winter", "light"];
 
 async function openThemeChooser(page) {
   await page.goto("/");
-  await page.locator("#home-profile-tab").click();
+  await clickPageNav(page.locator("#home-profile-tab"));
   await page.locator("#profile-tab-account").click();
   await expect(page.locator("#theme-choice-grid")).toBeVisible();
 }
@@ -24,7 +25,7 @@ test.describe("Poorup seasonal worlds", () => {
     const firstX = await track.evaluate(element => element.getBoundingClientRect().x);
     await expect.poll(() => track.evaluate(element => element.getBoundingClientRect().x)).toBeLessThan(firstX - 2);
 
-    await page.locator("#home-profile-tab").click();
+    await clickPageNav(page.locator("#home-profile-tab"));
     await expect(track).toHaveCSS("animation-play-state", "paused");
     await page.locator("#profile-back-btn").click();
     await expect(track).toHaveCSS("animation-play-state", "running");
@@ -64,7 +65,7 @@ test.describe("Poorup seasonal worlds", () => {
     test.setTimeout(120_000);
     await page.goto("/");
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.locator("#home-profile-tab").click();
+    await clickPageNav(page.locator("#home-profile-tab"));
     await page.locator("#profile-tab-account").click();
     const shellGeometry = () => page.evaluate(() => {
       const bounds = (selector) => {
@@ -107,7 +108,7 @@ test.describe("Poorup seasonal worlds", () => {
       await page.locator("#profile-back-btn").click();
       await expect(page.locator("#view-home")).toBeVisible();
       await expect(page.locator("#theme-home-world .theme-scene")).toHaveCSS("opacity", "0.56");
-      await page.locator("#home-profile-tab").click();
+      await clickPageNav(page.locator("#home-profile-tab"));
       await page.locator("#profile-tab-account").click();
     }
     await page.locator('[data-theme-choice="original"]').click();
@@ -151,7 +152,7 @@ test.describe("Poorup seasonal worlds", () => {
     const snowMotion = await page.locator("#theme-home-world .theme-snow-a").evaluate((element) => getComputedStyle(element).animationName);
     expect(snowMotion).toBe("none");
     await page.locator("#profile-back-btn").click();
-    await page.locator("#home-profile-tab").click();
+    await clickPageNav(page.locator("#home-profile-tab"));
     await page.locator("#profile-tab-account").click();
     await page.locator('[data-theme-choice-label="light"]').click();
     const pedestrianMotion = await page.locator("#theme-home-world .theme-pedestrian-a").evaluate((element) => getComputedStyle(element).animationName);
