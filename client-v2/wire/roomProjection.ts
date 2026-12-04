@@ -68,23 +68,47 @@ function movement(x: unknown): x is MovementWindow | null {
     finite(x.startedAt) && finite(x.readyAt) && x.readyAt >= x.startedAt);
 }
 
+function validEnvelope(input: unknown): input is Fields {
+  return fields(input) && finite(input.serverTime);
+}
+function validRoom(room: unknown): room is Fields {
+  if (!fields(room)) return false;
+  if (!isCode(room.visibility, room.roomCode) || typeof room.roomName !== 'string') return false;
+  return nullableId(room.hostId) && flag(room.started);
+}
+function validGame(game: unknown, roomStarted: unknown): game is Fields {
+  if (!fields(game) || !flag(game.started)) return false;
+  if (roomStarted !== game.started) return false;
+  return (game.startedAt === null || finite(game.startedAt)) && id(game.boardVariant);
+}
+function matchingSeats(roomSeats: readonly ProjectedSeat[], gameSeats: ReadonlyMap<string, ProjectedSeat>): boolean {
+  return roomSeats.length === gameSeats.size && roomSeats.every(p => gameSeats.has(p.id));
+}
+function matchingViewer(roomSeats: readonly ProjectedSeat[], gameSeats: readonly ProjectedSeat[],
+  byId: ReadonlyMap<string, ProjectedSeat>, viewer: string | null | undefined): boolean {
+  if (!onlyViewerOwnsFields(roomSeats, viewer)) return false;
+  if (!onlyViewerOwnsFields(gameSeats, viewer)) return false;
+  return roomSeats.every(p => p.clientId === byId.get(p.id)?.clientId);
+}
+function validTurn(game: Fields): boolean {
+  if (!nullableId(game.currentPlayerId) || !Array.isArray(game.turnOrder)) return false;
+  if (!game.turnOrder.every(id) || !flag(game.hasRolled)) return false;
+  return natural(game.diceRollSequence) && dice(game.lastDice);
+}
+
 /** No mutation, stripping or sorting. A rejected packet has no value to partially apply.
  * undefined = unknown viewer, null = observer, string = expected private client identity. */
 export function decodeRoomProjection(input: unknown, viewerClientId?: string | null): Decoded<RoomProjection> {
-  if (!fields(input) || !finite(input.serverTime)) return bad('envelope');
+  if (!validEnvelope(input)) return bad('envelope');
   const { room, game } = input;
-  if (!fields(room) || !isCode(room.visibility, room.roomCode) || typeof room.roomName !== 'string' ||
-      !nullableId(room.hostId) || !flag(room.started)) return bad('room');
-  if (!fields(game) || !flag(game.started) || room.started !== game.started ||
-      !(game.startedAt === null || finite(game.startedAt)) || !id(game.boardVariant)) return bad('game');
+  if (!validRoom(room)) return bad('room');
+  if (!validGame(game, room.started)) return bad('game');
   if (!seats(room.players) || !seats(game.players)) return bad('seats');
   const gameSeats = new Map(game.players.map(p => [p.id, p]));
-  if (room.players.length !== gameSeats.size || room.players.some(p => !gameSeats.has(p.id))) return bad('seats');
-  if (!onlyViewerOwnsFields(room.players, viewerClientId) || !onlyViewerOwnsFields(game.players, viewerClientId) ||
-      room.players.some(p => p.clientId !== gameSeats.get(p.id)?.clientId)) return bad('viewer');
+  if (!matchingSeats(room.players, gameSeats)) return bad('seats');
+  if (!matchingViewer(room.players, game.players, gameSeats, viewerClientId)) return bad('viewer');
   if (!tiles(game.tiles)) return bad('board');
-  if (!nullableId(game.currentPlayerId) || !Array.isArray(game.turnOrder) || !game.turnOrder.every(id) ||
-      !flag(game.hasRolled) || !natural(game.diceRollSequence) || !dice(game.lastDice)) return bad('turn');
+  if (!validTurn(game)) return bad('turn');
   if (!movement(game.presentation)) return bad('presentation');
   // Structural parts above were proven, including subsets of unknown nested records.
   // Preserve additive fields unchanged so optional systems can have separate decoders.
@@ -92,7 +116,8 @@ export function decodeRoomProjection(input: unknown, viewerClientId?: string | n
 }
 
 export function decodeDirectoryEntry(input: unknown): Decoded<DirectoryEntry> {
-  if (!fields(input) || !id(input.roomId) || !isCode(input.visibility, input.code) ||
-      typeof input.name !== 'string' || !natural(input.seats) || !natural(input.cap)) return bad('directory');
+  if (!fields(input) || !id(input.roomId)) return bad('directory');
+  if (!isCode(input.visibility, input.code) || typeof input.name !== 'string') return bad('directory');
+  if (!natural(input.seats) || !natural(input.cap)) return bad('directory');
   return { ok: true, value: input as DirectoryEntry };
 }

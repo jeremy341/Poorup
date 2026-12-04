@@ -20,6 +20,28 @@ export type CoreCommand = { [K in CommandName]: { readonly event: K; readonly pa
 type Ack = ((response: unknown) => void) | undefined;
 type Send = <K extends CommandName>(event: K, packet: CorePayloads[K], ack: Ack) => void;
 
+const deedActions: ReadonlySet<unknown> = new Set(['mortgage', 'unmortgage', 'build-house', 'sell-house']);
+function isDeedAction(action: unknown): action is DeedAction {
+  return deedActions.has(action);
+}
+
+function readPropertyCommand(event: string, value: Fields): CoreCommand | null {
+  switch (event) {
+    case 'purchase-property':
+    case 'decline-property':
+      return typeof value.tileIndex === 'number' ? { event, payload: { ...value, tileIndex: value.tileIndex } } : null;
+    case 'auction-bid':
+      return typeof value.amount === 'number' ? { event, payload: { ...value, amount: value.amount } } : null;
+    case 'manage-property': {
+      const { action, tileIndex } = value;
+      if (typeof tileIndex !== 'number' || !isDeedAction(action)) return null;
+      return { event, payload: { ...value, tileIndex, action } };
+    }
+    default:
+      return null;
+  }
+}
+
 function readCoreCommand(event: string, value: Fields): CoreCommand | null {
   switch (event) {
     case 'start-game':
@@ -30,19 +52,8 @@ function readCoreCommand(event: string, value: Fields): CoreCommand | null {
     case 'roll-dice':
     case 'end-turn':
       return typeof value.requestId === 'string' ? { event, payload: { ...value, requestId: value.requestId } } : null;
-    case 'purchase-property':
-    case 'decline-property':
-      return typeof value.tileIndex === 'number' ? { event, payload: { ...value, tileIndex: value.tileIndex } } : null;
-    case 'auction-bid':
-      return typeof value.amount === 'number' ? { event, payload: { ...value, amount: value.amount } } : null;
-    case 'manage-property': {
-      const { action, tileIndex } = value;
-      if (typeof tileIndex !== 'number' || (action !== 'mortgage' && action !== 'unmortgage'
-        && action !== 'build-house' && action !== 'sell-house')) return null;
-      return { event, payload: { ...value, tileIndex, action } };
-    }
     default:
-      return null;
+      return readPropertyCommand(event, value);
   }
 }
 
