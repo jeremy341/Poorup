@@ -1,3 +1,4 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -5,7 +6,7 @@ import { resolve } from "node:path";
 const themeIds = ["original", "spring", "summer", "autumn", "winter", "light"];
 
 async function openThemeChooser(page) {
-  await page.goto("/");
+  await openApp(page, "/");
   await page.locator("#home-profile-tab").click();
   await page.locator("#profile-tab-account").click();
   await expect(page.locator("#theme-choice-grid")).toBeVisible();
@@ -14,7 +15,7 @@ async function openThemeChooser(page) {
 test.describe("Poorup seasonal worlds", () => {
   test("original houses remain visible and drift, then freeze for reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/");
+    await openApp(page, "/");
     const houses = page.locator("#view-home .home-house-drift");
     const track = houses.locator(".home-house-drift-track");
     await expect(houses).toBeVisible();
@@ -62,7 +63,7 @@ test.describe("Poorup seasonal worlds", () => {
   test("applies a themed scene without changing the shell geometry", async ({ page }) => {
     // Every theme is applied and checked in turn, which is slow on 4K screens under load.
     test.setTimeout(120_000);
-    await page.goto("/");
+    await openApp(page, "/");
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.locator("#home-profile-tab").click();
     await page.locator("#profile-tab-account").click();
@@ -125,12 +126,12 @@ test.describe("Poorup seasonal worlds", () => {
   });
 
   test("persists a sanitized preference and synchronizes another tab", async ({ page, context }) => {
-    await page.goto("/");
+    await openApp(page, "/");
     await page.evaluate(() => localStorage.setItem("poorup.theme.id.v2", "not-valid"));
     await page.reload();
     await expect(page.locator("body")).toHaveAttribute("data-theme-id", "original");
     const peer = await context.newPage();
-    await peer.goto("/");
+    await openApp(peer, "/");
     await page.evaluate(() => localStorage.setItem("poorup.theme.id.v2", "winter"));
     await expect(peer.locator("body")).toHaveAttribute("data-theme-id", "winter");
     await peer.close();
@@ -160,7 +161,7 @@ test.describe("Poorup seasonal worlds", () => {
 
   test("isolates ambient theme layers below semantic home content and releases paused compositor hints", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/");
+    await openApp(page, "/");
 
     const layers = await page.evaluate(() => {
       const style = (selector) => getComputedStyle(document.querySelector(selector));

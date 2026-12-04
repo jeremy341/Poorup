@@ -70,9 +70,9 @@ function raw(base, pathname, { encoding, method = 'GET', headers = {} } = {}) {
   });
 }
 
-const serverSource = fs.readFileSync(path.join(process.cwd(), 'server/server.js'), 'utf8');
+const accountLifecycleSource = fs.readFileSync(path.join(process.cwd(), 'server/typed-src/runtimeAccountLifecycle.ts'), 'utf8');
 await check('account erasure is wired to the recovery-token store', () => {
-  assert.match(serverSource, /createAccountDeletionCoordinator\(\{[^}]*stores: \[accountRecovery\]/s);
+  assert.match(accountLifecycleSource, /createAccountDeletionCoordinator\(\{[^}]*stores: \[accountRecovery\]/s);
 });
 
 const plain = await start({ POORUP_MAINTENANCE_TOKEN: '' });

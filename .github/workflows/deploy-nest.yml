@@ -33,6 +33,17 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 1
 
+      # The Nest host installs runtime dependencies only. Compile the exact
+      # verified SHA before packaging, not after the production drain begins.
+      - name: Install build toolchain
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build:server && npm run build:typed-clients && npm run build:client
+
       - name: Create immutable release archive
         env:
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}

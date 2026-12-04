@@ -1,20 +1,15 @@
-export function getChatRenderPlan({
-  isFirstRender = false,
-  isNearBottom = false,
-  roomChanged = false,
-  hasNewMessages = false,
-} = {}) {
-  const resetView = isFirstRender || roomChanged;
-  const shouldFollow = isNearBottom && hasNewMessages;
-  return {
-    updateContent: resetView || shouldFollow,
-    followBottom: resetView || shouldFollow,
-    showNewMessages: !resetView && !isNearBottom && hasNewMessages,
-  };
-}
-
-// An empty chat has no tail: normalise undefined to null so it matches the null the renderer stores,
-// otherwise every render of an empty chat looks like a new message.
-export function hasUnrenderedMessages(messages, renderedCount, renderedTail) {
-  return messages.length !== renderedCount || (messages.at(-1) ?? null) !== renderedTail;
+// Generated from client-entry/clientChatView.ts. Run npm run build:typed-clients.
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+import { createChatFeedProjection } from "./typed-client/gameplay/tableCommunication.js";
+export { createChatFeedProjection, getChatRenderPlan, hasUnrenderedMessages } from "./typed-client/gameplay/tableCommunication.js";
+const feedProjections = new WeakMap();
+export function renderChatFeed(body, recent, tailIndex) {
+    if (!body || !hasClientRenderer('chatFeed'))
+        return false;
+    let project = feedProjections.get(body);
+    if (!project) {
+        project = createChatFeedProjection();
+        feedProjections.set(body, project);
+    }
+    return renderClientSlot('chatFeed', body, project(recent, tailIndex));
 }

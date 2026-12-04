@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+globalThis.window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
+const card = { dataset: {}, addEventListener() {}, querySelectorAll: () => [], innerHTML: '' };
+globalThis.document = { querySelector: () => card, activeElement: null };
+const { installClientRenderers } = await import('../../public/clientRenderer.js');
+const { configureDeedDetail, renderDeedDetail } = await import('../../public/clientDeedDetailUi.js');
+const { TILES } = await import('../../public/clientBoardData.js');
+const { state } = await import('../../public/clientState.js');
+let view;
+installClientRenderers({ propertyDeed: (_,model) => { view = model; card.dataset.clientRenderer = 'react'; } });
+const property = TILES.find(tile => tile.kind === 'property');
+const commands = [];
+configureDeedDetail({ emitServer: (event,payload) => commands.push([event,payload]) });
+
+function display({ owned=true, level=0, mortgaged=false, actions={}, rent=28 } = {}) {
+  Object.assign(state, { players:[{id:'p1',cash:400}], houses:{[property.i]:2}, owners:{[property.i]:owned ? 'p1':'p2'},
+    deedDetail:property.i, mortgaged:{[property.i]:mortgaged},
+    serverTiles:[{ index:property.i, houseCount:level, currentRent:rent, propertyActions:actions }] });
+  renderDeedDetail(); return view;
+}
+test('uses the authoritative current quote and level, not a local house count or a guessed price',()=>{
+  const model=display({level:0,rent:17});
+  assert.equal(model.currentRent,'$17');assert.equal(model.steps.length,6);
+  assert.deepEqual(model.steps.filter(row=>row.current).map(row=>row.label),['BASE RENT']);
+  assert.equal(model.controls.sell.kind,'deed');
+  assert.equal(model.controls.sell.enabled,false);
+  assert.match(model.controls.sell.note,/unavailable/);
+  assert.equal(model.controls.build.enabled,false);
+});
+test('mortgage, redemption and sell retain the exact management payload and disabled explanation',()=>{
+  const m=display({actions:{mortgage:{enabled:false,reason:'Committed collateral.'}}});
+  assert.equal(m.mortgage.enabled,false);assert.equal(m.mortgage.reason,'Committed collateral.');
+  let v=display({actions:{mortgage:{enabled:true,cost:24}}});assert.equal(v.mortgage.label,'MORTGAGE +$24');
+  v.onAction('mortgage',null);
+  v=display({mortgaged:true,actions:{unmortgage:{enabled:true,cost:27}}});assert.equal(v.mortgage.label,'UNMORTGAGE $27');
+  v.onAction('mortgage',null);
+  v=display({level:5,actions:{sellHouse:{enabled:true,cost:19}}});
+  assert.equal(v.controls.sell.label,'SELL HOTEL');assert.equal(v.controls.sell.credit,19);
+  v.onAction('sell',null);
+  assert.deepEqual(commands.slice(-3),['mortgage','unmortgage','sell-house'].map(action=>['manage-property',{tileIndex:property.i,action}]));
+});
+test('a rival sees a readable schedule but no controls; railroad reclaims the shared mount',()=>{
+  const v=display({owned:false,level:2});assert.equal(v.mortgage,null);assert.equal(v.controls,null);
+  assert.deepEqual(v.steps.filter(t=>t.current).map(t=>t.label),['2 HOUSES']);
+  const airport=TILES.find(t=>t.kind==='railroad');
+  state.deedDetail=airport.i;renderDeedDetail();assert.equal(view,null);
+  assert.equal(card.dataset.clientRenderer,undefined);assert.match(card.innerHTML,/Airport fees/);
+  assert.equal(display({}).name,property.name);
+});
+
+test('a refused deed command stays with the correct card, uses shared error copy and clears on success',()=>{
+  let acknowledge, announcement, captured=0;
+  configureDeedDetail({
+    emitServer: (_event,_payload,ack)=>{acknowledge=ack;},
+    captureActionStatusNode:()=>{captured++;},
+    announceActionStatus:(message,node)=>{announcement=[message,node];},
+    renderAll:renderDeedDetail
+  });
+  const button={id:'deed-detail-mortgage'};
+  const v=display({actions:{mortgage:{enabled:true,cost:24}}});
+  v.onAction('mortgage',button);
+  acknowledge({success:false,error:'REQUEST_ID_EXPIRED'});
+  assert.equal(view.actionNotice,'That action already went through or timed out. Check the table and try again.');
+  assert.deepEqual(announcement,['REQUEST_ID_EXPIRED',null]);
+  assert.equal(captured,0,'legacy DOM is never inserted into this React root');
+  view.onAction('mortgage',button);
+  acknowledge({success:true});
+  assert.equal(view.actionNotice,'');
+});

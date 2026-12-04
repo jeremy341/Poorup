@@ -50,6 +50,20 @@ check('omitted stepLimit uses the scaled default', natural.stepLimit === default
 check('a match that reaches its end reports completionKind winner', natural.completionKind === 'winner', natural.completionKind);
 check('a natural winner is completed and not censored', natural.completed === true && natural.censored === false);
 
+// The same seed preserves every reported action and accepted state on both
+// boards. Real elapsed runtime is diagnostic; it is not seeded game state.
+const stableMatchJson = match => JSON.stringify({ ...match, runtimeMs: 0 });
+for (const boardVariant of ['standard-40', 'metro-52']) {
+  const matchOptions = { seed: 1, policyBySeat: naturalPolicies, boardVariant, settings: QUICK_ECONOMY, captureTrace: true };
+  const full = await simulateBotMatch(matchOptions);
+  const replay = await simulateBotMatch(matchOptions);
+  check(`seeded ${boardVariant} report is reproducible through a natural finish`,
+    full.completed && full.stalls === 0 && stableMatchJson(full) === stableMatchJson(replay));
+  check(`seeded ${boardVariant} report records accepted actions`,
+    full.decisionTrace.length > 0 && Object.values(full.legalityByPolicy).some(row => row.legalActions > 0));
+  check(`seeded ${boardVariant} leaves shadow traces absent unless requested`, !Object.hasOwn(full, 'shadowTrace'));
+}
+
 const limited = await simulateBotMatch({ seed: 1, policyBySeat: naturalPolicies, settings: QUICK_ECONOMY, stepLimit: 5 });
 check('a step-limited match reports completionKind step-limit', limited.completionKind === 'step-limit', limited.completionKind);
 check('a step-limited match is censored and not completed', limited.censored === true && limited.completed === false);
@@ -264,6 +278,26 @@ const shadowOnlySummary = buildTournamentSummary([{
 const shadowRow = shadowOnlySummary.shadowEvaluationSummary['shadow-a'];
 check('the shadow row counts the match once, not the decisions', shadowRow.matches === 1, String(shadowRow.matches));
 check('the shadow row still counts every decision', shadowRow.decisions === 2, String(shadowRow.decisions));
+
+// Older exported rows omit explicit completion and the newer counters.
+// Escaped IDs survive round-tripping through the paired comparison report.
+const archivedRows = [{
+  seed: 56, ended: true, winnerPolicyId: 'a:b', policyBySeat: ['a:b', 'c'],
+  placementsByPolicy: { 'a:b': 1, c: 2 },
+}, {
+  seed: 57, ended: false, stepLimitReached: true, policyBySeat: ['a', 'b:c'],
+  placementsByPolicy: { a: 2, 'b:c': 1 },
+}, {
+  seed: 58, ended: true, winnerPolicyId: null, policyBySeat: ['a:b', 'c'],
+  placementsByPolicy: {},
+}];
+const archiveReport = buildTournamentSummary(archivedRows, ['a:b', 'b:c', 'a', 'c']);
+check('archived reports preserve match order', archiveReport.matches === archivedRows);
+check('archived completion kinds retain report field order',
+  JSON.stringify(archiveReport.completionKinds) === JSON.stringify({ winner: 1, 'round-limit': 0, 'step-limit': 1, stall: 0, 'no-winner': 1 }));
+check('distinct escaped policy pairs stay in first-seen order', Object.keys(archiveReport.pairedDifferences).join('|') === 'a\\:b:c:vs:none|a:b\\:c:vs:none');
+check('archived missing counters stay at zero', archiveReport.liveAiCalls === 0 && archiveReport.liveAiFallbacks === 0);
+
 
 // A match row without live-AI counters must not poison the totals.
 const bareSummary = buildTournamentSummary([{

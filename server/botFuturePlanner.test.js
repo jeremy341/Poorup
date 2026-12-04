@@ -3,9 +3,35 @@
 import assert from 'node:assert/strict';
 import { currentReserve, estimatedNetWorth, evaluateCandidate, planningHorizon, rankCandidates } from './botFuturePlanner.js';
 import { dynamicReserve, forecastMaxHit } from './botDevelopmentForecast.js';
+import { expectedLandingValue, expectedOpponentRent, liveOpponents } from './botPlannerLanding.js';
 import { RoomManager } from './gameLogic.js';
 import { buildBotStrategicContext } from './botStrategicContext.js';
 import { getBotChoiceCandidates } from './botLogic.js';
+import { DICE_PAIRS, DICE_TOTALS, boardSignature, landingRent, passStartValue, tileFor } from './botPlannerBoard.js';
+import { rentFromSnapshot } from './botRentForecast.js';
+
+// The board helpers feed the same shared rent authority with the hypothetical
+// board and owner, never a mutated copy of the active snapshot.
+{
+  const tile = Object.freeze({ index: 8, type: 'utility', ownerSeat: 'self', houseCount: 0 });
+  const held = Object.freeze({ index: 13, type: 'utility', ownerSeat: 'opponent-1', houseCount: 0 });
+  const board = Object.freeze([Object.freeze({ ...tile, ownerSeat: 'opponent-1' }), held]);
+  const input = Object.freeze({ board: Object.freeze([tile]), rulesDigest: Object.freeze({ passStartCash: 320, doubleGo: true }) });
+  assert.equal(tileFor(input, '8'), tile);
+  assert.equal(landingRent(input, board, tile, 8, 'opponent-1'),
+    rentFromSnapshot({ ...input, board }, board[0], 8));
+  assert.equal(landingRent(input, board, tile, 8, 'opponent-1'), 80);
+  assert.equal(tile.ownerSeat, 'self');
+  assert.equal(boardSignature({ board }), 'opponent-1:0:0|opponent-1:0:0');
+  assert.equal(passStartValue(input, 48, 4, 52), 640);
+  assert.equal(passStartValue(input, 48, 5, 52), 320);
+  assert.equal(passStartValue(input, 48, 3, 52), 0);
+  assert.equal(DICE_PAIRS.length, 36);
+  assert.deepEqual(DICE_TOTALS, Array.from({ length: 11 }, (_, i) => [
+    i + 2, DICE_PAIRS.filter(pair => pair.first + pair.second === i + 2).length / DICE_PAIRS.length
+  ]));
+}
+
 
 const snapshot = {
   board: [
@@ -90,6 +116,25 @@ for (const candidate of [
   assert.equal(paused.projectionStatus, 'unsupported', `a paused market does not project ${candidate.id}`);
   assert.equal(paused.score, 0);
 }
+const provisionalOption = evaluateCandidate(snapshot, {
+  id: 'option:provisional', kind: 'open-option', instrumentId: 'brazil', quantity: 2,
+}, { difficulty: 'table' });
+assert.equal(provisionalOption.projectionStatus, 'projected', 'the provisional open-option path does not require a spot quote');
+assert.equal(provisionalOption.liquidity, 480, 'the two fallback $10 premiums are deducted');
+assert.equal(provisionalOption.estimatedNetWorthDelta, -20, 'the provisional planner does not invent an option asset');
+
+const noQuoteMarginSnapshot = {
+  ...snapshot,
+  botState: { ...snapshot.botState, marketExpansion: {
+    margin: { balance: 100, collateral: 40, maintenance: 20, positions: { brazil: { quantity: 1, averageCost: 100 } } },
+  } },
+};
+const noQuoteRepayment = evaluateCandidate(noQuoteMarginSnapshot, { id: 'margin:repay', kind: 'reduce-margin', amount: 100 });
+assert.equal(noQuoteRepayment.projectionStatus, 'projected', 'repayment does not require a spot quote');
+assert.equal(noQuoteRepayment.liquidity, 440, 'a full $100 repayment releases the existing $40 collateral');
+assert.equal(noQuoteRepayment.estimatedNetWorthDelta, 0, 'units become spot holdings with their existing mark');
+assert.equal(noQuoteMarginSnapshot.botState.marketExpansion.margin.balance, 100, 'the active quote book remains unchanged');
+
 const marketBuySnapshot = { ...snapshot, marketQuotes: { brazil: 180 } };
 const marketBuy = evaluateCandidate(marketBuySnapshot, { id: 'market:buy:brazil', kind: 'market', instrumentId: 'brazil', side: 'buy', quantity: 1 }, { difficulty: 'table', seed: 'same' });
 const emptyPositionSell = evaluateCandidate(marketBuySnapshot, { id: 'market:sell:brazil', kind: 'market', instrumentId: 'brazil', side: 'sell', quantity: 1 }, { difficulty: 'table', seed: 'same' });
@@ -130,6 +175,17 @@ const second = rankCandidates(snapshot, candidates, { difficulty: 'expert', seed
 assert.deepEqual(first.map(entry => entry.candidate.id), second.map(entry => entry.candidate.id));
 assert.equal(first.length, candidates.length);
 assert.ok(first.every(entry => ['projected', 'neutral', 'unsupported'].includes(entry.projectionStatus)), 'ranked entries expose projection support at top level');
+const equalOutcomes = [
+  { id: 'later-low-risk', kind: 'chat', risk: 0.1 },
+  { id: 'highest-risk', kind: 'end-turn', risk: 0.9 },
+  { id: 'same-low-risk', kind: 'end-finance-window', risk: 0.1 },
+];
+const equalRank = rankCandidates(snapshot, equalOutcomes, { difficulty: 'expert', seed: 'tie', rolloutBudget: 16 });
+assert.deepEqual(equalRank.map(entry => entry.candidate.id), ['later-low-risk', 'same-low-risk', 'highest-risk']);
+assert.deepEqual(equalRank.map(entry => entry.index), [0, 2, 1], 'risk breaks the score tie; original order breaks an equal-risk tie');
+assert.ok(equalRank.every(entry => entry.evaluation.score === 0 && entry.projectionStatus === 'neutral'));
+assert.equal(equalRank[1].candidate, equalOutcomes[2], 'ranking returns the original candidate object');
+
 const exactSeedCandidate = { id: 'exact-seed-check', kind: 'build', tileIndex: 1, cost: 50, risk: 0.1 };
 const exactSeedA = evaluateCandidate(snapshot, exactSeedCandidate, { difficulty: 'expert', seed: 'seed-a', rolloutBudget: 0 });
 const exactSeedB = evaluateCandidate(snapshot, exactSeedCandidate, { difficulty: 'expert', seed: 'seed-b', rolloutBudget: 0 });
@@ -567,6 +623,22 @@ assert.equal(
   evaluateCandidate(emptyTableSnapshot, rollCandidate, { difficulty: 'table' }).score,
   'a disconnected seat is not part of the table'
 );
+
+const filteredForecast = {
+  ...liveOpponentSnapshot,
+  opponents: [...liveOpponentSnapshot.opponents, { seat: 'retired', position: 5, bankrupt: true }, { seat: 'offline', position: 5, disconnected: true }],
+};
+const firstProjection = { board: rentOpponentBoard, position: 5, cash: 500, inJail: false, jailTurns: 0, jailFreeCards: 0 };
+const secondProjection = { ...firstProjection, expectedRisk: -99, expectedRent: -99, expectedFine: -99 };
+const landingOptions = { seed: 'landing-cache-fixture', rolloutBudget: 64 };
+assert.deepEqual(liveOpponents(filteredForecast), liveOpponentSnapshot.opponents);
+expectedLandingValue(filteredForecast, firstProjection, 1, landingOptions);
+expectedLandingValue(filteredForecast, secondProjection, 1, landingOptions);
+assert.deepEqual(secondProjection, firstProjection, 'the same board, pawn and rollout replay all cached landing fields');
+assert.equal(secondProjection.expectedRent, expectedOpponentRent({
+  snapshot: filteredForecast, state: secondProjection, horizon: 1, boardLength: rentOpponentBoard.length, options: landingOptions,
+}));
+assert.equal(secondProjection.board, rentOpponentBoard, 'forecast/cache never replaces the board');
 
 // the jail fine: a cash cost, due on the limit turn, only if it can be paid
 

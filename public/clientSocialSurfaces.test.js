@@ -12,12 +12,12 @@ const surfaces = await import("./clientSocialSurfaces.js");
 const source = [
   "clientSocialSurfaces.js", "clientSocialRuntime.js", "clientSocialToast.js",
   "clientSharedSurfaceBits.js", "clientRankingModel.js", "clientSocialData.js",
-  "clientSocialView.js", "clientRankingsView.js", "clientRulesView.js",
-  "clientPlayerView.js", "clientSocialControllers.js",
+  "clientSocialView.js", "typed-client/desktop/socialView.js", "clientRankingsView.js", "clientRulesView.js",
+  "clientPlayerView.js", "typed-client/desktop/playerView.js", "clientSocialControllers.js", "typed-client/desktop/rankingsView.js",
 ].map(name => readFileSync(new URL(`./${name}`, import.meta.url), "utf8")).join("\n");
 const rulesSource = readFileSync(new URL("./rulesSections.js", import.meta.url), "utf8");
 const responsiveSource = readFileSync(new URL("./clientResponsiveSocialSurfaces.js", import.meta.url), "utf8");
-const bindings = readFileSync(new URL("./clientParlorBindings.js", import.meta.url), "utf8");
+const bindings = ["./clientParlorBindings.js", "./typed-client/desktop/rankingsControls.js"].map(path => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
 const styles = siteCss();
 
 function check(name, assertion) {
@@ -205,9 +205,13 @@ check("inGameReturnBarIsPinnedInsideAFixedCardWithInternalScroll", () => {
 
 check("computerProfilesOpenFromSearchOutsideTheRoomAndNotFromTheCard", () => {
   assert.doesNotMatch(source, /data-player-action="computer-profile"/, "the in-room card no longer offers a computer profile");
-  assert.match(bindings, /id\?\.startsWith\("computer:"\)[\s\S]*host\.openComputerProfile\(id\.slice/);
+  assert.match(bindings, /createSocialActions\(/);
+  const actions = readFileSync(new URL("./typed-client/desktop/socialActions.js", import.meta.url), "utf8");
+  assert.match(actions, /id\?\.startsWith\("computer:"\)[\s\S]*host\.openComputerProfile\(id\.slice/);
   assert.match(source, /player\.computer/, "search rows mark computer players");
-  const page = readFileSync(new URL("./clientComputerProfile.js", import.meta.url), "utf8");
+  const adapter = readFileSync(new URL("./clientComputerProfile.js", import.meta.url), "utf8");
+  assert.match(adapter, /createComputerProfile\(/, "browser entry uses the checked profile adapter");
+  const page = readFileSync(new URL("./typed-client/desktop/computerProfile.js", import.meta.url), "utf8");
   assert.match(page, /get-computer-profile/);
   assert.match(page, /showProfile/, "the page is the normal profile page, not a separate view");
 });

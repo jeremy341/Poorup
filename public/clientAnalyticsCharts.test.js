@@ -158,7 +158,8 @@ check('boardMetricMapStaysATableAndSaysItShowsAssociationOnly', () => {
 });
 
 check('noChartEngineLibraryIsReferencedAnywhereInTheFacade', () => {
-  const source = fs.readFileSync(new URL('./clientAnalyticsCharts.js', import.meta.url), 'utf8');
+  const source = ['./clientAnalyticsCharts.js', '../client-v2/src/desktop/analyticsCharts.ts']
+    .map(file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
   assert.doesNotMatch(source, /\b(?:uPlot|uplot|echarts)\b|createElement\(.script/);
   assert.doesNotMatch(source, /function\s+geometry\s*\(/);
 });

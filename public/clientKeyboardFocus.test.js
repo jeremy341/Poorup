@@ -306,6 +306,10 @@ const gameoverIds =() => document.querySelector("#gameover-card").children.map((
 assert.equal(gameoverIds().includes("go-rematch"), true, "all results keep the same Rematch position");
 assert.match(document.querySelector("#gameover-card").innerHTML, /id="go-rematch"[^>]*disabled/, "non-host Rematch stays disabled");
 assert.equal(document.activeElement.id, "go-home");
+const resultsEscape = press("Escape");
+assert.equal(resultsEscape.defaultPrevented, true, "Results consumes Escape");
+assert.equal(hidden(gameoverModal), false, "Escape never dismisses Results");
+assert.equal(rematchStarts, 0, "Escape sends no rematch action");
 document.querySelector("#go-rematch").click();
 assert.equal(rematchStarts, 0, "even a synthetic activation cannot start a non-host rematch");
 reset();

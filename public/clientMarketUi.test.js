@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import process from 'node:process';
+import { RoomManager } from '../server/gameLogic.js';
 import { siteCss } from '../qa/support/siteSource.mjs';
 
 const marketUi = fs.readFileSync(new URL('./clientMarketUi.js', import.meta.url), 'utf8');
 const railRender = fs.readFileSync(new URL('./clientRailRender.js', import.meta.url), 'utf8');
 const railEvents = fs.readFileSync(new URL('./clientRailEvents.js', import.meta.url), 'utf8');
 const stateSync = fs.readFileSync(new URL('./clientStateSync.js', import.meta.url), 'utf8');
-const chartMount = fs.readFileSync(new URL('./clientChartMount.js', import.meta.url), 'utf8');
+const chartMount = ['./clientChartMount.js', '../client-v2/src/desktop/chartMount.ts']
+  .map(file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 const marketUiApi = await import('./clientMarketUi.js');
 const { selectedMarketPoints, marketPreview, personalMarketMarkers, marketQuoteSummary, marketChartMarkers } = marketUiApi;
@@ -157,7 +159,18 @@ test('tradeMarkersUseOnlyViewerLedger', () => {
 
 test('marketTradeHistoryRetainsNewest128', () => {
   assert.ok(/\.slice\(0, 128\)/.test(stateSync));
-  assert.ok(/\.slice\(0, 128\)/.test(fs.readFileSync(new URL('../server/economyApi.js', import.meta.url), 'utf8')));
+  const manager = new RoomManager();
+  const room = manager.createRoom({ rulesProfile: 'advanced', socketId: 'ledger-a', clientId: 'ledger-client-a', nickname: 'A' });
+  room.addOrReconnectPlayer({ socketId: 'ledger-b', clientId: 'ledger-client-b', nickname: 'B' });
+  room.setRoomSetting('market', true);
+  assert.equal(room.startGame().success, true);
+  const [viewer, neighbor] = room.game.players;
+  const trade = (playerId, roundNumber) => ({ playerId, roundNumber, instrumentId: 'brazil', side: 'buy', quantity: 1, quote: 100, fee: 2 });
+  const own = Array.from({ length: 140 }, (_, index) => trade(viewer.id, 140 - index));
+  room.game.marketLedger = own.flatMap(entry => [trade(neighbor.id, entry.roundNumber + 1000), entry]);
+  const { personalTrades } = room.game.economySnapshot(viewer.id).market;
+  assert.deepEqual(personalTrades, own.slice(0, 128).map(({ roundNumber, instrumentId, side, quantity, quote, fee }) =>
+    ({ roundNumber, instrumentId, side, quantity, quote, fee })), 'the exposed snapshot caps the newest viewer-only trades');
 });
 
 test('positionShowsPerUnitCostAndUnrealizedPnl', () => {

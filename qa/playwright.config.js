@@ -4,6 +4,8 @@ import { playwrightUse, supportedViewports } from './visual-capture/viewports.mj
 
 export default defineConfig({
   testDir: './',
+  // Node's test runner executes contract tests separately.
+  testMatch: /\.spec\.[cm]?[jt]s$/,
   timeout: 30_000,
   fullyParallel: true,
   // CI retries once so a one-off flake does not fail a whole release shard;

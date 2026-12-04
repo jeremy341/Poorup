@@ -1,10 +1,11 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 
 /* global document, window, Event, KeyboardEvent, PointerEvent */
 
 test('inactivity presence coalesces input and sends no raw event data', async ({ page }) => {
   await page.clock.install();
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const { createPresenceMonitor } = await import('/clientPlayerPresence.js');
     window.__presenceMessages = [];
@@ -31,7 +32,7 @@ test('inactivity presence coalesces input and sends no raw event data', async ({
 });
 
 test('presence monitor reports the hidden transition and a clean activity reset', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   const messages = await page.evaluate(async () => {
     const { createPresenceMonitor } = await import('/clientPlayerPresence.js');
     const output = [];
@@ -57,7 +58,7 @@ test('presence monitor reports the hidden transition and a clean activity reset'
 });
 
 test('inactive players show a countdown chip on their sidebar row', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     document.querySelector('#view-home')?.classList.add('is-hidden');
     document.querySelector('#view-game')?.classList.remove('is-hidden');
@@ -89,7 +90,7 @@ test('inactive players show a countdown chip on their sidebar row', async ({ pag
 });
 
 test('vote panel discloses settlement and emits the approved room event payloads', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     document.querySelector('#view-home')?.classList.add('is-hidden');
     document.querySelector('#view-game')?.classList.remove('is-hidden');
@@ -133,7 +134,7 @@ test('vote panel discloses settlement and emits the approved room event payloads
 });
 
 test('lobby keeps Standard 40 and has no building-supply or turn-limit controls', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const [{ state }, { renderLobbyRail }] = await Promise.all([
       import('/clientState.js'),
@@ -152,7 +153,7 @@ test('lobby keeps Standard 40 and has no building-supply or turn-limit controls'
 });
 
 test('game surface keeps document overflow inside its own rails and drawers', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     document.querySelector('#view-home')?.classList.add('is-hidden');
     document.querySelector('#view-game')?.classList.remove('is-hidden');

@@ -6,11 +6,17 @@ const frames = [];
 globalThis.requestAnimationFrame = callback => frames.push(callback);
 globalThis.setTimeout = () => 1;
 globalThis.clearTimeout = () => {};
+class FixtureElement {}
+class FixtureHTMLElement extends FixtureElement {}
+class FixtureSelect extends FixtureHTMLElement {}
+globalThis.Element = FixtureElement;
+globalThis.HTMLElement = FixtureHTMLElement;
+globalThis.HTMLSelectElement = FixtureSelect;
 const nodes = new Map();
 const body = {};
 globalThis.document = { body, activeElement: body, querySelector: selector => nodes.get(selector) || null };
 function surface(id) {
-  const node = {
+  const node = Object.setPrototypeOf({
     id, listeners: {}, html: "", picker: null,
     addEventListener(event, callback) { this.listeners[event] = callback; },
     querySelector(selector) { return selector === "[data-ranking-metric]" ? this.picker : null; },
@@ -19,14 +25,14 @@ function surface(id) {
     set innerHTML(value) {
       this.html = value;
       if (document.activeElement === this.picker) document.activeElement = body;
-      this.picker = { value: (value.match(/<option value="([^"]+)" selected/) || [])[1],
+      this.picker = Object.setPrototypeOf({ value: (value.match(/<option value="([^"]+)" selected/) || [])[1],
         matches: selector => selector === "[data-ranking-metric]",
         closest: selector => selector === "[data-ranking-stage]" ? {} : null,
-        focus() { document.activeElement = this; } };
+        focus() { document.activeElement = this; } }, FixtureSelect.prototype);
       nodes.set(`#${id} [data-ranking-metric]`, this.picker);
     },
     get innerHTML() { return this.html; },
-  };
+  }, FixtureHTMLElement.prototype);
   nodes.set(`#${id}`, node);
   return node;
 }
@@ -85,7 +91,7 @@ for (const node of [page, modal]) {
   let prevented = false;
   node.listeners.keydown({ currentTarget: node, target: node.picker, key: "Home", preventDefault() { prevented = true; } });
   assert.equal(prevented, false, "native picker owns its keyboard navigation");
-  const stage = { matches: () => false, closest: selector => selector === "[data-ranking-stage]" ? {} : null };
+  const stage = Object.setPrototypeOf({ matches: () => false, closest: selector => selector === "[data-ranking-stage]" ? {} : null }, FixtureHTMLElement.prototype);
   for (const [key, expected] of [["Home", "wins"], ["End", "loans"], ["ArrowRight", "wins"], ["ArrowLeft", "loans"]]) {
     const count = calls.length;
     node.listeners.keydown({ currentTarget: node, target: stage, key, preventDefault() {} });

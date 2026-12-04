@@ -2,16 +2,29 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AccountStore, PARLOR_PATROL_ENABLED } from './accountStore.js';
+import { AccountStore, PARLOR_PATROL_ENABLED, PARLOR_PATROL_OFF_MESSAGE } from './accountStore.js';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
 import { createSocialApi } from './socketSocialApi.js';
 import { registerSocialSocketHandlers } from './serverSocketSocial.js';
+import { registerPatrolSocketHandlers } from './serverSocketPatrol.js';
 
 // Parlor Patrol is disabled while it is being fixed. Its authority suite covers
 // dormant code and runs again when the flag is restored.
 if (!PARLOR_PATROL_ENABLED) {
-  console.log('patrol authority tests: skipped (Parlor Patrol is disabled)');
+  const handlers = new Map();
+  const unexpected = () => { throw new Error('disabled patrol tried to consult account or game state'); };
+  registerPatrolSocketHandlers((event, handler) => handlers.set(event, handler), { id: 'fixture' }, {
+    accountStore: { recordPatrolResult: unexpected },
+    social: { accountForSocket: unexpected, patrolRuns: new Map() },
+  }, { restricted: unexpected, accountDeletionPending: { success: false } });
+  assert.equal(handlers.size, 6);
+  for (const [event, handler] of handlers) {
+    let response;
+    handler({}, value => { response = value; });
+    assert.deepEqual(response, { success: false, error: PARLOR_PATROL_OFF_MESSAGE }, event);
+  }
+  console.log('patrol disabled-by-default guard: all six actions refuse before account reads; enabled authority suite skipped');
   process.exit(0);
 }
 

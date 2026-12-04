@@ -1,7 +1,8 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 
 async function showOffer(page) {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const [{ state }, modals, socket] = await Promise.all([
       import('/clientState.js'), import('/clientGameModalsUi.js'), import('/clientSocketListeners.js'),
@@ -55,7 +56,7 @@ test('trade review discloses both cash and deed legs before acceptance', async (
 });
 
 test('emergency credit presents the complete bank terms and returns focus on cancel', async ({ page }, testInfo) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const [{ state }, bank, surfaces] = await Promise.all([
       import('/clientState.js'), import('/clientBankLoanUi.js'), import('/clientSurfaces.js'),
@@ -105,7 +106,7 @@ async function createRound(page, browser, boardVariant) {
   const guestContext = await browser.newContext();
   const guest = await guestContext.newPage();
   const code = `U${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-  await page.goto('/');
+  await openApp(page, '/');
   await page.locator('#home-alias').fill('LAYOUT HOST');
   await page.locator('#open-create-btn').click();
   await page.locator('#room-create-visibility-selector [data-vis="private"]').click();
@@ -113,7 +114,7 @@ async function createRound(page, browser, boardVariant) {
   await page.locator('#room-create-btn').click();
   await page.locator('#setup-start-btn').click();
   await page.locator('[data-setting="boardVariant"]').selectOption(boardVariant);
-  await guest.goto(new URL('/', page.url()).href);
+  await openApp(guest, new URL('/', page.url()).href);
   await guest.locator('#open-join-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('LAYOUT GUEST');
@@ -152,7 +153,7 @@ test('short desktop home reserves space for clock and wordmark', async ({ page }
   // The full suite includes 1440x900; reduced PR QA includes 1920x1080.
   test.skip(!['desktop-1440x900', 'desktop-1920x1080'].includes(testInfo.project.name), 'desktop zoom regression in full and PR QA');
   await page.setViewportSize({ width: 960, height: 540 });
-  await page.goto('/');
+  await openApp(page, '/');
   const overlap = await page.evaluate(() => {
     const clock = document.querySelector('#home-local-time').getBoundingClientRect();
     const title = document.querySelector('#view-home .wm-hero').getBoundingClientRect();

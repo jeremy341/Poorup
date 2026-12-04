@@ -108,4 +108,16 @@ check('the reserve covers the rent the engine would actually charge', () => {
   assert.equal(dynamicReserve(hitBoard, 100, capped), 370);
 });
 
+check('the same snapshot reprices a changed projected board', () => {
+  const tile = { index: 39, type: 'property', group: 'Dark Blue', ownerSeat: 'opponent-1', rent: 50, houseCount: 1 };
+  const board = [tile];
+  const snapshot = { board, rulesDigest: { globalEvents: { activeEffects: { rentCap: 500 } } } };
+  assert.equal(forecastMaxHit(board, snapshot), 225);
+  assert.equal(forecastMaxHit(board, snapshot), 225);
+  assert.equal(forecastMaxHit([{ ...tile, houseCount: 2 }], snapshot), 450);
+  assert.equal(forecastMaxHit(board, snapshot), 225);
+  tile.mortgaged = true;
+  assert.equal(forecastMaxHit(board, snapshot), 0);
+});
+
 console.log(`botDevelopmentForecast tests: ${passed} passed, 0 failed`);

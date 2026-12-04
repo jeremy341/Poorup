@@ -7,7 +7,13 @@ import { siteCss } from '../qa/support/siteSource.mjs';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const index = readFileSync(join(root, 'index.html'), 'utf8');
 const styles = siteCss();
-const source = readFileSync(join(root, 'clientAdminAiProvider.js'), 'utf8');
+const source = [
+  'clientAdminAiProvider.js',
+  '../client-v2/src/desktop/adminProviderRequest.ts',
+  '../client-v2/src/desktop/adminProviderController.ts',
+  '../client-v2/src/desktop/adminProviderModel.ts',
+  '../client-v2/src/desktop/adminProviderView.ts',
+].map(file => readFileSync(join(root, file), 'utf8')).join('\n');
 const main = readFileSync(join(root, 'main.js'), 'utf8');
 
 // The editor is inline again, beside the active provider, inside Bots & AI. No drawer, no separate surface switcher.
@@ -40,8 +46,40 @@ assert.match(source, /poorup-bot-provider-status/);
 assert.match(source, /poorup-admin-tab/);
 
 assert.match(main, /import \{ initAdminAiProvider \} from ["']\.\/clientAdminAiProvider\.js["'];/);
-assert.match(main, /const analyticsPathActive = initAnalytics\(\);\s*if \(analyticsPathActive\) initAdminAiProvider\(\);/);
-assert.equal((main.match(/initAdminAiProvider\(\)/g) || []).length, 1);
+if (main.includes('./typed-client/desktop/pages.js')) {
+  // The actual entry must delegate to the checked route owner, with the
+  // canonical analytics/provider initializers, and never initialize twice.
+  assert.match(main, /import \{[^}]*\bstartInitialPage\b[^}]*\} from ["']\.\/typed-client\/desktop\/pages\.js["'];/);
+  assert.match(main, /startTableApplication\(\{[\s\S]*startInitialPage:\s*\(\) => startInitialPage\(\{[^}]*\binitAnalytics\s*,\s*initAdminAiProvider\s*,[^}]*\}\),/);
+  assert.equal((main.match(/\bstartInitialPage\(/g) || []).length, 1);
+  assert.doesNotMatch(main, /\binitAdminAiProvider\(/);
+
+  const { startInitialPage } = await import('./typed-client/desktop/pages.js');
+  const start = (pathname, analyticsReady) => {
+    const calls = [];
+    startInitialPage({
+      location: { pathname, hash: '' },
+      setDocumentMeta: meta => calls.push(meta.view + ' metadata'),
+      renderAll: () => calls.push('render'),
+      initAnalytics: () => { calls.push('analytics'); return analyticsReady; },
+      initAdminAiProvider: () => calls.push('provider'),
+      openAboutSurface: () => calls.push('about'),
+      openRulesSurface: chapter => calls.push('rules ' + chapter),
+      showView: view => calls.push(view),
+      openCardPreviewFromUrl: () => calls.push('card preview'),
+      openSurfaceFromUrl: () => calls.push('surface'),
+    });
+    return calls;
+  };
+  assert.deepEqual(start('/admin/analytics', true), ['analytics metadata', 'render', 'analytics', 'provider']);
+  assert.deepEqual(start('/admin/analytics', false), ['analytics metadata', 'render', 'analytics', 'home', 'card preview', 'surface']);
+  assert.deepEqual(start('/', false), ['home metadata', 'render', 'analytics', 'home', 'card preview', 'surface']);
+  assert.deepEqual(start('/about', false), ['home metadata', 'render', 'analytics', 'about']);
+  assert.deepEqual(start('/rules', false), ['home metadata', 'render', 'analytics', 'rules start-here']);
+} else {
+  assert.match(main, /const analyticsPathActive = initAnalytics\(\);\s*if \(analyticsPathActive\) initAdminAiProvider\(\);/);
+  assert.equal((main.match(/initAdminAiProvider\(\)/g) || []).length, 1);
+}
 
 // adminRequest behaviour with an injected fetcher.
 globalThis.window = { location: { pathname: '/' } };

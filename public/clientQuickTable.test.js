@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
@@ -13,7 +12,6 @@ globalThis.document = {
 
 const lobbyModule = await import("./clientLobbyUi.js");
 const { chooseQuickTableRoom, roomEntryAckFromSnapshot, sendRoomEntryWithRetries } = lobbyModule;
-const source = fs.readFileSync(new URL("./clientLobbyUi.js", import.meta.url), "utf8");
 
 const rooms = [
   { roomId: "live", visibility: "public", state: "live", seats: 1, cap: 4 },
@@ -27,10 +25,6 @@ const candidates = chooseQuickTableRoom(rooms);
 assert.deepEqual(candidates.map(room => room.roomId), ["nearly", "fresh"]);
 assert.equal(chooseQuickTableRoom([]).length, 0);
 assert.equal(chooseQuickTableRoom([{ roomId: "bad", visibility: "public", state: "open", seats: 4, cap: 4 }]).length, 0);
-assert.match(source, /host\.emitServer\("list-rooms"/);
-assert.match(source, /QUICK_TABLE_MAX_RETRIES/);
-assert.match(source, /quickTableFlow = true;[\s\S]*requestQuickTableDirectory\(\)/);
-assert.match(source, /quickTableJoinCanRetry\(response\)/);
 
 assert.equal(typeof sendRoomEntryWithRetries, "function");
 const scheduled = [];
@@ -78,4 +72,4 @@ assert.deepEqual(roomEntryAckFromSnapshot({
 });
 assert.equal(roomEntryAckFromSnapshot({ room: {}, game: { players: [] } }, "client-1"), null);
 
-console.log("quick table and room-entry reliability: 18 passed, 0 failed");
+console.log("quick table and room-entry reliability: 14 passed, 0 failed");

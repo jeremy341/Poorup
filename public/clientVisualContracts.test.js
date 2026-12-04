@@ -6,6 +6,8 @@ import { defaultStackOffset, startTileStackOffset } from "./clientBoardStack.js"
 import { tileAriaLabel } from "./clientTileLabel.js";
 import { fileURLToPath } from "node:url";
 import { siteCss } from '../qa/support/siteSource.mjs';
+import { createRankingModel } from "./typed-client/desktop/rankingModel.js";
+import { createRankingsView } from "./typed-client/desktop/rankingsView.js";
 
 // Source-level contracts for the visual layer (typography, targets, shell
 // bounds). Browser-measured behaviour lives in qa/visual-contracts.spec.js.
@@ -71,12 +73,12 @@ check("tile accessible names carry owner, buildings and mortgage state", () => {
   assert.equal(tileAriaLabel(rio, { ownerName: "Cora", houses: 3, mortgaged: true }), "RIO, price $60, owned by Cora, 3 houses, mortgaged");
   assert.equal(tileAriaLabel(rio, { ownerName: "Cora", hotel: true }), "RIO, price $60, owned by Cora, hotel");
   assert.equal(tileAriaLabel(rio, { ownerName: "  " }), "RIO, price $60");
-  const render = readFileSync(join(root, "clientBoardRender.js"), "utf8");
+  const render = readFileSync(join(root, "../client-v2/src/gameplay/boardRender.ts"), "utf8");
   assert.match(render, /function renderBoardTile[\s\S]*renderTileLabel\(el, tile\)/, "labels must refresh on every board render");
 });
 
 check("live regions use one politeness per element and informational copy is polite", () => {
-  const sockets = readFileSync(join(root, "clientSocketListeners.js"), "utf8");
+  const sockets = readFileSync(join(root, "../client-v2/src/gameplay/socketComposition.ts"), "utf8");
   for (const tag of html.match(/<[^>]*aria-live=[^>]*>/g) || []) {
     const role = /role="(\w+)"/.exec(tag)?.[1];
     const live = /aria-live="(\w+)"/.exec(tag)?.[1];
@@ -84,15 +86,15 @@ check("live regions use one politeness per element and informational copy is pol
     if (role === "status") assert.notEqual(live, "assertive", `role=status must not be assertive: ${tag.slice(0, 100)}`);
   }
   assert.match(html, /id="status-announcer" role="status" aria-live="polite"/);
-  assert.match(sockets, /\$\("#status-announcer"\)\.textContent = "AI credits are exhausted/);
+  assert.match(sockets, /querySelector\("#status-announcer"\)[\s\S]{0,80}announcer\.textContent = "AI credits are exhausted/);
   assert.doesNotMatch(sockets, /error-announcer"\)\.textContent = "AI credits/);
   assert.doesNotMatch(html, /id="bot-provider-banner"[^>]*role="alert"/);
 });
 
 check("chat log is a named, focusable log that appends only new rows", () => {
   assert.match(html, /id="chat-body" role="log" aria-label="Parlor chat messages"[^>]*tabindex="0"/);
-  const main = readFileSync(join(root, "main.js"), "utf8");
-  const fn = main.slice(main.indexOf("function renderChatMessages("), main.indexOf("function syncChatScroll("));
+  const chat = readFileSync(join(root, "../client-v2/src/gameplay/tableCommunication.ts"), "utf8");
+  const fn = chat.slice(chat.indexOf("function renderChatMessages("), chat.indexOf("function syncChatScroll("));
   assert.match(fn, /insertAdjacentHTML\("beforeend"/);
   assert.match(fn, /lastIndexOf\(lastRenderedChatTail\)/);
   assert.match(fn, /body\.innerHTML/, "full render stays the fallback for first render / room change");
@@ -117,10 +119,26 @@ check("toast dismiss target is at least 24x24 CSS px", () => {
 check("auction tag and rankings empty state are readable and actionable", () => {
   assert.match(rule(".auction-leader-name"), /font-size:\s*15px/);
   assert.match(rule(".auction-bid-box .t-micro"), /font-size:\s*12px/);
-  const social = readFileSync(join(root, "clientRankingsView.js"), "utf8");
-  const empty = social.slice(social.indexOf("function ledgerEmptyHTML()"), social.indexOf("function rankingErrorHTML"));
-  assert.match(empty, /SHOW ALL-TIME RANKINGS/);
-  assert.match(empty, /Sign in and finish a match/);
+  const state = { leaderboard: { scope: "friends", metric: "wins", page: 0, snapshots: {}, loading: false } };
+  const card = { id: "rankings-card", innerHTML: "", querySelector: () => null };
+  const model = createRankingModel(() => state.leaderboard, false);
+  const view = createRankingsView({
+    state, getDocument: () => ({ activeElement: {} }), escape: String,
+    avatarFaceView: () => null, avatarHTML: () => "", hasClientRenderer: () => false,
+    renderClientSlot: () => false, surfaceCard: () => card,
+    tableReturnBarHTML: () => "", mountResponsiveRankingControls() {},
+  }, model);
+  view.renderRankingsSurface();
+  assert.match(card.innerHTML, /data-ranking-scope="all"><span[^>]*>SHOW ALL-TIME RANKINGS/);
+  assert.match(card.innerHTML, /Add friends from the Social tab/);
+  state.leaderboard.scope = "month";
+  view.renderRankingsSurface();
+  assert.match(card.innerHTML, /SHOW ALL-TIME RANKINGS/);
+  assert.match(card.innerHTML, /Finish a match while signed in/);
+  state.leaderboard.scope = "all";
+  view.renderRankingsSurface();
+  assert.match(card.innerHTML, /Sign in and finish a match/);
+  assert.doesNotMatch(card.innerHTML, /SHOW ALL-TIME RANKINGS/);
 });
 
 let failed = 0;

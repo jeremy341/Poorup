@@ -35,6 +35,16 @@ async function readSessionCookie(context) {
   return (await context.cookies()).find(cookie => cookie.name === "poorup_session")?.value;
 }
 
+
+// The served page imports its selected renderer and application asynchronously.
+// Wait until the app has bound its production hooks before installing test seams,
+// or a late application boot can overwrite the test's account/socket callbacks.
+async function openReadyHome(page) {
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-poorup-client", /^(legacy|react)$/);
+  await expect(page.locator("#home-signal-sync-value")).toHaveText("LIVE SERVER");
+}
+
 // Page-side seeds. Playwright serialises these functions, so they must not
 // reference anything defined outside their own bodies.
 
@@ -223,7 +233,7 @@ async function probeLegacyTokenReconnect() {
 
 test("lost account acknowledgements release registration and account submit gates", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
-  await page.goto("/");
+  await openReadyHome(page);
   await page.clock.install();
   await page.evaluate(async () => {
     const { configureAccountIdentity, openAccountModal } = await import("/clientAccountIdentity.js");
@@ -274,7 +284,7 @@ test("lost account acknowledgements release registration and account submit gate
 
 test("late bootstrap and restore replies cannot restore signed-out account data", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
-  await page.goto("/");
+  await openReadyHome(page);
   const accountA = accountRecord({ id: "browser-account-a", username: "privatea", displayName: "PRIVATEA" });
   await page.evaluate(seedLateReplyTab, accountA);
 
@@ -324,7 +334,7 @@ test("a non-null cross-tab account replacement clears the previous account state
     await route.fulfill({ status: 200, headers: jsonHeaders(sessionCookie("account-b")), body: sessionReply(accountB) });
   });
   try {
-    await Promise.all([pageA.goto("/"), pageB.goto("/")]);
+    await Promise.all([openReadyHome(pageA), openReadyHome(pageB)]);
     await context.addCookies([{ name: "poorup_session", value: "account-a", url: new URL(pageA.url()).origin }]);
     await pageA.evaluate(seedCrossTabOwner, accountA);
     await pageB.evaluate(seedCrossTabWatcher, { accountA, accountB });
@@ -342,7 +352,7 @@ test("a non-null cross-tab account replacement clears the previous account state
     expect((await context.cookies()).some(cookie => cookie.name === "poorup_session")).toBe(false);
     bSessionGate.open();
     await expect.poll(() => pageA.evaluate(async () => (await import("/clientState.js")).state.account?.account?.id)).toBe("browser-account-b");
-    expect(await pageA.evaluate(() => window.__accountReadyReconnects)).toBe(1);
+    await expect.poll(() => pageA.evaluate(() => window.__accountReadyReconnects)).toBe(1);
     expect(await readSessionCookie(context)).toBe("account-b");
   } finally {
     await context.close();
@@ -372,7 +382,7 @@ test("another tab waits for a pending logout before exchanging its new session c
     await route.fulfill({ status: 200, headers: jsonHeaders(cookie), body: sessionReply(accountB) });
   });
   try {
-    await Promise.all([pageA.goto("/"), pageB.goto("/")]);
+    await Promise.all([openReadyHome(pageA), openReadyHome(pageB)]);
     await context.addCookies([{ name: "poorup_session", value: "account-a", url: new URL(pageA.url()).origin }]);
     await pageA.evaluate(seedLogoutTab, accountA);
     await pageB.evaluate(seedWaitingWatcher, { accountA, accountB });
@@ -394,7 +404,7 @@ test("another tab waits for a pending logout before exchanging its new session c
 
 test("an auth transition still releases an interrupted account submit", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
-  await page.goto("/");
+  await openReadyHome(page);
   await page.clock.install();
   await page.evaluate(async () => {
     const { configureAccountIdentity, openAccountModal, beginAccountAuthTransition } = await import("/clientAccountIdentity.js");
@@ -414,7 +424,7 @@ test("an auth transition still releases an interrupted account submit", async ({
 
 test("direct logout drops a private profile draft and its edit target", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
-  await page.goto("/");
+  await openReadyHome(page);
   const result = await page.evaluate(async () => {
     const [{ state }, identity] = await Promise.all([import("/clientState.js"), import("/clientAccountIdentity.js")]);
     state.account = { sessionToken: "legacy-draft", account: {
@@ -467,7 +477,7 @@ test("a stalled cookie-session fetch aborts and releases queued cookie work", as
     await route.fulfill({ status: 204, headers: { "Set-Cookie": CLEARED_SESSION_COOKIE }, body: "" });
   });
   try {
-    await page.goto("/");
+    await openReadyHome(page);
     await page.clock.install();
     await page.evaluate(seedStalledCookieTab, { accountA, accountB });
     await firstStarted.promise;
@@ -495,7 +505,7 @@ test("a stalled cookie-session fetch aborts and releases queued cookie work", as
 
 test("a consumed legacy token does not invalidate the cookie session after socket reconnect", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
-  await page.goto("/");
+  await openReadyHome(page);
   const outcome = await page.evaluate(probeLegacyTokenReconnect);
   expect(outcome.accountAfterReconnect).toBe(outcome.accountId);
   expect(outcome.tokenAfterExchange).toBe("");
