@@ -39,28 +39,40 @@ const ACCOUNT_SCOPED_RESPONSE_EVENTS = new Set([
   "report-player",
 ]);
 
+function addDurableActionScope(packet, event) {
+  if (!CLIENT_DURABLE_GAME_EVENTS.has(event)) return;
+  packet.actionId ??= packet.requestId || globalThis.crypto?.randomUUID?.();
+  if (state.roomCode) packet.actionRoomCode = state.roomCode;
+  if (state.serverGameStartedAt && event !== "start-game") packet.actionStartedAt = state.serverGameStartedAt;
+}
+
+function outgoingPacket(event, payload) {
+  const packet = { ...payload, clientId: state.clientId };
+  addDurableActionScope(packet, event);
+  if (state.account?.sessionToken) packet.sessionToken = state.account.sessionToken;
+  return packet;
+}
+
+function noteFreshSocialResponse(response, generation) {
+  if (response?.success && response.social) markAccountSocialStateFresh(generation);
+}
+
+function accountGuardedResponse(event, callback) {
+  if (typeof callback !== "function" || !ACCOUNT_SCOPED_RESPONSE_EVENTS.has(event)) return callback;
+  const generation = getAccountAuthGeneration();
+  return guardAccountAuthCallback((response) => {
+    if (event === "get-social-data") noteFreshSocialResponse(response, generation);
+    callback(response);
+  }, generation);
+}
+
 export function emitServer(event, payload = {}, callback) {
   if (!socket) {
     host.setConnectionStatus("offline", true);
     callback?.({ success: false, error: "Live connection unavailable." });
     return;
   }
-  const packet = { ...payload, clientId: state.clientId };
-  if (CLIENT_DURABLE_GAME_EVENTS.has(event)) {
-    packet.actionId ??= packet.requestId || globalThis.crypto?.randomUUID?.();
-    if (state.roomCode) packet.actionRoomCode = state.roomCode;
-    if (state.serverGameStartedAt && event !== "start-game") packet.actionStartedAt = state.serverGameStartedAt;
-  }
-  if (state.account?.sessionToken) packet.sessionToken = state.account.sessionToken;
-  if (typeof callback === "function" && ACCOUNT_SCOPED_RESPONSE_EVENTS.has(event)) {
-    const generation = getAccountAuthGeneration();
-    const onResponse = callback;
-    callback = guardAccountAuthCallback((response) => {
-      if (event === "get-social-data" && response?.success && response.social) markAccountSocialStateFresh(generation);
-      onResponse(response);
-    }, generation);
-  }
-  socket.emit(event, packet, callback);
+  socket.emit(event, outgoingPacket(event, payload), accountGuardedResponse(event, callback));
 }
 
 function isPatrolRetryCurrent(ready, accountId) {

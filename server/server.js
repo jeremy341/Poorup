@@ -545,12 +545,7 @@ app.use(createHttpErrorHandler({ metrics, errorPage }));
 
 // ── 7. Per-socket wiring ──
 const registeredGameEvents = new Set(GAME_ACTION_CATALOG.map(entry => entry.event));
-io.on('connection', (socket) => {
-  console.log('A socket connected:', socket.id);
-
-  // The peer key outlives the socket: a reconnect gets a new socket id but the
-  // same address, so the peer budget keeps counting across reconnects.
-  const peerKey = socketPeerKey(socket.request || socket.conn?.request, socket.handshake);
+function reservePeerSocketSlot(socket, peerKey) {
   // Count and release before any other work so an exception in a handler cannot leak a reserved slot. Both 'disconnect' and the
   // engine connection's 'close' can fire for a dropped transport; the flag makes the release exactly once.
   peerSocketCounts.set(peerKey, (peerSocketCounts.get(peerKey) || 0) + 1);
@@ -564,20 +559,32 @@ io.on('connection', (socket) => {
   };
   socket.once('disconnect', releasePeerSlot);
   socket.conn?.once?.('close', releasePeerSlot);
+}
 
+function createSocketListener(socket, peerKey) {
   const safeOn = createSafeEmitter(socket, {
     check: socketId => socketRateLimiter.check(socketId, peerKey),
     onAccepted: (socketId, eventName) => runtime.noteSocketEvent(socketId, eventName),
   });
   // Times every handler for the admin status (P95 latency) and counts the ones
   // that throw (error rate) without changing what the handler does or returns.
-  const on = (event, handler) => {
+  return (event, handler) => {
     const acceptedAction = runtime.liveRoundActions && isDurableGameEvent(event, registeredGameEvents);
     const receive = acceptedAction
       ? (payload, callback) => runtime.liveRoundActions.accept(socket, event, handler, payload, callback)
       : handler;
     return safeOn(event, instrumentHandler(metrics, receive));
   };
+}
+
+io.on('connection', (socket) => {
+  console.log('A socket connected:', socket.id);
+
+  // The peer key outlives the socket: a reconnect gets a new socket id but the
+  // same address, so the peer budget keeps counting across reconnects.
+  const peerKey = socketPeerKey(socket.request || socket.conn?.request, socket.handshake);
+  reservePeerSocketSlot(socket, peerKey);
+  const on = createSocketListener(socket, peerKey);
   registerAccountSocketHandlers(on, socket, runtime);
   registerGameSocketHandlers(on, socket, runtime);
   registerSocialSocketHandlers(on, socket, runtime);

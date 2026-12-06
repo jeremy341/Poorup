@@ -35,6 +35,35 @@ function retainReceipt(room, key, receipt) {
   if (queue.length > ACK_LIMIT) delete queue.shift().ack;
 }
 
+function rejectedAction(code, error) {
+  return { success: false, code, error };
+}
+
+function replayResponse(previous, hash) {
+  if (previous.hash !== hash) return rejectedAction('ACTION_ID_REUSED', 'That action ID was already used.');
+  return previous.ack ?? { success: true, replayed: true };
+}
+
+function belongsToAnotherRound(room, event, { actionStartedAt }) {
+  return event !== 'start-game' && actionStartedAt && actionStartedAt !== room.game.startedAt;
+}
+
+function actionRefusal(room, event, payload) {
+  if (payload.actionRoomCode && payload.actionRoomCode !== room.roomCode) {
+    return rejectedAction('ACTION_ROOM_CHANGED', 'That action belongs to another table.');
+  }
+  if (belongsToAnotherRound(room, event, payload)) {
+    return rejectedAction('ACTION_ROUND_CHANGED', 'That action belongs to another round.');
+  }
+  if (room.recoveringUntil) {
+    return rejectedAction('ROUND_RECOVERING', 'The table is waiting for players to reconnect after a restart.');
+  }
+  if (room.liveActionReceipts.size >= MAX_RECEIPTS) {
+    return rejectedAction('ACTION_HISTORY_FULL', 'This table reached its recovery action limit. Start a new room.');
+  }
+  return null;
+}
+
 export function createLiveRoundActions({ roomManager, commit, now = Date.now, beforeBroadcast, onFailure }) {
   let current = null;
 
@@ -49,32 +78,22 @@ export function createLiveRoundActions({ roomManager, commit, now = Date.now, be
     else effect();
   }
 
-  function accept(socket, event, handler, payload, callback) {
-    const room = roomManager.getRoomBySocket(socket.id);
-    const seat = room?.getPlayerBySocket(socket.id);
-    if (!seat) return handler(payload, callback);
-    const rawId = payload.actionId ?? payload.requestId;
-    const actionId = normalizeRequestId(rawId) || randomUUID();
-    const key = digest([seat.id, actionId]);
-    const hash = fingerprint(event, payload);
-    room.liveActionReceipts ||= new Map();
-    const previous = room.liveActionReceipts.get(key);
-    if (previous) {
-      if (previous.hash !== hash) return callback({ success: false, code: 'ACTION_ID_REUSED', error: 'That action ID was already used.' });
-      return callback(previous.ack ?? { success: true, replayed: true });
+  function checkpointAction(transaction, action, response) {
+    const { room, broadcast, effects } = transaction;
+    const accepted = response?.success === true;
+    if (accepted && (room.game.started || room.matchFinished)) {
+      const { key, hash, event } = action;
+      const receipt = { hash, event, at: now() };
+      const ack = compactAck(response);
+      if (ack) receipt.ack = ack;
+      retainReceipt(room, key, receipt);
     }
-    if (payload.actionRoomCode && payload.actionRoomCode !== room.roomCode) {
-      return callback({ success: false, code: 'ACTION_ROOM_CHANGED', error: 'That action belongs to another table.' });
-    }
-    if (event !== 'start-game' && payload.actionStartedAt && payload.actionStartedAt !== room.game.startedAt) {
-      return callback({ success: false, code: 'ACTION_ROUND_CHANGED', error: 'That action belongs to another round.' });
-    }
-    if (room.recoveringUntil) {
-      return callback({ success: false, code: 'ROUND_RECOVERING', error: 'The table is waiting for players to reconnect after a restart.' });
-    }
-    if (room.liveActionReceipts.size >= MAX_RECEIPTS) {
-      return callback({ success: false, code: 'ACTION_HISTORY_FULL', error: 'This table reached its recovery action limit. Start a new room.' });
-    }
+    if (broadcast || accepted) commit(room);
+    if (broadcast) beforeBroadcast(room);
+    effects.forEach(effect => effect());
+  }
+
+  function executeAction(room, action, handler, payload, callback) {
     const transaction = { room, broadcast: false, effects: [] };
     let response;
     current = transaction;
@@ -85,18 +104,23 @@ export function createLiveRoundActions({ roomManager, commit, now = Date.now, be
     } finally {
       current = null;
     }
-    if (response?.success === true && (room.game.started || room.matchFinished)) {
-      const receipt = { hash, event, at: now() };
-      const ack = compactAck(response);
-      if (ack) receipt.ack = ack;
-      retainReceipt(room, key, receipt);
-    }
-    if (transaction.broadcast || response?.success === true) {
-      commit(room);
-      if (transaction.broadcast) beforeBroadcast(room);
-    }
-    transaction.effects.forEach(effect => effect());
+    checkpointAction(transaction, action, response);
     if (response) callback(response);
+  }
+
+  function accept(socket, event, handler, payload, callback) {
+    const room = roomManager.getRoomBySocket(socket.id);
+    const seat = room?.getPlayerBySocket(socket.id);
+    if (!seat) return handler(payload, callback);
+    const actionId = normalizeRequestId(payload.actionId ?? payload.requestId) || randomUUID();
+    const key = digest([seat.id, actionId]);
+    const hash = fingerprint(event, payload);
+    room.liveActionReceipts ||= new Map();
+    const previous = room.liveActionReceipts.get(key);
+    if (previous) return callback(replayResponse(previous, hash));
+    const refusal = actionRefusal(room, event, payload);
+    if (refusal) return callback(refusal);
+    return executeAction(room, { key, hash, event }, handler, payload, callback);
   }
 
   return { accept, deferBroadcast, afterCommit };

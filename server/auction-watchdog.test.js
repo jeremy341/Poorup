@@ -166,6 +166,29 @@ function testWatchdogLeavesLiveAndArmedAuctionsAlone() {
   assert.equal(h.finishTimers().length, 1);
 }
 
+function testEarlyFinishKeepsTheOriginalDeadline() {
+  let clock = Date.now();
+  const h = harness({ now: () => clock });
+  h.game.startAuction(h.game.getTile(RAILROAD), h.human.id);
+  const auction = h.game.auction;
+  auction.endsAt = clock + AUCTION_DURATION_MS;
+  h.runtime.scheduleAuctionFinish(h.room);
+  const deadline = auction.endsAt;
+  const [armed] = h.finishTimers();
+  assert.ok(armed);
+
+  clock = deadline - 1;
+  armed.callback();
+  assert.equal(h.game.auction, auction, 'an early callback does not close the auction');
+  assert.equal(auction.endsAt, deadline, 'an early callback does not extend the bidding window');
+  const retry = h.live().find(timer => timer.delay === 1);
+  assert.ok(retry, 'the timer is re-armed for only the remaining millisecond');
+
+  clock = deadline;
+  retry.callback();
+  assert.equal(h.game.auction, null, 'the auction settles at the original deadline');
+}
+
 function testWatchdogIsUnrefedAndStoppable() {
   const h = harness();
   const watchdog = h.intervals.find(interval => interval.ms > 0 && interval.unrefed);
@@ -258,6 +281,7 @@ const SUITES = [
   ['control: bot bid still sells the deed', testBotBidStillClosesAuctionWithSale],
   ['watchdog finishes an overdue auction with no timer', testWatchdogFinishesOverdueAuctionWithoutTimer],
   ['watchdog leaves live and armed auctions alone', testWatchdogLeavesLiveAndArmedAuctionsAlone],
+  ['an early finish callback preserves the exact auction deadline', testEarlyFinishKeepsTheOriginalDeadline],
   ['watchdog is unref-ed and stoppable', testWatchdogIsUnrefedAndStoppable],
   ['a disconnected auction leader loses the lead and the window extends', testDisconnectedLeaderLosesTheLead],
   ['a fired finish handle does not disable the watchdog', testFiredFinishHandleDoesNotDisableWatchdog],
