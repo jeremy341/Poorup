@@ -25,7 +25,8 @@ export function nextPollDelayMs(failure: ApiFailure, intervalMs: number, previou
 }
 
 // One loader per mounted view. Polling only runs while the tab is visible, and a refresh aborts the
-// previous in-flight request so a slow answer can never overwrite a newer one. Callers pass a stable
+// previous in-flight request so a slow answer can never overwrite a newer one. Background polls
+// wait for the active load instead of repeatedly cancelling a slow request. Callers pass a stable
 // loader (a module-level function or useCallback) so changing a filter starts a fresh load.
 export function useAdminResource<T>(load: (signal: AbortSignal) => Promise<T>, intervalMs = 30_000): ResourceState<T> & {
   refresh: () => void;
@@ -64,6 +65,8 @@ export function useAdminResource<T>(load: (signal: AbortSignal) => Promise<T>, i
           refreshing: false,
         };
       });
+    } finally {
+      if (controller.current === current) controller.current = null;
     }
   }, [intervalMs, load]);
 
@@ -73,13 +76,15 @@ export function useAdminResource<T>(load: (signal: AbortSignal) => Promise<T>, i
     return () => {
       active = false;
       controller.current?.abort();
+      controller.current = null;
     };
   }, [run]);
 
   useEffect(() => {
     if (intervalMs <= 0) return;
     const pollIfDue = (): void => {
-      if (document.visibilityState === 'visible' && Date.now() >= nextPollAt.current) void run(true);
+      if (controller.current || document.visibilityState !== 'visible') return;
+      if (Date.now() >= nextPollAt.current) void run(true);
     };
     document.addEventListener('visibilitychange', pollIfDue);
     const timer = window.setInterval(pollIfDue, intervalMs);

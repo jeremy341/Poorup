@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_BACKOFF_MS, nextPollDelayMs, useAdminResource } from './useAdminResource';
 import type { ApiFailure } from './types';
@@ -53,6 +53,27 @@ describe('useAdminResource polling', () => {
 
     await vi.advanceTimersByTimeAsync(30_000);
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets an in-flight load finish even when several background polls become due', async () => {
+    let complete = () => {};
+    const slow = new Promise<string>(resolve => { complete = () => resolve('loaded'); });
+    const load = vi.fn((_signal: AbortSignal) => Promise.resolve('next'))
+      .mockImplementationOnce(() => slow);
+    const { result } = renderHook(() => useAdminResource(load, 30_000));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(1);
+    const signal = load.mock.calls[0]?.[0];
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(signal?.aborted).toBe(false);
+
+    await act(async () => { complete(); });
+    expect(result.current.result).toEqual({ status: 'success', data: 'loaded' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(result.current.result).toEqual({ status: 'success', data: 'next' });
   });
 
   it('backs off while the server is unavailable and resets after a success', async () => {
