@@ -89,7 +89,7 @@ function onHomeAliasSubmit(event) {
   const input = $("#home-alias");
   state.alias = saveGuestAlias(input?.value || "");
   renderGuestAliasField(state.alias ? "" : "CREATE AN ALIAS BEFORE JOINING A TABLE.");
-  if (state.alias) $("#open-join-btn")?.focus({ preventScroll: true });
+  if (state.alias) $("#play-now-btn")?.focus({ preventScroll: true });
 }
 
 function onHomeAliasInput(event) {

@@ -35,13 +35,14 @@ async function prepare(page, context, code) {
   await page.locator('#room-create-btn').click();
   await page.locator('#setup-start-btn').click();
   await guest.goto('/');
-  await guest.locator('#open-join-btn').click();
+  await guest.locator('#play-now-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('CLOSEGUEST');
   await guest.locator('#join-room-submit').click();
   await guest.waitForFunction(() => [...document.querySelectorAll('#setup-wrap, #lobby-start-btn')].some(el => el.getClientRects().length > 0));
   if (await guest.locator('#setup-start-btn').isVisible()) await guest.locator('#setup-start-btn').click();
   await expect(page.locator('#player-list .player-row')).toHaveCount(2);
+  await guest.locator('#lobby-ready-btn').click();
   await page.locator('#lobby-start-btn').click();
   await expect(page.locator('#view-game')).toBeVisible();
   const source = await readFile(new URL('./visual-capture/ipad-modal-fixture.browser.js', import.meta.url), 'utf8');

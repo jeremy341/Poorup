@@ -634,7 +634,7 @@ export function renderHomeSignals() {
 
 function bindRoomsOpeners() {
   $("#open-create-btn")?.addEventListener("click", () => openRoomsModal("create"));
-  $("#open-join-btn")?.addEventListener("click", () => openRoomsModal("join"));
+  $("#play-now-btn")?.addEventListener("click", () => openRoomsModal("join"));
   $("#rooms-close")?.addEventListener("click", closeRoomsModal);
   $("#rooms-scrim")?.addEventListener("click", closeRoomsModal);
 }

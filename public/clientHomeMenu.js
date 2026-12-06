@@ -1,40 +1,62 @@
-// PAGE SETTINGS: the small popover on every shared page bar. It holds the keyboard-shortcut
-// switch, so the bar itself stays quiet. The switch is still [data-shortcut-toggle], so its saved
-// preference and label keep working unchanged.
-let bound = false;
-let activeButton = null;
+// HEADER NAVIGATION MENU. On narrow screens the shared page header keeps only the wordmark, profile and audio controls in
+// one compact row; every destination (Play, Rooms, Profile, Rankings, Social, Rules) moves behind one disclosure button so no
+// link is ever clipped. Wide screens show the same nav inline and ignore the toggle. The toggle is a plain disclosure:
+// Enter/Space opens, focus moves to the current destination, Escape closes and returns focus to the button.
+const TOGGLE = "[data-nav-toggle]";
+const NARROW_QUERY = "(max-width: 960px)";
 
-export function closeHeaderMenus({ restoreFocus = false } = {}) {
-  const button = activeButton;
-  document.querySelectorAll('[data-settings-menu]').forEach(menu => menu.classList.add('is-hidden'));
-  document.querySelectorAll('[data-settings-toggle]').forEach(toggle => toggle.setAttribute('aria-expanded', 'false'));
-  activeButton = null;
-  if (restoreFocus && button?.isConnected) button.focus({ preventScroll: true });
+function navFor(toggle) {
+  const id = toggle.getAttribute("aria-controls");
+  return id ? document.getElementById(id) : null;
 }
 
-function toggleMenu(button) {
-  const menu = document.getElementById(button.getAttribute('aria-controls'));
-  if (!menu?.matches('[data-settings-menu]')) return;
-  const open = button.getAttribute('aria-expanded') !== 'true';
+function setOpen(toggle, open) {
+  const nav = navFor(toggle);
+  toggle.setAttribute("aria-expanded", String(open));
+  nav?.classList.toggle("is-open", open);
+}
+
+function openToggles() {
+  return [...document.querySelectorAll(`${TOGGLE}[aria-expanded="true"]`)];
+}
+
+export function closeHeaderMenus({ restoreFocus = false } = {}) {
+  const open = openToggles();
+  open.forEach((toggle) => setOpen(toggle, false));
+  if (restoreFocus && open[0] && open[0].getClientRects().length) open[0].focus({ preventScroll: true });
+  return open.length > 0;
+}
+
+function openMenu(toggle) {
   closeHeaderMenus();
-  if (!open) return;
-  menu.classList.remove('is-hidden');
-  button.setAttribute('aria-expanded', 'true');
-  activeButton = button;
+  setOpen(toggle, true);
+  const nav = navFor(toggle);
+  const first = nav?.querySelector('[aria-current="page"]') || nav?.querySelector(".home-nav-tab");
+  first?.focus({ preventScroll: true });
+}
+
+function onClick(event) {
+  const toggle = event.target.closest?.(TOGGLE);
+  if (toggle) {
+    if (toggle.getAttribute("aria-expanded") === "true") closeHeaderMenus();
+    else openMenu(toggle);
+    return;
+  }
+  if (!openToggles().length) return;
+  // Choosing a destination, or tapping anywhere outside the open menu, closes it.
+  if (event.target.closest?.("[data-global-nav] .home-nav-tab") || !event.target.closest?.("[data-global-nav]")) closeHeaderMenus();
+}
+
+function onKeyDown(event) {
+  if (event.key !== "Escape" || !openToggles().length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeHeaderMenus({ restoreFocus: true });
 }
 
 export function bindHomeMenu() {
-  if (bound) return;
-  bound = true;
-  document.addEventListener("click", (event) => {
-    const button = event.target.closest('[data-settings-toggle]');
-    if (button) toggleMenu(button);
-    else if (activeButton && !event.target.closest('.home-menu-wrap')) closeHeaderMenus();
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !activeButton) return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeHeaderMenus({ restoreFocus: true });
-  });
+  document.addEventListener("click", onClick);
+  document.addEventListener("keydown", onKeyDown);
+  // Growing past the narrow breakpoint shows the nav inline, so a stale open state must not linger.
+  window.matchMedia?.(NARROW_QUERY)?.addEventListener?.("change", () => closeHeaderMenus());
 }

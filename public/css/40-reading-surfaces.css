@@ -1,0 +1,67 @@
+/* READING SURFACES: Rankings and About. A narrow typography layer on top of the clarity pass:
+   (1) a page-title scale shared with the About title, (2) larger, plainer body text, (3) statistics whose values read at a glance.
+   Nothing here changes layout structure, gameplay, the header, the sidebar or theme colours. */
+
+/* 1. One title scale for the three page titles (Rankings heading, About h1). */
+:root { --page-title-size: clamp(32px, 2.9vw, 44px); }
+.rankings-page-shell .rankings-hero-copy h2,
+#view-about .about-header h1 {
+  font-family: var(--font-brand);
+  font-size: var(--page-title-size);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.rankings-page-shell .rankings-hero-copy h2 { color: var(--gold-050); text-shadow: 0 2px 0 var(--gold-500); }
+.rankings-page-shell .rankings-hero-copy > span { margin-top: 8px; font-size: 12px; }
+
+/* 2. Rankings: statistic values and standings rows. */
+.rankings-page-shell .rankings-hero { align-items: center; }
+.rankings-page-shell .rankings-hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rankings-page-shell .rankings-hero-stat { gap: 4px; padding: 6px 18px; }
+.rankings-page-shell .rankings-hero-stat > span { font-family: var(--font-body); font-size: 15px; letter-spacing: .05em; color: var(--text-secondary); }
+.rankings-page-shell .rankings-hero-stat > strong { font-family: var(--font-display); font-size: 36px; font-weight: 400; line-height: 1; letter-spacing: .02em; }
+.rankings-page-shell .rankings-hero-stat:last-child > strong { font-family: var(--font-body); font-size: 17px; line-height: 1.25; letter-spacing: .02em; }
+.rankings-stage-copy p { font-size: 16px; line-height: 1.5; }
+.rankings-stage-toolbar { flex: 0 0 auto; }
+.rankings-stage-toolbar .ranking-metric-picker > span { font-size: 12px; }
+.rankings-stage-toolbar .ranking-scope .t-label { font-size: 14px; }
+.ranking-row,
+#view-rankings .rankings-page-shell.is-page .ranking-row,
+#rankings-modal .ranking-row { min-height: 72px; gap: 14px; }
+.rankings-stage-toolbar .ranking-stage-count { font-family: var(--font-body); font-size: 17px; letter-spacing: .04em; color: var(--text-primary); }
+.ranking-place { width: 44px; min-height: 44px; font-family: var(--font-display); font-size: 22px; }
+.ranking-player { gap: 3px; }
+.ranking-player strong { font-family: var(--font-ui); font-size: 19px; letter-spacing: .02em; line-height: 1.1; }
+.ranking-player span { font-family: var(--font-body); font-size: 15px; line-height: 1.2; letter-spacing: .03em; }
+.ranking-player .ranking-trend { font-size: 13px; }
+.ranking-value { font-family: var(--font-display); font-size: 32px; line-height: 1; letter-spacing: .02em; }
+.rankings-stage .ranking-pagination > span { font-family: var(--font-body); font-size: 15px; color: var(--text-secondary); }
+.rankings-search-band .rankings-search-controls .field { font-size: 16px; }
+
+/* 3. About: larger reading sizes; the single "how to start" sentence carries the page, no pull quote repeats it. */
+.about-lead { font-size: clamp(22px, 1.9vw, 28px); }
+.about-summary { font-size: clamp(18px, 1.35vw, 20px); line-height: 1.6; }
+.about-static-note { font-size: 16px; }
+:where(.about-reading) p { font-size: 18px; line-height: 1.65; }
+.about-note p { font-size: 16px; }
+.about-feature-list li { font-size: 17px; }
+.about-steps span { font-size: 16px; }
+.about-reading .about-rider { font-size: 16px; }
+.about-credit-row p { font-size: 17px; }
+
+@media (max-width: 640px) {
+  /* Rankings: the metric select and the time filter stack so neither is clipped. */
+  .rankings-stage-toolbar { flex: 0 0 auto; flex-direction: column; align-items: stretch; }
+  .rankings-stage-toolbar .ranking-metric-navigation { width: 100%; }
+  .rankings-stage-toolbar .ranking-scopes { width: 100%; }
+  .rankings-page-shell .rankings-hero-stat > strong { font-size: 28px; }
+  .rankings-page-shell .rankings-hero-stat { padding: 6px 8px; }
+  .ranking-row { gap: 10px; }
+  .ranking-value { font-size: 26px; }
+  .ranking-player strong { font-size: 17px; }
+  .about-summary { font-size: 18px; }
+  :where(.about-reading) p { font-size: 17px; }
+}

@@ -12,6 +12,12 @@
   font-weight: 700;
 }
 @font-face {
+  font-family: "DotGothic16";
+  src: url("/assets/fonts/dotgothic16-latin.woff") format("woff");
+  font-display: swap;
+  font-weight: 400;
+}
+@font-face {
   font-family: "Jersey 15";
   src: url("/assets/fonts/jersey15-regular.woff2") format("woff2");
   font-display: swap;
@@ -58,8 +64,8 @@
   --bg-canvas: #01070a;
   --bg-chrome: #020a0d;
 
-  --surface-panel: #11282b;
-  --surface-panel-raised: #1b3638;
+  --surface-panel: #071314;
+  --surface-panel-raised: #09191a;
   --surface-panel-deep: #030c10;
   --surface-board-tile: #061011;
   --surface-board-center: #031d1e;
@@ -89,7 +95,7 @@
   --cta-label-muted: #fff8e0;
   --cta-label-disabled: #c5b6a4;
   /* Control borders (fields, dark buttons): >= 3:1 non-text contrast on input/button/panel surfaces. */
-  --line-control: #887a59;
+  --line-control: #746647;
   --red-bright: #e36b5f;
   --red-dark: #87231e;
 
@@ -106,7 +112,7 @@
 
   /* Cosmetic theme hooks. Original values preserve the baseline exactly. */
   --theme-focus: var(--gold-100);
-  --theme-scanline: rgb(255 255 255 / 1.6%);
+  --theme-scanline: rgb(255 255 255 / 0.8%);
   --theme-scrim: rgb(1 7 10 / 72%);
   --theme-setup-scrim: rgb(1 7 10 / 65%);
   --theme-gallery-scrim: rgb(1 7 10 / 90%);
@@ -154,7 +160,9 @@
   --font-brand: "Pixelify Sans", "Courier New", monospace;
   --font-ui: "Pixelify Sans", "Courier New", monospace;
   --font-pixel: "Silkscreen", "Courier New", monospace;
-  --font-body: "Pixelify Sans", "Courier New", monospace;
+  /* Body copy and form text use DotGothic16, a dot-matrix pixel face that stays readable at paragraph size (the same face the
+     loadout site uses for text); Pixelify Sans, Jersey 15 and Silkscreen stay on titles, labels and accents. */
+  --font-body: "DotGothic16", ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-numeric: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace; /* small numbers: readable */
   --font-numeric-display: "Silkscreen", "Courier New", monospace; /* big money and counters keep the pixel face */
   --cursor-reticle: url("/assets/parlor-patrol/crosshair.svg") 16 16;
