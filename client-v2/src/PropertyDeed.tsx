@@ -49,8 +49,28 @@ function Sell({ value, onAction }: { value: SellControl; onAction: PropertyDeedM
   </>;
 }
 
+type RentLadderProps = Pick<PropertyDeedModel, 'steps' | 'house' | 'hotel'>;
+function RentLadder({ steps, house, hotel }: RentLadderProps) {
+  return <div className="deed-detail-ladder" role="group" aria-label="Rent schedule">{steps.map(step =>
+    <div key={step.index} className={step.current ? 'deed-detail-row is-current' : 'deed-detail-row'}>
+      <span className="deed-detail-row-label"><span className="deed-detail-row-pips"><Pips level={step.index} house={house} hotel={hotel} /></span><span className={`t-label f11 ${step.current ? 'g100' : 'g-muted'}`}>{step.label}</span></span>
+      {step.current && <span className="t-micro deed-detail-now">NOW</span>}<span className="deed-detail-row-rent">${step.rent}</span>
+    </div>)}</div>;
+}
+
+function BuildControl({ build, onAction }: {
+  build: NonNullable<PropertyDeedModel['controls']>['build'] | undefined;
+  onAction: PropertyDeedModel['onAction'];
+}) {
+  return <div className="deed-detail-primary-build">{build && <>
+    <button className={`${build.enabled ? 'cta-red' : 'btn-dark deed-detail-buy-blocked'} deed-detail-build-btn`} id="deed-detail-buy" disabled={!build.enabled} onClick={event => onAction('build', event.currentTarget)}>
+      <span className="t-label">{build.label}</span><span className="t-micro">${build.cost}</span>
+    </button>
+    {!build.enabled && build.reason && <p className="deed-detail-build-msg">{build.reason}</p>}
+  </>}</div>;
+}
+
 export function PropertyDeed({ name, caption, accent, mortgaged, currentRent, steps, house, hotel, controls, mortgage, actionNotice, onAction }: PropertyDeedModel) {
-  const build = controls?.build;
   return <>
     <div className="deed-detail-rail" style={{ background: accent }} />
     <div className={mortgaged ? 'deed-detail-body deed-detail-is-mortgaged' : 'deed-detail-body'}>
@@ -63,17 +83,8 @@ export function PropertyDeed({ name, caption, accent, mortgaged, currentRent, st
       </div>
       {mortgaged && <div className="deed-detail-mortgage-status"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 8V5a4 4 0 0 1 8 0v3M3 8h12v9H3z" /><path d="M9 11v3" /></svg><span className="t-label f11">MORTGAGED · RENT PAUSED</span></div>}
       <div className="deed-detail-stats"><div className="pop-row"><span className="t-label f12 g-muted">CURRENT RENT</span><span className="t-label f12 v green">{currentRent}</span></div></div>
-      <div className="deed-detail-ladder" role="group" aria-label="Rent schedule">{steps.map(step =>
-        <div key={step.index} className={step.current ? 'deed-detail-row is-current' : 'deed-detail-row'}>
-          <span className="deed-detail-row-label"><span className="deed-detail-row-pips"><Pips level={step.index} house={house} hotel={hotel} /></span><span className={`t-label f11 ${step.current ? 'g100' : 'g-muted'}`}>{step.label}</span></span>
-          {step.current && <span className="t-micro deed-detail-now">NOW</span>}<span className="deed-detail-row-rent">${step.rent}</span>
-        </div>)}</div>
-      <div className="deed-detail-primary-build">{build && <>
-        <button className={`${build.enabled ? 'cta-red' : 'btn-dark deed-detail-buy-blocked'} deed-detail-build-btn`} id="deed-detail-buy" disabled={!build.enabled} onClick={event => onAction('build', event.currentTarget)}>
-          <span className="t-label">{build.label}</span><span className="t-micro">${build.cost}</span>
-        </button>
-        {!build.enabled && build.reason && <p className="deed-detail-build-msg">{build.reason}</p>}
-      </>}</div>
+      <RentLadder steps={steps} house={house} hotel={hotel} />
+      <BuildControl build={controls?.build} onAction={onAction} />
       <div className="deed-detail-actions">
         {mortgage && <button className={`btn-dark deed-detail-close${mortgaged ? ' deed-detail-redeem' : ''}`} id="deed-detail-mortgage" disabled={!mortgage.enabled} aria-describedby={mortgage.reason ? 'deed-detail-mortgage-reason' : undefined} onClick={event => onAction('mortgage', event.currentTarget)}>
           <span className="t-label f11">{mortgage.label}</span></button>}

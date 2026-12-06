@@ -45,10 +45,24 @@ function SpaceFace({ tile }: { tile: TileView }) {
   return <span className={`tile-face tile-face-special${tile.kind === 'tax' ? ' tile-face-tax' : ''}`}>{name}<span className="tile-meta"><Plate sprite={tile.plate} classes={tile.kind === 'railroad' ? 'tile-icon airport-mark' : 'tile-icon'} />{price}</span></span>;
 }
 
-const BoardSpace = memo(function BoardSpace({ tile, onInspect }: { tile: TileView; onInspect: BoardTilesModel['onInspect'] }) {
+function TileContents({ tile }: { tile: TileView }) {
+  if (tile.corner) return <CornerFace tile={tile} />;
+  const strip = { background: `color-mix(in srgb, ${tile.groupColor} 78%, var(--surface-2))`, ...STRIP_EDGES[tile.side] };
+  const owner = tile.owner;
+  return <>
+    {tile.group && <span className="tile-strip" style={strip}><Plate sprite={`district-${tile.group.replaceAll(' ', '-')}`} classes="tile-district-plate" /></span>}
+    <span className="tile-owner" style={{ display: owner ? 'block' : 'none' }}>{owner && <PixelFace {...owner.avatar} />}</span>
+    <SpaceFace tile={tile} />
+  </>;
+}
+
+function tilePositionStyle(tile: TileView) {
   const style: CSSProperties & { '--tile-owner'?: string } = { gridColumn: tile.col, gridRow: tile.row };
   if (tile.owner) style['--tile-owner'] = tile.owner.color;
-  const strip = tile.group ? { background: `color-mix(in srgb, ${tile.groupColor} 78%, var(--surface-2))`, ...STRIP_EDGES[tile.side] } : undefined;
+  return style;
+}
+
+const BoardSpace = memo(function BoardSpace({ tile, onInspect }: { tile: TileView; onInspect: BoardTilesModel['onInspect'] }) {
   const node = useRef<HTMLButtonElement>(null);
   const own = Boolean(tile.owner);
   useLayoutEffect(() => {
@@ -61,14 +75,10 @@ const BoardSpace = memo(function BoardSpace({ tile, onInspect }: { tile: TileVie
     element?.classList.toggle('is-owned', own);
   }, [tile.corner, tile.highlighted, tile.mortgaged, own]);
   const building = tile.building;
-  return <button ref={node} className={tile.className} data-tile={tile.index} tabIndex={-1} aria-label={tile.label} aria-disabled={tile.inspectable ? undefined : true} style={style} onClick={event => {
+  return <button ref={node} className={tile.className} data-tile={tile.index} tabIndex={-1} aria-label={tile.label} aria-disabled={tile.inspectable ? undefined : true} style={tilePositionStyle(tile)} onClick={event => {
     if (tile.inspectable) onInspect(tile.index, event.currentTarget);
   }}>
-    {tile.corner ? <CornerFace tile={tile} /> : <>
-      {tile.group && <span className="tile-strip" style={strip}><Plate sprite={`district-${tile.group.replaceAll(' ', '-')}`} classes="tile-district-plate" /></span>}
-      <span className="tile-owner" style={{ display: tile.owner ? 'block' : 'none' }}>{tile.owner && <PixelFace {...tile.owner.avatar} />}</span>
-      <SpaceFace tile={tile} />
-    </>}
+    <TileContents tile={tile} />
     <span className={`tile-build side-${tile.side}`}>{building && Array.from({ length: building.count }, (_, index) => <PixelFace key={index} {...building.face} />)}</span>
   </button>;
 });
