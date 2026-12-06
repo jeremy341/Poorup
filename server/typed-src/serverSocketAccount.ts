@@ -73,7 +73,9 @@ type RoomAccess = {
   bots?: number;
   requestId?: string;
 };
-type Replay = { fingerprint: string; roomCode: string; ack: RoomAccess; expiresAt: number };
+type Replay = { fingerprint: string; roomCode: string; expiresAt: number };
+type CreateRoomReplayRequest = { requestId: string; key: string; fingerprint: string };
+type CreateRoomReplayContext = { room: Room; clientId: string; account: AccountMaybe; requestId: string; callback: Callback };
 type SocketPeer = { id: string; handshake?: { address?: string; headers?: IncomingHttpHeaders }; request?: IncomingMessage };
 type AccountSocket = SocketPeer & {
   rooms: Iterable<string>;
@@ -610,14 +612,30 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     const account = runtime.social.accountForSocket(socket, payload);
     if (account?.accountDeactivated === true) return reply(callback, restrictedError);
     const request = buildCreateRoomRequest(payload, account);
-    const replayKey = requestId ? createRoomReplayKey(account, clientId, socket.id, requestId) : '';
-    const fingerprint = requestId ? createRoomFingerprint(request, clientId) : '';
-    if (tryReplayCreateRoom({ replayKey, fingerprint, clientId, account, callback })) return;
+    const replay = describeCreateRoomReplay(requestId, clientId, account, request);
+    if (replay && tryReplayCreateRoom(replay, clientId, account, callback)) return;
+    const refusal = prepareRoomCreation(request, clientId, account);
+    if (refusal) return reply(callback, refusal);
+    const ack = commitRoomCreation(request, clientId, replay);
+    reply(callback, ack);
+    runtime.scheduleRoomsUpdated();
+  }
+
+  function describeCreateRoomReplay(requestId: string, clientId: string, account: AccountMaybe, request: CreateRequest) {
+    if (!requestId) return null;
+    return {
+      requestId,
+      key: createRoomReplayKey(account, clientId, socket.id, requestId),
+      fingerprint: createRoomFingerprint(request, clientId)
+    };
+  }
+
+  function prepareRoomCreation(request: CreateRequest, clientId: string, account: AccountMaybe) {
     if (request.accountId) socket.data.accountId = request.accountId;
     const validationError = validateCreateRoomRequest(request);
-    if (validationError) return reply(callback, { success: false, error: validationError });
+    if (validationError) return { success: false, error: validationError };
     const conflict = privateCodeConflict(request, clientId, account);
-    if (conflict) return reply(callback, { success: false, error: conflict });
+    if (conflict) return { success: false, error: conflict };
     // One seat per clientId and per account across rooms, as the join guard enforces it: a seat held elsewhere is never duplicated.
     // The check runs before any seat is released, so a refused request never drops a seat still in disconnect grace or settles another
     // socket's seat as a bankruptcy. This socket's own live seat may move.
@@ -626,9 +644,12 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
       accountId: request.accountId,
       socketId: socket.id
     });
-    if (heldElsewhere) return reply(callback, { success: false, error: heldElsewhere });
+    if (heldElsewhere) return { success: false, error: heldElsewhere };
     const previousExit = leavePreviousRoom(clientId, account);
-    if (previousExit && typeof previousExit === 'object' && previousExit.success === false) return reply(callback, previousExit);
+    return typeof previousExit === 'object' && previousExit.success === false ? previousExit : null;
+  }
+
+  function commitRoomCreation(request: CreateRequest, clientId: string, replay: CreateRoomReplayRequest | null) {
     // Any other seat this socket still holds is abandoned by creating a room; an
     // empty lobby left behind would stay registered and listed until the GC.
     runtime.releaseSocketSeats?.(socket);
@@ -637,17 +658,18 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     socket.join(room.roomCode);
     runtime.emitRoomState(room);
     socket.emit('system-message', { text: 'Room created. Waiting for players...' });
-    const playerId = room.game.getPlayerBySocket(socket.id)?.id || null;
-    const ack = roomAccessAck(room, { created: Boolean(requestId), playerId, requestId });
-    if (requestId) {
-      rememberCreateRoomReplay(replayKey, { fingerprint, roomCode: room.roomCode, ack });
-    }
-    reply(callback, ack);
-    runtime.scheduleRoomsUpdated();
+    if (!replay) return roomAccessAck(room);
+    rememberCreateRoomReplay(replay.key, { fingerprint: replay.fingerprint, roomCode: room.roomCode });
+    return roomCreationAck(room, replay.requestId);
   }
 
-  function tryReplayCreateRoom({ replayKey, fingerprint, clientId, account, callback }: { replayKey: string; fingerprint: string; clientId: string; account: AccountMaybe; callback: Callback }) {
-    const replay = replayKey ? readCreateRoomReplay(replayKey) : null;
+  function roomCreationAck(room: Room, requestId: string) {
+    const playerId = room.game.getPlayerBySocket(socket.id)?.id || null;
+    return roomAccessAck(room, { created: true, playerId, requestId });
+  }
+
+  function tryReplayCreateRoom({ requestId, key, fingerprint }: CreateRoomReplayRequest, clientId: string, account: AccountMaybe, callback: Callback) {
+    const replay = readCreateRoomReplay(key);
     if (!replay) return false;
     if (replay.fingerprint !== fingerprint) {
       reply(callback, { success: false, error: 'That create-room request ID was already used with different details.' });
@@ -655,14 +677,14 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     }
     const replayRoom = roomManager.getRoom(replay.roomCode);
     if (!replayRoom) {
-      createRoomReplays.delete(replayKey);
+      createRoomReplays.delete(key);
       return false;
     }
-    restoreCreateRoomReplay({ room: replayRoom, clientId, account, ack: replay.ack, callback });
+    restoreCreateRoomReplay({ room: replayRoom, clientId, account, requestId, callback });
     return true;
   }
 
-  function restoreCreateRoomReplay({ room, clientId, account, ack, callback }: { room: Room; clientId: string; account: AccountMaybe; ack: RoomAccess; callback: Callback }) {
+  function restoreCreateRoomReplay({ room, clientId, account, requestId, callback }: CreateRoomReplayContext) {
     const replayPlayer = room.game.getPlayerByClient(clientId);
     const mappedRoom = roomManager.getRoomBySocket(socket.id);
     // The seat check must hold for every replay, not just a socket that still
@@ -688,7 +710,9 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     // the replay restored the clientId seat that is the same seat; a socket
     // already mapped to the room must not receive another seat's offers.
     runtime.emitPendingInteractions(room, socket, room.game.getPlayerBySocket(socket.id));
-    reply(callback, ack);
+    // The idempotency key identifies the table creation, not a stale room
+    // snapshot. An updated host must agree with the snapshot just emitted.
+    reply(callback, roomCreationAck(room, requestId));
   }
 
   function seatIsLiveOnAnotherSocket(player: PlayerMaybe) {

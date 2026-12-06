@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
+import { ensureRoomHost } from './roomSeat.js';
 import { registerAccountSocketHandlers } from './serverSocketAccount.js';
 
 const manager = new RoomManager();
@@ -186,6 +187,46 @@ assert.deepEqual(conflictAck, {
 });
 assert.equal(replayManager.rooms.size, 1, 'request-id payload conflicts must not mutate rooms');
 
+
+// A public room is listed even if its creator lost the create response. A
+// guest can join while the creator's connection is still live, then become
+// host when that connection drops before the create retry.
+{
+  const changingRoomManager = new RoomManager();
+  const changingRoomSnapshots = [];
+  const creator = makeSocket('create-host-change-origin');
+  const creatorHandlers = registerRoomHarness(changingRoomManager, creator, changingRoomSnapshots);
+  const payload = {
+    ...createPayload,
+    clientId: 'host-change-create-client',
+    requestId: 'host-change-create-request',
+  };
+  creatorHandlers.get('create-room')(payload, () => {});
+  const publicRoom = changingRoomManager.getRoomBySocket(creator.id);
+  const creatorSeat = publicRoom.game.getPlayerBySocket(creator.id);
+
+  const guest = makeSocket('create-host-change-guest');
+  const guestHandlers = registerRoomHarness(changingRoomManager, guest, changingRoomSnapshots);
+  guestHandlers.get('join-room')({ roomId: publicRoom.publicId, clientId: 'host-change-guest-client', nickname: 'Guest' }, response => {
+    assert.equal(response.success, true);
+  });
+  const guestSeat = publicRoom.game.getPlayerBySocket(guest.id);
+  changingRoomManager.disconnectPlayer(creator.id);
+  creatorSeat.disconnected = true;
+  ensureRoomHost(publicRoom, creatorSeat.id);
+  assert.equal(publicRoom.hostId, guestSeat.id);
+
+  const replacement = makeSocket('create-host-change-replacement');
+  const retryHandlers = registerRoomHarness(changingRoomManager, replacement, changingRoomSnapshots);
+  retryHandlers.get('create-room')(payload, response => {
+    assert.equal(response.success, true);
+    assert.equal(response.hostId, publicRoom.hostId, 'replay must not undo the current host delivered in the room snapshot');
+    assert.equal(response.playerId, creatorSeat.id);
+    assert.equal(response.requestId, payload.requestId);
+  });
+  assert.equal(changingRoomManager.rooms.size, 1);
+}
+
 {
   const logoutCalls = [];
   const logoutSocket = { id: 'logout-probe', data: {}, rooms: new Set(), join() {}, leave() {}, emit() {} };
@@ -203,4 +244,4 @@ assert.equal(replayManager.rooms.size, 1, 'request-id payload conflicts must not
   assert.deepEqual(logoutCalls, [['legacy', 'captured-legacy-token'], ['lineage', 'captured-legacy-token']], 'socket logout revokes only cookie sessions derived from the captured legacy token');
 }
 
-console.log('server socket account settings/replay: 19 scenarios passed, 0 failed');
+console.log('server socket account settings/replay: 20 scenarios passed, 0 failed');

@@ -433,98 +433,107 @@ function createSocialApi(deps) {
         achievementReconciliationInterval?.unref?.();
         return true;
     }
-    function reconcileAnnotatedMatchAwards() {
-        if (typeof achievementStore.recoveryCandidatesFromAnnotatedMatch !== 'function'
-            || typeof accountStore.getAccountById !== 'function' || typeof accountStore.recordAchievement !== 'function') {
-            return { scanned: 0, repaired: 0, failed: 0 };
-        }
-        const records = [];
-        let failed = 0;
+    function canRecoverMatchAwards(account) {
+        return Boolean(account?.id && account.accountDeactivated !== true && !account.deletionRequestedAt);
+    }
+    function gatherAnnotatedMatches(counts) {
+        const matches = [];
         try {
-            const matches = matchStore?.listAll?.();
-            if (Array.isArray(matches))
-                matches.forEach(match => {
-                    if (match?.matchId)
-                        records.push(match);
-                });
+            const records = matchStore?.listAll?.();
+            if (Array.isArray(records))
+                matches.push(...records.filter(record => record?.matchId));
         }
         catch (error) {
             console.error('Annotated match recovery lookup failed:', errorMessage(error));
-            failed += 1;
+            counts.failed += 1;
         }
-        if (typeof accountStore.listAccounts === 'function' && typeof accountStore.getMatchHistory === 'function') {
-            let accounts = [];
+        appendAccountMatchHistory(matches, counts);
+        // Older matches are applied first so AccountStore's bounded achievement
+        // mirror ends with the newest recovered unlocks at the front.
+        return matches.sort((a, b) => String(a.completedAt ?? '').localeCompare(String(b.completedAt ?? '')));
+    }
+    function appendAccountMatchHistory(matches, counts) {
+        if (typeof accountStore.listAccounts !== 'function' || typeof accountStore.getMatchHistory !== 'function')
+            return;
+        let accounts;
+        try {
+            accounts = accountStore.listAccounts();
+        }
+        catch (error) {
+            console.error('Account match recovery lookup failed:', errorMessage(error));
+            counts.failed += 1;
+            return;
+        }
+        if (!Array.isArray(accounts))
+            return;
+        for (const account of accounts.filter(canRecoverMatchAwards)) {
             try {
-                accounts = accountStore.listAccounts();
+                matches.push(...accountStore.getMatchHistory(account.id).filter(record => record?.matchId));
             }
             catch (error) {
                 console.error('Account match recovery lookup failed:', errorMessage(error));
-                failed += 1;
+                counts.failed += 1;
             }
-            (Array.isArray(accounts) ? accounts : []).forEach(account => {
-                if (!account?.id || account.accountDeactivated === true || account.deletionRequestedAt)
-                    return;
-                try {
-                    accountStore.getMatchHistory(account.id).forEach(match => {
-                        if (!match?.matchId)
-                            return;
-                        records.push(match);
-                    });
-                }
-                catch (error) {
-                    console.error('Account match recovery lookup failed:', errorMessage(error));
-                    failed += 1;
-                }
-            });
         }
-        const matches = records.sort((a, b) => String(a.completedAt ?? '').localeCompare(String(b.completedAt ?? '')));
+    }
+    function hasMirroredMatchAward(account, achievementId) {
+        return account?.achievements?.some(entry => entry?.id === achievementId) === true;
+    }
+    function hasSourceMatchAward(accountId, achievementId) {
+        return achievementStore.listForAccount(accountId).some(entry => entry?.achievementId === achievementId);
+    }
+    function repairMatchAward(candidate, matchId, counts) {
+        counts.scanned += 1;
+        try {
+            recordVerifiedAchievement(candidate, matchId);
+            const current = accountStore.getAccountById(candidate.accountId);
+            const mirrored = hasMirroredMatchAward(current, candidate.achievementId);
+            const unlocked = hasSourceMatchAward(candidate.accountId, candidate.achievementId);
+            if (mirrored && unlocked)
+                counts.repaired += 1;
+            else
+                counts.failed += 1;
+        }
+        catch (error) {
+            console.error('Match achievement recovery failed:', errorMessage(error));
+            counts.failed += 1;
+        }
+    }
+    function reconcileMatchAward(candidate, matchId, counts) {
+        const { accountId, achievementId } = candidate;
+        const account = accountStore.getAccountById(accountId);
+        if (!canRecoverMatchAwards(account))
+            return;
+        const mirrored = hasMirroredMatchAward(account, achievementId);
+        let unlocked;
+        try {
+            unlocked = hasSourceMatchAward(accountId, achievementId);
+        }
+        catch (error) {
+            console.error('Match achievement lookup failed:', errorMessage(error));
+            counts.failed += 1;
+            return;
+        }
+        if (!mirrored || !unlocked)
+            repairMatchAward(candidate, matchId, counts);
+    }
+    function reconcileAnnotatedMatchAwards() {
+        const counts = { scanned: 0, repaired: 0, failed: 0 };
+        if (typeof achievementStore.recoveryCandidatesFromAnnotatedMatch !== 'function'
+            || typeof accountStore.getAccountById !== 'function' || typeof accountStore.recordAchievement !== 'function')
+            return counts;
         const seen = new Set();
-        let scanned = 0;
-        let repaired = 0;
-        // Older matches are applied first so AccountStore's bounded achievement
-        // mirror ends with the newest recovered unlocks at the front.
-        matches.forEach(matchRecord => {
-            const candidates = achievementStore.recoveryCandidatesFromAnnotatedMatch(matchRecord);
-            candidates.forEach(candidate => {
-                const key = JSON.stringify([matchRecord.matchId, candidate.accountId, candidate.achievementId]);
+        for (const match of gatherAnnotatedMatches(counts)) {
+            const candidates = achievementStore.recoveryCandidatesFromAnnotatedMatch(match);
+            for (const candidate of candidates) {
+                const key = JSON.stringify([match.matchId, candidate.accountId, candidate.achievementId]);
                 if (seen.has(key))
-                    return;
+                    continue;
                 seen.add(key);
-                const account = accountStore.getAccountById(candidate.accountId);
-                if (!account || account.accountDeactivated === true || account.deletionRequestedAt)
-                    return;
-                const mirrored = account.achievements?.some(entry => entry?.id === candidate.achievementId) === true;
-                let unlocked;
-                try {
-                    unlocked = achievementStore.listForAccount(candidate.accountId)
-                        .some(entry => entry?.achievementId === candidate.achievementId);
-                }
-                catch (error) {
-                    console.error('Match achievement lookup failed:', errorMessage(error));
-                    failed += 1;
-                    return;
-                }
-                if (mirrored && unlocked)
-                    return;
-                scanned += 1;
-                try {
-                    recordVerifiedAchievement(candidate, matchRecord.matchId);
-                    const current = accountStore.getAccountById(candidate.accountId);
-                    const mirrorCreated = current?.achievements?.some(entry => entry?.id === candidate.achievementId) === true;
-                    const sourceCreated = achievementStore.listForAccount(candidate.accountId)
-                        .some(entry => entry?.achievementId === candidate.achievementId);
-                    if (mirrorCreated && sourceCreated)
-                        repaired += 1;
-                    else
-                        failed += 1;
-                }
-                catch (error) {
-                    console.error('Match achievement recovery failed:', errorMessage(error));
-                    failed += 1;
-                }
-            });
-        });
-        return { scanned, repaired, failed };
+                reconcileMatchAward(candidate, match.matchId, counts);
+            }
+        }
+        return counts;
     }
     function reconcileAchievementMirrors() {
         if (typeof accountStore.listAccounts !== 'function' || typeof achievementStore.listForAccount !== 'function'

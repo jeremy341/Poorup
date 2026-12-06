@@ -379,7 +379,12 @@ if (PARLOR_PATROL_ENABLED) {
   const accounts = new AccountStore(accountsPath);
   const owner = accounts.register({ username: 'historyrecover', displayName: 'History', password: 'history-recovery-pass' });
   const account = accounts.getAccountById(owner.account.id);
-  account.matchHistory = [{ matchId: 'history-only', roomVisibility: 'private', completedAt: '2026-10-01T12:00:00.000Z', participants: [{ accountId: account.id, achievementsUnlocked: ['null-player'] }] }];
+  const older = { matchId: 'history-only', roomVisibility: 'private', completedAt: '2026-10-01T12:00:00.000Z' };
+  const newer = { matchId: 'newer-history', roomVisibility: 'private', completedAt: '2026-10-02T12:00:00.000Z' };
+  account.matchHistory = [
+    { ...newer, participants: [{ accountId: account.id, achievementsUnlocked: ['airport-hopper'] }] },
+    { ...older, participants: [{ accountId: account.id, achievementsUnlocked: ['first-deed', 'null-player'] }] }
+  ];
   accounts.persist();
   const restored = new AccountStore(accountsPath);
   const awards = new AchievementStore(path.join(dir, 'awards.json'));
@@ -387,11 +392,13 @@ if (PARLOR_PATROL_ENABLED) {
     io: { sockets: { sockets: new Map() }, emit() { throw new Error('private recovery must not broadcast'); } },
     accountStore: restored,
     socialStore: { addNotification() {}, listFor: () => ({ friends: [], requests: [], outgoing: [], invites: [], notifications: [] }), areBlocked: () => false, friendshipBetween: () => null },
-    matchStore: { listAll: () => [{ matchId: 'history-only', roomVisibility: 'private', participants: [{ accountId: account.id, achievementsUnlocked: ['first-deed'] }] }] },
+    matchStore: { listAll: () => [{ ...older, participants: [{ accountId: account.id, achievementsUnlocked: ['first-deed'] }] }] },
     achievementStore: awards
   });
-  assert.equal(api.reconcileAchievementMirrors().failed, 0);
-  assert.deepEqual(awards.listForAccount(account.id).map(entry => entry.achievementId).sort(), ['first-deed', 'null-player']);
+  assert.deepEqual(api.reconcileAchievementMirrors(), { scanned: 3, repaired: 3, failed: 0 });
+  assert.deepEqual(awards.listForAccount(account.id).map(entry => entry.achievementId).sort(), ['airport-hopper', 'first-deed', 'null-player']);
+  assert.equal(restored.getAccountById(account.id).achievements[0]?.id, 'airport-hopper', 'the newer recovered award stays first');
+  assert.equal(api.reconcileAchievementMirrors().repaired, 0, 'a repeated pass does not recreate awards');
   api.dispose();
   fs.rmSync(dir, { recursive: true, force: true });
 }
