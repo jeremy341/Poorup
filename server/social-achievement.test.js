@@ -340,6 +340,44 @@ console.log('social achievement event contract: 1 passed, 0 failed');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// Mirror retries back off without player input, then stop after recovery.
+{
+  const owner = { id: 'mirror-retry-fixture' };
+  const award = { achievementId: 'first-deed', unlockedAt: '2026-10-28T00:00:00.000Z' };
+  const timers = [];
+  const writes = [];
+  const outcomes = [{ success: false }, { success: false }, { success: true, created: true }];
+  const api = createSocialApi({
+    io: { sockets: { sockets: new Map() } },
+    accountStore: {
+      listAccounts: () => [owner],
+      getAccountById: () => owner,
+      recordAchievement(accountId, data) {
+        writes.push({ accountId, ...data });
+        return outcomes.shift();
+      }
+    },
+    achievementStore: { listForAccount: () => [award] },
+    socialStore: {},
+    setTimeoutFn(callback, delay) {
+      const timer = { callback, delay, unref() {} };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeoutFn() {}
+  });
+  assert.deepEqual(api.reconcileAchievementMirrors(), { scanned: 1, repaired: 0, failed: 1 });
+  assert.deepEqual(timers.map(timer => timer.delay), [1000]);
+  timers[0].callback();
+  assert.deepEqual(timers.map(timer => timer.delay), [1000, 5000]);
+  timers[1].callback();
+  assert.deepEqual(timers.map(timer => timer.delay), [1000, 5000], 'success does not schedule another retry');
+  assert.deepEqual(writes, Array.from({ length: 3 }, () => ({
+    accountId: owner.id, id: award.achievementId, unlockedAt: award.unlockedAt
+  })));
+  api.dispose();
+}
+
 // A periodic pass must retry durable intent after an outage even without a
 // second player action or server restart.
 if (PARLOR_PATROL_ENABLED) {
