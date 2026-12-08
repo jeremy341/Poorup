@@ -28,6 +28,7 @@
     "public/clientDeedSaleUi.test.js": 160,
     "public/clientDiceRollEffect.test.js": 101,
     "public/clientDocumentMeta.test.js": 73,
+    "public/clientEconomyPresentation.test.js": 100,
     "public/clientDomWrites.test.js": 100,
     "public/clientFinanceRules.test.js": 218,
     "public/clientFinancingAmount.test.js": 141,

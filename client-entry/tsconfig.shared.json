@@ -3,9 +3,16 @@
     "target": "ES2022",
     "module": "ES2022",
     "types": [],
+    "rootDir": "..",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true
   },
-  "files": ["gameActionIds.ts", "gamePresentationTiming.ts"]
+  "files": [
+    "gameActionIds.ts",
+    "gamePresentationTiming.ts",
+    "../client-ts/clientMoney.ts",
+    "../client-ts/clientMarketCatalog.ts",
+    "../client-ts/clientActionErrorCopy.ts"
+  ]
 }
