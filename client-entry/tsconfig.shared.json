@@ -4,6 +4,7 @@
     "module": "ES2022",
     "types": [],
     "rootDir": "..",
+    "rootDirs": [".", "../client-ts"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true
@@ -13,6 +14,10 @@
     "gamePresentationTiming.ts",
     "../client-ts/clientMoney.ts",
     "../client-ts/clientMarketCatalog.ts",
-    "../client-ts/clientActionErrorCopy.ts"
+    "../client-ts/clientActionErrorCopy.ts",
+    "clientDom.ts",
+    "../client-ts/clientCloseButton.ts",
+    "../client-ts/clientAnnouncer.ts",
+    "../client-ts/clientTileInteraction.ts"
   ]
 }
