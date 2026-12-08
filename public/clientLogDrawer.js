@@ -13,40 +13,59 @@ function drawerLineHTML(line, index, total) {
     const num = String(total - index).padStart(2, "0");
     return `<p class="t-body log-line"><span class="log-n">${num} </span>${logLineHTML(line)}</p>`;
 }
-export function renderLogDrawer() {
-    const filtered = state.log;
-    const bodyEl = query("#drawer-body");
-    const previousScrollTop = bodyEl?.scrollTop || 0;
-    const wasAtBottom = !bodyEl
-        || bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight <= 4;
-    const nextSignature = filtered.join("\u0000");
-    const logChanged = renderedLogSignature !== "" && nextSignature !== renderedLogSignature;
-    if (bodyEl) {
-        if (!renderGameLogRows(bodyEl, "drawer", filtered)) {
-            bodyEl.innerHTML = filtered.length
-                ? filtered.map((line, i) => drawerLineHTML(line, i, filtered.length)).join("")
-                : '<p class="t-body ink-3">NO ENTRIES YET.</p>';
-        }
-        bodyEl.scrollTop = wasAtBottom ? bodyEl.scrollHeight : Math.min(previousScrollTop, bodyEl.scrollHeight);
+function readDrawerScroll(body) {
+    if (!body)
+        return { previousScrollTop: 0, wasAtBottom: true };
+    return {
+        previousScrollTop: body.scrollTop || 0,
+        wasAtBottom: body.scrollHeight - body.scrollTop - body.clientHeight <= 4,
+    };
+}
+function renderDrawerEntries(body, entries, anchor) {
+    if (!body)
+        return;
+    if (!renderGameLogRows(body, "drawer", entries)) {
+        body.innerHTML = entries.length
+            ? entries.map((line, i) => drawerLineHTML(line, i, entries.length)).join("")
+            : '<p class="t-body ink-3">NO ENTRIES YET.</p>';
     }
+    // Measure the new height after either renderer has painted.
+    body.scrollTop = anchor.wasAtBottom ? body.scrollHeight : Math.min(anchor.previousScrollTop, body.scrollHeight);
+}
+function logStatusElement() {
+    const foot = query("#log-drawer")?.querySelector(".log-drawer-foot");
+    if (!foot)
+        return null;
+    const existing = foot.querySelector("[data-log-new-status]");
+    if (existing)
+        return existing;
+    const status = document.createElement("span");
+    status.className = "t-micro ink-3";
+    status.dataset.logNewStatus = "true";
+    status.setAttribute("aria-live", "polite");
+    status.setAttribute("aria-atomic", "true");
+    foot.appendChild(status);
+    return status;
+}
+function renderDrawerSummary(count, announceUnread) {
     const countEl = query("#drawer-count");
     if (countEl) {
-        countEl.textContent = `${filtered.length} ENTRIES`;
+        countEl.textContent = `${count} ENTRIES`;
         countEl.setAttribute("aria-live", "polite");
     }
-    const foot = query("#log-drawer")?.querySelector(".log-drawer-foot");
-    let statusEl = foot?.querySelector("[data-log-new-status]");
-    if (!statusEl && foot) {
-        statusEl = document.createElement("span");
-        statusEl.className = "t-micro ink-3";
-        statusEl.dataset.logNewStatus = "true";
-        statusEl.setAttribute("aria-live", "polite");
-        statusEl.setAttribute("aria-atomic", "true");
-        foot.appendChild(statusEl);
-    }
-    if (statusEl)
-        statusEl.textContent = logChanged && !wasAtBottom ? "NEW ENTRIES AVAILABLE" : "";
-    renderedLogSignature = nextSignature;
+    const status = logStatusElement();
+    if (status)
+        status.textContent = announceUnread ? "NEW ENTRIES AVAILABLE" : "";
+}
+export function renderLogDrawer() {
+    const entries = state.log;
+    const body = query("#drawer-body");
+    const anchor = readDrawerScroll(body);
+    const signature = entries.join("\u0000");
+    const logChanged = renderedLogSignature !== "" && signature !== renderedLogSignature;
+    renderDrawerEntries(body, entries, anchor);
+    renderDrawerSummary(entries.length, logChanged && !anchor.wasAtBottom);
+    renderedLogSignature = signature;
 }
 export function isLogDrawerOpen() {
     return Boolean(query("#log-drawer")?.classList.contains("is-open"));

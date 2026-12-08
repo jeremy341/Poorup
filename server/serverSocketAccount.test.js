@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
-import { ensureRoomHost } from './roomSeat.js';
 import { registerAccountSocketHandlers } from './serverSocketAccount.js';
+import { reassignHostIfNeeded } from './socketRuntimeHelpers.js';
 import { setOpsTelemetry } from './opsTelemetry.js';
 
 const manager = new RoomManager();
@@ -268,43 +268,43 @@ assert.deepEqual(conflictAck, {
 assert.equal(replayManager.rooms.size, 1, 'request-id payload conflicts must not mutate rooms');
 
 
-// A public room is listed even if its creator lost the create response. A
-// guest can join while the creator's connection is still live, then become
-// host when that connection drops before the create retry.
+// The create response is lost, then the public table passes to a guest when
+// the creator's connection drops. A retry must not overwrite the new host.
 {
-  const changingRoomManager = new RoomManager();
-  const changingRoomSnapshots = [];
-  const creator = makeSocket('create-host-change-origin');
-  const creatorHandlers = registerRoomHarness(changingRoomManager, creator, changingRoomSnapshots);
-  const payload = {
-    ...createPayload,
-    clientId: 'host-change-create-client',
-    requestId: 'host-change-create-request',
-  };
-  creatorHandlers.get('create-room')(payload, () => {});
-  const publicRoom = changingRoomManager.getRoomBySocket(creator.id);
-  const creatorSeat = publicRoom.game.getPlayerBySocket(creator.id);
+  const roomManager = new RoomManager();
+  const creator = makeSocket('host-transfer-origin');
+  const payload = { ...createPayload, clientId: 'host-transfer-client', requestId: 'host-transfer-request' };
+  registerRoomHarness(roomManager, creator, []).get('create-room')(payload, () => {});
+  const committed = roomManager.getRoomBySocket(creator.id);
+  const creatorSeat = committed.game.getPlayerBySocket(creator.id);
 
-  const guest = makeSocket('create-host-change-guest');
-  const guestHandlers = registerRoomHarness(changingRoomManager, guest, changingRoomSnapshots);
-  guestHandlers.get('join-room')({ roomId: publicRoom.publicId, clientId: 'host-change-guest-client', nickname: 'Guest' }, response => {
-    assert.equal(response.success, true);
-  });
-  const guestSeat = publicRoom.game.getPlayerBySocket(guest.id);
-  changingRoomManager.disconnectPlayer(creator.id);
-  creatorSeat.disconnected = true;
-  ensureRoomHost(publicRoom, creatorSeat.id);
-  assert.equal(publicRoom.hostId, guestSeat.id);
+  const guest = makeSocket('host-transfer-guest');
+  registerRoomHarness(roomManager, guest, []).get('join-room')({
+    roomId: committed.publicId, clientId: 'host-transfer-guest-client', nickname: 'Guest',
+  }, response => assert.equal(response.success, true));
+  const guestSeat = committed.game.getPlayerBySocket(guest.id);
+  roomManager.disconnectPlayer(creator.id);
+  Object.assign(creatorSeat, { disconnected: true, ready: false, socketId: null });
+  reassignHostIfNeeded(committed, creatorSeat.id);
+  assert.equal(committed.hostId, guestSeat.id);
 
-  const replacement = makeSocket('create-host-change-replacement');
-  const retryHandlers = registerRoomHarness(changingRoomManager, replacement, changingRoomSnapshots);
-  retryHandlers.get('create-room')(payload, response => {
-    assert.equal(response.success, true);
-    assert.equal(response.hostId, publicRoom.hostId, 'replay must not undo the current host delivered in the room snapshot');
-    assert.equal(response.playerId, creatorSeat.id);
-    assert.equal(response.requestId, payload.requestId);
-  });
-  assert.equal(changingRoomManager.rooms.size, 1);
+  const replacement = makeSocket('host-transfer-replacement');
+  const retrySnapshots = [];
+  let result;
+  registerRoomHarness(roomManager, replacement, retrySnapshots).get('create-room')(payload, response => { result = response; });
+  assert.equal(roomManager.rooms.size, 1);
+  assert.equal(roomManager.getRoomBySocket(replacement.id), committed);
+  assert.equal(retrySnapshots.at(-1)?.hostId, guestSeat.id);
+  assert.deepEqual(result, {
+    success: true,
+    roomCode: null,
+    visibility: 'public',
+    created: true,
+    hostId: guestSeat.id,
+    playerId: creatorSeat.id,
+    bots: 0,
+    requestId: payload.requestId,
+  }, 'the retried acknowledgement must agree with the current host in the room snapshot');
 }
 
 {

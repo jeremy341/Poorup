@@ -48,21 +48,32 @@ export function localHudPlayer(state: HudState): HudPlayer | null {
     || null;
 }
 
-export function hudActionView(state: HudState, current: HudPlayer | null): HudActionView {
-  const waiting = state.phase !== 'playing';
-  const lobby = state.phase === 'lobby';
-  const ready = isLocalTurn(state) && state.turnStage === 'roll';
-  const currentJail = ready && current !== null && (state.jail[current.id] || 0) > 0;
+function primaryActionView(state: HudState): HudActionView['primary'] {
   // The host starts the round from the rules rail. Other seats wait for the host.
-  const primary = lobby
-    ? { disabled:true, label:state.players[0]?.isHost ? 'Press Start Round' : 'Host Starts Round' }
-    : hudPrimaryState(state, waiting);
+  if (state.phase === 'lobby') {
+    return { disabled:true, label:state.players[0]?.isHost ? 'Press Start Round' : 'Host Starts Round' };
+  }
+  return hudPrimaryState(state, state.phase !== 'playing');
+}
+
+function currentJailPlayer(state: HudState, current: HudPlayer | null, ready: boolean): HudPlayer | null {
+  if (!ready || current === null) return null;
+  return (state.jail[current.id] || 0) > 0 ? current : null;
+}
+
+function showFlightAction(state: HudState, ready: boolean): boolean {
+  // Only the server can offer authoritative routes; this is a display rule.
+  return ready && !needsAcquisitionDecision(state) && (state.flights?.options?.length || 0) > 0;
+}
+
+export function hudActionView(state: HudState, current: HudPlayer | null): HudActionView {
+  const ready = isLocalTurn(state) && state.turnStage === 'roll';
+  const jailed = currentJailPlayer(state, current, ready);
   return {
-    primary,
-    jailFine: currentJail && current.cash >= 50,
-    jailCard: currentJail && (current.jailFree || 0) > 0,
-    // Only the server can offer authoritative routes; this is a display rule.
-    flight: ready && !needsAcquisitionDecision(state) && (state.flights?.options?.length || 0) > 0,
+    primary: primaryActionView(state),
+    jailFine: jailed !== null && jailed.cash >= 50,
+    jailCard: jailed !== null && (jailed.jailFree || 0) > 0,
+    flight: showFlightAction(state, ready),
     otherDisabled: Boolean(state.busy || state.presentationBusy),
   };
 }

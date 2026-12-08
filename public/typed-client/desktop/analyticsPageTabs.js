@@ -26,6 +26,18 @@ export function pageForKey(key, page, pages = ANALYTICS_PAGES) {
 function all(root, selector) {
     return [...(root?.querySelectorAll?.(selector) || [])];
 }
+function applyTabSelection(tab, active) {
+    tab.setAttribute?.('role', 'tab');
+    tab.setAttribute?.('aria-selected', String(active));
+    tab.setAttribute?.('tabindex', active ? '0' : '-1');
+    tab.classList?.toggle('is-active', active);
+}
+function applyPanelVisibility(panel, active) {
+    panel.classList?.toggle('is-hidden', !active);
+    if ('hidden' in panel)
+        panel.hidden = !active;
+    panel.setAttribute?.('role', 'tabpanel');
+}
 export function createAnalyticsPageController(options = {}) {
     const { pages, ...settings } = options;
     return createAnalyticsTabStrip(pages ?? ANALYTICS_PAGES, settings);
@@ -49,25 +61,16 @@ export function createAnalyticsTabStrip(pages, { root = globalThis.document?.que
     }
     const tabs = () => all(root, `[${tabAttr}]`);
     const tabFor = (id) => tabs().find(tab => tab.getAttribute?.(tabAttr) === id) || null;
+    function syncPanel(panel) {
+        const id = panel.getAttribute?.(panelAttr);
+        applyPanelVisibility(panel, id === page);
+        const tab = tabFor(id);
+        if (tab?.id)
+            panel.setAttribute?.('aria-labelledby', tab.id);
+    }
     function sync() {
-        tabs().forEach(tab => {
-            const active = tab.getAttribute?.(tabAttr) === page;
-            tab.setAttribute?.('role', 'tab');
-            tab.setAttribute?.('aria-selected', String(active));
-            tab.setAttribute?.('tabindex', active ? '0' : '-1');
-            tab.classList?.toggle('is-active', active);
-        });
-        all(root, `[${panelAttr}]`).forEach(panel => {
-            const id = panel.getAttribute?.(panelAttr);
-            const active = id === page;
-            panel.classList?.toggle('is-hidden', !active);
-            if ('hidden' in panel)
-                panel.hidden = !active;
-            panel.setAttribute?.('role', 'tabpanel');
-            const tab = tabFor(id);
-            if (tab?.id)
-                panel.setAttribute?.('aria-labelledby', tab.id);
-        });
+        tabs().forEach(tab => applyTabSelection(tab, tab.getAttribute?.(tabAttr) === page));
+        all(root, `[${panelAttr}]`).forEach(syncPanel);
     }
     function setPage(nextPage, { focus = false, announceChange = true } = {}) {
         if (destroyed)

@@ -186,9 +186,6 @@ function indexList(list) {
 function resolver(game) {
     return typeof game?.getTile === 'function' ? index => game.getTile(index) : () => null;
 }
-// Does handing `giveIndexes` to `receiverId` complete one of their groups? `returnIndexes` are the receiver's own deeds going back
-// the other way: they are netted out, so swapping one Brown for another completes nothing. Returns { givesMonopoly, groups, buildReady }.
-// buildReady (cash >= one house) is informational only: the veto ignores it, because a $99 buyer finishes the set once they have $100.
 // The hand-over deeds the giver parts with, bucketed by colour group (ungrouped tiles are skipped).
 function givenDeedsByGroup(resolve, giveIndexes) {
     const byGroup = new Map();
@@ -233,12 +230,19 @@ function receiverBuildReady(game, receiverId, groups) {
     const threshold = Math.min(...groups.map(entry => cheapestHouseCost(game, entry.group)));
     return cash >= threshold;
 }
+// Does handing `giveIndexes` to `receiverId` complete one of their groups? `returnIndexes` are the receiver's own deeds going back
+// the other way: they are netted out, so swapping one Brown for another completes nothing. Returns { givesMonopoly, groups, buildReady }.
+// buildReady (cash >= one house) is informational only: the veto ignores it, because a $99 buyer finishes the set once they have $100.
 export function monopolyGiveaway(game, giveIndexes, receiverId, returnIndexes = []) {
     const result = { givesMonopoly: false, groups: [], buildReady: false };
-    if (!game || !receiverId || !Array.isArray(giveIndexes) || !giveIndexes.length)
+    if (!game || !receiverId)
+        return result;
+    if (!Array.isArray(giveIndexes) || !giveIndexes.length)
         return result;
     const resolve = resolver(game);
-    const groups = groupsCompletedBy(game, receiverId, givenDeedsByGroup(resolve, giveIndexes), returnedDeedsByGroup(resolve, returnIndexes, receiverId));
+    const offeredByGroup = givenDeedsByGroup(resolve, giveIndexes);
+    const returnedByGroup = returnedDeedsByGroup(resolve, returnIndexes, receiverId);
+    const groups = groupsCompletedBy(game, receiverId, offeredByGroup, returnedByGroup);
     if (!groups.length)
         return result;
     return { givesMonopoly: true, groups, buildReady: receiverBuildReady(game, receiverId, groups) };

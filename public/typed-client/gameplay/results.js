@@ -27,19 +27,26 @@ function placementFor(player, finalPlacements) {
     const place = finalPlacements?.[playerServerId(player)];
     return typeof place === 'number' && Number.isFinite(place) ? place : null;
 }
-// Order recorded positions first. Only the unplaced portion uses the old
-// eliminated/disconnected, winner, cash and original-row tie-breakers.
-function compareRankedRows(a, b) {
-    if (a.placement !== null && b.placement !== null)
-        return a.placement - b.placement || a._index - b._index;
-    if (a.placement !== null || b.placement !== null)
-        return a.placement !== null ? -1 : 1;
+function compareRecordedPlaces(a, b) {
+    if (a === null)
+        return b === null ? null : 1;
+    if (b === null)
+        return -1;
+    return a - b;
+}
+function compareUnplacedRows(a, b) {
     const tierDifference = legacyPlacement(a) - legacyPlacement(b);
     if (tierDifference)
         return tierDifference;
     if (a.isWinner !== b.isWinner)
         return a.isWinner ? -1 : 1;
-    return (Number(b.cash) || 0) - (Number(a.cash) || 0) || a._index - b._index;
+    return (Number(b.cash) || 0) - (Number(a.cash) || 0);
+}
+// A zero difference is still a recorded tie. Only two unplaced rows use
+// the legacy elimination, winner and cash ordering.
+function compareRankedRows(a, b) {
+    const difference = compareRecordedPlaces(a.placement, b.placement) ?? compareUnplacedRows(a, b);
+    return difference || a._index - b._index;
 }
 export function rankGameOverPlayers(players, finalPlacements = null, winnerId = null) {
     const source = Array.isArray(players) ? players : [];
