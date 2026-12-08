@@ -145,6 +145,28 @@ export function createBotTradeCandidates({ tradePairKey, tradePairCoolingOff, co
         const face = requestIndexes.reduce((sum, index) => sum + deedValue(game, game.getTile(index)), 0);
         return Math.max(TRADE_MIN_NET_GAIN, Math.ceil(face / 10));
     }
+    function portfolioAfterSwap(seat, outgoing, incoming) {
+        return [...new Set([...(seat.properties || []).filter(index => !outgoing.includes(index)), ...incoming])];
+    }
+    // Positive net cash means the partner pays the bot. Completing either
+    // side's set bounds what the recipient of that set must pay.
+    function monopolyCashBounds(game, seats, giveIndexes, requestIndexes) {
+        const handsSet = monopolyRequirement(game, giveIndexes, requestIndexes, seats.partner.id);
+        const takesSet = monopolyRequirement(game, requestIndexes, giveIndexes, seats.player.id);
+        return {
+            floor: handsSet.givesMonopoly ? handsSet.needCash : -Infinity,
+            ceiling: takesSet.givesMonopoly ? -takesSet.needCash : Infinity
+        };
+    }
+    function affordableTradeCash(game, player, partner, net) {
+        const giveCash = Math.max(0, -net);
+        const requestCash = Math.max(0, net);
+        if (requestCash > Number(partner.cash || 0))
+            return null;
+        if (giveCash > 0 && giveCash > Number(player.cash || 0) - contractReserve(game))
+            return null;
+        return { giveCash, requestCash };
+    }
     // The portfolio model both trade paths price with: deeds, progress credit, and the build value of a finished set.
     // Proposals are one step more generous than acceptance (portfolioValue in botTradeValuation.js). The spread is
     // harmless: the monopoly premium clamps cash both ways, and every proposal clears the partner's own acceptance bar.
@@ -158,18 +180,13 @@ export function createBotTradeCandidates({ tradePairKey, tradePairCoolingOff, co
             return null;
         if (tradeSetChanges(game, partner.id, requestIndexes, giveIndexes).breaks.length)
             return null;
-        const botNext = [...new Set([...(player.properties || []).filter(index => !giveIndexes.includes(index)), ...requestIndexes])];
-        const partnerNext = [...new Set([...(partner.properties || []).filter(index => !requestIndexes.includes(index)), ...giveIndexes])];
+        const botNext = portfolioAfterSwap(player, giveIndexes, requestIndexes);
+        const partnerNext = portfolioAfterSwap(partner, requestIndexes, giveIndexes);
         const botDelta = portfolioValue(game, player.id, botNext) - portfolioValue(game, player.id, player.properties || []);
         const partnerDelta = portfolioValue(game, partner.id, partnerNext) - portfolioValue(game, partner.id, partner.properties || []);
         if (botDelta + partnerDelta < 2 * TRADE_MIN_NET_GAIN)
             return null;
-        // Positive = the partner pays the bot, negative = the bot pays the partner. A seat
-        // that hands over a finishing deed bounds the cash from its side.
-        const handsSet = monopolyRequirement(game, giveIndexes, requestIndexes, partner.id);
-        const takesSet = monopolyRequirement(game, requestIndexes, giveIndexes, player.id);
-        const floor = handsSet.givesMonopoly ? handsSet.needCash : -Infinity;
-        const ceiling = takesSet.givesMonopoly ? -takesSet.needCash : Infinity;
+        const { floor, ceiling } = monopolyCashBounds(game, { player, partner }, giveIndexes, requestIndexes);
         if (floor > ceiling)
             return null;
         // The partner is paid its own loss plus a margin (a tenth of the deeds it hands over, or half the surplus if smaller).
@@ -177,17 +194,14 @@ export function createBotTradeCandidates({ tradePairKey, tradePairCoolingOff, co
         // completer beyond any bank balance.
         const partnerShare = Math.min(Math.floor((botDelta + partnerDelta) / 2), tradeMargin(game, requestIndexes));
         const net = Math.max(floor, Math.min(ceiling, partnerDelta - partnerShare));
-        const giveCash = Math.max(0, -net);
-        const requestCash = Math.max(0, net);
-        if (requestCash > Number(partner.cash || 0))
-            return null;
-        if (giveCash > 0 && giveCash > Number(player.cash || 0) - contractReserve(game))
+        const cash = affordableTradeCash(game, player, partner, net);
+        if (!cash)
             return null;
         const botGain = botDelta + net;
         const partnerGain = partnerDelta - net;
         if (botGain < TRADE_MIN_NET_GAIN || partnerGain < 0)
             return null;
-        return { giveCash, requestCash, botGain, partnerGain };
+        return { ...cash, botGain, partnerGain };
     }
     function tradePairs(tiles) {
         const pairs = [];

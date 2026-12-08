@@ -14,6 +14,28 @@ type BotMovementGame = {
   tiles?: readonly unknown[] | null;
 };
 
+function boundedForwardWalk(from: number, to: number, boardSize: number) {
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return 0;
+  const steps = ((to - from) % boardSize + boardSize) % boardSize;
+  return steps > 0 && steps <= BOT_MOVEMENT_MAX_STEPS ? steps : 0;
+}
+
+function longestLegacyWalk(
+  previousPositions: ReadonlyMap<PositionKey, unknown>,
+  players: readonly (PositionedSeat | null | undefined)[],
+  boardSize: number,
+) {
+  let longestWalk = 0;
+  for (const player of players) {
+    if (!previousPositions.has(player?.id)) continue;
+    const from = Number(previousPositions.get(player!.id));
+    const to = Number(player?.position);
+    const steps = boundedForwardWalk(from, to, boardSize);
+    if (steps > 0) longestWalk = Math.max(longestWalk, steps);
+  }
+  return longestWalk;
+}
+
 export function botMovementSettleDelayMs(
   previousPositions: ReadonlyMap<PositionKey, unknown> | null | undefined,
   game: BotMovementGame | null | undefined,
@@ -23,16 +45,7 @@ export function botMovementSettleDelayMs(
   const players = game?.players;
   const boardSize = Array.isArray(game?.tiles) ? game.tiles.length : 0;
   if (!(previousPositions instanceof Map) || !Array.isArray(players) || boardSize < 1) return 0;
-  let longestWalk = 0;
-  for (const player of players) {
-    if (!previousPositions.has(player?.id)) continue;
-    const from = Number(previousPositions.get(player!.id));
-    const to = Number(player?.position);
-    if (!Number.isInteger(from) || !Number.isInteger(to)) continue;
-    const steps = ((to - from) % boardSize + boardSize) % boardSize;
-    if (steps > 0 && steps <= BOT_MOVEMENT_MAX_STEPS) longestWalk = Math.max(longestWalk, steps);
-  }
-  return walkDurationMs(longestWalk, BOT_MOVEMENT_STEP_MS);
+  return walkDurationMs(longestLegacyWalk(previousPositions, players, boardSize), BOT_MOVEMENT_STEP_MS);
 }
 
 export function scheduleBotTimer<Handle>(

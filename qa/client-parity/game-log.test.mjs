@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 
 const rows=[];
+let onLogPaint;
 const elements={
   '#board-feed-lines':{},'#board-feed':{hidden:true},'#drawer-body':{scrollTop:0,scrollHeight:900,clientHeight:100},
 };
@@ -20,7 +21,7 @@ const path=process.env.POORUP_GAME_LOG_BASELINE;
 const {logLineHTML:legacy}=path
   ? await import(pathToFileURL(resolve(path,'public/clientBoardFeed.js')).href)
   : {logLineHTML:line=>esc(line).replace(/(&#?\w+;)|(\$?\d[\d,.]*\d|\$?\d)/g,(m,entity)=>entity?m:'<span class="log-num">'+m+'</span>')};
-installClientRenderers({gameLog:(node,model)=>rows.push({node,model})});
+installClientRenderers({gameLog:(node,model)=>{ rows.push({node,model}); onLogPaint?.(node); }});
 
 test('plain text tokenization produces the original weight/escaping for balances, apostrophes, punctuation and Unicode',()=>{
   let seed=762381;
@@ -111,6 +112,60 @@ test('drawer keeps the reading offset on a changed snapshot and announces only a
     assert.equal(statuses[0].textContent,'');
   } finally {
     for (const key of Object.keys(setup)) delete elements[key];
+    delete document.createElement;
+  }
+});
+
+
+test('drawer measures the old viewport, clamps against the new height and then updates one live region',async()=>{
+  const {renderLogDrawer:render}=await import('../../public/clientLogDrawer.js?scroll-regression');
+  const events=[];
+  const statuses=[];
+  const body=elements['#drawer-body'];
+  const previous={...body};
+  const footer={
+    querySelector:()=>statuses[0]??null,
+    appendChild:element=>{ statuses.push(element); events.push(['append-status']); },
+  };
+  elements['#log-drawer']={querySelector:()=>footer};
+  elements['#drawer-count']={
+    set textContent(value) { events.push(['count',value,body.scrollTop]); },
+    setAttribute:(key,value)=>events.push(['count-attr',key,value]),
+  };
+  document.createElement=()=>({
+    dataset:{},
+    setAttribute:(key,value)=>events.push(['status-attr',key,value]),
+    set textContent(value) { events.push(['status-text',value]); },
+  });
+  onLogPaint=()=>{
+    events.push(['rows',body.scrollTop]);
+    if (state.log.length===2) body.scrollHeight=105;
+  };
+  try {
+    Object.assign(body,{scrollTop:125,scrollHeight:900,clientHeight:100});
+    state.log=[];
+    render();
+    state.log=['First entry'];
+    render();
+    assert.deepEqual(events.filter(event=>event[0]==='status-text'),[['status-text',''],['status-text','']]);
+    assert.equal(statuses.length,1);
+    assert.equal(statuses[0].dataset.logNewStatus,'true');
+    assert.deepEqual(events.filter(event=>event[0]==='status-attr'),[
+      ['status-attr','aria-live','polite'],['status-attr','aria-atomic','true'],
+    ]);
+
+    events.length=0;
+    state.log=['Second entry','First entry'];
+    render();
+    assert.deepEqual(events,[
+      ['rows',125],['count','2 ENTRIES',105],['count-attr','aria-live','polite'],['status-text','NEW ENTRIES AVAILABLE'],
+    ]);
+    assert.equal(statuses.length,1);
+  } finally {
+    onLogPaint=undefined;
+    Object.assign(body,previous);
+    delete elements['#log-drawer'];
+    delete elements['#drawer-count'];
     delete document.createElement;
   }
 });

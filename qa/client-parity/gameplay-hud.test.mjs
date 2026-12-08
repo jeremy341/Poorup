@@ -54,6 +54,22 @@ test('busy, acquisition, and lobby disable the right controls without changing e
   });
 });
 
+test('jail visibility and flight visibility have separate guards from secondary input locks', () => {
+  const lockedPurchase = table({busy:true, pendingBuyTile:0});
+  assert.deepEqual(hudActionView(lockedPurchase,lockedPurchase.players[0]), {
+    primary:{label:'Resolve Purchase',disabled:false}, jailFine:true, jailCard:true, flight:false, otherDisabled:true,
+  });
+  const awaitingSync = table({presentationBusy:true});
+  assert.deepEqual(hudActionView(awaitingSync,null), {
+    primary:{label:'Waiting…',disabled:true}, jailFine:false, jailCard:false, flight:true, otherDisabled:true,
+  });
+  const retired = table();
+  retired.players[0].bankrupt = true;
+  assert.deepEqual(hudActionView(retired,retired.players[0]), {
+    primary:{label:'Waiting…',disabled:true}, jailFine:false, jailCard:false, flight:false, otherDisabled:false,
+  });
+});
+
 test('wallet view selects the viewer before order/fallback, and both renderers share dice pips', () => {
   assert.equal(localHudPlayer(table({clientId:'away'})).id,'p2');
   assert.equal(localHudPlayer(table({clientId:''})).id,'p1');

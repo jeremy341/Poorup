@@ -31,6 +31,19 @@ function all(root: ParentNode | null | undefined, selector: string) {
   return [...(root?.querySelectorAll?.<HTMLElement>(selector) || [])];
 }
 
+function applyTabSelection(tab: HTMLElement, active: boolean): void {
+  tab.setAttribute?.('role', 'tab');
+  tab.setAttribute?.('aria-selected', String(active));
+  tab.setAttribute?.('tabindex', active ? '0' : '-1');
+  tab.classList?.toggle('is-active', active);
+}
+
+function applyPanelVisibility(panel: HTMLElement, active: boolean): void {
+  panel.classList?.toggle('is-hidden', !active);
+  if ('hidden' in panel) panel.hidden = !active;
+  panel.setAttribute?.('role', 'tabpanel');
+}
+
 interface TabOptions<T extends string> {
   root?: ParentNode | null;
   tabAttr?: string;
@@ -76,23 +89,16 @@ export function createAnalyticsTabStrip<T extends string>(pages: readonly T[], {
   const tabs = () => all(root, `[${tabAttr}]`);
   const tabFor = (id: string | null | undefined) => tabs().find(tab => tab.getAttribute?.(tabAttr) === id) || null;
 
-  function sync() {
-    tabs().forEach(tab => {
-      const active = tab.getAttribute?.(tabAttr) === page;
-      tab.setAttribute?.('role', 'tab');
-      tab.setAttribute?.('aria-selected', String(active));
-      tab.setAttribute?.('tabindex', active ? '0' : '-1');
-      tab.classList?.toggle('is-active', active);
-    });
-    all(root, `[${panelAttr}]`).forEach(panel => {
-      const id = panel.getAttribute?.(panelAttr);
-      const active = id === page;
-      panel.classList?.toggle('is-hidden', !active);
-      if ('hidden' in panel) panel.hidden = !active;
-      panel.setAttribute?.('role', 'tabpanel');
-      const tab = tabFor(id);
-      if (tab?.id) panel.setAttribute?.('aria-labelledby', tab.id);
-    });
+  function syncPanel(panel: HTMLElement): void {
+    const id = panel.getAttribute?.(panelAttr);
+    applyPanelVisibility(panel, id === page);
+    const tab = tabFor(id);
+    if (tab?.id) panel.setAttribute?.('aria-labelledby', tab.id);
+  }
+
+  function sync(): void {
+    tabs().forEach(tab => applyTabSelection(tab, tab.getAttribute?.(tabAttr) === page));
+    all(root, `[${panelAttr}]`).forEach(syncPanel);
   }
 
   type Selection = { focus?: boolean; announceChange?: boolean };
