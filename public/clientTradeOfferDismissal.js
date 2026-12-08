@@ -1,4 +1,4 @@
-// Generated from client-ts/clientTradeOfferDismissal.ts. Do not edit directly.
+// Generated from client-ts/clientTradeOfferDismissal.ts. Run npm run build:shared-browser.
 const STORAGE_PREFIX = "poorup:dismissed-trade-offer:";
 function storageOrNull(storage) {
     if (storage)

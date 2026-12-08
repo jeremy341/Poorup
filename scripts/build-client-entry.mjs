@@ -19,6 +19,8 @@ browserEntries.push('clientPlayerView', 'clientProfileStatistics');
 browserEntries.push('clientGlobalEventRender', 'clientVoteKickUi');
 browserEntries.push('clientRulesView', 'clientAboutUi');
 browserEntries.push('clientChatView');
+const shared = JSON.parse(readFileSync(join(root, 'client-entry/tsconfig.shared.json'), 'utf8'));
+const sharedNames = new Set(shared.files.map(file => file.split('/').at(-1).replace(/\.ts$/, '')));
 const runtimeLocal = new Set(browserEntries.map(name => './' + name + '.js'));
 
 // Check the actual implementation against typed sources first. The emit
@@ -60,7 +62,7 @@ function runtimeImports(context) {
   return source => ts.visitNode(source, visit);
 }
 
-for (const name of browserEntries) {
+for (const name of browserEntries.filter(name => !sharedNames.has(name))) {
   const entryPath = join(root, 'client-entry', name + '.ts');
   const outputPath = join(root, 'public', name + '.js');
   const result = ts.transpileModule(readFileSync(entryPath, 'utf8'), {

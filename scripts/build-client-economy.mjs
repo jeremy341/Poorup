@@ -21,7 +21,9 @@ names.push('clientAdminAiProvider', 'clientSocialSurfaces');
 names.push('clientTileInteraction');
 const diceMathNames = ['dice/motion', 'dice/die-geometry'];
 const dicePreviewNames = ['dice/renderer', 'dice/legacy-preview', 'dice/entry'];
-for (const name of [...names, ...diceMathNames, ...dicePreviewNames]) {
+const shared = JSON.parse(fs.readFileSync(path.join(root, 'client-entry/tsconfig.shared.json'), 'utf8'));
+const sharedNames = new Set(shared.files.map(file => file.split('/').at(-1).replace(/\.ts$/, '')));
+for (const name of [...names.filter(name => !sharedNames.has(name)), ...diceMathNames, ...dicePreviewNames]) {
   const relative = `client-ts/${name}.ts`;
   const options = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true };
   const compiled = ts.transpileModule(fs.readFileSync(path.join(root, relative), 'utf8'), { fileName: relative, compilerOptions: options, reportDiagnostics: true });

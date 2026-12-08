@@ -1,4 +1,4 @@
-// Generated from client-ts/clientRequestController.ts. Do not edit directly.
+// Generated from client-ts/clientRequestController.ts. Run npm run build:shared-browser.
 export function emitWithTimeout(emitServer, eventName, payload, { onResponse, timeoutMs = 8_000, onTimeout } = {}) {
     let settled = false;
     const timer = setTimeout(() => {

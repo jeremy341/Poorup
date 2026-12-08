@@ -92,6 +92,8 @@ jobs:
         run: |
           npm run test:client-parity
           node --experimental-strip-types --test qa/v2-dice/*.test.mjs
+      - name: Verify generated shared browser modules
+        run: npm run check:shared-browser
       - name: Validate the unique test manifest
         run: node scripts/test-manifest.test.mjs
       - name: Docs contract suites

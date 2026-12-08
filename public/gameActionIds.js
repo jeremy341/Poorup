@@ -1,4 +1,4 @@
-// Generated from client-entry/gameActionIds.ts. Run npm run build:typed-clients.
+// Generated from client-entry/gameActionIds.ts. Run npm run build:shared-browser.
 // The retry ID is transport metadata, separate from a game's existing
 // command-specific requestId. Presence pings are not accepted game actions.
 const UNTRACKED = new Set(['get-bank-loan-offer', 'get-economy-snapshot', 'player-presence']);
