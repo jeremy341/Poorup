@@ -174,3 +174,22 @@ test('board motion uses the shared accelerated timing and copies its input path'
   assert.deepEqual(walk.snapshot(2060), { index: 6, beforeFirst: false, done: false, elapsed: 1990 });
   assert.equal(walk.snapshot(2330).done, true);
 });
+
+test('primary HUD status priority stays independent of which cards can be opened', () => {
+  const cases = [
+    [{ phase:'home', rolling:true },true,'Join First',true],
+    [{ rolling:true, pendingBuyTile:0, busy:true },false,'Rolling…',false],
+    [{ rolling:true, presentationBusy:true, pendingBuyTile:0 },false,'Rolling…',true],
+    [{ pendingBuyTile:0, sponsorship:{}, auction:{}, turnIndex:1 },false,'Resolve Purchase',false],
+    [{ sponsorship:{}, auction:{}, turnIndex:1 },false,'Resolve Sponsorship',false],
+    [{ sponsorship:{}, turnIndex:0 },false,'Resolve Sponsorship',true],
+    [{ auction:{}, turnIndex:1, busy:true },false,'Resolve Auction',false],
+    [{ auction:{}, players:[{bankrupt:true}] },false,'Resolve Auction',true],
+    [{ auction:{}, presentationBusy:true },false,'Resolve Auction',true],
+    [{ turnStage:'end' },false,'End Turn',false],
+    [{ turnStage:'end', presentationBusy:true },false,'Waiting…',true],
+  ];
+  for (const [overrides, waiting, label, disabled] of cases) {
+    assert.deepEqual(hudPrimaryState(makeState(overrides),waiting),{label,disabled});
+  }
+});

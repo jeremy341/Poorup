@@ -569,14 +569,11 @@ export function createTournamentSimulation({
     if (reason === 'live-call-cap') context.liveAiFallbacks += 1;
   }
 
-  async function runAuctionAction(context: SimulationContext, bot: SimulationPlayer, policy: SimulationPolicy, auction: SimulationAuction) {
-    const { game } = context.room;
-    const auctionVersion = simulationAuctionIdentity(auction, bot);
-    const projectedValue = auctionWillingness(auction, bot, game);
+  function buildAuctionDecisionContext(context: SimulationContext, game: SimulationGame, bot: SimulationPlayer, policy: SimulationPolicy) {
     const decisionSequence = Number(game.botDecisionSequence || 0);
-    // The live path (socketRuntime.beginBotAuctionBidUnlocked) passes the advisor the game and this same set of context fields.
-    // Without them the simulated auction ran on a blind baseline: the difficulty was ignored and the reserve was a flat floor.
-    const decisionContext = {
+    // The live path passes the advisor the game and these fields as well; a
+    // missing context would ignore difficulty and use a flat reserve.
+    return {
       botId: bot.id,
       botBrain: policy.brain || 'no-ai',
       botDifficulty: policy.difficulty || 'table',
@@ -586,6 +583,40 @@ export function createTournamentSimulation({
       ...buildBotStrategicContext(game, bot, 'auction', decisionSequence),
       event: game.globalEvent
     };
+  }
+
+  function applySimulationAuctionChoice(
+    context: SimulationContext, bot: SimulationPlayer, policy: SimulationPolicy,
+    { auction, choice, projectedValue }: { auction: SimulationAuction; choice: AuctionChoice; projectedValue: number | null }
+  ) {
+    const result = choice.actionId === 'auction:bid'
+      ? context.room.runBotAction(bot.id, actor => context.room.placeAuctionBid(actor, choice.amount))
+      : { success: true, noEmit: true };
+    if (choice.actionId !== 'auction:bid' || !result?.success) return;
+    const premium = Math.max(0, Number(choice.amount || 0) - (Number.isFinite(projectedValue) ? projectedValue! : Number(auction.propertyTile?.price || 0)));
+    const facePremium = Math.max(0, Number(choice.amount || 0) - Number(auction.propertyTile?.price || 0));
+    const metrics = context.strategyMetricsByPolicy[policy.policyId];
+    metrics.auctionBidCount += 1;
+    metrics.auctionBidPremiumTotal += premium;
+    metrics.maxAuctionBidPremium = Math.max(metrics.maxAuctionBidPremium, premium);
+    metrics.auctionBidFacePremiumTotal += facePremium;
+    metrics.maxAuctionBidFacePremium = Math.max(metrics.maxAuctionBidFacePremium, facePremium);
+  }
+
+  function recordSimulationAuctionChoice(context: SimulationContext, game: SimulationGame, policy: SimulationPolicy, choice: AuctionChoice) {
+    const trace = { ...choice.decision, phase: 'auction', actionId: choice.actionId };
+    const evaluation = safeShadowEvaluationTrace(choice.evaluationTrace, policy.policyId);
+    if (evaluation) delete trace.shadowEvaluation;
+    game.recordBotDecisionTrace(trace);
+    appendShadowTrace(context, evaluation);
+    appendDecisionTrace(context, decisionTraceEntry(context, policy, 'auction', choice.actionId));
+  }
+
+  async function runAuctionAction(context: SimulationContext, bot: SimulationPlayer, policy: SimulationPolicy, auction: SimulationAuction) {
+    const { game } = context.room;
+    const auctionVersion = simulationAuctionIdentity(auction, bot);
+    const projectedValue = auctionWillingness(auction, bot, game);
+    const decisionContext = buildAuctionDecisionContext(context, game, bot, policy);
     const choice = await decideBotAuction({
       auction,
       bot,
@@ -597,25 +628,8 @@ export function createTournamentSimulation({
     trackLiveAiFallback(context, choice.decision?.fallbackReason);
     if (simulationAuctionIdentity(game.auction, bot) !== auctionVersion) return;
     context.auctionEvaluations.set(bot.id, auctionVersion);
-    const result = choice.actionId === 'auction:bid'
-      ? context.room.runBotAction(bot.id, actor => context.room.placeAuctionBid(actor, choice.amount))
-      : { success: true, noEmit: true };
-    if (choice.actionId === 'auction:bid' && result?.success) {
-      const premium = Math.max(0, Number(choice.amount || 0) - (Number.isFinite(projectedValue) ? projectedValue! : Number(auction.propertyTile?.price || 0)));
-      const facePremium = Math.max(0, Number(choice.amount || 0) - Number(auction.propertyTile?.price || 0));
-      const metrics = context.strategyMetricsByPolicy[policy.policyId];
-      metrics.auctionBidCount += 1;
-      metrics.auctionBidPremiumTotal += premium;
-      metrics.maxAuctionBidPremium = Math.max(metrics.maxAuctionBidPremium, premium);
-      metrics.auctionBidFacePremiumTotal += facePremium;
-      metrics.maxAuctionBidFacePremium = Math.max(metrics.maxAuctionBidFacePremium, facePremium);
-    }
-    const trace = { ...choice.decision, phase: 'auction', actionId: choice.actionId };
-    const evaluation = safeShadowEvaluationTrace(choice.evaluationTrace, policy.policyId);
-    if (evaluation) delete trace.shadowEvaluation;
-    game.recordBotDecisionTrace(trace);
-    appendShadowTrace(context, evaluation);
-    appendDecisionTrace(context, decisionTraceEntry(context, policy, 'auction', choice.actionId));
+    applySimulationAuctionChoice(context, bot, policy, { auction, choice, projectedValue });
+    recordSimulationAuctionChoice(context, game, policy, choice);
     return { waiting: choice.actionId === 'auction:wait' };
   }
 

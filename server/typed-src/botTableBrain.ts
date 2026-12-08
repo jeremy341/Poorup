@@ -78,9 +78,13 @@ function groupTiles(game: Maybe<BoardSurface>, group: string): readonly Strategy
   return gameTiles(game).filter((tile): tile is StrategyTile => tile?.group === group);
 }
 
+function boardGroupNames(game: Maybe<BoardSurface>) {
+  return [...new Set(gameTiles(game).map(tile => tile?.group).filter((group): group is string => Boolean(group)))];
+}
+
 // Groups where the player owns all-but-one (or all) deeds.
 export function nearCompleteGroups(game: Maybe<BoardSurface>, playerId: SeatId) {
-  const groups = [...new Set(gameTiles(game).map(tile => tile?.group).filter((group): group is string => Boolean(group)))];
+  const groups = boardGroupNames(game);
   const out: GroupProgress[] = [];
   for (const group of groups) {
     const tiles = groupTiles(game, group);
@@ -95,26 +99,38 @@ function isBuildReady(_game: Maybe<StrategyGame>, player: StrategySeat) {
   return Math.max(0, Math.floor(finiteNumber(player?.cash))) >= 100;
 }
 
+function winTargetForGroup(game: Maybe<BoardSurface>, playerId: SeatId, group: string): WinTarget | null {
+  const tiles = groupTiles(game, group);
+  if (!tiles.length) return null;
+  const owned = tiles.filter(tile => tile?.ownerId === playerId);
+  const missing = tiles.filter(tile => tile?.ownerId !== playerId);
+  if (!owned.length || owned.length >= tiles.length) return null;
+  return { group, owned: owned.length, total: tiles.length, missing: missing.length, missingIndexes: missing.map(tile => tile.index) };
+}
+
+function nearestWinTarget(game: Maybe<BoardSurface>, playerId: SeatId) {
+  let target: WinTarget | null = null;
+  for (const group of boardGroupNames(game)) {
+    const candidate = winTargetForGroup(game, playerId, group);
+    if (!candidate) continue;
+    // A tie keeps the first group in board order.
+    if (!target || candidate.missing < target.missing) target = candidate;
+  }
+  return target;
+}
+
+function reserveAgainstThreats(threats: ReturnType<typeof threatMatrix>) {
+  const maxHit = threats.length ? Math.max(...threats.map(entry => entry.hitPerCircuit)) : 0;
+  return Math.max(120, Math.min(1000, maxHit * 40 + 100));
+}
+
 // Primary win path: nearest completable group + reserve target.
 export function winPath(game: Maybe<StrategyGame>, playerId: SeatId) {
-  const groups = [...new Set(gameTiles(game).map(tile => tile?.group).filter((group): group is string => Boolean(group)))];
-  let target: WinTarget | null = null;
-  for (const group of groups) {
-    const tiles = groupTiles(game, group);
-    if (!tiles.length) continue;
-    const owned = tiles.filter(tile => tile?.ownerId === playerId);
-    const missing = tiles.filter(tile => tile?.ownerId !== playerId);
-    if (!owned.length || owned.length >= tiles.length) continue;
-    const missingIndexes = missing.map(tile => tile.index);
-    if (!target || missing.length < target.missing) {
-      target = { group, owned: owned.length, total: tiles.length, missing: missing.length, missingIndexes };
-    }
-  }
+  const target = nearestWinTarget(game, playerId);
   const threats = threatMatrix(game, playerId);
-  const maxHit = threats.length ? Math.max(...threats.map(entry => entry.hitPerCircuit)) : 0;
   return {
     target,
-    reserve: Math.max(120, Math.min(1000, maxHit * 40 + 100)),
+    reserve: reserveAgainstThreats(threats),
     topThreat: threats[0]?.id || null,
   };
 }

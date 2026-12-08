@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createHudRenderer } from '../../public/typed-client/gameplay/hud.js';
 import { DIE_PIPS, hudActionView, isDiePip, localHudPlayer, normalizeDieFace } from '../../public/typed-client/gameplay/hudView.js';
 
 function table(overrides = {}) {
@@ -62,4 +63,96 @@ test('wallet view selects the viewer before order/fallback, and both renderers s
   assert.deepEqual(active(2),[0,8]);
   assert.deepEqual(active(0),[4]);
   assert.deepEqual(active(undefined),[4]);
+});
+
+function hudFixture(state, { react = false, missing = [] } = {}) {
+  const events = [];
+  const nodes = new Map();
+  const ids = ['hud-turn-label', 'hud-name', 'hud-cash', 'hud-cash-action', 'hud-pool', 'hud-dice', 'roll-btn', 'roll-label',
+    'react-hud-actions', 'hud-primary-actions', 'pay-jail-fine', 'use-jail-free', 'open-flight-desk', 'turn-coach'];
+  for (const id of ids.filter(id => !missing.includes(id))) {
+    const attributes = {};
+    nodes.set(id, {
+      id, attributes, style:{}, hidden:id === 'turn-coach',
+      setAttribute(name, value) { attributes[name] = value; events.push(['attribute', id, name, value]); },
+      removeAttribute(name) { delete attributes[name]; events.push(['remove-attribute', id, name]); },
+      classList:{toggle(name, enabled) { events.push(['class', id, name, enabled]); }},
+      contains: active => active === 'coach-close',
+      focus: options => events.push(['focus', id, options]),
+    });
+  }
+  const document = { querySelector: selector => nodes.get(selector.slice(1)) ?? null, activeElement:'coach-close' };
+  const storage = new Map();
+  const hud = createHudRenderer({
+    document, state,
+    window:{ clearInterval(){}, matchMedia:()=>({matches:true}) },
+    storage:()=>({
+      getItem:key=>storage.get(key),
+      setItem(key,value) { storage.set(key,value); events.push(['store', key, value]); },
+    }),
+    reducedMotion:()=>true, hasReactActions:()=>react,
+    renderDice(target, model) { events.push(['dice', target?.id, model.faces, model.waiting, model.animateFaces]); return react; },
+    renderActions(target, model) { events.push(['actions', target.id, model.primary, model.jailFine, model.jailCard, model.flight, model.otherDisabled]); return react; },
+    hydrateSprites: target => events.push(['sprites', target.id]),
+    setText(target,value) { if (target) target.textContent = value; events.push(['text', target?.id, value]); },
+    setHtml(target,value) { if (target) target.innerHTML = value; events.push(['html', target?.id, value]); },
+  });
+  hud.configureHudControls({ onPrimary(){}, onPayFine(){}, onUseCard(){}, onFlight(){} });
+  return { hud, nodes, events };
+}
+
+test('HUD keeps lobby and table heading, viewer wallet and dice-before-actions order in both renderers', () => {
+  for (const react of [false,true]) {
+    const state = table({phase:'lobby', clientId:'away', pool:40});
+    state.players[0].textColor = '#123456';
+    state.players[1].visualCash = 420;
+    const { hud, nodes, events } = hudFixture(state, { react });
+    const show = id => nodes.get(id);
+    const text = id => show(id).textContent;
+
+    hud.renderHud();
+    assert.deepEqual(events.slice(0,7), [
+      ['text','hud-turn-label','In Lobby'], ['remove-attribute','hud-turn-label','aria-label'],
+      ['text','hud-name','Configure'], ['text','hud-cash',`$${state.settings.startingCash.toLocaleString()}`], ['text','hud-pool','$0'],
+      ['dice','hud-dice',[2,3],true,false], react
+        ? ['actions','react-hud-actions',{disabled:true,label:'Press Start Round'},false,false,false,false]
+        : ['html','hud-dice',show('hud-dice').innerHTML],
+    ]);
+    assert.equal(show('hud-name').style.color,'#cfa75f');
+    assert.equal(show('hud-cash-action').disabled,true);
+
+    events.length = 0;
+    state.phase = 'playing';
+    hud.renderHud();
+    assert.deepEqual([text('hud-turn-label'),text('hud-name'),text('hud-cash'),text('hud-pool')], ['Current Turn','ALICE','$420','$40']);
+    assert.equal(show('hud-turn-label').attributes['aria-label'],'Current turn: ALICE');
+    assert.equal(show('hud-name').style.color,'#123456');
+    assert.equal(show('hud-cash-action').attributes['aria-label'],"Open MORGAN's wallet and items");
+    assert.equal(show('hud-cash-action').disabled,false);
+    assert.ok(events.findIndex(event=>event[0] === 'dice') < events.findIndex(event=>event[0] === 'actions' || event[1] === 'roll-label'));
+
+    // A first-turn coach dismissal only restores focus to the active legacy or React roll control.
+    events.length = 0;
+    hud.dismissTurnCoach();
+    assert.deepEqual(events, [['store','poorup-coach-seen-v1','1'], ['focus','roll-btn',{preventScroll:true}]]);
+    assert.equal(show('turn-coach').hidden,true);
+
+    state.phase = 'lobby';
+    hud.renderHud();
+    assert.equal(show('hud-turn-label').attributes['aria-label'],undefined);
+    assert.equal(show('hud-cash-action').attributes['aria-label'],"Open MORGAN's wallet and items");
+    assert.equal(show('hud-cash-action').disabled,true);
+
+    Object.assign(state,{phase:'playing', players:[], turnIndex:1});
+    hud.renderHud();
+    assert.deepEqual([text('hud-turn-label'),text('hud-name'),text('hud-cash'),text('hud-pool')],['Current Turn','Syncing…','$0','$40']);
+    assert.equal(show('hud-turn-label').attributes['aria-label'],'Current turn: Syncing');
+    assert.equal(show('hud-cash-action').attributes['aria-label'],'Open wallet and items');
+    assert.equal(show('hud-cash-action').disabled,true);
+
+    state.phase = 'home';
+    hud.renderHud();
+    assert.deepEqual([text('hud-turn-label'),text('hud-name'),text('hud-cash'),text('hud-pool')],['Waiting For Game','Stand By','$0','$0']);
+    assert.equal(show('hud-turn-label').attributes['aria-label'],'Waiting for game');
+  }
 });

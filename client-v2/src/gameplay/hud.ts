@@ -42,6 +42,23 @@ interface CashEffect {
   flashTimer: number | undefined;
 }
 
+interface HudSummaryNodes {
+  readonly heading: HTMLElement | null;
+  readonly name: HTMLElement | null;
+  readonly wallet: HTMLButtonElement | null;
+}
+
+function tableHeadingView(current: HudPlayer | null, waiting: boolean) {
+  if (waiting) return { title: 'Waiting For Game', announcement: 'Waiting for game', name: 'Stand By', color: GOLD };
+  const name = current?.name;
+  return {
+    title: 'Current Turn',
+    announcement: `Current turn: ${name || 'Syncing'}`,
+    name: name || 'Syncing…',
+    color: current?.textColor || GOLD,
+  };
+}
+
 export function createHudRenderer(runtime: HudRuntime) {
   const { document, window, state, setText, setHtml } = runtime;
   const get = <E extends HTMLElement = HTMLElement>(id: string) => document.querySelector<E>(`#${id}`);
@@ -248,38 +265,41 @@ export function createHudRenderer(runtime: HudRuntime) {
     if (hadFocus && rollBtn && !rollBtn.disabled) rollBtn.focus({ preventScroll:true });
   }
 
+  function renderLobbySummary({ heading, name, wallet }: HudSummaryNodes): void {
+    setText(heading, 'In Lobby');
+    heading?.removeAttribute('aria-label');
+    setText(name, 'Configure');
+    if (name) name.style.color = GOLD;
+    resetCashFx(null, 0);
+    setText(get('hud-cash'), formatCash(state.settings.startingCash));
+    if (wallet) wallet.disabled = true;
+    setText(get('hud-pool'), '$0');
+  }
+
+  function renderTableSummary({ heading, name, wallet }: HudSummaryNodes, current: HudPlayer | null, waiting: boolean): void {
+    const me = localHudPlayer(state);
+    const view = tableHeadingView(current, waiting);
+    setText(heading, view.title);
+    heading?.setAttribute('aria-label', view.announcement);
+    setText(name, view.name);
+    if (name) name.style.color = view.color;
+    renderHudCash(me, waiting);
+    if (wallet) {
+      wallet.disabled = waiting || !me;
+      wallet.setAttribute('aria-label', me ? `Open ${me.name}'s wallet and items` : 'Open wallet and items');
+    }
+    setText(get('hud-pool'), `$${waiting ? 0 : state.pool}`);
+  }
+
   function renderHud(): void {
     const waiting = state.phase !== 'playing';
     const current = state.players[state.turnIndex] ?? null;
-    const heading = get('hud-turn-label');
-    const name = get('hud-name');
-    const wallet = button('hud-cash-action');
+    const summary = { heading: get('hud-turn-label'), name: get('hud-name'), wallet: button('hud-cash-action') };
     const actions = hudActionView(state, current);
 
     renderTurnCoach();
-
-    if (state.phase === 'lobby') {
-      setText(heading, 'In Lobby');
-      heading?.removeAttribute('aria-label');
-      setText(name, 'Configure');
-      if (name) name.style.color = GOLD;
-      resetCashFx(null, 0);
-      setText(get('hud-cash'), formatCash(state.settings.startingCash));
-      if (wallet) wallet.disabled = true;
-      setText(get('hud-pool'), '$0');
-    } else {
-      const me = localHudPlayer(state);
-      setText(heading, waiting ? 'Waiting For Game' : 'Current Turn');
-      heading?.setAttribute('aria-label', waiting ? 'Waiting for game' : `Current turn: ${current?.name || 'Syncing'}`);
-      setText(name, waiting ? 'Stand By' : current?.name || 'Syncing…');
-      if (name) name.style.color = waiting ? GOLD : current?.textColor || GOLD;
-      renderHudCash(me, waiting);
-      if (wallet) {
-        wallet.disabled = waiting || !me;
-        wallet.setAttribute('aria-label', me ? `Open ${me.name}'s wallet and items` : 'Open wallet and items');
-      }
-      setText(get('hud-pool'), `$${waiting ? 0 : state.pool}`);
-    }
+    if (state.phase === 'lobby') renderLobbySummary(summary);
+    else renderTableSummary(summary, current, waiting);
 
     renderHudDice(waiting);
     if (!renderReactActions(actions)) renderLegacyActions(actions);

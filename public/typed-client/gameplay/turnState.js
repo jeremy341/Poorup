@@ -24,19 +24,35 @@ export function primaryIntent(state) {
         return { kind: 'none' };
     return { kind: state.turnStage === 'end' ? 'end-turn' : 'roll' };
 }
-export function hudPrimaryState(state, waiting) {
+function readyHudStage(state) {
     const locked = needsAcquisitionDecision(state);
-    const localCanAct = isLocalTurn(state) && !locked && !state.busy && !state.presentationBusy;
-    const canRoll = localCanAct && state.turnStage === 'roll';
-    const canEnd = localCanAct && state.turnStage === 'end';
+    if (!isLocalTurn(state) || locked || state.busy || state.presentationBusy)
+        return null;
+    const stage = state.turnStage;
+    return stage === 'roll' || stage === 'end' ? stage : null;
+}
+function hudPrimaryLabel(state, waiting, readyStage) {
+    if (waiting)
+        return 'Join First';
+    if (state.rolling)
+        return 'Rolling…';
+    if (state.pendingBuyTile != null)
+        return 'Resolve Purchase';
+    if (state.sponsorship)
+        return 'Resolve Sponsorship';
+    if (state.auction)
+        return 'Resolve Auction';
+    if (readyStage === 'end')
+        return 'End Turn';
+    return readyStage === 'roll' ? 'Roll Dice' : 'Waiting…';
+}
+export function hudPrimaryState(state, waiting) {
+    const readyStage = readyHudStage(state);
     // The same button reopens dismissed cards. Auction participation is not
     // restricted to the active seat, unlike other primary actions.
     const reopensAuction = Boolean(state.auction) && localSeatPlayable(state);
-    const disabled = state.presentationBusy || (!(state.pendingBuyTile != null || reopensAuction) && !(canRoll || canEnd));
-    const label = waiting ? 'Join First' : state.rolling ? 'Rolling…'
-        : state.pendingBuyTile != null ? 'Resolve Purchase' : state.sponsorship ? 'Resolve Sponsorship'
-            : state.auction ? 'Resolve Auction' : canEnd ? 'End Turn' : canRoll ? 'Roll Dice' : 'Waiting…';
-    return { label, disabled };
+    const disabled = state.presentationBusy || (!(state.pendingBuyTile != null || reopensAuction) && readyStage === null);
+    return { label: hudPrimaryLabel(state, waiting, readyStage), disabled };
 }
 function clearLocalLock(state, clearRolling) {
     state.busy = false;
