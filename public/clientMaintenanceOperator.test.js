@@ -212,6 +212,40 @@ await check('the right password reconnects the socket and the next snapshot open
   assert.deepEqual(storageWrites, []);
 });
 
+await check('an unlock that never settles uses the existing timeout and does not take focus on a late snapshot', async () => {
+  const { f, reconnects } = harness({ 'GET /maintenance/unlock': AVAILABLE, 'POST /maintenance/unlock': json({ success: true }) });
+  applyMaintenanceState(LOCKED);
+  await wait(5);
+  const timers = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+  const settleHandle = { unref() {} };
+  let settle;
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    if (delay !== 8000) return timers.set(callback, delay, ...args);
+    settle = callback;
+    return settleHandle;
+  };
+  globalThis.clearTimeout = timer => {
+    if (timer !== settleHandle) timers.clear(timer);
+  };
+  try {
+    f.input.value = 'synthetic-operator-password';
+    await submit(f);
+    assert.equal(reconnects.length, 1);
+    assert.equal(f.status.textContent, 'Signed in. Opening the parlor…');
+    assert.equal(typeof settle, 'function');
+    settle();
+    assert.equal(f.status.textContent, 'Signed in, but this connection has not unlocked yet. Use Retry status.');
+    assert.equal(f.status.getAttribute('role'), 'alert');
+    applyMaintenanceState({ ...LOCKED, bypass: true });
+    assert.equal(f.panel.classList.contains('is-hidden'), true);
+    assert.equal(f.main.focused, 0, 'a late unlock does not move focus after the timeout');
+  } finally {
+    resetOperatorStateForTests();
+    globalThis.setTimeout = timers.set;
+    globalThis.clearTimeout = timers.clear;
+  }
+});
+
 await check('a rate limit shows the wait from Retry-After and blocks another attempt', async () => {
   const { f, calls } = harness({ 'GET /maintenance/unlock': AVAILABLE, 'POST /maintenance/unlock': json({ success: false, error: 'Too many attempts. Try again later.' }, 429, { 'retry-after': '125' }) });
   applyMaintenanceState(LOCKED);

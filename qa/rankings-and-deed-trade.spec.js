@@ -75,6 +75,9 @@ test('owned deed offers a player trade, not a bank sale, and the server refuses 
     const response = game.manageProperty('sale-host', payload);
     return { response, cash: owner.cash, owner: airport.ownerId, summary: game.getGameSummary(owner.id) };
   });
+  // This in-process room is not on the browser server. A live startup
+  // restore-session miss would otherwise clear its synthetic deed projection.
+  await page.route(url => url.pathname === '/socket.io/', route => route.abort());
   await page.goto('/');
   await page.evaluate(async ({ ownerId, otherId }) => {
     const { state } = await import('/clientState.js');

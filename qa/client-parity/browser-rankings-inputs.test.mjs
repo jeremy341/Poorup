@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createRankingsControls } from '../../public/typed-client/desktop/rankingsControls.js';
 
 const screen = '#rankings-page-content';
 const modal = '#rankings-card';
@@ -126,4 +127,78 @@ test('the current timeout retains verified rows, and a table ACK never steals pa
     assert.match(room.innerHTML, /FRESH QA RECEIPT/);
     assert.ok(!calls.some(([kind]) => kind === 'focus-stage'));
   });
+});
+
+test('keyboard metrics keep stage-only wrap, native select and explicit page/modal order', t => {
+  class RankingElement {
+    constructor({ id = '', metric = false, onStage = false } = {}) {
+      this.id = id;
+      this.metric = metric;
+      this.onStage = onStage;
+    }
+    addEventListener(name, listener) { this[name] = listener; }
+    matches(selector) { return selector === '[data-ranking-metric]' && this.metric; }
+    closest(selector) { return selector === '[data-ranking-stage]' && this.onStage ? this : null; }
+  }
+  for (const global of ['Element', 'HTMLElement']) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, global);
+    globalThis[global] = RankingElement;
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, global, previous);
+      else delete globalThis[global];
+    });
+  }
+  const page = new RankingElement({ id: screen.slice(1) });
+  const room = new RankingElement({ id: modal.slice(1) });
+  const stage = new RankingElement({ onStage: true });
+  const native = new RankingElement({ metric: true, onStage: true });
+  const calls = [];
+  const frames = [];
+  const order = ['wins', 'games', 'rent'];
+  const state = { phase: 'playing', leaderboard: { metric: 'wins', scope: 'friends', page: 2 } };
+  const controls = createRankingsControls({
+    state, rankingOrder: order,
+    getDocument: () => ({ querySelector(selector) {
+      if (selector === screen) return page;
+      if (selector === modal) return room;
+      return { focus(opts) { calls.push(['focus', selector, opts]); } };
+    } }),
+    onNextFrame(fn) { frames.push(fn); calls.push(['queue-focus']); },
+    renderRankingsSurface(surface) { calls.push(['render', surface, state.leaderboard.metric]); },
+    requestLeaderboardSnapshot(surface) { calls.push(['request', surface, state.leaderboard.metric]); },
+    openRankingsSurface(metric, scope) { calls.push(['open', metric, scope]); },
+  });
+  controls.bindRankingsListeners();
+  const press = (surface, key, target = stage) => surface.keydown({
+    currentTarget: surface, target, key, preventDefault() { calls.push(['prevent']); },
+  });
+  const nextFrame = () => frames.shift()?.();
+  const focus = surface => ['focus', surface + ' [data-ranking-metric]', { preventScroll: true }];
+
+  press(room, 'ArrowLeft');
+  assert.equal(state.leaderboard.metric, 'rent');
+  assert.equal(state.leaderboard.page, 2, 'keyboard navigation does not apply the native picker page reset');
+  assert.deepEqual(calls.splice(0), [['prevent'], ['render', modal, 'rent'], ['request', modal, 'rent'], ['queue-focus']]);
+  nextFrame();
+  assert.deepEqual(calls.splice(0), [focus(modal)]);
+
+  press(page, 'Home');
+  nextFrame();
+  assert.deepEqual(calls.splice(0), [['prevent'], ['open', 'wins', 'friends'], ['queue-focus'], focus(screen)]);
+  press(page, 'ArrowRight', native);
+  press(page, 'End', new RankingElement());
+  press(page, 'Enter');
+  assert.deepEqual(calls.splice(0), []);
+  assert.equal(state.leaderboard.metric, 'wins');
+
+  state.phase = 'home';
+  press(room, 'End');
+  nextFrame();
+  assert.deepEqual(calls.splice(0), [['prevent'], ['open', 'rent', 'friends'], ['queue-focus'], focus(modal)]);
+  order.length = 0;
+  press(page, 'Home');
+  assert.deepEqual(calls.splice(0), []);
+  press(page, 'ArrowRight');
+  nextFrame();
+  assert.deepEqual(calls.splice(0), [['prevent'], ['open', 'wins', 'friends'], ['queue-focus'], focus(screen)]);
 });

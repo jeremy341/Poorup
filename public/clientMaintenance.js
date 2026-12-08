@@ -386,6 +386,43 @@ function unblockLater(ms) {
 function focusPassword() {
     query('[data-operator-password]')?.focus?.();
 }
+function reportUnsettledOperatorUnlock() {
+    if (!homePanelVisible(state.maintenance))
+        return;
+    operator.focusHomeWhenOpen = false;
+    setOperatorStatus('Signed in, but this connection has not unlocked yet. Use Retry status.', 'error');
+    renderMaintenanceState();
+}
+function beginOperatorUnlock() {
+    operator.focusHomeWhenOpen = true;
+    setOperatorStatus('Signed in. Opening the parlor…', 'ok');
+    reconnectSocket();
+    clearTimer(operator.settleTimer);
+    operator.settleTimer = setTimeout(reportUnsettledOperatorUnlock, UNLOCK_SETTLE_MS);
+    unrefTimer(operator.settleTimer);
+}
+function showOperatorRateLimit(seconds) {
+    operator.blockedUntil = Date.now() + seconds * 1000;
+    setOperatorStatus(`Too many attempts. Try again in ${retryAfterText(seconds)}.`, 'error');
+    unblockLater(seconds * 1000);
+    focusPassword();
+}
+function showOperatorSignInFailure(message) {
+    setOperatorStatus(message, 'error');
+    focusPassword();
+}
+function applyOperatorSignInResult(result) {
+    switch (result.kind) {
+        case 'ok': return beginOperatorUnlock();
+        case 'limited': return showOperatorRateLimit(result.retryAfterSeconds);
+        case 'unavailable':
+            operator.availability = 'unavailable';
+            return setOperatorStatus('');
+        case 'wrong': return showOperatorSignInFailure('Sign-in failed. Check the password and try again.');
+        case 'network': return showOperatorSignInFailure('The server could not be reached. Try again.');
+        default: return showOperatorSignInFailure('Sign-in is unavailable right now. Try again shortly.');
+    }
+}
 async function submitOperatorSignIn(event) {
     const form = closest(event.target, '[data-operator-form]');
     if (!form)
@@ -409,39 +446,7 @@ async function submitOperatorSignIn(event) {
     renderMaintenanceState();
     const result = await postOperatorSignIn(password);
     operator.busy = false;
-    if (result.kind === 'ok') {
-        operator.focusHomeWhenOpen = true;
-        setOperatorStatus('Signed in. Opening the parlor…', 'ok');
-        reconnectSocket();
-        clearTimer(operator.settleTimer);
-        operator.settleTimer = setTimeout(() => {
-            if (homePanelVisible(state.maintenance)) {
-                operator.focusHomeWhenOpen = false;
-                setOperatorStatus('Signed in, but this connection has not unlocked yet. Use Retry status.', 'error');
-                renderMaintenanceState();
-            }
-        }, UNLOCK_SETTLE_MS);
-        unrefTimer(operator.settleTimer);
-    }
-    else if (result.kind === 'limited') {
-        const seconds = result.retryAfterSeconds;
-        operator.blockedUntil = Date.now() + seconds * 1000;
-        setOperatorStatus(`Too many attempts. Try again in ${retryAfterText(seconds)}.`, 'error');
-        unblockLater(seconds * 1000);
-        focusPassword();
-    }
-    else if (result.kind === 'unavailable') {
-        operator.availability = 'unavailable';
-        setOperatorStatus('');
-    }
-    else if (result.kind === 'wrong') {
-        setOperatorStatus('Sign-in failed. Check the password and try again.', 'error');
-        focusPassword();
-    }
-    else {
-        setOperatorStatus(result.kind === 'network' ? 'The server could not be reached. Try again.' : 'Sign-in is unavailable right now. Try again shortly.', 'error');
-        focusPassword();
-    }
+    applyOperatorSignInResult(result);
     renderMaintenanceState();
 }
 async function signOutOperator() {

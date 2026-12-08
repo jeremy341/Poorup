@@ -425,24 +425,37 @@ export function matchRecordNetWorthTimeline(game: MatchTimeline | null | undefin
   }));
 }
 
-export function buildMatchRecordOptions(room: MatchRoom) {
-  const game = room.game;
-  const accountPlayers = game.players.filter(player => !player.isBot && player.accountId);
-  const afkOnly = accountPlayers.length > 0
-    && (game.afkTurnCount ?? 0) > 0
-    && game.humanActionCount === 0;
+function matchRecordTiming(publicId: string, game: Pick<MatchGame, 'startedAt'>) {
   return {
-    // Never the room code: the id reaches match-history views, and a private
-    // room's code is a working invite. publicId is the room's stable random id.
-    gameId: `match_${room.publicId}_${game.startedAt || Date.now()}`,
+    // A private room code is a working invite. Only its stable public id can reach match history.
+    gameId: `match_${publicId}_${game.startedAt || Date.now()}`,
     durationSeconds: game.startedAt ? (Date.now() - game.startedAt) / 1000 : 0,
-    roundCount: game.roundNumber,
-    roomVisibility: room.visibility,
+  };
+}
+
+function matchRecordRules(room: MatchRoom) {
+  return {
     rulesetOverrides: room.ruleset?.rulesetOverrides || room.settings?.rulesetOverrides || [],
     boardVariant: room.ruleset?.boardVariant || room.settings?.boardVariant || 'standard-40',
     rulesetRevision: room.ruleset?.rulesetRevision || room.settings?.rulesetRevision || 1,
     rulesetDigest: room.game.rulesetDigest || room.ruleset?.digest || null,
     balanceRevision: room.ruleset?.balanceRevision || 1,
+  };
+}
+
+function isAfkOnlyMatch(game: MatchGame) {
+  const accountPlayers = game.players.filter(player => !player.isBot && player.accountId);
+  return accountPlayers.length > 0 && (game.afkTurnCount ?? 0) > 0 && game.humanActionCount === 0;
+}
+
+export function buildMatchRecordOptions(room: MatchRoom) {
+  const game = room.game;
+  const afkOnly = isAfkOnlyMatch(game);
+  return {
+    ...matchRecordTiming(room.publicId, game),
+    roundCount: game.roundNumber,
+    roomVisibility: room.visibility,
+    ...matchRecordRules(room),
     includeMatchDetails: true,
     playerCount: game.players.length,
     botOnly: game.players.length > 0 && game.players.every(player => player.isBot),

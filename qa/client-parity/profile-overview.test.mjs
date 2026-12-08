@@ -15,9 +15,9 @@ function node(id = '') {
   };
 }
 
-function fixture() {
+function fixture({ react = true } = {}) {
   const names = ['#view-profile', '#profile-main > .profile-hero', '#profile-overview-mode', '#profile-overview-status', '#profile-overview-sync',
-    '#profile-overview-avatar', '#account-guest-state', '#account-signed-state', '#account-panel-badge', '#account-panel-title', '#account-edit-btn',
+    '#profile-overview-avatar', '#profile-hero-avatar', '#profile-hero-name', '#profile-hero-handle', '#account-guest-state', '#account-signed-state', '#account-panel-badge', '#account-panel-title', '#account-edit-btn',
     '#home-alias', '#home-alias-error', '#home-alias-form', '#resume-btn', '#chair-name', '#chair-avatar'];
   const nodes = Object.fromEntries(names.map(name => [name, node()]));
   const globalName = node(), globalAvatar = node();
@@ -43,21 +43,21 @@ function fixture() {
     '#profile-tabs [data-profile-tab]': tabs,
     '#view-profile .profile-tab-panel': panels,
   };
-  const heroes = [], rights = [], refresh = [];
+  const heroes = [], rights = [], refresh = [], lookups = [];
   let resume = true;
   const controller = createProfileOverview({
     state, getDocument: () => ({ querySelector: key => nodes[key] || null, querySelectorAll: key => lists[key] || [], createTextNode: String }),
-    getProfileById: id => id === saved.id ? saved : null, getAppearanceMeta: () => ({ color: '#222222', label: 'PRESET' }),
+    getProfileById: id => { lookups.push(id); return id === saved.id ? saved : null; }, getAppearanceMeta: () => ({ color: '#222222', label: 'PRESET' }),
     profileDesignName: design => design.designName,
     spriteFromGrid: (grid, size) => `grid:${grid[0][0]}:${size}`, avatarHTML: ({ color }, size) => `avatar:${color}:${size}`,
     avatarFaceView: ({ avatarGrid, color }, size) => ({ grid: avatarGrid || [[color]], size }),
-    hasClientRenderer: () => true,
+    hasClientRenderer: () => react,
     renderClientSlot: (key, root, bits) => { assert.equal(key, 'profileHeader'); assert.equal(root, nodes['#profile-main > .profile-hero']); heroes.push(bits); return true; },
     renderProfileStatistics: () => refresh.push('stats'), renderProfileHistory: () => refresh.push('history'),
     renderAchievements: () => refresh.push('achievements'), renderAccountRights: source => rights.push(source),
     renderHomeSignals: () => refresh.push('home'), loadSavedGame: () => resume,
   });
-  return { controller, state, account, nodes, tabs, panels, globalName, globalAvatar, heroes, rights, refresh, setResume: value => { resume = value; } };
+  return { controller, state, account, saved, nodes, tabs, panels, globalName, globalAvatar, heroes, rights, refresh, lookups, setResume: value => { resume = value; } };
 }
 
 test('overview projects the active draft for its hero but only a saved design for the shared home display', () => {
@@ -88,6 +88,36 @@ test('overview projects the active draft for its hero but only a saved design fo
   assert.equal(nodes['#home-alias-form'].classes.has('is-hidden'), false);
   assert.equal(controller.requireGuestAlias(), true);
 });
+
+for (const react of [false, true]) {
+  test('overview fallback and computer identity stay separate from saved home appearance (' + (react ? 'React' : 'legacy') + ')', () => {
+    const { controller, state, saved, nodes, globalAvatar, heroes, lookups } = fixture({ react });
+    state.profileDraft = { ...state.profileDraft, grid: null, color: '' };
+    controller.renderProfileSummary();
+    assert.equal(nodes['#profile-overview-avatar'].innerHTML, 'grid:#333333:5');
+    assert.deepEqual(lookups, [], 'even a draft without its own pixels does not read the saved design');
+    if (react) {
+      assert.equal(heroes.at(-1).handle, '@test_owner · DRAFTING');
+      assert.equal(heroes.at(-1).face.grid[0][0], '#333333');
+    } else {
+      assert.equal(nodes['#profile-hero-handle'].textContent, '@test_owner · DRAFTING');
+      assert.equal(nodes['#profile-hero-avatar'].innerHTML, 'grid:#333333:6');
+    }
+
+    state.profileSubject = { name: 'Dice Goblin', difficulty: 'house', gamesPlayed: 8, wins: 2 };
+    controller.renderProfileSummary();
+    assert.equal(nodes['#profile-overview-avatar'].innerHTML, 'avatar:#286ea1:5');
+    assert.deepEqual(lookups, []);
+    const heading = react ? heroes.at(-1).handle : nodes['#profile-hero-handle'].textContent;
+    assert.equal(heading, 'COMPUTER · HOUSE');
+    assert.doesNotMatch(JSON.stringify(react ? heroes.at(-1) : nodes['#profile-hero-handle']), /test_owner|DO-NOT-PROJECT/);
+
+    saved.avatarGrid = null;
+    controller.applyProfileToHomeUI();
+    assert.equal(globalAvatar.innerHTML, 'avatar:#444444:3', 'home uses the saved design without falling through to account pixels');
+    assert.deepEqual(lookups, [saved.id]);
+  });
+}
 
 test('a pending account disables the other tabs, and restoration releases the lock without replacing state', () => {
   const { controller, state, account, nodes, tabs, panels, rights } = fixture();

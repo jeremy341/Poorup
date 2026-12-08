@@ -684,33 +684,47 @@ function financeSendHTML() {
         return '<p class="t-micro ink-3">Enable Player Finance in the lobby to create new player loans or rent shares.</p>';
     return '<div class="finance-rail-actions"><button class="btn-dark" type="button" data-finance-open="loan"><span class="t-label f11">SEND A DEAL</span></button></div>';
 }
+function normalizeDirectTradeOffer(offer) {
+    if (!offer)
+        return null;
+    return {
+        ...offer,
+        fromPlayerId: offer.fromPlayerId || offer.from,
+        toPlayerId: offer.toPlayerId || offer.to,
+        givePropertyIndexes: offer.givePropertyIndexes || offer.giveDeeds || [],
+        requestPropertyIndexes: offer.requestPropertyIndexes || offer.wantDeeds || [],
+        requestCash: offer.requestCash ?? offer.wantCash ?? 0,
+    };
+}
+function tradeIncludesViewer(trade, localServerId) {
+    return trade.fromPlayerId === localServerId || trade.toPlayerId === localServerId
+        || trade.from === localServerId || trade.to === localServerId;
+}
+function railTradeForViewer(localServerId) {
+    const incoming = (state.offers || []).find(offer => offer?.id && (offer.toPlayerId === localServerId || offer.to === localServerId));
+    const trade = state.pendingTrade || normalizeDirectTradeOffer(incoming);
+    return trade && tradeIncludesViewer(trade, localServerId) ? trade : null;
+}
+function financeNeedsTabHTML(ctx, dueDebts, incoming) {
+    const tradeBlock = tradeRailBlockHTML(incoming, ctx.localServerId);
+    const tradeSection = tradeBlock ? financeSubheadHTML("TRADE") + tradeBlock : "";
+    return tradeSection + financeNeedsZoneHTML(ctx.offer, dueDebts, ctx.localServerId);
+}
+function contractRailFilterHTML(filter, view) {
+    if (filter === "needs-you")
+        return financeNeedsTabHTML(view.ctx, view.dueDebts, view.incoming);
+    if (filter === "outgoing")
+        return financeOutgoingZoneHTML(view.ctx, view.trade);
+    return financePositionsZoneHTML(view.ctx, view.equityEntries, false);
+}
 export function playerContractRailHTML(filter = state.dealsFilter) {
     const currentFilter = normalizeDealsFilter(filter);
     const ctx = contractContext();
     const dueDebts = financeMyDueDebts(ctx.active, ctx.localServerId);
     const equityEntries = financeEquityEntries(ctx.localServerId);
-    const incomingSocketOffer = (state.offers || []).find(offer => offer?.id && (offer.toPlayerId === ctx.localServerId || offer.to === ctx.localServerId));
-    const activeTrade = state.pendingTrade || (incomingSocketOffer ? {
-        ...incomingSocketOffer,
-        fromPlayerId: incomingSocketOffer.fromPlayerId || incomingSocketOffer.from,
-        toPlayerId: incomingSocketOffer.toPlayerId || incomingSocketOffer.to,
-        givePropertyIndexes: incomingSocketOffer.givePropertyIndexes || incomingSocketOffer.giveDeeds || [],
-        requestPropertyIndexes: incomingSocketOffer.requestPropertyIndexes || incomingSocketOffer.wantDeeds || [],
-        requestCash: incomingSocketOffer.requestCash ?? incomingSocketOffer.wantCash ?? 0,
-    } : null);
-    const trade = activeTrade && (activeTrade.fromPlayerId === ctx.localServerId || activeTrade.toPlayerId === ctx.localServerId
-        || activeTrade.from === ctx.localServerId || activeTrade.to === ctx.localServerId) ? activeTrade : null;
-    let body = financeHeaderHTML(ctx.offer, dueDebts, ctx.active, trade && trade.toPlayerId === ctx.localServerId ? trade : null);
-    if (currentFilter === "needs-you") {
-        const tradeBlock = trade && trade.toPlayerId === ctx.localServerId ? tradeRailBlockHTML(trade, ctx.localServerId) : "";
-        body += tradeBlock ? financeSubheadHTML("TRADE") + tradeBlock : "";
-        body += financeNeedsZoneHTML(ctx.offer, dueDebts, ctx.localServerId);
-    }
-    else if (currentFilter === "outgoing") {
-        body += financeOutgoingZoneHTML(ctx, trade);
-    }
-    else {
-        body += financePositionsZoneHTML(ctx, equityEntries, false);
-    }
-    return '<section class="player-contracts">' + body + financeSendHTML() + '</section>';
+    const trade = railTradeForViewer(ctx.localServerId);
+    const incoming = trade && trade.toPlayerId === ctx.localServerId ? trade : null;
+    const header = financeHeaderHTML(ctx.offer, dueDebts, ctx.active, incoming);
+    const body = contractRailFilterHTML(currentFilter, { ctx, dueDebts, equityEntries, trade, incoming });
+    return '<section class="player-contracts">' + header + body + financeSendHTML() + '</section>';
 }

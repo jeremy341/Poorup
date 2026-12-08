@@ -1,3 +1,24 @@
+function keyboardRankingStep(key, count) {
+    switch (key) {
+        case "ArrowLeft": return -1;
+        case "ArrowRight": return 1;
+        case "Home": return -count;
+        case "End": return count;
+        default: return 0;
+    }
+}
+function keyboardRankingIndex(key, step, order, metric) {
+    const current = Math.max(0, order.indexOf(metric));
+    if (key === "Home")
+        return 0;
+    if (key === "End")
+        return order.length - 1;
+    return (current + step + order.length) % order.length;
+}
+function ranksFromStage(target) {
+    // The native metric select owns its own arrow keys.
+    return target instanceof Element && !target.matches?.("[data-ranking-metric]") && Boolean(target.closest("[data-ranking-stage]"));
+}
 export function createRankingsControls(host) {
     const { state, rankingOrder: RANKING_ORDER, closeSurface, leaveRoomForHome, openPlayerSurface, openRankingsSurface, renderRankingsSurface, requestLeaderboardSnapshot } = host;
     let rankingSearchRequestId = 0;
@@ -68,30 +89,7 @@ export function createRankingsControls(host) {
         if (event.target.closest(".rankings-close, #rankings-close"))
             closeRankingsFromEvent(event);
     }
-    function handleRankingKeydown(event) {
-        if (!(event.target instanceof Element))
-            return;
-        if (event.target.matches?.("[data-ranking-metric]"))
-            return;
-        if (!event.target.closest("[data-ranking-stage]"))
-            return;
-        let step = 0;
-        if (event.key === "ArrowLeft")
-            step = -1;
-        if (event.key === "ArrowRight")
-            step = 1;
-        if (event.key === "Home")
-            step = -RANKING_ORDER.length;
-        if (event.key === "End")
-            step = RANKING_ORDER.length;
-        if (!step)
-            return;
-        event.preventDefault();
-        const current = Math.max(0, RANKING_ORDER.indexOf(state.leaderboard.metric));
-        const next = event.key === "Home" ? 0 : event.key === "End" ? RANKING_ORDER.length - 1 : (current + step + RANKING_ORDER.length) % RANKING_ORDER.length;
-        const surface = (event.currentTarget instanceof HTMLElement ? event.currentTarget.id : "") === "rankings-page-content" ? "#rankings-page-content" : "#rankings-card";
-        const inGameModal = (event.currentTarget instanceof HTMLElement ? event.currentTarget.id : "") === "rankings-card" && rankingScopeInGame();
-        state.leaderboard.metric = RANKING_ORDER[next] ?? "wins";
+    function showKeyboardRankingMetric(surface, inGameModal) {
         if (inGameModal) {
             renderRankingsSurface(surface);
             requestLeaderboardSnapshot(surface);
@@ -100,6 +98,19 @@ export function createRankingsControls(host) {
             openRankingsSurface(state.leaderboard.metric, state.leaderboard.scope);
         }
         focusRankingControl(surface, "[data-ranking-metric]");
+    }
+    function handleRankingKeydown(event) {
+        if (!ranksFromStage(event.target))
+            return;
+        const step = keyboardRankingStep(event.key, RANKING_ORDER.length);
+        if (!step)
+            return;
+        event.preventDefault();
+        const next = keyboardRankingIndex(event.key, step, RANKING_ORDER, state.leaderboard.metric);
+        const surface = rankingSearchSurface(event);
+        const inGameModal = (event.currentTarget instanceof HTMLElement ? event.currentTarget.id : "") === "rankings-card" && rankingScopeInGame();
+        state.leaderboard.metric = RANKING_ORDER[next] ?? "wins";
+        showKeyboardRankingMetric(surface, inGameModal);
     }
     function rankingSearchSurface(event) {
         return (event.currentTarget instanceof HTMLElement ? event.currentTarget.id : "") === "rankings-page-content" ? "#rankings-page-content" : "#rankings-card";

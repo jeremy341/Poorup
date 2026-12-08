@@ -124,19 +124,29 @@ function sourceOptions(options: MetadataOptions = {}) {
   };
 }
 
+function pageIndexPolicy(origin: string, path: string, requestedPolicy: unknown): IndexPolicy {
+  if (!origin || PRIVATE_PATH.test(path)) return "noindex,nofollow";
+  return normalizePolicy(requestedPolicy, DEFAULT_INDEX_POLICY);
+}
+
+function pageMetadataCopy(source: ReturnType<typeof sourceOptions>, path: string) {
+  const copy = PAGE_COPY[path] || {};
+  return {
+    description: cleanText(source.description || copy.description || ""),
+    title: cleanText(source.title || copy.title || "Poorup", "Poorup"),
+  };
+}
+
+function verificationToken(value: unknown) {
+  return VERIFICATION_TOKEN.test(cleanText(value)) ? cleanText(value) : "";
+}
+
 export function metadataConfig(options: MetadataOptions = {}) {
   const source = sourceOptions(options);
   const origin = normalizeOrigin(source.origin);
   const path = cleanPath(source.path);
-  const defaultPolicy = origin && !PRIVATE_PATH.test(path) ? "index,follow" : "noindex,nofollow";
-  const indexPolicy = !origin || PRIVATE_PATH.test(path)
-    ? "noindex,nofollow"
-    : normalizePolicy(source.indexPolicy, defaultPolicy);
+  const indexPolicy = pageIndexPolicy(origin, path, source.indexPolicy);
   const previewPath = cleanPath(source.previewPath, PREVIEW_PATH);
-  const copy = PAGE_COPY[path] || {};
-  const description = cleanText(source.description || copy.description || "");
-  const title = cleanText(source.title || copy.title || "Poorup", "Poorup");
-  const token = (value: unknown) => (VERIFICATION_TOKEN.test(cleanText(value)) ? cleanText(value) : "");
   return {
     origin,
     path,
@@ -145,11 +155,10 @@ export function metadataConfig(options: MetadataOptions = {}) {
     previewWidth: PREVIEW_WIDTH,
     previewHeight: PREVIEW_HEIGHT,
     previewType: PREVIEW_TYPE,
-    description,
-    title,
+    ...pageMetadataCopy(source, path),
     canonicalUrl: origin ? `${origin}${path}` : "",
-    googleVerification: token(source.googleVerification),
-    bingVerification: token(source.bingVerification),
+    googleVerification: verificationToken(source.googleVerification),
+    bingVerification: verificationToken(source.bingVerification),
     previewUrl: origin && previewPath ? `${origin}${previewPath}` : "",
   };
 }

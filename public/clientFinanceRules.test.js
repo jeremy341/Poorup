@@ -65,6 +65,25 @@ assert.match(positions, /data-player-contract-repay="legacy-debt"/);
 assert.match(positions, /data-finance-view="legacy-debt"/);
 assert.doesNotMatch(positions, /data-finance-open=/);
 assert.match(positions, /Enable Player Finance/);
+state.offers = [
+  null,
+  { id: "not-for-this-seat", from: "lender", to: "another" },
+  { id: "old-direct-inbox", from: "lender", to: "borrower", fromPlayerName: "LENDER", wantCash: 340, wantDeeds: [3, 5] },
+];
+const directInbox = playerContractRailHTML("needs-you");
+assert.match(directInbox, /1 NEED YOU · 1 ACTIVE/);
+assert.match(directInbox, /data-deal-view="trade:old-direct-inbox"/);
+assert.match(directInbox, /\$340 CASH · 2 DEEDS/);
+assert.doesNotMatch(directInbox, /not-for-this-seat/);
+state.pendingTrade = { id: "server-outgoing", fromPlayerId: "borrower", toPlayerId: "lender", giveCash: 125, givePropertyIndexes: [3] };
+assert.doesNotMatch(playerContractRailHTML("needs-you"), /old-direct-inbox|server-outgoing/);
+const authoritativeOutgoing = playerContractRailHTML("outgoing");
+assert.match(authoritativeOutgoing, /data-deal-view="trade:server-outgoing"/);
+assert.match(authoritativeOutgoing, /\$125 CASH · 1 DEED · AWAITING REVIEW/);
+assert.doesNotMatch(authoritativeOutgoing, /old-direct-inbox/);
+state.offers = [];
+state.pendingTrade = null;
+
 state.phase = "lobby";
 state.players[0].isHost = false;
 renderLobbyRail();

@@ -11,6 +11,29 @@ const summaryMarketQuoteHistory = marketQuoteHistorySnapshot;
 function isViewerSeat(player, viewerPlayerId) {
     return Boolean(viewerPlayerId && player.id === viewerPlayerId);
 }
+function playerPresenceSummary(player) {
+    if (player.isBot)
+        return null;
+    return {
+        state: player.presence?.state === 'inactive' ? 'inactive' : 'active',
+        inactiveSince: Number.isFinite(player.presence?.inactiveSince) ? player.presence.inactiveSince : null,
+        inactiveUntil: Number.isFinite(player.presence?.inactiveUntil) ? player.presence.inactiveUntil : null,
+    };
+}
+function playerFinalNetWorth(game, player) {
+    if (game.started || !game.lastWinner?.id)
+        return null;
+    return Number.isFinite(game.finalNetWorthById?.[player.id]) ? game.finalNetWorthById[player.id] : null;
+}
+function playerBotSummary(game, player) {
+    if (!player.isBot)
+        return { botBrain: null, botDifficulty: null, personaStats: null };
+    return {
+        botBrain: game.settings.botBrain,
+        botDifficulty: game.settings.botDifficulty,
+        personaStats: botPersonaStore.profileFor(player.personaId),
+    };
+}
 function playerSummaryFields(game, player, viewerPlayerId) {
     return {
         id: player.id,
@@ -27,21 +50,13 @@ function playerSummaryFields(game, player, viewerPlayerId) {
         spectating: Boolean(player.spectating),
         inDebt: player.inDebt,
         disconnected: player.disconnected,
-        presence: player.isBot ? null : {
-            state: player.presence?.state === 'inactive' ? 'inactive' : 'active',
-            inactiveSince: Number.isFinite(player.presence?.inactiveSince) ? player.presence.inactiveSince : null,
-            inactiveUntil: Number.isFinite(player.presence?.inactiveUntil) ? player.presence.inactiveUntil : null,
-        },
+        presence: playerPresenceSummary(player),
         isHost: player.isHost,
         properties: player.properties,
         ready: seatReadiness(game, player),
         isBot: player.isBot,
-        finalNetWorth: !game.started && game.lastWinner?.id && Number.isFinite(game.finalNetWorthById?.[player.id])
-            ? game.finalNetWorthById[player.id]
-            : null,
-        botBrain: player.isBot ? game.settings.botBrain : null,
-        botDifficulty: player.isBot ? game.settings.botDifficulty : null,
-        personaStats: player.isBot ? botPersonaStore.profileFor(player.personaId) : null
+        finalNetWorth: playerFinalNetWorth(game, player),
+        ...playerBotSummary(game, player),
     };
 }
 function playerViewerFields(player, viewerPlayerId) {

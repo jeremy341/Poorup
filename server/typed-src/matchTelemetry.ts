@@ -97,6 +97,15 @@ function recordAchievementTelemetry(context: TelemetryContext & { candidates: re
 // of the model, so they never count toward the fallback rate.
 const BY_DESIGN_HOUSE_REASONS = new Set(['no-ai-mode', 'auction-policy', 'phase-resolution', 'deterministic-advisor', 'shadow-mode', 'deterministic']);
 
+function decisionBotMode(decision: BotDecision) {
+  const brain = decision.brain === 'no-ai' || decision.brain === 'ai' ? decision.brain : null;
+  return decision.botMode || brain || (decision.provider === 'ai' ? 'ai' : 'no-ai');
+}
+
+function unplannedHouseFallback(decision: BotDecision) {
+  return decision.fallback === true && !BY_DESIGN_HOUSE_REASONS.has(String(decision.fallbackReason || ''));
+}
+
 // Which engine a bot decision belongs to, from the room's brain setting:
 //   aiRouted   the room asked for AI (botMode 'ai', provider 'ai') or not
 //              (botMode 'no-ai', provider 'deterministic'). One match therefore
@@ -105,11 +114,10 @@ const BY_DESIGN_HOUSE_REASONS = new Set(['no-ai-mode', 'auction-policy', 'phase-
 //              only the decisions the model was actually asked in an AI room.
 //   failed     the model was asked and the house engine answered instead.
 export function classifyBotDecision(decision: BotDecision = {}) {
-  const brain = decision.brain === 'no-ai' || decision.brain === 'ai' ? decision.brain : null;
-  const botMode = decision.botMode || brain || (decision.provider === 'ai' ? 'ai' : 'no-ai');
+  const botMode = decisionBotMode(decision);
   const aiRouted = botMode === 'ai';
   const answeredByModel = decision.provider === 'ai';
-  const askedModel = aiRouted && (answeredByModel || (decision.fallback === true && !BY_DESIGN_HOUSE_REASONS.has(String(decision.fallbackReason || ''))));
+  const askedModel = aiRouted && (answeredByModel || unplannedHouseFallback(decision));
   return {
     botMode,
     provider: aiRouted ? 'ai' : 'deterministic',

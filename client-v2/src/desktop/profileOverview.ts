@@ -72,6 +72,14 @@ type DisplaySource = { readonly name: string; readonly color: string; readonly g
 const COMPUTER_NOTE = '<p class="t-body ink-2 computer-profile-note">A computer player. Its games, wins and unlocks are kept apart from accounts, friends and rankings.</p>';
 const DEFAULT_COLOR = "#d74438";
 
+function profileAppearanceColor(design: { readonly color?: string | null } | null, account: DisplayAccount | null, meta: AppearanceMeta) {
+  return design?.color || account?.color || meta.color || DEFAULT_COLOR;
+}
+
+function profileOverviewGrid(draft: DesignDraft | null, saved: SavedDesign | null, account: DisplayAccount | null) {
+  return draft?.grid || saved?.avatarGrid || account?.avatarGrid || null;
+}
+
 function accountRate(stats: Counts = {}) {
   const games = Number(stats.gamesPlayed) || 0;
   return games ? `${Math.round(((Number(stats.wins) || 0) / games) * 100)}%` : "0%";
@@ -138,16 +146,22 @@ export function createProfileOverview(host: ProfileOverviewHost) {
     return typeof state.appearance === "string" ? host.getProfileById(state.appearance) || null : null;
   }
 
+  function selectOverviewDesign() {
+    const draft = state.profileDraft || null;
+    // A draft owns the overview, including when its grid is missing. In that
+    // case use the account fallback rather than looking up the saved design.
+    const saved = draft ? null : selectedProfile();
+    return { draft, saved, meta: getAppearanceMeta(state.appearance) };
+  }
+
   function profileDisplaySource(): DisplaySource {
     const subject = state.profileSubject;
     if (subject) return { account: null, subject, name: subject.name, color: "#286ea1", grid: null, designName: null };
     const account = state.account?.account || null;
-    const draft = state.profileDraft || null;
-    const saved = draft ? null : selectedProfile();
-    const meta = getAppearanceMeta(state.appearance);
+    const { draft, saved, meta } = selectOverviewDesign();
     const design = draft || saved;
-    const color = design?.color || account?.color || meta.color || DEFAULT_COLOR;
-    const grid = draft?.grid || saved?.avatarGrid || account?.avatarGrid || null;
+    const color = profileAppearanceColor(design, account, meta);
+    const grid = profileOverviewGrid(draft, saved, account);
     return { account, subject: null, name: sourceName(account), color, grid, designName: design ? profileDesignName(design) : meta.label };
   }
 
@@ -285,7 +299,7 @@ export function createProfileOverview(host: ProfileOverviewHost) {
     const account = state.account?.account || null;
     const name = sourceName(account);
     const meta = getAppearanceMeta(state.appearance);
-    const color = saved?.color || account?.color || meta.color || DEFAULT_COLOR;
+    const color = profileAppearanceColor(saved, account, meta);
     const avatarSource = saved || account;
     const document = host.getDocument();
 
