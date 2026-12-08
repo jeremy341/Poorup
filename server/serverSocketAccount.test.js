@@ -132,6 +132,13 @@ console.log('PASS leaveRoomUsesFeedOnceInStartedGameAndNoticeInLobby');
 
 const gameStart = accountRoomScenario('START');
 const startHandlers = registerRoomHarness(gameStart.roomManager, gameStart.host, gameStart.snapshots, gameStart.delivered);
+startHandlers.get('start-game')({}, response => {
+  assert.equal(response.success, false, 'the host cannot start while a guest is not ready');
+  assert.equal(response.code, 'players-not-ready');
+});
+assert.equal(gameStart.room.game.started, false);
+const guestHandlers = registerRoomHarness(gameStart.roomManager, gameStart.guest, gameStart.snapshots, gameStart.delivered);
+guestHandlers.get('set-ready')({ ready: true }, response => assert.deepEqual({ success: response.success, ready: response.ready }, { success: true, ready: true }));
 startHandlers.get('start-game')({}, response => assert.equal(response.success, true));
 assert.ok(gameStart.room.game.feed.some(entry => entry.text === 'The game begins. Players take turns clockwise.'));
 assert.equal(gameStart.delivered.filter(entry => entry.event === 'system-message').length, 0, 'game start is represented once by the authoritative feed');

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { clickPageNav } from './page-nav-test-helper.js';
 
 const OWNER = 'history-owner';
 
@@ -27,8 +28,8 @@ const HISTORY = [
 async function openHistory(page, history = HISTORY, gamesPlayed = 9) {
   await page.goto('/');
   await expect(page.locator('#view-home')).toBeVisible();
-  await page.locator('#home-rankings-tab').click();
-  await page.locator('#view-rankings [data-home-tab="profile"]').click();
+  await clickPageNav(page.locator('#home-rankings-tab'));
+  await clickPageNav(page.locator('#view-rankings [data-home-tab="profile"]'));
   await expect(page.locator('#view-profile')).toBeVisible();
   await page.evaluate(async ({ history: rows, owner, played }) => {
     const { state } = await import('/clientState.js');

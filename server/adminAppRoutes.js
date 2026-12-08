@@ -91,6 +91,6 @@ export function registerAdminAppRoutes(app, { publicPath, adminDistPath, mode = 
   // Two named root files (copied from admin/public by Vite) and Vite's hashed bundle directory.
   app.get('/admin/theme-init.js', assetHandler);
   app.get('/admin/favicon.svg', assetHandler);
-  app.get('/admin/assets/*', assetHandler);
+  app.get('/admin/assets/*assetPath', assetHandler);
 
 }

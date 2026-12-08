@@ -152,7 +152,6 @@ import {
 } from "./clientAuctionUi.js";
 import { bindHomeEntry } from "./clientHomeEntryBindings.js";
 import { bindAudioControls, syncAudioButtons } from "./clientAudioControls.js";
-import { bindShortcutToggles } from "./clientShortcutPrefs.js";
 import { copyRoomCode } from "./clientRoomShare.js";
 import { configureThemeUi, initThemePreference, bindThemeVisibility } from "./clientTheme.js";
 import { renderTheme } from "./clientThemeRender.js";
@@ -171,7 +170,6 @@ import {
   refreshHomeDirectory,
   renderHomeSignals,
   renderHome,
-  setHomeTab,
   syncGlobalNavigation,
 } from "./clientRoomsUi.js";
 import { configureSocketListeners, reconcileSignedOutState } from "./clientSocketListeners.js";
@@ -221,7 +219,6 @@ import {
   bindProfileUi,
   closeProfileEditor,
   configureProfileBindings,
-  openProfileEditor,
 } from "./clientProfileBindings.js";
 import {
   clearSave,
@@ -252,6 +249,7 @@ import {
   bindRulesPage,
   onHomeTabClick,
   onTopSurfaceClick,
+  openPlayNow,
 } from "./clientHomeNavigation.js";
 import { configureRailBindings, bindRail, openSurfaceFromUrl } from "./clientRailBindings.js";
 import { configurePlayerRail, renderPlayers } from "./clientPlayerRail.js";
@@ -596,6 +594,8 @@ function lobbyTagHTML(p) {
   const isHost = Boolean(p.isHost) || Boolean(p.serverId && p.serverId === state.hostId);
   if (isHost) return `<span class="player-row-tag player-row-tag-host t-micro">HOST</span>`;
   if (p.bot) return `<span class="player-row-tag player-row-tag-computer t-micro">COMPUTER</span>`;
+  // Lobby readiness is a text tag, never color alone: a guest is READY or NOT READY.
+  if (state.phase === "lobby" && p.online) return p.ready ? `<span class="player-row-tag player-row-tag-ready t-micro">READY</span>` : `<span class="player-row-tag player-row-tag-waiting t-micro">NOT READY</span>`;
   return "";
 }
 
@@ -995,8 +995,9 @@ function bindEvents() {
   bindAccountRights();
 
   // Global effects/music toggles (main + every surface) live in clientAudioControls.js.
+  // The retired single-key shortcut preference must not linger in the browser.
+  try { globalThis.localStorage?.removeItem("poorup.shortcuts.v1"); } catch { /* storage unavailable */ }
   bindAudioControls({ playSound, syncHomeMusic, musicController, setMusicEnabled });
-  bindShortcutToggles();
   window.addEventListener("pointerdown", retryAudioAfterGesture, { passive: true });
   window.addEventListener("keydown", retryAudioAfterGesture);
   bindAmbientExits();
@@ -1017,9 +1018,6 @@ function bindEvents() {
     stopNightShift,
     isNightShiftActive: () => nightShiftState.active,
     goHome,
-    setHomeTab,
-    openRoomsModal,
-    openProfileEditor,
     closeAccountModal,
     closeAchievementModal,
     closeFinancingModal,
@@ -1039,7 +1037,6 @@ function bindEvents() {
     closeTradeModal,
     closeDealDetails,
     closePopup,
-    primaryTurnAction,
   });
 }
 
@@ -1068,7 +1065,7 @@ configureHudSound(playSound);
 configureSurfaces({ notice: parlorNotice });
 bindBeforeUnloadGuard();
 configureSocialSurfaces({ emitServer, showView });
-configureAboutUi({ showView, openHomeTab: onHomeTabClick, openTopSurface: onTopSurfaceClick });
+configureAboutUi({ showView, openHomeTab: onHomeTabClick, openTopSurface: onTopSurfaceClick, openPlayNow });
 bindAboutUi();
 configureDealUi({ emitServer, say, recordActivity, captureActionStatusNode, announceActionStatus, renderChat, renderRightRail, openTradeNegotiation, openFinancingNegotiation, openConfirmModal });
 configureAccountIdentity({

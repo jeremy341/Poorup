@@ -190,7 +190,7 @@ const license = read('LICENSE');
 assert.match(license, /^MIT License/, 'the repository carries an MIT LICENSE file');
 assert.match(license, /Permission is hereby granted, free of charge/, 'the LICENSE file contains the MIT grant');
 const fontCredits = read('public/assets/fonts/README.md');
-for (const file of ['ibm-plex-mono-500.woff2', 'ibm-plex-mono-600.woff2', 'jersey15-regular.woff2', 'pixelify-sans-400.woff2', 'pixelify-sans-700.woff2', 'silkscreen-regular.ttf']) {
+for (const file of ['ibm-plex-mono-500.woff2', 'ibm-plex-mono-600.woff2', 'jersey15-regular.woff2', 'pixelify-sans-400.woff2', 'pixelify-sans-700.woff2', 'silkscreen-regular.ttf', 'dotgothic16-latin.woff']) {
   assert.ok(fontCredits.includes(file), `the font credits name ${file}`);
 }
 

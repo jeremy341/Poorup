@@ -31,18 +31,17 @@
     "test:admin-desk": "npm run admin:build && node qa/admin-desk-run.mjs"
   },
   "dependencies": {
-    "express": "^4.22.3",
+    "express": "^5.3.0",
     "socket.io": "^4.8.4"
   },
   "overrides": {
-    "body-parser": "1.20.9",
     "qs": "6.17.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
     "c8": "^12.0.0",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "globals": "^17.14.0",
     "socket.io-client": "^4.8.4"
   },
