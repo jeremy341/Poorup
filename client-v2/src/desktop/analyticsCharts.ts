@@ -97,23 +97,26 @@ function dataRegionMarkup(title: string, id: string, table: string, visible = fa
   return `<div class="analytics-chart-data" data-scroll-cue data-overflow="false" id="${escapeHtml(id)}" tabindex="0" role="region" aria-label="Scrollable data table for ${escapeHtml(title)}">${table}</div>`;
 }
 
-// Forced-colors users keep the drawn chart in system colours; the data table is always
-// on screen beside it, so the preference only updates the figure's marker attribute.
+function listenForMediaChange(media: MediaQueryList, handler: (event: MediaQueryListEvent) => void) {
+  if (typeof media?.addEventListener === 'function') {
+    media.addEventListener('change', handler);
+    return () => media.removeEventListener?.('change', handler);
+  }
+  if (typeof media?.addListener !== 'function') return;
+  media.addListener(handler);
+  return () => media.removeListener?.(handler);
+}
+
+// The data table stays visible. Changing the OS preference only updates the figure marker.
 function bindForcedColors(container: Element, preferenceCleanups: WeakMap<Element, () => void>) {
   const mediaFactory = globalThis.matchMedia || globalThis.window?.matchMedia;
   if (typeof mediaFactory !== 'function') return;
   const media = mediaFactory.call(globalThis, '(forced-colors: active)');
-  const listen = typeof media?.addEventListener === 'function'
-    ? (handler: (event: MediaQueryListEvent) => void) => { media.addEventListener('change', handler); return () => media.removeEventListener?.('change', handler); }
-    : typeof media?.addListener === 'function'
-      ? (handler: (event: MediaQueryListEvent) => void) => { media.addListener(handler); return () => media.removeListener?.(handler); }
-      : null;
-  if (!listen) return;
-  const handler = (event: MediaQueryListEvent) => {
+  const cleanup = listenForMediaChange(media, event => {
     const forced = event?.matches ?? media.matches;
     container.querySelector?.('.analytics-chart')?.setAttribute?.('data-forced-colors', forced ? 'active' : 'off');
-  };
-  preferenceCleanups.set(container, listen(handler));
+  });
+  if (cleanup) preferenceCleanups.set(container, cleanup);
 }
 
 // Values measured in different units never share an axis: one small chart per unit.

@@ -58,6 +58,42 @@ function readEvent(game: SnapshotGame, match: number): ObservedRoll {
   return { id, faces: record.dice, actorId: record.actorId, canonical: true, startedAt: record.startedAt, readyAt: record.readyAt };
 }
 
+interface RollPresentation {
+  room: string;
+  match: number;
+  previous: number;
+  event: ObservedRoll;
+  faces: [number, number];
+  turnOrder: unknown;
+  now: number | undefined;
+}
+
+function clockElapsed(event: ObservedRoll, now: number | undefined): number | undefined {
+  if (!positiveInteger(event.startedAt) || !positiveInteger(event.readyAt) || !Number.isFinite(now)
+    || event.readyAt < event.startedAt + ROLL_LEAD_MS || (now as number) < event.startedAt - 90) return undefined;
+  return Math.max(0, (now as number) - event.startedAt);
+}
+
+function presentRoll({ room, match, previous, event, faces, turnOrder, now }: RollPresentation) {
+  const key = JSON.stringify([room, match, event.id]);
+  const { edge, lane } = seatFor(event.actorId, turnOrder);
+  const result = {
+    key, seed: key, id: event.id, faces: [...faces], actorId: event.actorId ?? null,
+    total: faces[0] + faces[1], edge, lane, canonical: event.canonical,
+  };
+  // Older servers only expose the last pair/sequence. No safe start time or actor-bound arc can
+  // be inferred; a continuous, strictly next sequence gets a static result only.
+  if (!event.canonical) {
+    return event.id === previous + 1
+      ? { event: { ...result, mode: 'instant', elapsedMs: 0, endMs: ROLL_LEAD_MS } }
+      : { reason: 'sequence-backlog', clear: true };
+  }
+  const elapsedMs = clockElapsed(event, now);
+  if (elapsedMs === undefined) return { reason: 'invalid-clock', clear: true };
+  if (elapsedMs >= ROLL_LEAD_MS) return { reason: 'expired', clear: true };
+  return { event: { ...result, mode: elapsedMs <= FRESH_DICE_MAX_MS ? 'animated' : 'instant', elapsedMs, endMs: ROLL_LEAD_MS } };
+}
+
 // Pure, bounded presentation observer. It consumes only accepted room snapshots and has
 // no effect on the socket, pending actions, movement, or the authoritative timeline.
 export function createDiceSnapshotTracker() {
@@ -76,7 +112,7 @@ export function createDiceSnapshotTracker() {
     baseline = true;
   }
 
-  function receive(snapshot: Snapshot | null | undefined, { now = snapshot?.serverTime, canPresent = true }: { now?: number; canPresent?: boolean } = {}) {
+  function receive(snapshot: Snapshot | null | undefined, { now = snapshot?.serverTime, canPresent = true }: { now?: number; canPresent?: boolean } = {}): ReturnType<typeof presentRoll> | { reason: string; event?: undefined; clear?: boolean } {
     const room = snapshot?.room?.roomCode;
     const game = snapshot?.game;
     const match = game?.startedAt ?? game?.presentation?.gameStartedAt;
@@ -102,27 +138,7 @@ export function createDiceSnapshotTracker() {
     remember(room, { match, id: event.id });
     if (!canPresent) return { reason: 'not-visible', clear: true };
     if (!validFaces(event.faces)) return { reason: 'invalid-roll', clear: true };
-
-    const key = JSON.stringify([room, match, event.id]);
-    const { edge, lane } = seatFor(event.actorId, game.turnOrder);
-    const result = {
-      key, seed: key, id: event.id, faces: [...event.faces], actorId: event.actorId ?? null,
-      total: event.faces[0] + event.faces[1], edge, lane, canonical: event.canonical,
-    };
-    // Older servers only expose the last pair/sequence. No safe start time or actor-bound arc can
-    // be inferred; a continuous, strictly next sequence gets a static result only.
-    if (!event.canonical) {
-      return event.id === previous + 1
-        ? { event: { ...result, mode: 'instant', elapsedMs: 0, endMs: ROLL_LEAD_MS } }
-        : { reason: 'sequence-backlog', clear: true };
-    }
-    if (!positiveInteger(event.startedAt) || !positiveInteger(event.readyAt) || !Number.isFinite(now)
-      || event.readyAt < event.startedAt + ROLL_LEAD_MS || (now as number) < event.startedAt - 90) {
-      return { reason: 'invalid-clock', clear: true };
-    }
-    const elapsedMs = Math.max(0, (now as number) - event.startedAt);
-    if (elapsedMs >= ROLL_LEAD_MS) return { reason: 'expired', clear: true };
-    return { event: { ...result, mode: elapsedMs <= FRESH_DICE_MAX_MS ? 'animated' : 'instant', elapsedMs, endMs: ROLL_LEAD_MS } };
+    return presentRoll({ room, match, previous, event, faces: event.faces, turnOrder: game.turnOrder, now });
   }
 
   return { receive, reset };
