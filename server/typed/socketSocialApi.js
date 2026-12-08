@@ -374,38 +374,42 @@ function createSocialApi(deps) {
         verifiedAchievementRetries.set(unlockKey, entry);
         return true;
     }
+    function runAchievementMirrorRetry(key, entry) {
+        if (verifiedAchievementRetries.get(key) !== entry)
+            return;
+        verifiedAchievementRetries.delete(key);
+        const { accountId, record, attempt } = entry;
+        const account = accountStore.getAccountById?.(accountId);
+        if (!account || account.accountDeactivated === true || account.deletionRequestedAt)
+            return;
+        try {
+            const stored = accountStore.recordAchievement(accountId, { id: record.achievementId, unlockedAt: record.unlockedAt });
+            if (!stored?.success)
+                scheduleAchievementMirrorRetry(accountId, record, attempt + 1);
+            else
+                reconcilePendingPatrolAchievementSettlements(accountId);
+        }
+        catch (error) {
+            console.error('Achievement account mirror retry failed:', errorMessage(error));
+            scheduleAchievementMirrorRetry(accountId, record, attempt + 1);
+        }
+    }
     function scheduleAchievementMirrorRetry(accountId, record, attempt = 1) {
         if (attempt > VERIFIED_ACHIEVEMENT_RETRY_DELAYS_MS.length) {
             console.error('Achievement mirror retry limit reached:', record?.achievementId || 'unknown achievement');
             return false;
         }
-        const key = `mirror:${accountId}:${record?.achievementId || ''}`;
-        if (!accountId || !record?.achievementId || verifiedAchievementRetries.has(key))
-            return Boolean(accountId && record?.achievementId);
+        if (!accountId || !record?.achievementId)
+            return false;
+        const key = `mirror:${accountId}:${record.achievementId}`;
+        if (verifiedAchievementRetries.has(key))
+            return true;
         if (verifiedAchievementRetries.size >= VERIFIED_ACHIEVEMENT_RETRY_CAP) {
             console.error('Achievement settlement retry queue is full:', record.achievementId);
             return false;
         }
         const entry = { timer: null, accountId, record, attempt };
-        entry.timer = setTimeoutFn(() => {
-            if (verifiedAchievementRetries.get(key) !== entry)
-                return;
-            verifiedAchievementRetries.delete(key);
-            const account = accountStore.getAccountById?.(accountId);
-            if (!account || account.accountDeactivated === true || account.deletionRequestedAt)
-                return;
-            try {
-                const stored = accountStore.recordAchievement(accountId, { id: record.achievementId, unlockedAt: record.unlockedAt });
-                if (!stored?.success)
-                    scheduleAchievementMirrorRetry(accountId, record, attempt + 1);
-                else
-                    reconcilePendingPatrolAchievementSettlements(accountId);
-            }
-            catch (error) {
-                console.error('Achievement account mirror retry failed:', errorMessage(error));
-                scheduleAchievementMirrorRetry(accountId, record, attempt + 1);
-            }
-        }, VERIFIED_ACHIEVEMENT_RETRY_DELAYS_MS[attempt - 1]);
+        entry.timer = setTimeoutFn(() => runAchievementMirrorRetry(key, entry), VERIFIED_ACHIEVEMENT_RETRY_DELAYS_MS[attempt - 1]);
         entry.timer?.unref?.();
         verifiedAchievementRetries.set(key, entry);
         return true;
