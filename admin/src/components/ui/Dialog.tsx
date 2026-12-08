@@ -30,12 +30,18 @@ function trapFocus(event: KeyboardEvent, dialog: HTMLDivElement | null): void {
   }
 }
 
-export function Dialog({ open, title, description, children, actions, busy = false, initialFocus, onClose }: DialogProps) {
+function handleDialogKey(event: KeyboardEvent, dialog: HTMLDivElement | null, close: () => void): void {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    close();
+    return;
+  }
+  if (event.key === 'Tab') trapFocus(event, dialog);
+}
+
+function useDialogFocus(open: boolean, onClose: () => void, initialFocus: DialogProps['initialFocus']) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
-  const titleId = useId();
-  const descriptionId = useId();
 
   useEffect(() => {
     closeRef.current = onClose;
@@ -43,23 +49,25 @@ export function Dialog({ open, title, description, children, actions, busy = fal
 
   useEffect(() => {
     if (!open) return;
-    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const first = initialFocus?.current ?? dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE) ?? null;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const first = initialFocus?.current ?? dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeRef.current();
-        return;
-      }
-      if (event.key === 'Tab') trapFocus(event, dialogRef.current);
-    }
+
+    const onKeyDown = (event: KeyboardEvent): void => handleDialogKey(event, dialogRef.current, closeRef.current);
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      previousFocus.current?.focus();
+      previous?.focus();
     };
   }, [open, initialFocus]);
+
+  return dialogRef;
+}
+
+export function Dialog({ open, title, description, children, actions, busy = false, initialFocus, onClose }: DialogProps) {
+  const dialogRef = useDialogFocus(open, onClose, initialFocus);
+  const titleId = useId();
+  const descriptionId = useId();
 
   if (!open) return null;
 

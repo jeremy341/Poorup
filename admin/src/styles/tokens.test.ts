@@ -74,48 +74,64 @@ const STATUS = ['success', 'warning', 'error', 'info', 'neutral'] as const;
 
 const themes: Array<[string, Declarations]> = [['light', LIGHT], ['dark', DARK_THEME]];
 
+interface ContrastPair {
+  foreground: string;
+  background: string;
+  minimum?: number;
+  label: string;
+}
+
+function expectContrast(theme: Declarations, { foreground, background, minimum = 4.5, label }: ContrastPair) {
+  expect(contrast(hexOf(theme, foreground), hexOf(theme, background)), label).toBeGreaterThanOrEqual(minimum);
+}
+
+const ACCENT_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', '--desk-accent-soft'];
+const ACCENT_BUTTONS: ContrastPair[] = [
+  { foreground: '--desk-on-accent', background: '--desk-accent-solid', label: 'on-accent on accent-solid' },
+  { foreground: '--desk-on-accent', background: '--desk-accent-solid-hover', label: 'on-accent on accent-solid hover' },
+];
+
 describe('Admin Desk tokens: contrast (WCAG 2.2 AA)', () => {
   it.each(themes)('%s: primary and muted text pass 4.5:1 on every ground they sit on', (_name, theme) => {
     for (const ground of TEXT_GROUNDS) {
-      expect(contrast(hexOf(theme, '--desk-text'), hexOf(theme, ground)), `text on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      expectContrast(theme, { foreground: '--desk-text', background: ground, label: `text on ${ground}` });
     }
     for (const ground of MUTED_GROUNDS) {
-      expect(contrast(hexOf(theme, '--desk-text-muted'), hexOf(theme, ground)), `muted on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      expectContrast(theme, { foreground: '--desk-text-muted', background: ground, label: `muted on ${ground}` });
     }
   });
 
   it.each(themes)('%s: faint text passes 4.5:1 on app, surface, raised, sunken and chrome', (_name, theme) => {
     for (const ground of FAINT_GROUNDS) {
-      expect(contrast(hexOf(theme, '--desk-text-faint'), hexOf(theme, ground)), `faint on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      expectContrast(theme, { foreground: '--desk-text-faint', background: ground, label: `faint on ${ground}` });
     }
   });
 
   it.each(themes)('%s: accent text and the white-on-accent button label pass 4.5:1', (_name, theme) => {
-    for (const ground of ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', '--desk-accent-soft']) {
-      expect(contrast(hexOf(theme, '--desk-accent-text'), hexOf(theme, ground)), `accent text on ${ground}`).toBeGreaterThanOrEqual(4.5);
+    for (const ground of ACCENT_GROUNDS) {
+      expectContrast(theme, { foreground: '--desk-accent-text', background: ground, label: `accent text on ${ground}` });
     }
-    expect(contrast(hexOf(theme, '--desk-on-accent'), hexOf(theme, '--desk-accent-solid')), 'on-accent on accent-solid').toBeGreaterThanOrEqual(4.5);
-    expect(contrast(hexOf(theme, '--desk-on-accent'), hexOf(theme, '--desk-accent-solid-hover')), 'on-accent on accent-solid hover').toBeGreaterThanOrEqual(4.5);
+    for (const pair of ACCENT_BUTTONS) expectContrast(theme, pair);
   });
 
   it.each(themes)('%s: each status text passes 4.5:1 on its tint and on the surface', (_name, theme) => {
     for (const status of STATUS) {
-      const text = hexOf(theme, `--desk-${status}-text`);
-      expect(contrast(text, hexOf(theme, `--desk-${status}-bg`)), `${status} text on tint`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(text, hexOf(theme, '--desk-bg-surface')), `${status} text on surface`).toBeGreaterThanOrEqual(4.5);
+      const foreground = `--desk-${status}-text`;
+      expectContrast(theme, { foreground, background: `--desk-${status}-bg`, label: `${status} text on tint` });
+      expectContrast(theme, { foreground, background: '--desk-bg-surface', label: `${status} text on surface` });
     }
   });
 
   it.each(themes)('%s: destructive text stays readable on its hover tint', (_name, theme) => {
-    expect(contrast(hexOf(theme, '--desk-error-text'), hexOf(theme, '--desk-error-border')), 'destructive hover').toBeGreaterThanOrEqual(4.5);
+    expectContrast(theme, { foreground: '--desk-error-text', background: '--desk-error-border', label: 'destructive hover' });
   });
 
   it.each(themes)('%s: focus accent and control edges pass 3:1 as non-text contrast', (_name, theme) => {
     for (const ground of ['--desk-bg-surface', '--desk-bg-app', '--desk-chrome']) {
-      expect(contrast(hexOf(theme, '--desk-focus'), hexOf(theme, ground)), `focus on ${ground}`).toBeGreaterThanOrEqual(3);
+      expectContrast(theme, { foreground: '--desk-focus', background: ground, minimum: 3, label: `focus on ${ground}` });
     }
     for (const ground of ['--desk-bg-surface', '--desk-bg-app']) {
-      expect(contrast(hexOf(theme, '--desk-control-edge'), hexOf(theme, ground)), `control edge on ${ground}`).toBeGreaterThanOrEqual(3);
+      expectContrast(theme, { foreground: '--desk-control-edge', background: ground, minimum: 3, label: `control edge on ${ground}` });
     }
   });
 });

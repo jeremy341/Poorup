@@ -61,6 +61,52 @@ function useBackgroundPoll(
   }, [intervalMs, run, controller, nextPollAt]);
 }
 
+interface LoadSession<T> {
+  load: ResourceLoader<T>;
+  intervalMs: number;
+  controller: RefObject<AbortController | null>;
+  nextPollAt: RefObject<number>;
+  backoffMs: RefObject<number>;
+  setState: (value: LoadState<T> | ((previous: LoadState<T>) => LoadState<T>)) => void;
+}
+
+async function loadResource<T>(isRefresh: boolean, session: LoadSession<T>): Promise<void> {
+  const { load, intervalMs, controller, nextPollAt, backoffMs, setState } = session;
+  controller.current?.abort();
+  const current = new AbortController();
+  controller.current = current;
+  if (isRefresh) setState(previous => ({ ...(previous.loader === load ? previous : loading), loader: load, refreshing: true }));
+  try {
+    const data = await load(current.signal);
+    if (current.signal.aborted) return;
+    backoffMs.current = 0;
+    nextPollAt.current = Date.now() + intervalMs;
+    setState({ loader: load, result: { status: 'success', data }, updatedAt: new Date().toISOString(), refreshing: false });
+  } catch (error) {
+    if (current.signal.aborted) return;
+    const failure = loadFailure(error);
+    if (failure.kind === 'cancelled') return;
+    const pacing = nextPollDelayMs(failure, intervalMs, backoffMs.current);
+    backoffMs.current = pacing.backoffMs;
+    nextPollAt.current = Date.now() + pacing.delayMs;
+    setState(previous => failedLoad(previous, load, failure));
+  } finally {
+    if (controller.current === current) controller.current = null;
+  }
+}
+
+function useInitialLoad(run: (isRefresh: boolean) => Promise<void>, controller: RefObject<AbortController | null>): void {
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => { if (active) void run(false); });
+    return () => {
+      active = false;
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, [run, controller]);
+}
+
 // One loader per mounted view. Polling only runs while the tab is visible, and a refresh aborts the
 // previous in-flight request so a slow answer can never overwrite a newer one. Background polls
 // wait for the active load instead of repeatedly cancelling a slow request. Callers pass a stable
@@ -73,39 +119,11 @@ export function useAdminResource<T>(load: ResourceLoader<T>, intervalMs = 30_000
   const backoffMs = useRef(0);
   const [state, setState] = useState<LoadState<T>>({ ...loading, loader: load });
 
-  const run = useCallback(async (isRefresh: boolean) => {
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
-    if (isRefresh) setState(previous => ({ ...(previous.loader === load ? previous : loading), loader: load, refreshing: true }));
-    try {
-      const data = await load(current.signal);
-      if (current.signal.aborted) return;
-      backoffMs.current = 0;
-      nextPollAt.current = Date.now() + intervalMs;
-      setState({ loader: load, result: { status: 'success', data }, updatedAt: new Date().toISOString(), refreshing: false });
-    } catch (error) {
-      if (current.signal.aborted) return;
-      const failure = loadFailure(error);
-      if (failure.kind === 'cancelled') return;
-      const pacing = nextPollDelayMs(failure, intervalMs, backoffMs.current);
-      backoffMs.current = pacing.backoffMs;
-      nextPollAt.current = Date.now() + pacing.delayMs;
-      setState(previous => failedLoad(previous, load, failure));
-    } finally {
-      if (controller.current === current) controller.current = null;
-    }
-  }, [intervalMs, load]);
+  const run = useCallback((isRefresh: boolean) => loadResource(isRefresh, {
+    load, intervalMs, controller, nextPollAt, backoffMs, setState,
+  }), [intervalMs, load]);
 
-  useEffect(() => {
-    let active = true;
-    queueMicrotask(() => { if (active) void run(false); });
-    return () => {
-      active = false;
-      controller.current?.abort();
-      controller.current = null;
-    };
-  }, [run]);
+  useInitialLoad(run, controller);
 
   useBackgroundPoll(intervalMs, run, controller, nextPollAt);
 
