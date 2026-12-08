@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +110,57 @@ for (const [name] of Object.entries(shellScripts)) {
   }
   assert.equal(parsed.status, 0, `bash -n scripts/${name}: ${parsed.stderr || parsed.error?.message || ''}`);
 }
+
+function retryWithMissingNestArchive() {
+  const temp = mkdtempSync(path.join(tmpdir(), 'poorup-nest-retry-'));
+  const sha = '26249e302875ef7a2a9dde15be2193a045d062f2';
+  const release = path.join(temp, 'releases', sha);
+  const bin = path.join(temp, 'bin');
+  try {
+    mkdirSync(path.join(release, 'admin', 'dist'), { recursive: true });
+    mkdirSync(path.join(release, 'server', 'typed'), { recursive: true });
+    mkdirSync(path.join(release, 'public', 'client-v2-dist'), { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(path.join(release, 'package.json'), '{}');
+    writeFileSync(path.join(release, 'server', 'server.js'), '');
+    writeFileSync(path.join(release, 'server', 'typed', 'bootstrap.js'), '');
+    writeFileSync(path.join(release, 'public', 'client-v2-dist', 'entry.js'), '');
+    writeFileSync(path.join(release, 'admin', 'dist', 'index.html'), 'already built');
+    mkdirSync(path.join(release, 'scripts'));
+    const installStart = deploy.indexOf('npm ci --omit=dev');
+    assert.ok(installStart > 0, 'isolate the real deploy preflight before installing anything');
+    const archiveGuard = deploy.slice(0, installStart);
+    writeFileSync(path.join(release, 'scripts', 'deploy-nest.sh'), archiveGuard);
+    const upstream = path.join(temp, 'upstream.tgz');
+    const packed = spawnSync('tar', ['-czf', upstream, '-C', path.join(temp, 'releases'), sha], { encoding: 'utf8' });
+    assert.equal(packed.status, 0, packed.stderr);
+    writeFileSync(path.join(bin, 'git'), '#!/bin/bash\nprintf "%s\trefs/heads/main\n" "$FIXTURE_SHA"\n', { mode: 0o755 });
+    writeFileSync(path.join(bin, 'npm'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
+    writeFileSync(path.join(bin, 'curl'), '#!/bin/bash\nwhile [ "$#" -gt 1 ]; do\n  if [ "$1" = -o ]; then exec cp "$FIXTURE_ARCHIVE" "$2"; fi\n  shift\ndone\nexit 64\n', { mode: 0o755 });
+    const retry = spawnSync('bash', [], {
+      cwd: root,
+      // Sandbox the updater's archive cleanup and output entirely inside this fixture.
+      input: updater.replaceAll('/tmp', temp),
+      timeout: 5000,
+      encoding: 'utf8',
+      env: {
+        PATH: bin + path.delimiter + process.env.PATH,
+        HOME: temp,
+        APP_ROOT: temp,
+        POORUP_MAINTENANCE_TOKEN: 'fixture-only',
+        FIXTURE_SHA: sha,
+        FIXTURE_ARCHIVE: upstream
+      }
+    });
+    assert.equal(retry.status, 0, retry.stderr + retry.stdout);
+    assert.match(retry.stdout, /Release already unpacked; reusing verified directory/);
+    assert.equal(readFileSync(path.join(release, 'admin', 'dist', 'index.html'), 'utf8'), 'already built');
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+if (process.platform === 'linux') retryWithMissingNestArchive();
 
 // Workflow gates: a workflow_run deploy or undrain acts only
 // on a push to main from this repository, so a fork pull request whose branch
