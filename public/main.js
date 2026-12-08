@@ -157,7 +157,7 @@ import { configureThemeUi, initThemePreference, bindThemeVisibility } from "./cl
 import { renderTheme } from "./clientThemeRender.js";
 import { createMusicPlayer } from "./clientMusicPlayer.js";
 import { applyMaintenanceState, configureMaintenanceUi } from "./clientMaintenance.js";
-import { initAnalytics } from "./clientAnalytics.js";
+import { initAnalytics, isAnalyticsPath } from "./clientAnalytics.js";
 import { initAdminAiProvider } from "./clientAdminAiProvider.js";
 import { configureAccountRights, bindAccountRights } from "./clientAccountRights.js";
 import { setDocumentMeta } from "./clientDocumentMeta.js";
@@ -1153,7 +1153,7 @@ buildBoard(onTileClick);
 renderTheme(state.themeId, { animate: false });
 hydrateSprites();
 bindEvents();
-const analyticsRouteActive = globalThis.window?.location?.pathname === "/admin/analytics";
+const analyticsRouteActive = isAnalyticsPath(globalThis.window?.location?.pathname);
 setDocumentMeta({ view: analyticsRouteActive ? "analytics" : "home" });
 renderAll();
 const analyticsPathActive = initAnalytics();

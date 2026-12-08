@@ -15,7 +15,8 @@ then the live runbook; to roll back, the rollback runbook.
 | [deployment/nest-live-runbook.md](deployment/nest-live-runbook.md) | The live Nest host: how it was migrated, the automatic deploy path, domain routing, and emergency rollback. |
 | [deployment/release-runbook.md](deployment/release-runbook.md) | The ordered release checklist, from reviewed merge to verification. |
 | [deployment/rollback-runbook.md](deployment/rollback-runbook.md) | Rolling a release back. |
-| [admin-console.md](admin-console.md) | The operator console at `/admin/analytics`: tabs, admin endpoints, live counters and known gaps. |
+| [admin-console.md](admin-console.md) | The legacy operator console at `/admin/legacy`: tabs, admin endpoints, live counters and known gaps. |
+| [admin-desk-ui.md](admin-desk-ui.md) | The Admin Desk at `/admin`: routes, build, shell contract and fixture QA coverage. |
 
 ## Security and abuse protection
 

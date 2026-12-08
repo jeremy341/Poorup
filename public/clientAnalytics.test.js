@@ -95,6 +95,8 @@ const SIX = [
 
 await check('accepts only the internal analytics path', () => {
   assert.equal(isAnalyticsPath('/admin/analytics'), true);
+  assert.equal(isAnalyticsPath('/admin/legacy?tab=release'), true);
+  assert.equal(isAnalyticsPath('/admin/analytics/match-health'), false);
   assert.equal(isAnalyticsPath('/analytics'), false);
   assert.equal(isAnalyticsPath('/admin/analytics?range=day'), true);
 });

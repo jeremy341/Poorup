@@ -28,7 +28,8 @@ const MAX_BLOCKED_PEERS = 10_000;
 // A peer that keeps hitting the budget is escalated: after `blockThreshold` refusals inside one window its events are refused for
 // `blockMs`. Refused events get a RATE_LIMITED answer and the socket stays connected, so a legitimate player sharing that address is
 // slowed rather than dropped.
-export function createSocketRateLimiter({ max = 240, peerMax, windowMs = 10_000, blockThreshold, blockMs, now = () => Date.now() } = {}) {
+export function createSocketRateLimiter({ max = 240, peerMax, windowMs = 10_000, blockThreshold, blockMs, now = () => Date.now(), onReject = null } = {}) {
+  const countRejection = kind => { try { if (typeof onReject === 'function') onReject(kind); } catch { /* telemetry is best effort */ } };
   const buckets = new Map();
   const peerBuckets = new Map();
   const refusals = new Map();
@@ -93,12 +94,14 @@ export function createSocketRateLimiter({ max = 240, peerMax, windowMs = 10_000,
     pruneWindowBuckets(peerBuckets, current, window);
     const peer = peerKey ? peerBucketKey(peerKey) : '';
     const blockedFor = activeBlock(peer, current);
-    if (blockedFor) return refusal(blockedFor, true);
+    if (blockedFor) { countRejection('blocked'); return refusal(blockedFor, true); }
     const socketWait = spend(buckets, socketId, limit, current);
-    if (socketWait) return refuse(peer, socketWait, current);
+    if (socketWait) { countRejection('budget'); return refuse(peer, socketWait, current); }
     if (!peer) return null;
     const peerWait = spend(peerBuckets, peer, peerLimit, current);
-    return peerWait ? refuse(peer, peerWait, current) : null;
+    if (!peerWait) return null;
+    countRejection('budget');
+    return refuse(peer, peerWait, current);
   }
 
   function allow(socketId, peerKey = '') {
@@ -126,7 +129,8 @@ function positiveCount(value, fallback) {
   return Number.isFinite(parsed) && parsed >= 1 ? Math.min(100_000, Math.floor(parsed)) : fallback;
 }
 
-export function createSocketAdmission({ maxConnections = 2_000, maxPerPeer = DEFAULT_MAX_PER_PEER, maxHandshakes = 120, windowMs = 10_000, now = () => Date.now() } = {}) {
+export function createSocketAdmission({ maxConnections = 2_000, maxPerPeer = DEFAULT_MAX_PER_PEER, maxHandshakes = 120, windowMs = 10_000, now = () => Date.now(), onReject = null } = {}) {
+  const countRejection = () => { try { if (typeof onReject === 'function') onReject(); } catch { /* telemetry is best effort */ } };
   const connectionLimit = Math.max(1, Math.min(100_000, Math.floor(Number(maxConnections) || 2_000)));
   const perPeerLimit = positiveCount(maxPerPeer, DEFAULT_MAX_PER_PEER);
   const reservedConnections = Math.max(1, Math.min(MAX_RESERVED_CONNECTIONS, Math.floor(connectionLimit * 0.05)));
@@ -138,10 +142,11 @@ export function createSocketAdmission({ maxConnections = 2_000, maxPerPeer = DEF
   // peerConnections is the caller's live count for this peer. It is a separate argument so existing callers that pass only the
   // global count keep the handshake and global checks they had before.
   function allow(peerKey, activeConnections = 0, peerConnections = 0) {
+    const deny = () => { countRejection(); return false; };
     const active = Number(activeConnections);
-    if (Number.isFinite(active) && active >= connectionLimit) return false;
+    if (Number.isFinite(active) && active >= connectionLimit) return deny();
     const peerActive = Number(peerConnections);
-    if (Number.isFinite(peerActive) && peerActive >= Math.min(perPeerLimit, perPeerCeiling)) return false;
+    if (Number.isFinite(peerActive) && peerActive >= Math.min(perPeerLimit, perPeerCeiling)) return deny();
     const key = peerBucketKey(peerKey || 'unknown') || 'unknown';
     const observed = Number(now());
     const current = Number.isFinite(observed) ? observed : Date.now();
@@ -149,7 +154,7 @@ export function createSocketAdmission({ maxConnections = 2_000, maxPerPeer = DEF
     // abusive direct-connect client can neither hide in nor DoS the crowd.
     const effective = key === 'unknown' ? Math.max(1, Math.floor(handshakeLimit / 10)) : handshakeLimit;
     const bucket = windowBucket(buckets, key, current, window);
-    if (spendToken(bucket, effective, current, window) !== null) return false;
+    if (spendToken(bucket, effective, current, window) !== null) return deny();
     pruneWindowBuckets(buckets, current, window);
     return true;
   }

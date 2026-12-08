@@ -99,6 +99,22 @@ fi
 # (a set -e exit would hide npm's message completely).
 npm ci --omit=dev --prefix "$RELEASE_DIR" --no-audit --no-fund
 
+# admin/ has its own manifest and admin/dist is gitignored. The CI archive (deploy-nest.yml) already ships a built
+# admin/dist, so the host reuses it and runs no admin lifecycle scripts. A codeload archive has no desk build, so
+# only then does the host install admin/ with --ignore-scripts and build it in the release directory before handoff;
+# deploy-nest.sh reuses this directory. NODE_ENV is forced here because the host env file normally sets production,
+# which would omit the build tools.
+if [ -f "$RELEASE_DIR/admin/dist/index.html" ]; then
+  echo "Admin Desk build is in the release archive; skipping the host build."
+else
+  NODE_ENV=development npm --prefix "$RELEASE_DIR/admin" ci --ignore-scripts --no-audit --no-fund
+  NODE_ENV=development npm --prefix "$RELEASE_DIR" run admin:build
+fi
+if [ ! -f "$RELEASE_DIR/admin/dist/index.html" ]; then
+  echo "Admin Desk build did not produce admin/dist/index.html"
+  exit 2
+fi
+
 # Hand off to the drain-gated deploy from the NEW release so deploy logic
 # itself is versioned with the code it ships.
 echo "Handing off to new-release deploy for $latest_sha"

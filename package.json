@@ -22,7 +22,13 @@
     "test:account": "node scripts/run-test-manifest.mjs --group=account",
     "test:inactivity": "node scripts/run-test-manifest.mjs --group=inactivity",
     "test:bot-campaign": "node server/bot-simulation.test.js",
-    "timings:refresh": "node scripts/refresh-test-timings.mjs"
+    "timings:refresh": "node scripts/refresh-test-timings.mjs",
+    "admin:install": "npm --prefix admin ci --no-audit --no-fund",
+    "admin:typecheck": "npm --prefix admin run typecheck",
+    "admin:lint": "npm --prefix admin run lint",
+    "admin:test": "npm --prefix admin test",
+    "admin:build": "npm --prefix admin run build",
+    "test:admin-desk": "npm run admin:build && node qa/admin-desk-run.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",
