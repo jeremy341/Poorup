@@ -84,6 +84,8 @@ jobs:
         run: npm audit --omit=dev --audit-level=moderate
       - run: npm run lint
       - run: npm run lint:client
+      - name: Verify generated shared browser modules
+        run: npm run check:shared-browser
       - name: Validate the unique test manifest
         run: node scripts/test-manifest.test.mjs
       - name: Docs contract suites
