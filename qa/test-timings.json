@@ -13,6 +13,7 @@
     "public/clientAnalyticsExport.test.js": 90,
     "public/clientAnalyticsMarkup.test.js": 81,
     "public/clientAnalyticsPage.test.js": 96,
+    "public/clientAnnouncer.test.js": 100,
     "public/clientAudioControls.test.js": 118,
     "public/clientBankLoanUi.test.js": 125,
     "public/clientBoardMotion.test.js": 83,
