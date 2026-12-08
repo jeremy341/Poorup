@@ -52,7 +52,7 @@ export const TEST_GROUPS = Object.freeze({
     'server/bot-runtime.test.js', 'server/bot-runtime-repairs.test.js',
     'server/auctionBotConcurrency.test.js', 'server/auction-bid-escrow.test.js', 'server/auction-watchdog.test.js',
     'public/clientAudioControls.test.js', 'public/clientGameScreenContracts.test.js', 'public/clientInputEscaping.test.js',
-    'public/clientTradeOfferDismissal.test.js', 'public/clientDiceRollEffect.test.js', 'public/clientKeyboardFocus.test.js',
+    'public/clientTradeOfferDismissal.test.js', 'public/clientRequestController.test.js', 'public/clientDiceRollEffect.test.js', 'public/clientKeyboardFocus.test.js',
     'qa/visual-capture/fixtures.test.mjs', 'qa/visual-capture/gallery.test.mjs',
     'qa/visual-capture/runner.test.mjs', 'qa/visual-capture/viewports.test.mjs',
     'public/clientThemeContrast.test.js', 'public/clientVisualContracts.test.js',
