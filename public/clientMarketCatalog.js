@@ -1,4 +1,4 @@
-// Generated from client-ts/clientMarketCatalog.ts. Do not edit directly.
+// Generated from client-ts/clientMarketCatalog.ts. Run npm run build:shared-browser.
 export const MARKET_LABELS = Object.freeze({
     brazil: "HOUSING MARKET",
     ghana: "AGRICULTURE",

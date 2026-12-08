@@ -1,3 +1,4 @@
+// Generated from client-ts/clientAnnouncer.ts. Run npm run build:shared-browser.
 // ANNOUNCEMENT QUEUE: #system-announcer is one overwrite node, so a burst of system lines would
 // Generated from client-ts/clientAnnouncer.ts. Do not edit directly.
 // coalesce and the screen reader would only hear the last. Lines queue here and flush one per

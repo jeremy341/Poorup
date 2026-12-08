@@ -1,4 +1,4 @@
-// Generated from client-ts/clientCloseButton.ts. Do not edit directly.
+// Generated from client-ts/clientCloseButton.ts. Run npm run build:shared-browser.
 import { esc } from './clientDom.js';
 function isNonBlankString(value) {
     return typeof value === 'string' && value.trim() !== '';

@@ -32,14 +32,16 @@
     "build:server": "tsc -p tsconfig.server.json",
     "check:server-build": "node scripts/check-server-build.mjs",
     "predev": "npm run build:server",
-    "build:typed-clients": "node scripts/build-client-desktop.mjs && node scripts/build-client-gameplay.mjs && node scripts/build-client-economy.mjs && node scripts/build-client-entry.mjs",
+    "build:typed-clients": "npm run build:shared-browser && node scripts/build-client-desktop.mjs && node scripts/build-client-gameplay.mjs && node scripts/build-client-economy.mjs && node scripts/build-client-entry.mjs",
     "check:typed-clients": "node scripts/build-client-desktop.mjs --check && node scripts/build-client-gameplay.mjs --check && node scripts/build-client-economy.mjs --check && node scripts/build-client-entry.mjs --check",
     "admin:install": "npm --prefix admin ci --no-audit --no-fund",
     "admin:typecheck": "npm --prefix admin run typecheck",
     "admin:lint": "npm --prefix admin run lint",
     "admin:test": "npm --prefix admin test",
     "admin:build": "npm --prefix admin run build",
-    "test:admin-desk": "npm run admin:build && node qa/admin-desk-run.mjs"
+    "test:admin-desk": "npm run admin:build && node qa/admin-desk-run.mjs",
+    "build:shared-browser": "node scripts/build-shared-browser.mjs",
+    "check:shared-browser": "node scripts/build-shared-browser.mjs --check"
   },
   "dependencies": {
     "express": "^5.3.0",

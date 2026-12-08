@@ -1,3 +1,4 @@
+// Generated from client-ts/clientActionErrorCopy.ts. Run npm run build:shared-browser.
 // Friendly copy for raw server error codes and misleading rejection strings.
 // Generated from client-ts/clientActionErrorCopy.ts. Do not edit directly.
 // Unknown messages (including the server's own plain sentences such as

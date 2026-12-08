@@ -1,4 +1,4 @@
-// Generated from client-entry/clientDom.ts. Run npm run build:typed-clients.
+// Generated from client-entry/clientDom.ts. Run npm run build:shared-browser.
 // DOM UTILITIES
 export function $(sel) {
     return document.querySelector(sel);

@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "types": [],
+    "rootDir": "..",
+    "rootDirs": [".", "../client-ts"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true
+  },
+  "files": [
+    "gameActionIds.ts",
+    "gamePresentationTiming.ts",
+    "../client-ts/clientMoney.ts",
+    "../client-ts/clientMarketCatalog.ts",
+    "../client-ts/clientActionErrorCopy.ts",
+    "clientDom.ts",
+    "../client-ts/clientCloseButton.ts",
+    "../client-ts/clientAnnouncer.ts",
+    "../client-ts/clientTileInteraction.ts",
+    "../client-ts/clientRequestController.ts",
+    "../client-ts/clientTradeOfferDismissal.ts",
+    "../client-ts/clientFinanceRules.ts"
+  ]
+}

@@ -1,4 +1,4 @@
-// Generated from client-entry/gamePresentationTiming.ts. Run npm run build:typed-clients.
+// Generated from client-entry/gamePresentationTiming.ts. Run npm run build:shared-browser.
 // Shared, data-only timing policy used by the server and the browser.
 export const DICE_ROLL_MS = 800;
 const DICE_TOTAL_ENTER_MS = 240;
