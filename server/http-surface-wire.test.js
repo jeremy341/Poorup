@@ -75,6 +75,18 @@ await check('account erasure is wired to the recovery-token store', () => {
   assert.match(serverSource, /createAccountDeletionCoordinator\(\{[^}]*stores: \[accountRecovery\]/s);
 });
 
+await check('the Admin Desk routes mount before the metadata router, and the readiness sampler starts only once the server listens', () => {
+  const desk = serverSource.indexOf('registerAdminAppRoutes(app, {');
+  const metadata = serverSource.indexOf('app.use(createMetadataRouter(');
+  assert.ok(desk > 0 && metadata > 0, 'both mounts exist');
+  assert.ok(desk < metadata, 'the desk shell is registered before the metadata router');
+  // express.static is mounted earlier than the desk routes, and that is safe because public/ has no admin tree to shadow them.
+  assert.equal(fs.existsSync(path.join(process.cwd(), 'public/admin')), false, 'no public/admin tree exists for express.static to shadow');
+  const listen = serverSource.indexOf('server.listen(PORT');
+  const sampler = serverSource.indexOf('readinessHistory.start()');
+  assert.ok(listen > 0 && sampler > listen, 'the readiness sampler starts inside the listen callback, not at import');
+});
+
 const plain = await start({ POORUP_MAINTENANCE_TOKEN: '' });
 try {
   await check('malformed and oversized request bodies are client errors, not 500s', async () => {

@@ -477,7 +477,7 @@ const parsing = buildHarness();
 const parsingServer = await listen(parsing.app);
 try {
   await check('an unsupported request Content-Encoding answers 415 JSON, not the 500 page', async () => {
-    const response = await call(parsingServer.base, '/admin/ops/maintenance', { method: 'POST', body: '{"mode":"normal"}', headers: { 'content-encoding': 'br' } });
+    const response = await call(parsingServer.base, '/admin/ops/maintenance', { method: 'POST', body: '{"mode":"normal"}', headers: { 'content-encoding': 'compress' } });
     assert.equal(response.status, 415);
     assert.match(response.headers.get('content-type') || '', /json/);
     assert.equal((await response.json()).success, false);
@@ -500,7 +500,7 @@ try {
     assert.equal((await malformed.json()).success, false);
     const oversized = await call(parsingServer.base, '/admin/ai/providers', { method: 'POST', body: JSON.stringify({ pad: 'x'.repeat(20_000) }) });
     assert.equal(oversized.status, 413);
-    const encoded = await call(parsingServer.base, '/admin/ai/providers', { method: 'POST', body: '{}', headers: { 'content-encoding': 'br' } });
+    const encoded = await call(parsingServer.base, '/admin/ai/providers', { method: 'POST', body: '{}', headers: { 'content-encoding': 'compress' } });
     assert.equal(encoded.status, 415);
   });
 } finally {
@@ -585,6 +585,24 @@ await check('a production request with no Origin header is refused', async () =>
     guard.requireAdmin(guardRequest(), refused, () => { passed = true; });
     assert.equal(passed, false, 'a missing Origin header fails closed in production');
     assert.equal(refused.statusCode, 403);
+
+    // Browser GETs and HEADs may omit Origin, but must be explicitly same-origin.
+    const authorize = (method, headers) => {
+      const response = guardResponse();
+      let admitted = false;
+      guard.requireAdmin({ ...guardRequest(headers), method }, response, () => { admitted = true; });
+      return admitted;
+    };
+    const sameOriginRead = { 'sec-fetch-site': 'same-origin' };
+    assert.equal(authorize('GET', sameOriginRead), true);
+    assert.equal(authorize('HEAD', sameOriginRead), true);
+    assert.equal(authorize('GET', {}), false);
+    assert.equal(authorize('GET', { 'sec-fetch-site': 'same-site' }), false);
+    assert.equal(authorize('GET', { 'sec-fetch-site': 'cross-site' }), false);
+    assert.equal(authorize('GET', { ...sameOriginRead, origin: 'https://other.invalid' }), false);
+    assert.equal(authorize('POST', sameOriginRead), false);
+    assert.equal(authorize('PATCH', sameOriginRead), false);
+    assert.equal(authorize('DELETE', sameOriginRead), false);
 
     // The documented escape hatch restores the permissive behavior for
     // Origin-less internal tooling.

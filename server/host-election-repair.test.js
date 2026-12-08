@@ -212,6 +212,9 @@ check('two humans where the host drops last can both return in either order with
   restore(back, 'A');
   assert.equal(hostNickname(back), 'B', 'a returning former host does not displace a valid host');
   assert.deepEqual(hostFlags(back), ['B']);
+  // A returned as a guest: readiness did not survive the drop, so the host waits for A before starting.
+  assert.equal(ask(back, 'socket-B-back', 'start-game').code, 'players-not-ready');
+  assert.equal(ask(back, 'socket-A-back', 'set-ready', { ready: true }).success, true);
   assert.equal(ask(back, 'socket-B-back', 'start-game').success, true);
 
   const forward = createTable({ humans: ['A', 'B'] });
@@ -221,6 +224,7 @@ check('two humans where the host drops last can both return in either order with
   assert.equal(hostNickname(forward), 'A');
   restore(forward, 'B');
   assert.deepEqual(hostFlags(forward), ['A']);
+  assert.equal(ask(forward, 'socket-B-back', 'set-ready', { ready: true }).success, true);
   assert.equal(ask(forward, 'socket-A-back', 'start-game').success, true);
 });
 
@@ -267,6 +271,19 @@ check('a bankrupt host stays host while no solvent human is connected and passes
   restore(ctx, 'B');
   assert.equal(hostNickname(ctx), 'B');
   assert.deepEqual(hostFlags(ctx), ['B']);
+});
+
+check('lobby readiness does not survive a disconnect and a returning guest must press Ready again', () => {
+  const ctx = createTable({ humans: ['A', 'B'] });
+  assert.equal(ask(ctx, 'socket-B', 'set-ready', { ready: true }).success, true);
+  assert.equal(ctx.game.players.find(player => player.nickname === 'B').ready, true);
+  drop(ctx, 'B');
+  assert.equal(ctx.game.players.find(player => player.nickname === 'B').ready, false, 'the drop cleared the flag');
+  const back = restore(ctx, 'B');
+  assert.equal(ask(ctx, 'socket-A', 'start-game').code, 'players-not-ready', 'a reconnected guest has not agreed again');
+  assert.equal(ask(ctx, back, 'set-ready', { ready: true }).success, true);
+  assert.equal(ask(ctx, 'socket-A', 'start-game').success, true);
+  assert.equal(ctx.game.players.find(player => player.nickname === 'B').ready, false, 'the new round starts with no stale ready');
 });
 
 console.log(failures.length ? `\nhost election repair: ${failures.length} failed` : '\nhost election repair: all passed');

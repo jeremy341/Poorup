@@ -33,10 +33,20 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 1
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the Admin Desk (gitignored admin/dist must ship in the archive)
+        run: |
+          npm run admin:install
+          npm run admin:build
+          test -f admin/dist/index.html
       - name: Create immutable release archive
         env:
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: tar --exclude=.git --exclude=node_modules --exclude=server/data --exclude=coverage --exclude=qa-artifacts -czf "$RUNNER_TEMP/poorup-$RELEASE_SHA.tgz" .
+        run: tar --exclude=.git --exclude=node_modules --exclude=admin/node_modules --exclude=server/data --exclude=coverage --exclude=qa-artifacts -czf "$RUNNER_TEMP/poorup-$RELEASE_SHA.tgz" .
 
       - name: Configure SSH
         env:

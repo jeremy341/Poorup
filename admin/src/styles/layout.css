@@ -1,0 +1,254 @@
+/* Page layout: the rhythm every page inherits. 24px between stacked blocks, 12px from a section title to its
+   content, 16px between grid cards. No page-specific spacing overrides: a page that needs a different
+   rhythm must change the layout here, not add a rule under its own class name. */
+
+.page-stack {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--desk-space-6);
+  max-width: var(--desk-page-width);
+  margin: 0 auto;
+  /* Metric grids below choose their columns from the page width, not the window, so a narrow pane reflows. */
+  container-type: inline-size;
+}
+.page-stack > * { min-width: 0; }
+
+/* A block that wraps several sections keeps the same 24px rhythm between them. */
+.stack {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--desk-space-6);
+}
+
+/* Page header: title, description, meta and actions. The stack gap below it is the 24px spacing. */
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--desk-space-4);
+}
+.page-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.page-title {
+  margin: 0;
+  color: var(--desk-text);
+  font-size: var(--desk-text-page-title);
+  line-height: var(--desk-leading-page-title);
+  font-weight: var(--desk-weight-semibold);
+  letter-spacing: -0.022em;
+}
+.page-description {
+  max-width: 65ch;
+  color: var(--desk-text-muted);
+  font-size: 15px;
+  line-height: 22px;
+  text-wrap: pretty;
+}
+.page-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--desk-space-2) var(--desk-space-3);
+  margin-top: var(--desk-space-2);
+}
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--desk-space-2);
+}
+.page-description + .desk-tabs { margin-top: var(--desk-space-2); }
+
+/* Section blocks: a title and its content, 12px apart. */
+.section-block {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--desk-space-3);
+}
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.section-title {
+  margin: 0;
+  color: var(--desk-text);
+  font-size: var(--desk-text-card-title);
+  line-height: var(--desk-leading-card-title);
+  font-weight: var(--desk-weight-semibold);
+}
+.section-description {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-callout);
+  line-height: var(--desk-leading-callout);
+  text-wrap: balance;
+}
+.section-head .section-description { margin-left: auto; text-align: right; }
+
+/* Grids: 16px between cards; the dashboard split is 1.618 : 1 with a 20px gutter. */
+.tile-grid,
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+  gap: var(--desk-space-4);
+}
+.two-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1.618fr) minmax(16rem, 1fr);
+  gap: 20px;
+  align-items: stretch;
+  min-width: 0;
+}
+.two-column > .panel { height: 100%; }
+
+/* Metric strips with a fixed number of tiles. Each one picks its columns so no row is left with a gap:
+   an odd tile in a narrow strip spans the row, and a strip never leaves empty columns behind. */
+.tile-grid--four {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--desk-space-4);
+}
+@container (min-width: 720px) {
+  .tile-grid--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.tile-grid--five {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--desk-space-4);
+}
+.tile-grid--five > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@container (min-width: 960px) {
+  .tile-grid--five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .tile-grid--five > :last-child:nth-child(odd) { grid-column: auto; }
+}
+.tile-grid--six {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--desk-space-4);
+}
+@container (min-width: 600px) {
+  .tile-grid--six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (min-width: 1100px) {
+  .tile-grid--six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+.release-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: var(--desk-space-4);
+}
+.release-message { grid-column: 1 / -1; }
+
+/* Facts and readiness lists: hairline rows, label left, value right. */
+.desk-facts {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  max-width: 560px;
+}
+.desk-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--desk-border);
+}
+.desk-facts > div:last-child { border-bottom: 0; }
+.desk-facts dt { color: var(--desk-text-muted); }
+.desk-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.readiness-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.readiness-list > div {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--desk-border);
+}
+.readiness-list > div:last-child { border-bottom: 0; }
+.readiness-list dt { color: var(--desk-text); font-weight: var(--desk-weight-medium); }
+.readiness-list dd { margin: 0; }
+.readiness-list .detail {
+  grid-column: 2;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-callout);
+}
+
+.verdict-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--desk-space-4);
+}
+.verdict-lead { max-width: 80ch; margin: 0; }
+.verdict-meta { margin: 0; color: var(--desk-text-muted); font-size: var(--desk-text-callout); }
+
+.attention-block {
+  padding-top: var(--desk-space-3);
+  border-top: 1px solid var(--desk-border);
+}
+.attention-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.attention-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--desk-nav-row-height);
+  padding: 0 12px;
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-bg-sunken);
+  color: var(--desk-text);
+  text-decoration: none;
+}
+.attention-link:hover { background: var(--desk-bg-hover); }
+.attention-detail {
+  overflow: hidden;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-caption);
+  text-overflow: ellipsis;
+}
+.attention-arrow { color: var(--desk-accent-text); font-weight: var(--desk-weight-semibold); }
+.attention-count {
+  color: var(--desk-text-muted);
+  font-weight: var(--desk-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+  .two-column { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 720px) {
+  .section-head .section-description {
+    margin-left: 0;
+    text-align: left;
+  }
+  .readiness-list > div { grid-template-columns: minmax(0, 1fr); }
+  .readiness-list .detail { grid-column: 1; }
+}

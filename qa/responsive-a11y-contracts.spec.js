@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { clickPageNav } from './page-nav-test-helper.js';
 
 test.describe("responsive and accessibility contracts", () => {
   test("modal close controls keep a 40px hit height", async ({ page }) => {
@@ -56,14 +57,20 @@ test.describe("responsive and accessibility contracts", () => {
   test("landscape iPad frequent controls meet 44px targets", async ({ page }, testInfo) => {
     test.skip(!testInfo.project.use.isMobile || !testInfo.project.use.hasTouch, "the 44px chrome contract applies to touch iPads");
     await page.goto("/");
+    const menuToggle = page.locator("#home-nav-toggle");
+    const narrow = await menuToggle.isVisible();
+    if (narrow) {
+      expect((await menuToggle.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      await menuToggle.click();
+    }
     const sizes = await page.evaluate(() => {
-      const selectors = ["#home-nav .home-nav-tab", "#sound-toggle-btn", "#music-toggle-btn", "#quick-table-btn", "#chair-edit-btn"];
+      const selectors = ["#home-nav .home-nav-tab", "#sound-toggle-btn", "#music-toggle-btn", "#quick-play-btn", "#chair-edit-btn"];
       return Object.fromEntries(selectors.map((selector) => {
         const rect = document.querySelector(selector)?.getBoundingClientRect();
         return [selector, rect ? { width: rect.width, height: rect.height } : null];
       }));
     });
-    for (const selector of ["#home-nav .home-nav-tab", "#sound-toggle-btn", "#music-toggle-btn", "#quick-table-btn", "#chair-edit-btn"]) {
+    for (const selector of ["#home-nav .home-nav-tab", "#sound-toggle-btn", "#music-toggle-btn", "#quick-play-btn", "#chair-edit-btn"]) {
       expect(sizes[selector]).not.toBeNull();
       expect(sizes[selector].height).toBeGreaterThanOrEqual(44);
     }
@@ -73,27 +80,44 @@ test.describe("responsive and accessibility contracts", () => {
     await page.goto("/");
     const skipLink = page.locator(".skip-link:visible");
     await expect(skipLink).toHaveAttribute("href", "#home-main");
-    await page.locator("#home-rankings-tab").click();
+    await clickPageNav(page.locator("#home-rankings-tab"));
     await expect(page.locator("#rankings-page-content .rankings-hero")).toBeVisible();
     await expect(page.locator("#rankings-page-content")).toHaveAttribute("aria-labelledby", "rankings-page-heading");
     await expect(page.locator("#rankings-page-heading")).toHaveCount(1);
     await expect(skipLink).toHaveAttribute("href", "#rankings-page-content");
-    await page.locator("#view-rankings [data-top-surface=\"social\"]").click();
+    await clickPageNav(page.locator("#view-rankings [data-top-surface=\"social\"]"));
     await expect(page.locator("#social-page-content .social-hero")).toBeVisible();
     await expect(page.locator("#social-page-content")).toHaveAttribute("aria-labelledby", "social-page-heading");
     await expect(page.locator("#social-page-heading")).toHaveCount(1);
     await expect(skipLink).toHaveAttribute("href", "#social-page-content");
   });
 
-  test("mobile nav keeps a right-edge overflow cue", async ({ page }) => {
+  test("phone header is one compact row and every destination is reachable from its menu", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/");
-    const cue = await page.locator("#view-home .home-nav").evaluate((el) => ({
-      overflow: el.scrollWidth > el.clientWidth,
-      mask: getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage,
-    }));
-    expect(cue.overflow).toBe(true);
-    expect(cue.mask).not.toBe("none");
+    const header = page.locator("#view-home > header");
+    expect((await header.boundingBox()).height).toBeLessThanOrEqual(60);
+    const toggle = page.locator("#home-nav-toggle");
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#home-nav")).toBeHidden();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const tabs = page.locator("#home-nav .home-nav-tab");
+    await expect(tabs).toHaveCount(6);
+    for (const index of [0, 1, 2, 3, 4, 5]) {
+      const box = await tabs.nth(index).boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(375);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#home-nav")).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await toggle.click();
+    await clickPageNav(page.locator("#home-rankings-tab"));
+    await expect(page.locator("#view-rankings")).toBeVisible();
   });
 
   test("long event summaries wrap instead of clipping", async ({ page }) => {
@@ -118,7 +142,7 @@ test.describe("responsive and accessibility contracts", () => {
 
   test("touch painting follows a captured pointer across cells", async ({ page }) => {
     await page.goto("/");
-    await page.locator("#home-profile-tab").click();
+    await clickPageNav(page.locator("#home-profile-tab"));
     await page.locator("#face-clear-btn").click();
     await page.locator("#face-palette [data-ink]").first().click();
     const first = page.locator('.face-cell[data-x="0"][data-y="0"]');

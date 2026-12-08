@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { clickPageNav } from './page-nav-test-helper.js';
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -43,7 +44,7 @@ test("music runtime loads the selected theme track and honors the off toggle", a
 
 test("Account and Preferences shows inline theme and soundtrack controls without page scrolling", async ({ page }) => {
   await page.goto("/");
-  await page.locator("#home-profile-tab").click();
+  await clickPageNav(page.locator("#home-profile-tab"));
   await page.locator("#profile-tab-account").click();
   const choices = page.locator("#theme-choice-grid [data-theme-choice]");
   await expect(choices).toHaveCount(6);
@@ -60,7 +61,7 @@ test("Account and Preferences shows inline theme and soundtrack controls without
 
 test("track choices persist per theme while music stays disabled", async ({ page }) => {
   await page.goto("/");
-  await page.locator("#home-profile-tab").click();
+  await clickPageNav(page.locator("#home-profile-tab"));
   await page.locator("#profile-tab-account").click();
   const musicToggle = page.locator("#profile-music-toggle-btn");
   await expect(musicToggle).toHaveAttribute("aria-pressed", "false");
@@ -79,7 +80,7 @@ test("track choices persist per theme while music stays disabled", async ({ page
   expect(await page.locator("[data-music-audio]").evaluateAll(audios => audios.every(audio => audio.paused))).toBe(true);
 
   await page.reload();
-  await page.locator("#home-profile-tab").click();
+  await clickPageNav(page.locator("#home-profile-tab"));
   await page.locator("#profile-tab-account").click();
   await expect(page.locator('[data-theme-track-id="frogtown"] input')).toBeChecked();
   await page.locator('[data-theme-choice="spring"]').click();
@@ -88,7 +89,7 @@ test("track choices persist per theme while music stays disabled", async ({ page
 
 test("theme radios retain keyboard focus and announce the selected world", async ({ page }) => {
   await page.goto("/");
-  await page.locator("#home-profile-tab").click();
+  await clickPageNav(page.locator("#home-profile-tab"));
   await page.locator("#profile-tab-account").click();
   const current = page.locator('#theme-choice-grid input[name="poorup-theme"]:checked');
   await current.focus();

@@ -5,11 +5,26 @@ import { createHttpRateLimiter } from './httpRateLimiter.js';
 import { createActionBudget } from './rateBuckets.js';
 import { readAbuseLimits } from './serverConfig.js';
 
+// Closed family labels for the Admin Desk rejection counters. A budget name never becomes a label
+// unless it appears here, so no identity-derived key can reach telemetry.
+export const SOCKET_BUDGET_FAMILIES = Object.freeze({
+  authAttempt: 'account_auth',
+  usernameCheck: 'username_check',
+  joinFailure: 'join_failure',
+  roomCreate: 'room_create',
+  accountWrite: 'account_write',
+  accountExport: 'account_export',
+});
+
 // The socket budgets. Each one is created once per runtime and shared by every socket, so a reconnect cannot reset it.
-export function createAbuseBudgets(limits = readAbuseLimits({})) {
+export function createAbuseBudgets(limits = readAbuseLimits({}), { onReject = null } = {}) {
   const budgets = {};
   for (const [name, { limit, windowMs }] of Object.entries(limits)) {
-    budgets[name] = createActionBudget({ limit, windowMs });
+    budgets[name] = createActionBudget({
+      limit,
+      windowMs,
+      onReject: typeof onReject === 'function' ? () => onReject(name) : null,
+    });
   }
   return budgets;
 }
@@ -22,17 +37,33 @@ const HTTP_ROUTE_BUDGETS = Object.freeze({
   accountExport: ['/account/export'],
   profileWrite: ['/account/profile'],
   internalToken: ['/internal/maintenance', '/internal/retention/run'],
-  analytics: ['/admin/analytics'],
+  // The three analytics JSON routes only. The desk HTML shell at /admin/analytics (and its sub-pages) is not an
+  // analytics API call, so a page load must not spend this budget.
+  analytics: ['/admin/analytics/summary', '/admin/analytics/balance', '/admin/analytics/drilldown'],
+});
+
+export const HTTP_ROUTE_BUDGET_FAMILIES = Object.freeze({
+  recoveryRequest: 'recovery_request',
+  recoveryVerify: 'recovery_verify',
+  accountExport: 'account_export',
+  profileWrite: 'profile_write',
+  internalToken: 'internal_token',
+  analytics: 'analytics',
 });
 
 function matchesRoute(requestPath, prefix) {
   return requestPath === prefix || requestPath.startsWith(`${prefix}/`);
 }
 
-export function createHttpRouteBudgets({ limits = readAbuseLimits({}), trustProxy = false } = {}) {
+export function createHttpRouteBudgets({ limits = readAbuseLimits({}), trustProxy = false, onReject = null } = {}) {
   const routes = Object.entries(HTTP_ROUTE_BUDGETS).flatMap(([name, prefixes]) => {
     const budget = limits[name] || {};
-    const limiter = createHttpRateLimiter({ max: budget.limit, windowMs: budget.windowMs, trustProxy });
+    const limiter = createHttpRateLimiter({
+      max: budget.limit,
+      windowMs: budget.windowMs,
+      trustProxy,
+      onReject: typeof onReject === 'function' ? () => onReject(name) : null,
+    });
     return prefixes.map(prefix => ({ prefix, limiter }));
   });
   return function httpRouteBudget(req, res, next) {

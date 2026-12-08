@@ -84,15 +84,6 @@ export function toggleLogDrawerFromButton() {
   focusSurface("#log-drawer");
 }
 
-export function toggleLogDrawerFromKey() {
-  if (flipLogDrawer()) {
-    bindDrawerEscape();
-    renderLogDrawer();
-    revealDock();
-    focusSurface("#log-drawer", "#drawer-close");
-  }
-}
-
 function revealDock() {
   const drawer = $("#log-drawer");
   const bounds = drawer.getBoundingClientRect?.();

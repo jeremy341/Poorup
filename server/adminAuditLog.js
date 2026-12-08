@@ -102,21 +102,27 @@ export function createAdminAuditLog({
   // A corrupt audit file is quarantined by the loader (bytes kept in a .corrupt-* copy, a marker left beside
   // the file). The log restarts empty, but never silently: health() reports it until an operator acknowledges it.
   let corruption = initial.corruption;
+  // Whether the newest write became durable. Null when a file is configured but this process has not
+  // written yet; true when the in-memory log is itself the store.
+  let lastWriteOk = filePath ? null : true;
 
   /** Writes the candidate list. Returns false when the entry did not become durable. */
   function persist(candidate) {
     // Without a store the in-memory log is the store: there is no write that
     // can fail, so the entry counts as recorded.
-    if (!filePath) return true;
+    if (!filePath) { lastWriteOk = true; return true; }
     if (!readable) {
       console.error('Admin audit log was not saved: its file could not be read, so the existing bytes are preserved.');
+      lastWriteOk = false;
       return false;
     }
     try {
       write(filePath, { version: AUDIT_STORE_VERSION, entries: candidate });
+      lastWriteOk = true;
       return true;
     } catch (error) {
       console.error('Admin audit log could not be saved:', error?.code || 'unknown error');
+      lastWriteOk = false;
       return false;
     }
   }
@@ -148,12 +154,19 @@ export function createAdminAuditLog({
    * and nothing is written to it).
    */
   function health() {
-    if (!readable) return { state: 'unreadable', since: null, preservedAs: null, message: 'The audit log file could not be read. It was left untouched and new entries are not being saved.' };
+    // The list is newest first, so its last entry is the oldest still retained.
+    const detail = {
+      entries: entries.length,
+      capacity,
+      oldestAt: entries.length ? (entries[entries.length - 1]?.at || null) : null,
+      lastWriteOk,
+    };
+    if (!readable) return { state: 'unreadable', since: null, preservedAs: null, message: 'The audit log file could not be read. It was left untouched and new entries are not being saved.', ...detail };
     if (corruption) {
       const preserved = corruption.preservedAs ? ` The old bytes are preserved as ${corruption.preservedAs}.` : '';
-      return { state: 'corrupt', since: corruption.at || null, preservedAs: corruption.preservedAs || null, message: `The audit log file was corrupt and the log restarted empty; earlier entries are missing from this view.${preserved}` };
+      return { state: 'corrupt', since: corruption.at || null, preservedAs: corruption.preservedAs || null, message: `The audit log file was corrupt and the log restarted empty; earlier entries are missing from this view.${preserved}`, ...detail };
     }
-    return { state: 'ok', since: null, preservedAs: null, message: null };
+    return { state: 'ok', since: null, preservedAs: null, message: null, ...detail };
   }
 
   /** The operator has reviewed the preserved copy; stop reporting the corruption. */

@@ -1,6 +1,6 @@
 {
-  "stylesheet": "/dist/styles.57ea96d1a2c8.css",
-  "hash": "57ea96d1a2c8",
+  "stylesheet": "/dist/styles.2e33b18af365.css",
+  "hash": "2e33b18af365",
   "files": [
     "01-tokens-and-fonts.css",
     "02-base-and-helpers.css",
@@ -39,6 +39,8 @@
     "35-game-layout.css",
     "36-about.css",
     "37-dialogs-and-economy.css",
-    "38-admin-and-system-pages.css"
+    "38-admin-and-system-pages.css",
+    "39-parlor-clarity.css",
+    "40-reading-surfaces.css"
   ]
 }

@@ -1,0 +1,73 @@
+/* Chart panels. Colours, type and radii come from tokens only (styles/tokens.css). Hairlines are 1px. */
+
+.chart-figure { min-width: 0; display: grid; gap: var(--desk-space-2); }
+
+.chart-region {
+  min-width: 0;
+  border-radius: var(--desk-radius-control);
+}
+.chart-region:focus-visible {
+  outline: var(--desk-focus-width) solid var(--desk-focus);
+  outline-offset: var(--desk-focus-offset);
+}
+
+.chart-canvas { position: relative; width: 100%; min-width: 0; }
+.chart-canvas canvas { display: block; }
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--desk-space-2) var(--desk-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--desk-text-caption);
+  line-height: var(--desk-leading-caption);
+  color: var(--chart-label);
+}
+.chart-legend-item { display: inline-flex; align-items: center; gap: var(--desk-space-1); }
+.chart-legend-note { color: var(--chart-gap-label); }
+
+.chart-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--desk-radius-tag);
+  box-shadow: inset 0 0 0 1px var(--chart-grid);
+}
+.chart-swatch--primary { background: var(--chart-series-primary); }
+.chart-swatch--secondary { background: var(--chart-series-secondary); }
+.chart-swatch--none { background: transparent; border: 1px dashed var(--chart-baseline); box-shadow: none; }
+
+.chart-summary,
+.chart-coverage,
+.chart-footnote {
+  margin: 0;
+  font-size: var(--desk-text-caption);
+  line-height: var(--desk-leading-caption);
+  color: var(--chart-label);
+}
+.chart-coverage { color: var(--chart-label); }
+
+.chart-withheld {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--desk-space-1);
+  font-size: var(--desk-text-caption);
+  color: var(--chart-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-table { margin-top: var(--desk-space-2); font-size: var(--desk-text-caption); }
+.chart-table summary { cursor: pointer; color: var(--desk-accent-text); }
+.chart-table-caption { text-align: left; color: var(--chart-label); padding: 0 0 var(--desk-space-1); }
+
+.chart-empty { margin: 0; color: var(--chart-label); font-size: var(--desk-text-caption); }
+
+.chart-skeleton { min-width: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-canvas * { transition: none !important; animation: none !important; }
+}

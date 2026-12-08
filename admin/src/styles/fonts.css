@@ -1,0 +1,20 @@
+/* Self-hosted faces. The files sit beside this stylesheet and are bundled by Vite, so the URLs are
+   relative and resolve to /admin/assets/ on the game server (CSP font-src 'self'). Licence texts and
+   provenance: ./fonts/README.md. Both are variable fonts; the declared ranges cover the weights the
+   Desk uses (450, 550, 650) and nothing else. */
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('./fonts/plus-jakarta-sans-latin-wght.woff2') format('woff2');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/jetbrains-mono-latin-wght.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}

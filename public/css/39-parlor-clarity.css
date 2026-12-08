@@ -1,0 +1,151 @@
+/* PARLOR CLARITY PASS: the cleaner theme layer. The dark pixel-parlor, skyline, wordmark and About ticket are untouched.
+   This last layer only (1) keeps pixel type for titles and accents while body and form text read plainly (--font-body),
+   (2) quiets borders and scanlines, (3) gives one clear primary accent, (4) compacts the shared header on narrow screens
+   behind a menu disclosure, and (5) puts the Rankings filters in one group with the standings first. */
+
+/* 1. Reading text. Titles (.t-section, .wordmark, .cta-text, headings) keep their pixel faces by their own classes. */
+/* DotGothic16 ships proportional alternates; "palt" removes the fixed-pitch gaps ("wal let", "verifi ed"). */
+body { font-variant-ligatures: none; font-feature-settings: "palt" 1; font-kerning: normal; }
+p, li, dd, input, textarea, select { font-family: var(--font-body); }
+.t-body, .field, input, textarea, select { letter-spacing: 0; }
+.t-body { line-height: 1.5; }
+
+/* 2. Quieter structure: panels use the hairline stroke and lose the inner highlight; the active state still uses gold. */
+body { --edge-1: var(--line-subtle); }
+.panel { box-shadow: 0 0 0 1px var(--line-shadow), 0 2px 6px rgb(0 0 0 / 30%); }
+
+/* 3. One primary accent. The red action button is the only filled control; the current destination is the one gold mark. */
+.home-nav { border-color: var(--line-dark); background: transparent; }
+.home-nav-tab:hover { background: transparent; color: var(--gold-050); }
+.home-nav-tab.is-active { background: transparent; border-color: transparent; box-shadow: inset 0 -2px 0 var(--gold-400); }
+@media (hover: none) and (pointer: coarse) { .title-screen-secondary .btn-dark { min-height: 44px; } }
+.title-screen-secondary .btn-dark,
+.title-screen-secondary .btn-dark:hover:not(:disabled) { background: transparent; }
+
+/* 4. Compact header. */
+.nav-toggle { display: none; width: 44px; min-width: 44px; height: 44px; padding: 0; place-items: center; }
+.nav-toggle-icon { display: block; width: 20px; height: 14px; background:
+  linear-gradient(currentColor, currentColor) 0 0 / 100% 2px no-repeat,
+  linear-gradient(currentColor, currentColor) 0 6px / 100% 2px no-repeat,
+  linear-gradient(currentColor, currentColor) 0 12px / 100% 2px no-repeat; }
+.nav-toggle[aria-expanded="true"] { border-color: var(--line-active); color: var(--gold-050); }
+
+@media (max-width: 960px) {
+  .page-header {
+    position: relative;
+    flex-wrap: nowrap;
+    height: 56px;
+    min-height: 56px;
+    gap: 6px;
+    padding: 0 8px 0 10px;
+  }
+  .page-header .page-header-brand { flex: 1 1 auto; min-width: 0; }
+  .page-header .hdr-brand { min-width: 0; gap: 8px; }
+  .page-header .hdr-sub,
+  .page-header .hdr-connection { display: none; }
+  .page-header .hdr-wordmark { font-size: 26px; }
+  .page-header .hdr-right { flex: 0 0 auto; gap: 4px; margin-left: 0; }
+  /* The profile control keeps its avatar; its text stays available to assistive technology. */
+  .page-header .you-chip { display: inline-flex; width: 44px; min-width: 44px; height: 44px; justify-content: center; padding: 0; }
+  .page-header .you-chip-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .page-header .audio-toggle { width: 44px; min-width: 44px; height: 44px; }
+  .page-header .nav-toggle { display: inline-grid; }
+  .page-header .home-nav {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 70;
+    order: 0;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 8px;
+    overflow: visible;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    background: var(--bg-chrome);
+    border: 0;
+    border-bottom: 1px solid var(--line-default);
+    box-shadow: 0 10px 24px rgb(0 0 0 / 55%);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .page-header .home-nav.is-open { display: grid; }
+  .page-header .home-nav-tab { min-width: 0; min-height: 44px; justify-content: center; padding-inline: 6px; border: 1px solid var(--line-subtle); }
+  .page-header .home-nav-tab.is-active { border-color: var(--line-active); box-shadow: none; }
+}
+@media (max-width: 400px) {
+  .page-header .hdr-brand .hdr-logo { display: none; }
+  .page-header .hdr-wordmark { font-size: 24px; }
+}
+
+/* 5. Rankings: one tidy filter row (metric + time filter as one segmented group), a slim search line, and a standings area
+   whose empty state fills the space instead of floating in it. */
+.rankings-page-shell { gap: 10px; }
+.rankings-page-shell .rankings-hero { padding: 12px 18px; }
+.rankings-page-shell .rankings-hero-copy p { display: none; }
+.rankings-page-shell .rankings-hero-copy > span { margin-top: 5px; }
+
+/* search: one slim row inside a quiet panel */
+.rankings-search-band { padding: 8px 14px; background: var(--surface-panel); border: 1px solid var(--line-subtle); box-shadow: none; }
+.rankings-search-band .rankings-search { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.rankings-search-band .rankings-search-field { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 12px; }
+.rankings-search-band .rankings-search-label { grid-column: 1; }
+.rankings-search-band .rankings-search-controls { grid-column: 2 / 4; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+/* the format hint stays available to assistive technology (aria-describedby) without a third line of chrome */
+.rankings-search-band .rankings-search-field > .t-micro { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rankings-search-band .rankings-search-controls .field { height: 44px; background: var(--surface-panel); }
+
+/* standings panel */
+.rankings-stage { border-color: var(--line-default); }
+.rankings-stage-head { padding: 14px 18px 10px; border-bottom: 0; }
+.rankings-stage-copy h3 { font-size: 28px; color: var(--gold-050); }
+.rankings-stage-copy p { margin-top: 6px; font-size: 14px; color: var(--text-secondary); }
+.rankings-stage-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 10px 18px; min-height: 0; padding: 10px 18px 12px; background: transparent; border-bottom: 1px solid var(--line-subtle); }
+.rankings-stage-toolbar .ranking-metric-navigation { flex: 0 1 auto; }
+.rankings-stage-toolbar .ranking-metric-picker { display: flex; align-items: center; gap: 10px; width: auto; }
+.rankings-stage-toolbar .ranking-metric-picker > span { font-family: var(--font-pixel); font-size: 11px; letter-spacing: .08em; color: var(--text-secondary); }
+.rankings-stage-toolbar .ranking-metric-picker select { width: 220px; min-height: 44px; }
+.rankings-stage-toolbar .ranking-scopes { display: inline-flex; flex-wrap: nowrap; gap: 0; padding: 0; border: 1px solid var(--line-control); }
+.rankings-stage-toolbar .ranking-scope { min-height: 42px; padding-inline: 16px; border: 0; border-right: 1px solid var(--line-subtle); background: transparent; color: var(--text-secondary); }
+.rankings-stage-toolbar .ranking-scope:last-child { border-right: 0; }
+.rankings-stage-toolbar .ranking-scope:hover { background: var(--surface-panel-raised); color: var(--gold-050); }
+.rankings-stage-toolbar .ranking-scope.is-active,
+.rankings-stage-toolbar .ranking-scope[aria-pressed="true"] { background: var(--surface-selected); color: var(--gold-050); box-shadow: inset 0 -2px 0 var(--gold-400); }
+.rankings-stage-toolbar .ranking-stage-count { margin-left: auto; font-family: var(--font-body); font-size: 12px; color: var(--text-secondary); }
+
+/* rows and empty state */
+.rankings-stage .ranking-list:has(.ranking-empty-state, .ranking-loading) { align-content: center; }
+.rankings-stage .ranking-empty-state,
+.rankings-stage .ranking-loading { gap: 12px; width: min(560px, 100%); padding: 28px 16px; border: 0; background: transparent; }
+.rankings-stage .ranking-empty-state::before { content: ""; width: 72px; height: 72px; margin-bottom: 6px; background: url("/assets/rankings-podium.svg") center / contain no-repeat; image-rendering: pixelated; opacity: .9; }
+.rankings-stage .ranking-empty-state > p:first-child { font-family: var(--font-display); font-size: 34px; line-height: 1.05; letter-spacing: .02em; color: var(--gold-050); }
+.rankings-stage .ranking-empty-state > p + p { max-width: 44ch; font-size: 16px; line-height: 1.5; color: var(--text-secondary); }
+.rankings-stage .ranking-empty-state > button { min-width: 220px; margin-top: 8px; }
+.ranking-row.is-first-place { box-shadow: inset 3px 0 0 var(--gold-400); }
+.rankings-stage .ranking-pagination { background: transparent; border-top-color: var(--line-subtle); }
+@media (max-width: 640px) {
+  .rankings-stage-toolbar { padding: 10px 12px; }
+  .rankings-stage-toolbar .ranking-metric-navigation,
+  .rankings-stage-toolbar .ranking-metric-picker { flex-direction: column; align-items: stretch; gap: 5px; }
+  .rankings-stage-toolbar .ranking-metric-picker,
+  .rankings-stage-toolbar .ranking-metric-picker select { width: 100%; flex: 1 1 100%; }
+  .rankings-stage-toolbar .ranking-scopes { width: 100%; }
+  .rankings-stage-toolbar .ranking-scope { flex: 1 1 0; padding-inline: 6px; }
+  .rankings-stage-toolbar .ranking-stage-count { margin-left: 0; }
+  .rankings-stage-copy h3 { font-size: 22px; }
+  .rankings-stage .ranking-empty-state > p:first-child { font-size: 26px; }
+  .rankings-search-band .rankings-search-field { grid-template-columns: minmax(0, 1fr); }
+  .rankings-search-band .rankings-search-controls,
+  .rankings-search-band .rankings-search-field > .t-micro { grid-column: 1; }
+}
+@media (forced-colors: active) {
+  .home-nav-tab.is-active { border-color: Highlight; }
+  .page-header .home-nav { border-color: CanvasText; }
+  .nav-toggle-icon { background: none; border-block: 2px solid CanvasText; height: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-header .home-nav { box-shadow: none; }
+}

@@ -207,6 +207,7 @@ export function serverPlayerView(player) {
     casinoNet: num(player.casinoNet),
     marketPositions: orDefault(player.marketPositions, {}),
     isHost: Boolean(player.isHost),
+    ready: player.ready === true,
     avatarGrid: sanitizeAvatarGrid(player.avatarGrid),
     botBrain: orNull(player.botBrain),
     botDifficulty: orNull(player.botDifficulty),

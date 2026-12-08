@@ -1,0 +1,293 @@
+/* Admin Desk design tokens: the only place colour, radius, space, shadow, focus, motion and type
+   sizes are defined. Components and pages read these variables and never a hex value.
+
+   Colour values are Orchard's dashboard palette (its neutral, accent and status scales, light and dark),
+   taken as values only. Two faint-text values are adjusted to pass WCAG AA; see the comments on them.
+
+   Themes: light is the default. Dark applies under :root[data-theme='dark'], which lib/theme.ts and
+   public/theme-init.js set, and under the system preference while no data-theme is set yet
+   (:root:not([data-theme='light'])). Light is forced when data-theme='light'.
+
+   Every text and non-text pair is checked against WCAG 2.2 AA in styles/tokens.test.ts. Faint text is
+   only used on app, surface, raised, sunken and chrome grounds; it is not used on hover or active fills.
+   Status colours always appear with a word or an icon, never colour alone. */
+
+@theme inline {
+  --color-desk-app: var(--desk-bg-app);
+  --color-desk-surface: var(--desk-bg-surface);
+  --color-desk-raised: var(--desk-bg-raised);
+  --color-desk-text: var(--desk-text);
+  --color-desk-muted: var(--desk-text-muted);
+  --color-desk-faint: var(--desk-text-faint);
+  --color-desk-accent: var(--desk-accent);
+  --color-desk-border: var(--desk-border);
+  --font-sans: var(--desk-font-sans);
+  --font-mono: var(--desk-font-mono);
+  --radius-desk-control: var(--desk-radius-control);
+  --radius-desk-card: var(--desk-radius-card);
+  --radius-desk-panel: var(--desk-radius-panel);
+  --radius-desk-sheet: var(--desk-radius-sheet);
+}
+
+/* Chart colours. Values are Hack Club Orchard's own (neutral and accent scales, docs palette), read as data.
+   Each chart role names the nearest passing value where Orchard's exact value fails WCAG AA for that role:
+   - Orchard neutral-8 (--desk-neutral-8) is the series and baseline tone; it passes the 3:1 non-text bar,
+     but fails 4.5:1 as label text, so label text uses the muted tone (--desk-text-muted) instead.
+   Light and dark values are checked in tokens.test.ts and by the chart unit tests. */
+:root {
+  --chart-background: var(--desk-bg-surface);
+  --chart-foreground: var(--desk-text);
+  --chart-label: var(--desk-text-muted);
+  --chart-gap-label: var(--desk-text-muted);
+  --chart-grid: var(--desk-border);
+  --chart-baseline: var(--desk-neutral-8);
+  --chart-series-primary: var(--desk-text-muted);
+  --chart-series-secondary: var(--desk-neutral-8);
+  --chart-tooltip-background: var(--desk-bg-raised);
+  --chart-tooltip-foreground: var(--desk-text);
+  --chart-tooltip-muted: var(--desk-text-muted);
+
+  /* Layout that does not change with the theme. */
+  --desk-font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --desk-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --desk-weight-regular: 450;
+  --desk-weight-medium: 550;
+  --desk-weight-semibold: 650;
+
+  /* Type scale: size and line height in px. Hierarchy comes from weight and muted tone, not size. */
+  --desk-text-page-title: 32px;
+  --desk-leading-page-title: 38px;
+  --desk-text-card-title: 15px;
+  --desk-leading-card-title: 20px;
+  --desk-text-body: 14px;
+  --desk-leading-body: 20px;
+  --desk-text-callout: 13px;
+  --desk-leading-callout: 18px;
+  --desk-text-caption: 12px;
+  --desk-leading-caption: 16px;
+  --desk-text-micro: 11px;
+  --desk-leading-micro: 14px;
+  --desk-text-metric: 20px;
+  --desk-leading-metric: 26px;
+
+  /* Spacing on a 4px grid. Named by the multiple of 4px. */
+  --desk-space-1: 4px;
+  --desk-space-2: 8px;
+  --desk-space-3: 12px;
+  --desk-space-4: 16px;
+  --desk-space-6: 24px;
+  --desk-space-8: 32px;
+  --desk-space-12: 48px;
+  --desk-space-16: 64px;
+
+  /* Radii: controls 10, cards and tables 14, sidebar panel 18, dialogs 28. Nested radius = outer minus gap. */
+  --desk-radius-tag: 6px;
+  --desk-radius-control: 10px;
+  --desk-radius-card: 14px;
+  --desk-radius-panel: 18px;
+  --desk-radius-sheet: 28px;
+  --desk-radius-pill: 999px;
+
+  /* Component sizes. */
+  --desk-control-height: 30px;
+  --desk-control-height-small: 26px;
+  --desk-row-height: 44px;
+  --desk-row-height-dense: 36px;
+  --desk-nav-row-height: 36px;
+  --desk-topbar-height: 56px;
+  --desk-sidebar-width: 16rem;
+  --desk-rail-width: 3.25rem;
+  --desk-page-width: 84rem;
+
+  /* Stacking order. */
+  --desk-z-base: 0;
+  --desk-z-sticky: 10;
+  --desk-z-nav: 40;
+  --desk-z-dropdown: 600;
+  --desk-z-modal: 800;
+  --desk-z-toast: 900;
+  --desk-z-tooltip: 1000;
+
+  /* Motion: transform and opacity only, 140 to 220 ms. Reduced motion removes it (base.css). */
+  --desk-dur-fast: 140ms;
+  --desk-dur-base: 220ms;
+  --desk-ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Focus: a 2px accent outline, 2px offset outside, -2px inside scroll containers. */
+  --desk-focus-width: 2px;
+  --desk-focus-offset: 2px;
+  --desk-focus-offset-inset: -2px;
+}
+
+/* Light theme: Orchard's dashboard palette, light values. */
+:root {
+  color-scheme: light;
+
+  --desk-bg-app: #f7eeee;             /* neutral-app */
+  --desk-bg-surface: #fffafa;         /* neutral-surface */
+  --desk-bg-raised: #fffbfb;          /* neutral-raised */
+  --desk-bg-sunken: #f7eded;          /* neutral-1 */
+  --desk-bg-hover: #f2e6e6;           /* neutral-2 */
+  --desk-bg-active: #eddfdf;          /* neutral-3 */
+  --desk-chrome: #fffafa;             /* neutral-chrome */
+  --desk-chrome-mix: 84%;             /* neutral-chrome-mix: sidebar tint over the frame */
+  --desk-nav-active: #fffafa;         /* the active nav row is the surface */
+  --desk-border: #eddedd;             /* neutral-border */
+  --desk-border-strong: #d8cbcb;      /* neutral-5 */
+  --desk-control-edge: #877c7c;       /* neutral-8: input edge, 3.90:1 on the surface */
+  --desk-ring: color-mix(in oklab, var(--desk-text) 10%, transparent);
+  --desk-scrim: rgb(0 0 0 / 28%);
+
+  --desk-text: #221e1e;               /* neutral-10 */
+  --desk-text-muted: #594f50;         /* neutral-9 */
+  /* neutral-8 (#877c7c) is 3.51:1 on the sunken ground; adjusted to #756a6b, the nearest value at 4.5:1. */
+  --desk-text-faint: #756a6b;
+  --desk-neutral-8: #877c7c;
+
+  --desk-accent: #df3047;             /* accent-7: focus ring and the primary button only */
+  --desk-accent-hover: #c42b3e;       /* accent-8 */
+  --desk-accent-solid: #df3047;       /* accent-solid: filled primary buttons */
+  --desk-accent-solid-hover: #cf193a; /* accent-solid-hover */
+  --desk-accent-text: #ad2c3a;        /* accent-9: links and the active icon */
+  --desk-accent-soft: #f8eded;        /* accent-2 */
+  --desk-on-accent: #ffffff;          /* accent-contrast */
+  --desk-focus: var(--desk-accent);
+
+  --desk-success-text: #237542;       /* green-9 */
+  --desk-success-bg: #def8e3;         /* green-2 */
+  --desk-success-border: #93f4af;     /* green-4 */
+  --desk-warning-text: #815b1e;       /* amber-9 */
+  --desk-warning-bg: #f8efe2;         /* amber-2 */
+  --desk-warning-border: #f4d6ad;     /* amber-4 */
+  --desk-error-text: #b1282b;         /* red-9 */
+  --desk-error-bg: #f8edec;           /* red-2 */
+  --desk-error-border: #f4d1ce;       /* red-4 */
+  --desk-info-text: #1f63b1;          /* blue-9 */
+  --desk-info-bg: #ebf1f8;            /* blue-2 */
+  --desk-info-border: #cbddf3;        /* blue-4 */
+  --desk-neutral-text: #594f50;       /* neutral-9 */
+  --desk-neutral-bg: #f7eded;         /* neutral-1 */
+  --desk-neutral-border: #e6d8d8;     /* neutral-4 */
+
+  --desk-shadow-card: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 4%);
+  --desk-shadow-pill: 0 1px 3px color-mix(in oklab, var(--desk-text) 8%, transparent);
+  --desk-shadow-floating: 0 0 0 1px var(--desk-ring), 0 4px 12px rgb(0 0 0 / 6%), 0 12px 32px rgb(0 0 0 / 8%);
+  --desk-shadow-overlay: 0 0 0 1px var(--desk-ring), 0 12px 24px rgb(0 0 0 / 10%), 0 32px 64px rgb(0 0 0 / 14%);
+  --desk-shadow-sidebar: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 5%), 0 16px 40px -16px rgb(0 0 0 / 20%);
+}
+
+/* Dark theme for the system preference, used until the script sets data-theme. An explicit light choice wins.
+   Values: Orchard's dark dashboard palette (the dark block of its neutral, accent and status scales). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+
+    --desk-bg-app: #180c0d;           /* neutral-app: near black, warm */
+    --desk-bg-surface: #1c1111;       /* neutral-surface */
+    --desk-bg-raised: #241919;        /* neutral-raised */
+    --desk-bg-sunken: #231819;        /* neutral-1 */
+    --desk-bg-hover: #2a1d1e;         /* neutral-2 */
+    --desk-bg-active: #322425;        /* neutral-3 */
+    --desk-chrome: #241919;           /* neutral-chrome */
+    --desk-chrome-mix: 86%;           /* neutral-chrome-mix */
+    --desk-nav-active: #322425;       /* the active nav row is neutral-3 */
+    --desk-border: #2f2222;           /* neutral-border */
+    --desk-border-strong: #37292a;    /* neutral-4 */
+    --desk-control-edge: #8f8081;     /* neutral-7: input edge, 3:1 on the surface */
+    --desk-scrim: rgb(0 0 0 / 50%);
+
+    --desk-text: #f2ecec;             /* neutral-10 */
+    --desk-text-muted: #a19594;       /* neutral-9 */
+    /* neutral-8 (#837475) is 3.84:1 on the raised ground; adjusted to #8e8080, the nearest value at 4.5:1. */
+    --desk-text-faint: #8e8080;
+  --desk-neutral-8: #837475;
+
+    --desk-accent: #eb4b58;           /* accent-7 */
+    --desk-accent-hover: #ec7477;     /* accent-8 */
+    --desk-accent-solid: #da394a;     /* accent-solid */
+    --desk-accent-solid-hover: #ca273d; /* accent-solid-hover */
+    --desk-accent-text: #e8acab;      /* accent-9 */
+    --desk-accent-soft: #321a1a;      /* accent-2 */
+    /* White on accent-solid is 4.50:1. Orchard's dark accent-contrast (#1b1414) is 4.03:1 there, so white is kept. */
+    --desk-on-accent: #ffffff;
+    --desk-focus: var(--desk-accent);
+
+    --desk-success-text: #74d791;     /* green-9 */
+    --desk-success-bg: #18251b;       /* green-2 */
+    --desk-success-border: #253f2c;   /* green-4 */
+    --desk-warning-text: #e7b36a;     /* amber-9 */
+    --desk-warning-bg: #282016;       /* amber-2 */
+    --desk-warning-border: #433522;   /* amber-4 */
+    --desk-error-text: #eaaca6;       /* red-9 */
+    --desk-error-bg: #331917;         /* red-2 */
+    --desk-error-border: #582724;     /* red-4 */
+    --desk-info-text: #a1c0e9;        /* blue-9 */
+    --desk-info-bg: #162232;          /* blue-2 */
+    --desk-info-border: #223956;      /* blue-4 */
+    --desk-neutral-text: #a19594;     /* neutral-9 */
+    --desk-neutral-bg: #231819;       /* neutral-1 */
+    --desk-neutral-border: #37292a;   /* neutral-4 */
+
+    --desk-shadow-card: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 30%);
+    --desk-shadow-pill: inset 0 0 0 0.5px var(--desk-border);
+    --desk-shadow-floating: 0 0 0 1px var(--desk-ring), 0 4px 12px rgb(0 0 0 / 30%), 0 12px 32px rgb(0 0 0 / 40%);
+    --desk-shadow-overlay: 0 0 0 1px var(--desk-ring), 0 12px 24px rgb(0 0 0 / 40%), 0 32px 64px rgb(0 0 0 / 50%);
+    --desk-shadow-sidebar: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 30%), 0 16px 40px -16px rgb(0 0 0 / 50%);
+  }
+}
+
+/* Dark theme chosen in the theme switcher (data-theme is set on the element by lib/theme.ts). Same values as above. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --desk-bg-app: #180c0d;
+  --desk-bg-surface: #1c1111;
+  --desk-bg-raised: #241919;
+  --desk-bg-sunken: #231819;
+  --desk-bg-hover: #2a1d1e;
+  --desk-bg-active: #322425;
+  --desk-chrome: #241919;
+  --desk-chrome-mix: 86%;
+  --desk-nav-active: #322425;
+  --desk-border: #2f2222;
+  --desk-border-strong: #37292a;
+  --desk-control-edge: #8f8081;
+  --desk-scrim: rgb(0 0 0 / 50%);
+
+  --desk-text: #f2ecec;
+  --desk-text-muted: #a19594;
+  --desk-text-faint: #8e8080;
+  --desk-neutral-8: #837475;
+
+  --desk-accent: #eb4b58;
+  --desk-accent-hover: #ec7477;
+  --desk-accent-solid: #da394a;
+  --desk-accent-solid-hover: #ca273d;
+  --desk-accent-text: #e8acab;
+  --desk-accent-soft: #321a1a;
+  --desk-on-accent: #ffffff;
+  --desk-focus: var(--desk-accent);
+
+  --desk-success-text: #74d791;
+  --desk-success-bg: #18251b;
+  --desk-success-border: #253f2c;
+  --desk-warning-text: #e7b36a;
+  --desk-warning-bg: #282016;
+  --desk-warning-border: #433522;
+  --desk-error-text: #eaaca6;
+  --desk-error-bg: #331917;
+  --desk-error-border: #582724;
+  --desk-info-text: #a1c0e9;
+  --desk-info-bg: #162232;
+  --desk-info-border: #223956;
+  --desk-neutral-text: #a19594;
+  --desk-neutral-bg: #231819;
+  --desk-neutral-border: #37292a;
+
+  --desk-shadow-card: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 30%);
+  --desk-shadow-pill: inset 0 0 0 0.5px var(--desk-border);
+  --desk-shadow-floating: 0 0 0 1px var(--desk-ring), 0 4px 12px rgb(0 0 0 / 30%), 0 12px 32px rgb(0 0 0 / 40%);
+  --desk-shadow-overlay: 0 0 0 1px var(--desk-ring), 0 12px 24px rgb(0 0 0 / 40%), 0 32px 64px rgb(0 0 0 / 50%);
+  --desk-shadow-sidebar: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 30%), 0 16px 40px -16px rgb(0 0 0 / 50%);
+}

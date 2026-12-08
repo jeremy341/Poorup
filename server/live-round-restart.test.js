@@ -122,6 +122,7 @@ try {
   let bob = await connect(server);
   const { roomCode } = await success(alice, 'create-room', { clientId: aliceId, nickname: 'Alice', visibility: 'private', roomCode: 'LIVE01' });
   await success(bob, 'join-room', { clientId: bobId, nickname: 'Bob', roomCode });
+  await success(bob, 'set-ready', { ready: true });
   await success(alice, 'start-game', { actionId: 'start-1' });
   const alicePlayer = alice.snapshot.game.currentPlayerId;
   await success(alice, 'roll-dice', { actionId: 'roll-1' });

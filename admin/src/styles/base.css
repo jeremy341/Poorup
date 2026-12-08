@@ -1,0 +1,144 @@
+/* Base layer: document frame, type defaults, focus, motion and utilities. Colours come from tokens.css. */
+
+* { box-sizing: border-box; }
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden; /* the document never scrolls: the content region does */
+}
+
+body {
+  background: var(--desk-bg-app);
+  color: var(--desk-text);
+  font-family: var(--desk-font-sans);
+  font-size: var(--desk-text-body);
+  font-weight: var(--desk-weight-regular);
+  line-height: var(--desk-leading-body);
+  letter-spacing: -0.006em;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.4; }
+
+a { color: var(--desk-accent-text); text-underline-offset: 2px; }
+
+h1,
+h2,
+h3,
+p { margin: 0; }
+
+/* Focus is visible everywhere: 2px accent outline, 2px offset. Inside scroll containers the outline sits
+   inside the element (-2px) so it is never clipped by the scroll edge. */
+:focus-visible {
+  outline: var(--desk-focus-width) solid var(--desk-focus);
+  outline-offset: var(--desk-focus-offset);
+  border-radius: inherit;
+}
+
+.content :focus-visible,
+.sidebar-nav :focus-visible,
+.table-wrap :focus-visible {
+  outline-offset: var(--desk-focus-offset-inset);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Utilities. Numbers are tabular wherever their value changes; mono is for identifiers and code only. */
+.tabular { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--desk-font-mono); font-variant-numeric: tabular-nums; }
+.truncate {
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Spinners and pulses are the only looping motion; both respect reduced motion below. */
+.spin { animation: desk-spin 1s linear infinite; }
+@keyframes desk-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes desk-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spin { animation: none; }
+}
+
+/* Forced colours: borders and fills use system colours so controls stay visible in high-contrast modes. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+  .button,
+  .segmented,
+  .input,
+  .textarea,
+  .select,
+  .status-badge,
+  .badge,
+  .alert,
+  .panel,
+  .card,
+  .dialog,
+  .table-wrap,
+  .empty-state,
+  .state-display {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+    forced-color-adjust: auto;
+  }
+  .button--primary {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+  .button--danger {
+    border: 2px solid CanvasText;
+  }
+  .nav-link--active,
+  .desk-tab[aria-current='page'],
+  .segmented-option[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .desk-tab[aria-current='page'] {
+    border-bottom-color: Highlight;
+  }
+  .status-dot { background: currentColor; }
+}
