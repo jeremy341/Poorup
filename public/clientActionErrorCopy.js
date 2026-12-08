@@ -1,6 +1,5 @@
 // Generated from client-ts/clientActionErrorCopy.ts. Run npm run build:shared-browser.
 // Friendly copy for raw server error codes and misleading rejection strings.
-// Generated from client-ts/clientActionErrorCopy.ts. Do not edit directly.
 // Unknown messages (including the server's own plain sentences such as
 // "Resolve the open sponsorship before managing this property.") pass through.
 const FRIENDLY_ERRORS = Object.freeze({
