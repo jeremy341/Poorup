@@ -42,7 +42,7 @@ export const TEST_GROUPS = Object.freeze({
     'server/docs-parity.test.js', 'public/clientUxContracts.test.js', 'public/clientTheme.test.js',
     'public/clientMusicPlayer.test.js', 'public/clientAdminAiProvider.test.js', 'public/themeAssets.test.js',
     'public/clientTransactionUi.test.js', 'public/clientEconomyPresentation.test.js', 'public/clientResponsiveA11y.test.js', 'public/clientQuickTable.test.js', 'public/clientLobbyReadiness.test.js',
-    'public/clientMaintenance.test.js', 'public/clientMaintenanceOperator.test.js', 'public/clientMaintenanceDisclosure.test.js', 'server/errorPage.test.js', 'public/clientDocumentMeta.test.js', 'public/clientDomWrites.test.js', 'public/clientGameSave.test.js', 'public/clientGameResults.test.js', 'public/clientCloseButton.test.js',
+    'public/clientMaintenance.test.js', 'public/clientMaintenanceOperator.test.js', 'public/clientMaintenanceDisclosure.test.js', 'server/errorPage.test.js', 'public/clientDocumentMeta.test.js', 'public/clientDomWrites.test.js', 'public/clientAnnouncer.test.js', 'public/clientGameSave.test.js', 'public/clientGameResults.test.js', 'public/clientCloseButton.test.js',
     'public/clientSessionAndHomeContracts.test.js', 'public/clientCrossTabSignout.test.js', 'public/clientStateSync.test.js',
     'public/clientBoardMotion.test.js', 'public/clientSurfaceFocus.test.js', 'public/clientAnalyticsMarkup.test.js',
     'public/clientAnalytics.test.js', 'public/clientAnalyticsPage.test.js', 'public/clientAnalyticsCharts.test.js', 'public/clientChartMath.test.js', 'public/clientChartRender.test.js', 'public/clientChartMount.test.js', 'public/clientAdminOps.test.js', 'public/clientAdminConsole.test.js',
