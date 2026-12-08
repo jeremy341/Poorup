@@ -57,45 +57,116 @@ function contractTerms(contract) {
     const property = contract.kind === "hybrid" ? TILES[Number(contract.propertyIndex)]?.name || "PROPERTY" : null;
     return terms.concat([collateral, equity, duration, hybrid, property].filter((term) => Boolean(term)));
 }
-function action(action, label, primary = false, reason = "") { return { action, label, primary, reason }; }
-function dealActions(needsResponse) {
-    return needsResponse
-        ? [action("decline", "DECLINE"), action("negotiate", "NEGOTIATE"), action("accept", "ACCEPT", true)]
-        : [action("cancel", "CANCEL OFFER"), action("adjust", "ADJUST", true)];
+const NEGOTIATION_LIMIT = "This offer has reached the negotiation limit.";
+const changesContract = ["accept", "negotiate", "adjust"];
+const opensEditor = ["negotiate", "adjust"];
+const responderActions = ["accept", "negotiate", "decline"];
+const proposerActions = ["adjust", "cancel"];
+function action(action, label, primary = false, reason = "") {
+    return { action, label, primary, reason };
 }
-function unavailableContractNotice(contract) {
-    if (!playerFinanceEnabled(state.settings))
+function isParticipant(deal, self) {
+    return Boolean(self && [deal.fromPlayerId, deal.toPlayerId].includes(self));
+}
+function contractDepth(contract) {
+    return Math.max(0, Math.floor(Number(contract.counterDepth) || 0));
+}
+function contractProposer(contract) {
+    return contract.lastProposerId || (contractDepth(contract) % 2 === 0 ? contract.fromPlayerId : contract.toPlayerId);
+}
+function viewerRole(found, self) {
+    if (!isParticipant(found.deal, self))
+        return null;
+    const proposer = found.kind === "trade" ? found.deal.fromPlayerId : contractProposer(found.deal);
+    return proposer === self ? "proposer" : "recipient";
+}
+function isCurrentContract(contract) {
+    if (Number(contract.rulesVersion) !== 2 || contract.kind === "hybrid")
+        return false;
+    return contract.kind !== "equity" || isRentShare(contract);
+}
+function canUpdateLegacyLoan(contract, depth) {
+    return contract.kind === "loan" && Number(contract.rulesVersion) !== 2 && depth < 2;
+}
+function contractAvailability(contract, financeOn) {
+    const supported = isCurrentContract(contract);
+    if (!financeOn)
+        return supported ? "finance-off" : "unsupported";
+    const depth = contractDepth(contract);
+    if (supported)
+        return depth >= 2 ? "limited" : "current";
+    return canUpdateLegacyLoan(contract, depth) ? "update-terms" : "unsupported";
+}
+function unavailableContractNotice(contract, financeOn) {
+    if (!financeOn)
         return "Player Finance is off. Decline or cancel this offer.";
-    if (contract.kind === "loan" && Number(contract.rulesVersion) !== 2 && Number(contract.counterDepth || 0) >= 2)
+    if (contract.kind === "loan" && Number(contract.rulesVersion) !== 2 && Number(contract.counterDepth || 0) >= 2) {
         return "This earlier-rules offer has reached the negotiation limit. Decline or cancel it.";
+    }
     return "This offer uses earlier rules or an unsupported type. Decline or cancel it, then create a new offer.";
 }
+function spectatorNotice(availability, financeOn) {
+    if (!financeOn)
+        return "Player Finance is off.";
+    if (availability === "limited")
+        return NEGOTIATION_LIMIT;
+    return availability === "current" ? "" : "This offer uses earlier rules or an unsupported type.";
+}
+function participantNotice(contract, availability, financeOn) {
+    if (availability === "limited")
+        return NEGOTIATION_LIMIT;
+    if (availability === "current")
+        return "";
+    if (availability === "update-terms")
+        return "This offer uses earlier rules. Update the terms before sending a new offer.";
+    return unavailableContractNotice(contract, financeOn);
+}
+function considerOffer(role, disabledReason = "") {
+    if (role === "recipient") {
+        return [action("decline", "DECLINE"), action("negotiate", "NEGOTIATE", false, disabledReason), action("accept", "ACCEPT", true)];
+    }
+    return disabledReason
+        ? [action("adjust", "ADJUST", false, disabledReason), action("cancel", "CANCEL OFFER", true)]
+        : [action("cancel", "CANCEL OFFER"), action("adjust", "ADJUST", true)];
+}
+function dismissOffer(role, primary) {
+    return role === "recipient" ? action("decline", "DECLINE", primary) : action("cancel", "CANCEL OFFER", primary);
+}
+function disabledOfferActions(role, notice) {
+    return role === "recipient"
+        ? [action("accept", "ACCEPT", false, notice), action("negotiate", "NEGOTIATE", false, notice)]
+        : [action("adjust", "ADJUST", false, notice)];
+}
+function offerActions(role, availability, notice) {
+    if (!role)
+        return [];
+    switch (availability) {
+        case "current": return considerOffer(role);
+        case "limited": return considerOffer(role, notice);
+        case "update-terms": return [dismissOffer(role, false),
+            role === "recipient" ? action("negotiate", "NEGOTIATE", true) : action("adjust", "ADJUST", true)];
+        case "finance-off": return [...disabledOfferActions(role, notice), dismissOffer(role, true)];
+        case "unsupported": return [dismissOffer(role, true)];
+    }
+}
+function roleCaption(role) {
+    if (role === "recipient")
+        return "NEEDS YOU";
+    return role === "proposer" ? "AWAITING REVIEW" : "OFFER DETAILS";
+}
 export function playerContractOfferModel(contract) {
-    const contractDepth = Math.max(0, Math.floor(Number(contract.counterDepth) || 0));
-    const proposerId = contract.lastProposerId || (contractDepth % 2 === 0 ? contract.fromPlayerId : contract.toPlayerId);
-    const self = localServerId();
-    const participant = Boolean(self && (self === contract.fromPlayerId || self === contract.toPlayerId));
-    const needsResponse = proposerId !== self;
-    const kind = contractLabel(contract).toUpperCase();
-    const terms = contractTerms(contract);
-    const supported = Number(contract.rulesVersion) === 2 && contract.kind !== "hybrid" && (contract.kind !== "equity" || isRentShare(contract));
-    const enabled = playerFinanceEnabled(state.settings) && supported;
-    const legacyLoan = playerFinanceEnabled(state.settings) && Number(contract.rulesVersion) !== 2 && contract.kind === "loan" && contractDepth < 2;
-    const atLimit = contractDepth >= 2;
-    const rulesNotice = !participant ? (!playerFinanceEnabled(state.settings) ? "Player Finance is off." : !supported ? "This offer uses earlier rules or an unsupported type." : atLimit ? "This offer has reached the negotiation limit." : "") : enabled && atLimit ? "This offer has reached the negotiation limit." : enabled ? "" : legacyLoan ? "This offer uses earlier rules. Update the terms before sending a new offer." : unavailableContractNotice(contract);
-    const disabledCurrent = !playerFinanceEnabled(state.settings) && supported;
-    const limited = needsResponse
-        ? [action("decline", "DECLINE"), action("negotiate", "NEGOTIATE", false, rulesNotice), action("accept", "ACCEPT", true)]
-        : [action("adjust", "ADJUST", false, rulesNotice), action("cancel", "CANCEL OFFER", true)];
-    const unavailable = disabledCurrent ? (needsResponse
-        ? [action("accept", "ACCEPT", false, rulesNotice), action("negotiate", "NEGOTIATE", false, rulesNotice)]
-        : [action("adjust", "ADJUST", false, rulesNotice)])
-        : legacyLoan ? [action(needsResponse ? "negotiate" : "adjust", needsResponse ? "NEGOTIATE" : "ADJUST", true)] : [];
-    const dismiss = action(needsResponse ? "decline" : "cancel", needsResponse ? "DECLINE" : "CANCEL OFFER", !legacyLoan);
-    const actions = !participant ? [] : enabled ? (atLimit ? limited : dealActions(needsResponse)) : legacyLoan ? [dismiss, ...unavailable] : [...unavailable, dismiss];
-    return { title: (contract.fromPlayerName || "PLAYER") + " → " + (contract.toPlayerName || "PLAYER"),
-        status: kind + " · " + (participant ? (needsResponse ? "NEEDS YOU" : "AWAITING REVIEW") : "OFFER DETAILS"),
-        terms, notice: rulesNotice, disclosure: isRentShare(contract) ? rentShareDisclosure() : collateralCreditSummary(contract), actions };
+    const role = viewerRole({ kind: "contract", deal: contract }, localServerId());
+    const financeOn = playerFinanceEnabled(state.settings);
+    const availability = contractAvailability(contract, financeOn);
+    const notice = role ? participantNotice(contract, availability, financeOn) : spectatorNotice(availability, financeOn);
+    return {
+        title: (contract.fromPlayerName || "PLAYER") + " → " + (contract.toPlayerName || "PLAYER"),
+        status: contractLabel(contract).toUpperCase() + " · " + roleCaption(role),
+        terms: contractTerms(contract),
+        notice,
+        disclosure: isRentShare(contract) ? rentShareDisclosure() : collateralCreditSummary(contract),
+        actions: offerActions(role, availability, notice),
+    };
 }
 export function contractDetailHTML(contract) {
     const m = playerContractOfferModel(contract);
@@ -173,59 +244,65 @@ function sendDealAction(kind, action, deal, statusNode) {
         onTimeout: () => host.announceActionStatus("The deal update could not be confirmed. Try again.", statusNode),
     });
 }
-function contractProposer(contract) {
-    const depth = Math.max(0, Math.floor(Number(contract.counterDepth) || 0));
-    return contract.lastProposerId || (depth % 2 === 0 ? contract.fromPlayerId : contract.toPlayerId);
+function matchingDeal(kind, id) {
+    const found = findDeal();
+    return found?.kind === kind && found.deal.id === id ? found : null;
+}
+function actionAllowed(role, action) {
+    if (!role)
+        return false;
+    return (role === "proposer" ? proposerActions : responderActions).includes(action);
+}
+function blockedDealAction(found, action) {
+    const depth = Number(found.deal.counterDepth || 0);
+    const negotiation = opensEditor.includes(action);
+    const limited = negotiation && depth >= 2;
+    if (found.kind === "trade")
+        return limited ? NEGOTIATION_LIMIT : "";
+    if (!changesContract.includes(action))
+        return "";
+    const financeOn = playerFinanceEnabled(state.settings);
+    if (!financeOn)
+        return unavailableContractNotice(found.deal, financeOn);
+    if (limited)
+        return NEGOTIATION_LIMIT;
+    if (isCurrentContract(found.deal) || (negotiation && canUpdateLegacyLoan(found.deal, depth)))
+        return "";
+    return unavailableContractNotice(found.deal, financeOn);
+}
+function confirmDismissal(kind, id, action, statusNode) {
+    const cancel = action === "cancel";
+    host.openConfirmModal({
+        title: cancel ? "Cancel this deal?" : "Decline this deal?",
+        message: cancel
+            ? "The other player will see that this offer was canceled."
+            : "Declining closes the current offer and cannot be undone.",
+        confirmLabel: cancel ? "CANCEL DEAL" : "DECLINE DEAL",
+        onConfirm: () => {
+            const latest = matchingDeal(kind, id);
+            if (!latest || !actionAllowed(viewerRole(latest, localServerId()), action))
+                return;
+            sendDealAction(kind, action, latest.deal, statusNode);
+        },
+    });
 }
 function handleDealAction(action, kind, selectedDeal, control) {
-    const current = findDeal();
-    if (!action || !current?.deal || current.kind !== kind || current.deal.id !== selectedDeal.id)
-        return;
-    const { deal } = current;
-    const self = localServerId();
-    const proposer = current.kind === "trade" ? current.deal.fromPlayerId : contractProposer(current.deal);
-    const participant = self && (self === deal.fromPlayerId || self === deal.toPlayerId);
-    const allowed = participant && (proposer === self ? ["adjust", "cancel"] : ["accept", "negotiate", "decline"]).includes(action);
-    if (!allowed)
+    const current = matchingDeal(kind, selectedDeal.id);
+    if (!action || !current || !actionAllowed(viewerRole(current, localServerId()), action))
         return;
     const statusNode = host.captureActionStatusNode(control);
-    const contract = current.kind === "contract" ? current.deal : null;
-    const legacyLoanNegotiation = contract && ["negotiate", "adjust"].includes(action) && contract.kind === "loan" && Number(contract.rulesVersion) !== 2 && Number(contract.counterDepth || 0) < 2;
-    const negotiationLimited = ["negotiate", "adjust"].includes(action) && Number(deal.counterDepth || 0) >= 2;
-    if (kind === "trade" && negotiationLimited) {
-        host.announceActionStatus("This offer has reached the negotiation limit.", statusNode);
+    const blocked = blockedDealAction(current, action);
+    if (blocked) {
+        host.announceActionStatus(blocked, statusNode);
         return;
     }
-    if (contract && ["accept", "negotiate", "adjust"].includes(action) && (!playerFinanceEnabled(state.settings) || (Number(contract.rulesVersion) !== 2 && !legacyLoanNegotiation) || contract.kind === "hybrid" || (contract.kind === "equity" && !isRentShare(contract)) || negotiationLimited)) {
-        host.announceActionStatus(negotiationLimited && playerFinanceEnabled(state.settings) ? "This offer has reached the negotiation limit." : unavailableContractNotice(contract), statusNode);
-        return;
-    }
-    if (["negotiate", "adjust"].includes(action))
+    if (opensEditor.includes(action))
         return openDealEditor(current);
     if (!dealEvent(kind, action))
         return;
-    if (["decline", "cancel"].includes(action)) {
-        host.openConfirmModal({
-            title: action === "cancel" ? "Cancel this deal?" : "Decline this deal?",
-            message: action === "cancel"
-                ? "The other player will see that this offer was canceled."
-                : "Declining closes the current offer and cannot be undone.",
-            confirmLabel: action === "cancel" ? "CANCEL DEAL" : "DECLINE DEAL",
-            onConfirm: () => {
-                const currentDeal = findDeal();
-                const currentSelf = localServerId();
-                if (!currentDeal?.deal || currentDeal.kind !== kind || currentDeal.deal.id !== deal.id || !currentSelf)
-                    return;
-                const latest = currentDeal.deal;
-                const latestProposer = currentDeal.kind === "trade" ? latest.fromPlayerId : contractProposer(currentDeal.deal);
-                if (![latest.fromPlayerId, latest.toPlayerId].includes(currentSelf) || (action === "cancel") !== (latestProposer === currentSelf))
-                    return;
-                sendDealAction(kind, action, latest, statusNode);
-            },
-        });
-        return;
-    }
-    sendDealAction(kind, action, deal, statusNode);
+    if (action === "cancel" || action === "decline")
+        return confirmDismissal(kind, current.deal.id, action, statusNode);
+    sendDealAction(kind, action, current.deal, statusNode);
 }
 export function openDealDetails(kind, id, trigger = null) {
     activeDealKey = `${kind}:${id}`;

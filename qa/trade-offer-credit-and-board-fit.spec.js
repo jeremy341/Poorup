@@ -1,8 +1,8 @@
 import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 
-async function showOffer(page) {
-  await openApp(page, '/');
+async function showOffer(page, renderer) {
+  await openApp(page, renderer ? '/?client=' + renderer : '/');
   await page.evaluate(async () => {
     const [{ state }, modals, socket] = await Promise.all([
       import('/clientState.js'), import('/clientGameModalsUi.js'), import('/clientSocketListeners.js'),
@@ -22,10 +22,12 @@ async function showOffer(page) {
       giveCash: 300, requestCash: 100, givePropertyIndexes: [1], requestPropertyIndexes: [3],
     }), receivedAt: Date.now() };
     state.offers = [offer]; state.pendingTrade = offer;
+    window.__offerRequests = [];
     modals.configureGameModals({
       emitServer(event, payload, ack) {
         window.__offerRequest = { event, payload };
-        ack({ success: false, error: 'The sender no longer owns this deed.' });
+        window.__offerRequests.push(window.__offerRequest);
+        ack(window.__offerResponses?.shift() ?? { success: false, error: 'The sender no longer owns this deed.' });
       },
       announceActionStatus(message) { window.__offerStatus = message; },
       openTradeNegotiation(value) { window.__negotiatedOffer = value; },
@@ -54,6 +56,28 @@ test('trade review discloses both cash and deed legs before acceptance', async (
   await page.locator('#offer-counter').click();
   expect(await page.evaluate(() => window.__negotiatedOffer)).toMatchObject({ giveCash: 300, requestCash: 100, givePropertyIndexes: [1], requestPropertyIndexes: [3] });
 });
+
+for (const renderer of ['legacy', 'react']) {
+  test('trade decline keeps the offer usable after a rejection in ' + renderer, async ({ page }) => {
+    await showOffer(page, renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    await page.evaluate(() => {
+      window.__offerResponses = [{ success: false, error: 'Trade decline rejected.' }, { success: true }];
+    });
+
+    const offer = page.locator('#offer-modal');
+    const decline = offer.getByRole('button', { name: 'Decline' });
+    await decline.click();
+    await expect(offer).toBeVisible();
+    await expect(offer.getByRole('status')).toHaveText('Trade decline rejected.');
+    await expect(decline).toBeFocused();
+
+    await decline.click();
+    await expect(offer).toBeHidden();
+    const request = { event: 'respond-trade', payload: { tradeId: 'review-both-legs', accept: false } };
+    expect(await page.evaluate(() => window.__offerRequests)).toEqual([request, request]);
+  });
+}
 
 test('emergency credit presents the complete bank terms and returns focus on cancel', async ({ page }, testInfo) => {
   await openApp(page, '/');

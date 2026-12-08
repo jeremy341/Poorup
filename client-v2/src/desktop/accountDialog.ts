@@ -99,9 +99,36 @@ function accountDisplayNameFieldHTML(register: boolean, edit: boolean, account: 
   return `<label class="account-field"><span class="t-label f12 g-muted">Display Name</span><input class="field" id="account-display-input" name="displayName" maxlength="18" autocomplete="nickname" required placeholder="Marlowe" value="${edit ? esc(account?.displayName || "") : ""}" /></label>`;
 }
 
+type PrivacyKey = keyof NonNullable<AccountSummary["privacy"]>;
+interface PrivacyField {
+  key: PrivacyKey;
+  name: string;
+  title: string;
+  fallback: string;
+  choices: ReadonlyArray<readonly [string, string]>;
+}
+
+const PRIVACY_FIELDS: readonly PrivacyField[] = [
+  { key: "history", name: "historyVisibility", title: "Match History", fallback: "friends",
+    choices: [["public", "PUBLIC"], ["friends", "FRIENDS"], ["private", "PRIVATE"]] },
+  { key: "achievements", name: "achievementsVisibility", title: "Achievements", fallback: "friends",
+    choices: [["friends", "FRIENDS"], ["private", "PRIVATE"]] },
+  { key: "friendRequests", name: "friendRequestsVisibility", title: "Friend Requests", fallback: "everyone",
+    choices: [["everyone", "EVERYONE"], ["friends", "FRIENDS OF FRIENDS"], ["nobody", "NOBODY"]] },
+  { key: "roomInvites", name: "roomInvitesVisibility", title: "Room Invites", fallback: "friends",
+    choices: [["friends", "FRIENDS"], ["nobody", "NOBODY"]] },
+];
+
+function privacyFieldHTML(field: PrivacyField, value: string | undefined): string {
+  const selected = field.choices.find(([choice]) => choice === value)?.[0] ?? field.fallback;
+  const options = field.choices.map(([choice, label]) => `<option value="${choice}" ${selected === choice ? "selected" : ""}>${label}</option>`).join("");
+  return `<label class="account-field"><span class="t-label f12 g-muted">${field.title}</span><select class="setting-select" name="${field.name}">${options}</select></label>`;
+}
+
 function accountPrivacyHTML(edit: boolean, account: AccountSummary | null) {
   if (!edit) return "";
-  return `<div class="account-privacy-grid"><label class="account-field"><span class="t-label f12 g-muted">Match History</span><select class="setting-select" name="historyVisibility"><option value="public" ${account?.privacy?.history === "public" ? "selected" : ""}>PUBLIC</option><option value="friends" ${account?.privacy?.history !== "public" && account?.privacy?.history !== "private" ? "selected" : ""}>FRIENDS</option><option value="private" ${account?.privacy?.history === "private" ? "selected" : ""}>PRIVATE</option></select></label><label class="account-field"><span class="t-label f12 g-muted">Achievements</span><select class="setting-select" name="achievementsVisibility"><option value="friends" ${account?.privacy?.achievements !== "private" ? "selected" : ""}>FRIENDS</option><option value="private" ${account?.privacy?.achievements === "private" ? "selected" : ""}>PRIVATE</option></select></label><label class="account-field"><span class="t-label f12 g-muted">Friend Requests</span><select class="setting-select" name="friendRequestsVisibility"><option value="everyone" ${account?.privacy?.friendRequests !== "friends" && account?.privacy?.friendRequests !== "nobody" ? "selected" : ""}>EVERYONE</option><option value="friends" ${account?.privacy?.friendRequests === "friends" ? "selected" : ""}>FRIENDS OF FRIENDS</option><option value="nobody" ${account?.privacy?.friendRequests === "nobody" ? "selected" : ""}>NOBODY</option></select></label><label class="account-field"><span class="t-label f12 g-muted">Room Invites</span><select class="setting-select" name="roomInvitesVisibility"><option value="friends" ${account?.privacy?.roomInvites !== "nobody" ? "selected" : ""}>FRIENDS</option><option value="nobody" ${account?.privacy?.roomInvites === "nobody" ? "selected" : ""}>NOBODY</option></select></label></div>`;
+  const privacy = account?.privacy ?? {};
+  return `<div class="account-privacy-grid">${PRIVACY_FIELDS.map(field => privacyFieldHTML(field, privacy[field.key])).join("")}</div>`;
 }
 
 function accountPasswordFieldHTML(edit: boolean, register: boolean) {
@@ -148,6 +175,100 @@ function accountSubmitEventName(mode: AccountDialogMode): AccountSubmitEvent {
   return "account-login";
 }
 
+type UsernameStatus = "available" | "taken" | "invalid" | "checking";
+
+function updateUsernameStatus(
+  input: HTMLInputElement | null, status: HTMLElement | null, kind: UsernameStatus, message: string,
+) {
+  if (!status) return;
+  status.classList.remove("is-checking", "is-available", "is-taken", "is-invalid");
+  status.classList.add(`is-${kind}`);
+  status.textContent = message;
+  input?.setAttribute("aria-invalid", String(kind === "taken" || kind === "invalid"));
+  input?.setAttribute("aria-busy", String(kind === "checking"));
+}
+
+type UsernameReading = { kind: UsernameStatus; message: string; available: boolean | null };
+
+function interpretUsernameCheck(response: Ack): UsernameReading {
+  if (!response?.success) return {
+    kind: "checking", message: "[·] Could not check now. The server will verify it on submit.", available: null,
+  };
+  if (response.available) return {
+    kind: "available", message: "[OK] Username is available.", available: response.available === true,
+  };
+  return {
+    kind: response.reason === "invalid" ? "invalid" : "taken",
+    message: `[X] ${response.message || "That username is already taken."}`, available: false,
+  };
+}
+
+function usernameInputError(value: string): string | null {
+  if (!value) return "[!] Enter a username to check.";
+  if (!ACCOUNT_USERNAME_RE.test(value)) return "[!] Use 3–16 letters, numbers, or underscores.";
+  return null;
+}
+
+interface UsernameAvailabilityOptions {
+  input: HTMLInputElement | null;
+  status: HTMLElement | null;
+  mode: AccountDialogMode;
+  emit: AccountDialogHost["emitAccountRequest"];
+  onReadingChanged(): void;
+}
+
+function createAvailabilityCheck({ input, status, mode, emit, onReadingChanged }: UsernameAvailabilityOptions) {
+  let timer: number | undefined;
+  let epoch = 0;
+  let available: boolean | null = mode !== "register";
+  let pending = false;
+
+  function show(reading: UsernameReading) {
+    available = reading.available;
+    updateUsernameStatus(input, status, reading.kind, reading.message);
+  }
+
+  function settle(response: Ack, value: string, version: number) {
+    if (version !== epoch || input?.value.trim() !== value) return;
+    pending = false;
+    show(interpretUsernameCheck(response));
+    onReadingChanged();
+  }
+
+  function clearCheck() {
+    clearTimeout(timer);
+    epoch += 1;
+  }
+
+  function check() {
+    if (mode !== "register" || !input || !status) return;
+    clearCheck();
+    const value = input.value.trim();
+    const version = epoch;
+    const invalid = usernameInputError(value);
+    if (invalid) {
+      pending = false;
+      show({ kind: "invalid", message: invalid, available: false });
+      onReadingChanged();
+      return;
+    }
+    pending = true;
+    show({ kind: "checking", message: "[·] Checking username availability…", available: null });
+    onReadingChanged();
+    timer = window.setTimeout(() => {
+      emit("check-username", { username: value }, response => settle(response, value, version));
+    }, 180);
+  }
+
+  return {
+    availability: () => available,
+    pending: () => pending,
+    cancelCheck: clearCheck,
+    markUsernameTaken: () => show({ kind: "taken", message: "[X] That username is already taken.", available: false }),
+    installCheck: () => { input?.addEventListener("input", check); check(); },
+  };
+}
+
 export function createAccountDialog(host: AccountDialogHost) {
   const {
     hasClientRenderer, renderClientSlot, openSurface, closeSurface, focusSurface, setSurfaceReturnFocus,
@@ -177,109 +298,43 @@ export function createAccountDialog(host: AccountDialogHost) {
   }
 
   function createUsernameGate(mode: AccountDialogMode, preview: boolean): UsernameGate {
-    let checkTimer: number | undefined;
-    let checkVersion = 0;
-    let availability: boolean | null = mode !== "register";
-    let pending = false;
     const usernameInput = $<HTMLInputElement>("#account-username-input");
     const usernameStatus = $("#account-username-status");
     const accountForm = $<HTMLFormElement>("#account-form");
     const submit = accountForm?.querySelector<HTMLButtonElement>("button[type=submit]");
-    const setError = (message: string) => {
-      const error = $("#account-form-error");
-      if (error) error.textContent = message;
-    };
-    const setUsernameStatus = (kind: "available" | "taken" | "invalid" | "checking", message: string) => {
-      if (!usernameStatus) return;
-      usernameStatus.classList.remove("is-checking", "is-available", "is-taken", "is-invalid");
-      if (kind) usernameStatus.classList.add(`is-${kind}`);
-      usernameStatus.textContent = message;
-      usernameInput?.setAttribute("aria-invalid", String(kind === "taken" || kind === "invalid"));
-      usernameInput?.setAttribute("aria-busy", String(kind === "checking"));
-    };
-    const syncSubmit = () => {
-      if (!submit || (!preview && mode !== "register")) return;
-      submit.disabled = (preview && accountEntryRequestPending) || (mode === "register" && (pending || availability === false));
-    };
-    const markInvalid = (message: string) => {
-      availability = false;
-      pending = false;
-      setUsernameStatus("invalid", message);
-      syncSubmit();
-    };
-    const availableKind = (response: Ack) => {
-      if (response.available) return "available";
-      if (response.reason === "invalid") return "invalid";
-      return "taken";
-    };
-    const availableMessage = (response: Ack) => {
-      if (response.available) return "[OK] Username is available.";
-      return `[X] ${response.message || "That username is already taken."}`;
-    };
-    const checkAck = (response: Ack, value: string, version: number) => {
-      if (version !== checkVersion) return;
-      if (usernameInput?.value.trim() !== value) return;
-      pending = false;
-      if (!response?.success) {
-        availability = null;
-        setUsernameStatus("checking", "[·] Could not check now. The server will verify it on submit.");
-        syncSubmit();
-        return;
-      }
-      availability = response.available === true;
-      setUsernameStatus(availableKind(response), availableMessage(response));
-      syncSubmit();
-    };
-    const check = () => {
-      if (mode !== "register") return;
-      if (!usernameInput || !usernameStatus) return;
-      clearTimeout(checkTimer);
-      const value = usernameInput.value.trim();
-      const version = ++checkVersion;
-      if (!value) {
-        markInvalid("[!] Enter a username to check.");
-        return;
-      }
-      if (!ACCOUNT_USERNAME_RE.test(value)) {
-        markInvalid("[!] Use 3–16 letters, numbers, or underscores.");
-        return;
-      }
-      availability = null;
-      pending = true;
-      setUsernameStatus("checking", "[·] Checking username availability…");
-      syncSubmit();
-      checkTimer = window.setTimeout(() => {
-        emitAccountRequest("check-username", { username: value }, (response) => checkAck(response, value, version));
-      }, 180);
-    };
+    const checks = createAvailabilityCheck({
+      input: usernameInput, status: usernameStatus, mode, emit: emitAccountRequest, onReadingChanged: syncSubmit,
+    });
+
+    function setSubmitDisabled(disabled: boolean) {
+      if (submit) submit.disabled = disabled;
+    }
+
+    function syncSubmit() {
+      if (!preview && mode !== "register") return;
+      const entryPending = preview && accountEntryRequestPending;
+      const usernameBlocked = mode === "register" && (checks.pending() || checks.availability() === false);
+      setSubmitDisabled(entryPending || usernameBlocked);
+    }
+
+    function restoreSubmitDisabled() {
+      if (preview) syncSubmit();
+      else setSubmitDisabled(accountModalMode === "register" && checks.availability() === false);
+    }
+
     return {
+      ...checks,
       preview,
       mode,
       syncSubmit,
-      cancelCheck: () => {
-        clearTimeout(checkTimer);
-        checkVersion += 1;
+      setSubmitDisabled,
+      restoreSubmitDisabled,
+      setError(message) {
+        const error = $("#account-form-error");
+        if (error) error.textContent = message;
       },
-      availability: () => availability,
-      pending: () => pending,
-      setError,
       focusUsername: () => usernameInput?.focus({ preventScroll: true }),
-      setSubmitDisabled: (off) => {
-        if (submit) submit.disabled = off;
-      },
-      restoreSubmitDisabled: () => {
-        if (preview) syncSubmit();
-        else if (submit) submit.disabled = accountModalMode === "register" && availability === false;
-      },
-      markUsernameTaken: () => {
-        availability = false;
-        setUsernameStatus("taken", "[X] That username is already taken.");
-      },
-      installCheck: () => {
-        usernameInput?.addEventListener("input", check);
-        check();
-      },
-      installSubmit: (onSubmit) => accountForm?.addEventListener("submit", onSubmit),
+      installSubmit: onSubmit => accountForm?.addEventListener("submit", onSubmit),
     };
   }
 
@@ -309,48 +364,50 @@ export function createAccountDialog(host: AccountDialogHost) {
     else host.notice("ACCOUNT", accountSubmitSuccessMessage());
   }
 
+  function registrationBlocked(gate: UsernameGate, mode: AccountDialogMode): boolean {
+    if (mode !== "register") return false;
+    const unavailable = gate.availability() === false;
+    if (!unavailable && !gate.pending()) return false;
+    const message = unavailable
+      ? "Choose an available username before creating your account."
+      : "Wait for the username availability check to finish.";
+    gate.setError(message);
+    host.announceActionStatus(message, $("#account-form-error"));
+    if (unavailable) gate.focusUsername();
+    return true;
+  }
+
+  function unlockAccountEntry() {
+    accountEntryRequestPending = false;
+    accountEntryView?.gate.syncSubmit();
+  }
+
+  function submitAccountEntry(eventName: AccountSubmitEvent, payload: AccountFormData, gate: UsernameGate, generation: number) {
+    accountEntryRequestPending = true;
+    emitAccountRequest(eventName, payload, response => {
+      unlockAccountEntry();
+      // A reply may authenticate the user normally, but an error from a form
+      // they left must not overwrite the error box of the newly opened form.
+      if (response?.success || currentAccountEntry(gate)) accountSubmitAck(response, gate, gate.mode);
+    }, generation, unlockAccountEntry);
+  }
+
   function accountFormSubmit(event: SubmitEvent, gate: UsernameGate) {
     event.preventDefault();
     if (gate.preview && (accountEntryRequestPending || !currentAccountEntry(gate))) return;
-    const mode = gate.preview ? gate.mode : accountModalMode;
     const form = event.currentTarget;
     if (!(form instanceof HTMLFormElement)) return;
+    const mode = gate.preview ? gate.mode : accountModalMode;
     const fields = Object.fromEntries(new FormData(form).entries());
     const payload = mode === "edit" ? editPrivacyPayload(fields) : fields;
     gate.setError("");
-    if (mode === "register" && gate.availability() === false) {
-      const message = "Choose an available username before creating your account.";
-      gate.setError(message);
-      host.announceActionStatus(message, $("#account-form-error"));
-      gate.focusUsername();
-      return;
-    }
-    if (mode === "register" && gate.pending()) {
-      const message = "Wait for the username availability check to finish.";
-      gate.setError(message);
-      host.announceActionStatus(message, $("#account-form-error"));
-      return;
-    }
+    if (registrationBlocked(gate, mode)) return;
+
     const eventName = accountSubmitEventName(mode);
     gate.setSubmitDisabled(true);
-    const generation = eventName === "account-login" || eventName === "account-register"
-      ? beginAccountAuthTransition()
-      : getAccountAuthGeneration();
-    if (!gate.preview) {
-      emitAccountRequest(eventName, payload, response => accountSubmitAck(response, gate), generation, () => gate.restoreSubmitDisabled());
-      return;
-    }
-    accountEntryRequestPending = true;
-    const unlock = () => {
-      accountEntryRequestPending = false;
-      accountEntryView?.gate.syncSubmit();
-    };
-    emitAccountRequest(eventName, payload, response => {
-      unlock();
-      // A reply may authenticate the user normally, but an error from a form
-      // they left must not overwrite the error box of the newly opened form.
-      if (response?.success || currentAccountEntry(gate)) accountSubmitAck(response, gate, mode);
-    }, generation, unlock);
+    const generation = mode === "edit" ? getAccountAuthGeneration() : beginAccountAuthTransition();
+    if (gate.preview) submitAccountEntry(eventName, payload, gate, generation);
+    else emitAccountRequest(eventName, payload, response => accountSubmitAck(response, gate), generation, () => gate.restoreSubmitDisabled());
   }
 
   let editFieldRoots: Element[] = [];

@@ -313,37 +313,28 @@ function showOfferFailure(message, fallbackStatusNode) {
         statusNode.textContent = message;
     host.announceActionStatus(message, statusNode);
 }
-function openOfferModal(offer) {
-    if (!offer?.id || isTradeOfferDismissed(state.roomCode, offer.id))
-        return;
-    activeOffer = offer;
-    const from = state.players.find((p) => p.id === offer.from || p.serverId === offer.from);
-    if (!from)
-        return;
-    const recipient = state.players.find(player => player.id === (offer.to || offer.toPlayerId) || player.serverId === (offer.to || offer.toPlayerId)) || state.players[0];
-    if (!recipient)
-        return;
-    const receive = { player: from, seed: state.players.indexOf(from), heading: "You receive", cash: offer.giveCash, deedIndexes: offer.giveDeeds || offer.givePropertyIndexes };
-    const give = { player: recipient, seed: state.players.indexOf(recipient), heading: "You give", cash: offer.wantCash ?? offer.requestCash, deedIndexes: offer.wantDeeds || offer.requestPropertyIndexes };
-    const card = $("#offer-card");
-    if (!card)
-        return;
-    if (hasClientRenderer("tradeOfferReview")) {
-        // The legacy controller attaches listeners after each open; just as with
-        // innerHTML, give that controller fresh buttons on retry or a new offer.
-        if (card.dataset.clientRenderer === "react")
-            renderClientSlot("tradeOfferReview", card, null);
-        const view = { sender: from.name, receive: tradeReviewSideView(receive), give: tradeReviewSideView(give) };
-        renderClientSlot("tradeOfferReview", card, view);
-    }
-    else {
-        card.innerHTML = `
+function offerPlayer(id) {
+    return state.players.find(player => player.id === id || player.serverId === id);
+}
+function reviewSides(offer, sender, recipient) {
+    const receive = {
+        player: sender, seed: state.players.indexOf(sender), heading: "You receive",
+        cash: offer.giveCash, deedIndexes: offer.giveDeeds || offer.givePropertyIndexes,
+    };
+    const give = {
+        player: recipient, seed: state.players.indexOf(recipient), heading: "You give",
+        cash: offer.wantCash ?? offer.requestCash, deedIndexes: offer.wantDeeds || offer.requestPropertyIndexes,
+    };
+    return { receive, give };
+}
+function renderLegacyOfferReview(card, sender, { receive, give }) {
+    card.innerHTML = `
     <div class="trade-body offer-review">
       <div class="trade-head">
         <div class="section-title"><img src="/assets/negotiation.svg" width="28" height="28" alt=""/><h2 class="t-section g300" id="offer-card-title">Trade offer</h2></div>
         ${closeButtonHTML({ id: "offer-close", label: "Close offer and keep it pending" })}
       </div>
-      <p class="t-body ink-2 trade-copy">${esc(from.name)} sent this offer. Review both sides before accepting.</p>
+      <p class="t-body ink-2 trade-copy">${esc(sender)} sent this offer. Review both sides before accepting.</p>
       <div class="trade-cols offer-columns">${tradeReviewSideHTML(receive)}${tradeReviewSideHTML(give)}</div>
       <p class="t-body ink-2 offer-note">Accept transfers the cash and deeds listed on both sides. Negotiate opens this offer in the trade builder.</p>
       <p class="t-body red offer-review-status" data-offer-review-status role="status" aria-live="off"></p>
@@ -353,29 +344,59 @@ function openOfferModal(offer) {
       <button class="btn-dark offer-btn" id="offer-counter" type="button"><span class="t-label f12">Negotiate</span></button>
       <button class="cta-red offer-btn" id="offer-accept" type="button"><span class="cta-text cta-text-sm">Accept trade</span></button>
     </div>`;
-    }
-    openSurface("#offer-modal", "#offer-close");
+}
+function renderOfferReview(card, sender, sides) {
+    if (!hasClientRenderer("tradeOfferReview"))
+        return renderLegacyOfferReview(card, sender, sides);
+    // Like the legacy innerHTML replacement, release the previous buttons so
+    // retries and new offers never retain the previous controller's listeners.
+    if (card.dataset.clientRenderer === "react")
+        renderClientSlot("tradeOfferReview", card, null);
+    const model = { sender, receive: tradeReviewSideView(sides.receive), give: tradeReviewSideView(sides.give) };
+    renderClientSlot("tradeOfferReview", card, model);
+}
+function negotiateOffer(offer) {
+    activeOffer = null;
+    closeSurface("#offer-modal");
+    host.openTradeNegotiation(offer);
+}
+function declineOffer(offer) {
+    const statusNode = host.captureActionStatusNode($("#offer-decline"));
+    sendIntent(host.emitServer, `respond-trade:${offer.id}`, "respond-trade", { tradeId: offer.id, accept: false }, {
+        onResponse: (response) => {
+            if (response?.success === false) {
+                showOfferFailure(response.error || "Trade could not be declined.", statusNode);
+                return;
+            }
+            activeOffer = null;
+            closeSurface("#offer-modal");
+        },
+        onTimeout: () => showOfferFailure("The decline could not be confirmed. Try again.", statusNode),
+    });
+}
+function bindOfferReview(offer) {
     $("#offer-close")?.addEventListener("click", closeOfferWithoutResponse);
     $("#offer-accept")?.addEventListener("click", () => acceptTradeOffer(offer));
-    $("#offer-counter")?.addEventListener("click", () => {
-        activeOffer = null;
-        closeSurface("#offer-modal");
-        host.openTradeNegotiation(offer);
-    });
-    $("#offer-decline")?.addEventListener("click", () => {
-        const statusNode = host.captureActionStatusNode($("#offer-decline"));
-        sendIntent(host.emitServer, `respond-trade:${offer.id}`, "respond-trade", { tradeId: offer.id, accept: false }, {
-            onResponse: (response) => {
-                if (response?.success === false) {
-                    showOfferFailure(response.error || "Trade could not be declined.", statusNode);
-                    return;
-                }
-                activeOffer = null;
-                closeSurface("#offer-modal");
-            },
-            onTimeout: () => showOfferFailure("The decline could not be confirmed. Try again.", statusNode),
-        });
-    });
+    $("#offer-counter")?.addEventListener("click", () => negotiateOffer(offer));
+    $("#offer-decline")?.addEventListener("click", () => declineOffer(offer));
+}
+function openOfferModal(offer) {
+    if (!offer?.id || isTradeOfferDismissed(state.roomCode, offer.id))
+        return;
+    activeOffer = offer;
+    const sender = offerPlayer(offer.from);
+    if (!sender)
+        return;
+    const recipient = offerPlayer(offer.to || offer.toPlayerId) || state.players[0];
+    if (!recipient)
+        return;
+    const sides = reviewSides(offer, sender, recipient);
+    const card = $("#offer-card");
+    if (!card)
+        return;
+    renderOfferReview(card, sender.name, sides);
+    openSurface("#offer-modal", "#offer-close");
+    bindOfferReview(offer);
 }
 /** Close the offer card once the offer is gone (proposer cancelled, expired,
  *  or answered elsewhere); otherwise Accept/Decline are dead and just error. */

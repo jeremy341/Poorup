@@ -140,6 +140,24 @@ test('selectedQuoteSummaryNamesThePriorRecordedRoundWhenHistoryHasAGap', () => {
   });
 });
 
+test('quote comparison keeps recorded order and ignores same-round or missing quotes', () => {
+  const market = {
+    quotes: { brazil: '10.9' },
+    quoteHistory: [
+      { round: 4, quotes: { brazil: 30 } },
+      { round: 5, quotes: { brazil: 11 }, eventId: 'older-current' },
+      { round: 2, quotes: { brazil: 0 } },
+      { round: 3, quotes: { brazil: ' ' } },
+      { round: '5', quotes: { brazil: '10.9' }, eventId: 'last-current' },
+      { round: 6, quotes: { brazil: Number.POSITIVE_INFINITY } },
+    ],
+  };
+  assert.deepEqual(marketQuoteSummary(market, 'brazil'), {
+    quote: 10, round: 5, change: 10, percentChange: null,
+    previousQuote: 0, previousRound: 2, eventId: 'last-current',
+  });
+});
+
 test('buyAndSellPreviewMatchesServerFeeRounding', () => {
   assert.ok(/Math\.ceil\([^)]*0\.02/.test(marketUi));
   assert.ok(/gross\s*\+\s*fee/.test(marketUi));

@@ -365,15 +365,52 @@ function submitReactWalletUpgrade() {
         },
     });
 }
+function walletTabHTML(tab, selected, itemCount) {
+    const badge = itemCount === undefined ? "" : `<span class="t-micro ink-3">${itemCount}</span>`;
+    return `<button class="wallet-tab${selected ? " is-active" : ""}" id="wallet-tab-${tab}" type="button" role="tab" aria-selected="${selected}" aria-controls="wallet-view-${tab}" data-wallet-view="${tab}"><span class="t-label f11">${tab.toUpperCase()}</span>${badge}</button>`;
+}
+function renderLegacyWallet(card, player, view) {
+    const tabs = walletTabHTML("account", view === "account") + walletTabHTML("items", view === "items", itemEntries(player).length);
+    const body = view === "account" ? accountView(player) : itemsView(player);
+    card.innerHTML = `<div class="wallet-modal-body"><div class="wallet-modal-head"><div><span class="t-micro g400">PRIVATE ROUND LEDGER</span><h2 class="t-section g100" id="wallet-modal-title">Wallet &amp; Items</h2><p class="sr-only" id="wallet-modal-description">Your cash, account tier, and earned items stay in one place.</p></div>${closeButtonHTML({ id: "wallet-modal-close", label: "Close wallet and items" })}</div><div class="wallet-tabs" role="tablist" aria-label="Wallet views">${tabs}</div>${body}</div>`;
+    card.querySelector("#wallet-modal-close")?.addEventListener("click", closeWalletModal);
+    bindWalletTabs(card);
+    bindWalletItems(card);
+    bindWalletUpgrade(card);
+}
+function walletFocusSnapshot(card) {
+    const focused = document.activeElement;
+    if (!focused || !card.contains?.(focused))
+        return null;
+    return {
+        id: focused.id,
+        itemId: focused.dataset?.walletItemSelect || focused.dataset?.walletItemId,
+        action: focused.dataset?.walletItemAction,
+    };
+}
+function walletControlForFocus(card, focus) {
+    if (focus.id)
+        return card.querySelector(`#${focus.id}`);
+    const itemControls = card.querySelectorAll("[data-wallet-item-select], [data-wallet-item-action]");
+    return Array.from(itemControls).find(({ dataset }) => {
+        if (!focus.action)
+            return dataset.walletItemSelect === focus.itemId;
+        return dataset.walletItemId === focus.itemId && dataset.walletItemAction === focus.action;
+    });
+}
+function restoreWalletFocus(card, focus) {
+    if (!focus)
+        return;
+    const control = walletControlForFocus(card, focus);
+    const next = control && !control.disabled ? control : card.querySelector("#wallet-item-status");
+    next?.focus({ preventScroll: true });
+}
 function renderWalletModal() {
     syncItemContext();
     const card = document.querySelector("#wallet-card");
     if (!card)
         return;
-    const focused = card.contains?.(document.activeElement) ? document.activeElement : null;
-    const focusId = focused?.id;
-    const focusItemId = focused?.dataset?.walletItemSelect || focused?.dataset?.walletItemId;
-    const focusAction = focused?.dataset?.walletItemAction;
+    const focus = walletFocusSnapshot(card);
     const scrollTop = card.querySelector(".wallet-items-list")?.scrollTop || 0;
     const player = localPlayer();
     const view = normalizeView(state.walletView);
@@ -382,21 +419,12 @@ function renderWalletModal() {
         renderClientSlot("wallet", card, walletProjection(card, player, view));
         hydrateSprites(card);
     }
-    else {
-        card.innerHTML = `<div class="wallet-modal-body"><div class="wallet-modal-head"><div><span class="t-micro g400">PRIVATE ROUND LEDGER</span><h2 class="t-section g100" id="wallet-modal-title">Wallet &amp; Items</h2><p class="sr-only" id="wallet-modal-description">Your cash, account tier, and earned items stay in one place.</p></div>${closeButtonHTML({ id: "wallet-modal-close", label: "Close wallet and items" })}</div><div class="wallet-tabs" role="tablist" aria-label="Wallet views"><button class="wallet-tab${view === "account" ? " is-active" : ""}" id="wallet-tab-account" type="button" role="tab" aria-selected="${view === "account"}" aria-controls="wallet-view-account" data-wallet-view="account"><span class="t-label f11">ACCOUNT</span></button><button class="wallet-tab${view === "items" ? " is-active" : ""}" id="wallet-tab-items" type="button" role="tab" aria-selected="${view === "items"}" aria-controls="wallet-view-items" data-wallet-view="items"><span class="t-label f11">ITEMS</span><span class="t-micro ink-3">${itemEntries(player).length}</span></button></div>${view === "account" ? accountView(player) : itemsView(player)}</div>`;
-        card.querySelector("#wallet-modal-close")?.addEventListener("click", closeWalletModal);
-        bindWalletTabs(card);
-        bindWalletItems(card);
-        bindWalletUpgrade(card);
-    }
+    else
+        renderLegacyWallet(card, player, view);
     const list = card.querySelector(".wallet-items-list");
     if (list)
         list.scrollTop = scrollTop;
-    if (focused) {
-        const itemControl = [...card.querySelectorAll("[data-wallet-item-select], [data-wallet-item-action]")].find(node => focusAction ? node.dataset.walletItemId === focusItemId && node.dataset.walletItemAction === focusAction : node.dataset.walletItemSelect === focusItemId);
-        const nextFocus = focusId ? card.querySelector(`#${focusId}`) : itemControl;
-        (nextFocus && !nextFocus.disabled ? nextFocus : card.querySelector("#wallet-item-status"))?.focus({ preventScroll: true });
-    }
+    restoreWalletFocus(card, focus);
 }
 export function configureWalletUi(hooks) {
     host = { ...host, ...hooks };

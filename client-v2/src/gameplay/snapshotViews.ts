@@ -44,42 +44,57 @@ export interface FlightQuote {
   readonly affordable: boolean;
 }
 
+function quoteBasis(value: unknown): FlightQuote['basis'] {
+  return value === 'arrival' || value === 'departure' ? value : 'default';
+}
+
+function quotePayee(value: unknown): FlightQuote['payeeId'] {
+  return typeof value === 'string' && value ? value : null;
+}
+
+function readFlightQuote(option: unknown): FlightQuote[] {
+  const quote = fields(option);
+  if (!quote) return [];
+  return [{
+    tileIndex: numberOrZero(quote.tileIndex),
+    fare: Math.max(0, numberOrZero(quote.fare)),
+    basis: quoteBasis(quote.basis),
+    payeeId: quotePayee(quote.payeeId),
+    affordable: quote.affordable === true,
+  }];
+}
+
 export function projectFlights(value: unknown) {
   const offer = fields(value);
-  const options = list(offer?.options).flatMap(option => {
-    const quote = fields(option);
-    if (!quote) return [];
-    const result: FlightQuote = {
-      tileIndex: numberOrZero(quote.tileIndex),
-      fare: Math.max(0, numberOrZero(quote.fare)),
-      basis: quote.basis === 'arrival' || quote.basis === 'departure' ? quote.basis : 'default',
-      payeeId: typeof quote.payeeId === 'string' && quote.payeeId ? quote.payeeId : null,
-      affordable: quote.affordable === true,
-    };
-    return [result];
-  });
   return {
     enabled: offer?.enabled === true,
     defaultFare: numberOrZero(offer?.defaultFare) || 100,
     maxFee: numberOrZero(offer?.maxFee) || 200,
-    options,
+    options: list(offer?.options).flatMap(readFlightQuote),
   };
 }
 
 interface ActivityLine { readonly text: string; readonly timestamp: number }
+
+function activityLine(text: unknown, timestampValue: unknown): ActivityLine[] {
+  return typeof text === 'string' && text ? [{ text, timestamp: numberOrZero(timestampValue) }] : [];
+}
+
+function roomFeedLine(entry: unknown): ActivityLine[] {
+  if (typeof entry === 'string') return activityLine(entry, undefined);
+  const line = fields(entry);
+  return activityLine(line?.text, line?.timestamp ?? line?.createdAt);
+}
+
+function noticeLine(entry: unknown): ActivityLine[] {
+  const line = fields(entry);
+  return activityLine(line?.text, line?.timestamp);
+}
+
 export function projectRoomActivity(feed: unknown, notices: unknown) {
   const rawFeed = list(feed).slice();
-  const gameLines = rawFeed.flatMap((entry): ActivityLine[] => {
-    const fieldsOfEntry = fields(entry);
-    const text = typeof entry === 'string' ? entry : fieldsOfEntry?.text;
-    if (typeof text !== 'string' || !text) return [];
-    return [{ text, timestamp: numberOrZero(fieldsOfEntry?.timestamp ?? fieldsOfEntry?.createdAt) }];
-  });
-  const transient = list(notices).flatMap((entry): ActivityLine[] => {
-    const notice = fields(entry);
-    return typeof notice?.text === 'string' && notice.text
-      ? [{ text: notice.text, timestamp: numberOrZero(notice.timestamp) }] : [];
-  });
+  const gameLines = rawFeed.flatMap(roomFeedLine);
+  const transient = list(notices).flatMap(noticeLine);
   const log = [...gameLines, ...transient]
     .map((entry, order) => ({ ...entry, order }))
     .sort((a,b) => b.timestamp - a.timestamp || a.order - b.order)
@@ -88,47 +103,66 @@ export function projectRoomActivity(feed: unknown, notices: unknown) {
   return { rawFeed, log };
 }
 
+const EMPTY_FIELDS: Fields = Object.freeze({});
+const BUILDING_SUPPLY = new Set(['houseLimit', 'hotelLimit']);
+
 function withoutBuildingSupplySettings(value: unknown): Record<string, unknown> {
   const active = { ...fields(value) };
-  delete active.houseLimit;
-  delete active.hotelLimit;
+  for (const key of BUILDING_SUPPLY) delete active[key];
   return active;
 }
+
+function overrideEntries(value: unknown): readonly unknown[] {
+  if (Array.isArray(value)) return value;
+  const indexed = fields(value) ?? EMPTY_FIELDS;
+  return Object.entries(indexed).map(([key, value]) => ({ key, value }));
+}
+
 function withoutBuildingSupplyOverrides(value: unknown): unknown[] {
-  const indexed = fields(value);
-  const source = Array.isArray(value) ? list(value)
-    : indexed ? Object.entries(indexed).map(([key, value]) => ({ key, value })) : [];
-  return source.filter(entry => {
+  return overrideEntries(value).filter(entry => {
     const key = fields(entry)?.key;
-    return key !== 'houseLimit' && key !== 'hotelLimit';
+    return typeof key !== 'string' || !BUILDING_SUPPLY.has(key);
   });
 }
 
-export function projectRoomSettings(roomValue: unknown, previousValue: unknown, rulesetValue: unknown) {
-  const room = fields(roomValue);
-  const previous = fields(previousValue);
-  const incoming = fields(room?.settings);
-  const roomRules = fields(room?.ruleset);
-  const effective = fields(roomRules?.effectiveSettings);
-  const settings = withoutBuildingSupplySettings({
+function inheritedRoomFlags(effective: Fields, incoming: Fields, previous: Fields) {
+  // False is an explicit setting, not a signal to continue to the older source.
+  return {
+    vacationPool: effective.vacationCash ?? incoming.vacationCash ?? previous.vacationPool,
+    noRentInJail: effective.noRentWhileInPrison ?? incoming.noRentWhileInPrison ?? previous.noRentInJail,
+  };
+}
+
+function effectiveRoomSettings(room: Fields, previous: Fields) {
+  const incoming = fields(room.settings) ?? EMPTY_FIELDS;
+  const roomRules = fields(room.ruleset) ?? EMPTY_FIELDS;
+  const effective = fields(roomRules.effectiveSettings) ?? EMPTY_FIELDS;
+
+  return withoutBuildingSupplySettings({
     ...previous, ...incoming, ...effective,
-    vacationPool: effective?.vacationCash ?? incoming?.vacationCash ?? previous?.vacationPool,
-    noRentInJail: effective?.noRentWhileInPrison ?? incoming?.noRentWhileInPrison ?? previous?.noRentInJail,
-    rulesetOverrides: roomRules?.overrides || incoming?.rulesetOverrides || previous?.rulesetOverrides,
-    boardVariant: roomRules?.boardVariant || incoming?.boardVariant || previous?.boardVariant,
-    marketComplexity: effective?.marketComplexity || incoming?.marketComplexity || previous?.marketComplexity,
+    ...inheritedRoomFlags(effective, incoming, previous),
+    // An empty string continues to the previous board or market choice.
+    rulesetOverrides: roomRules.overrides || incoming.rulesetOverrides || previous.rulesetOverrides,
+    boardVariant: roomRules.boardVariant || incoming.boardVariant || previous.boardVariant,
+    marketComplexity: effective.marketComplexity || incoming.marketComplexity || previous.marketComplexity,
   });
-  settings.rulesetOverrides = withoutBuildingSupplyOverrides(settings.rulesetOverrides);
-  const rules = fields(rulesetValue);
-  const ruleset: Record<string, unknown> | null = rules
-    ? { ...rules, effectiveSettings: withoutBuildingSupplySettings(rules.effectiveSettings) } : null;
-  if (ruleset) {
-    for (const key of ['overrides', 'rulesetOverrides']) {
-      const current = ruleset[key];
-      if (current && typeof current === 'object') ruleset[key] = withoutBuildingSupplyOverrides(current);
-    }
+}
+
+function projectRulesetSnapshot(value: unknown): Record<string, unknown> | null {
+  const source = fields(value);
+  if (!source) return null;
+  const ruleset: Record<string, unknown> = { ...source, effectiveSettings: withoutBuildingSupplySettings(source.effectiveSettings) };
+  for (const key of ['overrides', 'rulesetOverrides']) {
+    const current = ruleset[key];
+    if (current && typeof current === 'object') ruleset[key] = withoutBuildingSupplyOverrides(current);
   }
-  return { settings, ruleset };
+  return ruleset;
+}
+
+export function projectRoomSettings(roomValue: unknown, previousValue: unknown, rulesetValue: unknown) {
+  const settings = effectiveRoomSettings(fields(roomValue) ?? EMPTY_FIELDS, fields(previousValue) ?? EMPTY_FIELDS);
+  settings.rulesetOverrides = withoutBuildingSupplyOverrides(settings.rulesetOverrides);
+  return { settings, ruleset: projectRulesetSnapshot(rulesetValue) };
 }
 
 export function projectAuction(value: unknown, localPlayerId: (serverId: string) => string | null) {

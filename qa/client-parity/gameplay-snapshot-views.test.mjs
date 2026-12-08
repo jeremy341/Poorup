@@ -47,3 +47,23 @@ test('round activity keeps newest-first source order on ties without mutating in
   assert.notEqual(view.rawFeed,feed);
   assert.equal(projectRoomActivity(Array.from({length:44},(_,index) => String(index)),[]).log.length,40);
 });
+
+test('room setting aliases distinguish explicit flags from empty selections', () => {
+  const previous = { vacationPool: true, noRentInJail: true, boardVariant: 'standard-40', marketComplexity: 'advanced' };
+  const settings = { vacationCash: false, noRentWhileInPrison: false, boardVariant: '', marketComplexity: 'simple' };
+  const ruleset = {
+    boardVariant: '',
+    overrides: [],
+    effectiveSettings: { vacationCash: null, marketComplexity: '', hotelLimit: 12 },
+    rulesetOverrides: [{ key: 'houseLimit', value: 24 }, { key: 'custom', value: false }],
+  };
+  const projected = projectRoomSettings({ settings, ruleset }, previous, ruleset);
+  assert.equal(projected.settings.vacationPool, false);
+  assert.equal(projected.settings.noRentInJail, false);
+  assert.equal(projected.settings.boardVariant, 'standard-40');
+  assert.equal(projected.settings.marketComplexity, 'simple');
+  assert.deepEqual(projected.settings.rulesetOverrides, []);
+  assert.deepEqual(projected.ruleset.rulesetOverrides, [{ key: 'custom', value: false }]);
+  assert.equal(Object.hasOwn(projected.ruleset.effectiveSettings, 'hotelLimit'), false);
+  assert.equal(ruleset.effectiveSettings.hotelLimit, 12);
+});

@@ -111,9 +111,8 @@ function voteResultCopy(status: string, displayStatus: string, summary = ""): st
   return "If passed, removes this player and settles their assets and debts.";
 }
 
-function voteAnnouncement(previousStatus: string, status: string, resultCopy: string): string {
-  const changed = previousStatus !== status;
-  return `<span class="sr-only" data-votekick-status role="status" aria-live="${changed ? "polite" : "off"}">${changed ? escapeText(resultCopy) : ""}</span>`;
+function voteAnnouncement(announcement: string): string {
+  return `<span class="sr-only" data-votekick-status role="status" aria-live="${announcement ? "polite" : "off"}">${escapeText(announcement)}</span>`;
 }
 
 function voteProgress(vote: VoteSnapshot): number {
@@ -126,19 +125,111 @@ function voteCount(value: unknown): number {
   return Number(value) || 0;
 }
 
-function votePanelMarkup({ vote, details, view, resultCopy, previousStatus }: {
-  vote: VoteSnapshot; details: VoteDetails & { targetName: string }; view: DisplayBallot; resultCopy: string; previousStatus: string;
-}): string {
-  const statusLabel = details.isActive ? "OPEN" : escapeText(details.displayStatus.toUpperCase());
-  const expiry = details.isActive
-    ? `<span class="room-vote-expiry" data-votekick-expiry aria-label="${details.seconds} seconds remaining">${details.seconds}s</span>`
-    : `<button type="button" class="btn-dark" data-votekick-action="dismiss"><span class="t-label f11">DISMISS</span></button>`;
-  const disabled = view.buttonsDisabled ? "disabled" : "";
-  const actions = details.isActive && !view.isTarget
-    ? `<div class="room-vote-actions"><button type="button" class="cta-red" data-votekick-choice="yes" ${disabled}><span class="cta-text cta-text-sm">VOTE YES</span></button><button type="button" class="btn-dark" data-votekick-choice="no" ${disabled}><span class="t-label f11">VOTE NO</span></button></div>`
-    : "";
-  const eligibleCount = voteCount(vote.eligibleCount);
-  return `<section class="room-vote-panel panel noise" aria-labelledby="room-vote-title"><div class="room-vote-head"><div><span class="t-micro g400">ROOM VOTE · <span data-votekick-label>${statusLabel}</span></span><h2 class="t-section g100" id="room-vote-title">${escapeText(details.targetName)}</h2></div>${expiry}</div><div class="room-vote-counts"><div><span class="t-micro ink-3">YES</span><strong data-votekick-yes>${voteCount(vote.yesCount)}</strong></div><div><span class="t-micro ink-3">NO</span><strong data-votekick-no>${voteCount(vote.noCount)}</strong></div><div><span class="t-micro ink-3">NEEDED</span><strong data-votekick-needed>${voteCount(vote.requiredYes)}</strong></div></div><div class="room-vote-progress" data-votekick-progress role="progressbar" aria-label="Yes votes" aria-valuemin="0" aria-valuemax="${eligibleCount}" aria-valuenow="${voteCount(vote.yesCount)}"><span style="width:${voteProgress(vote)}%"></span></div><p class="t-body ink-2 room-vote-consequence" data-votekick-consequence>${escapeText(resultCopy)}</p><p class="t-body ink-2" data-votekick-note tabindex="-1">${escapeText(view.note)}</p>${actions}${voteAnnouncement(previousStatus, details.displayStatus, resultCopy)}</section>`;
+function ballotModel(vote: VoteSnapshot, details: VoteDetails, view: DisplayBallot, target: string, result: string): Ballot {
+  return {
+    kind: "ballot", voteId: vote.voteId, target, status: details.isActive ? "OPEN" : details.displayStatus.toUpperCase(),
+    active: details.isActive, seconds: details.seconds, yes: voteCount(vote.yesCount), no: voteCount(vote.noCount),
+    needed: voteCount(vote.requiredYes), eligible: voteCount(vote.eligibleCount), progress: voteProgress(vote),
+    result, note: view.note, isTarget: view.isTarget, disabled: view.buttonsDisabled, announcement: "",
+  };
+}
+
+function voteExpiryMarkup(ballot: Ballot): string {
+  if (!ballot.active) return `<button type="button" class="btn-dark" data-votekick-action="dismiss"><span class="t-label f11">DISMISS</span></button>`;
+  return `<span class="room-vote-expiry" data-votekick-expiry aria-label="${ballot.seconds} seconds remaining">${ballot.seconds}s</span>`;
+}
+
+function voteActionsMarkup(ballot: Ballot): string {
+  if (!ballot.active || ballot.isTarget) return "";
+  const disabled = ballot.disabled ? "disabled" : "";
+  return `<div class="room-vote-actions"><button type="button" class="cta-red" data-votekick-choice="yes" ${disabled}><span class="cta-text cta-text-sm">VOTE YES</span></button><button type="button" class="btn-dark" data-votekick-choice="no" ${disabled}><span class="t-label f11">VOTE NO</span></button></div>`;
+}
+
+function votePanelMarkup(ballot: Ballot): string {
+  return `<section class="room-vote-panel panel noise" aria-labelledby="room-vote-title"><div class="room-vote-head"><div><span class="t-micro g400">ROOM VOTE · <span data-votekick-label>${escapeText(ballot.status)}</span></span><h2 class="t-section g100" id="room-vote-title">${escapeText(ballot.target)}</h2></div>${voteExpiryMarkup(ballot)}</div><div class="room-vote-counts"><div><span class="t-micro ink-3">YES</span><strong data-votekick-yes>${ballot.yes}</strong></div><div><span class="t-micro ink-3">NO</span><strong data-votekick-no>${ballot.no}</strong></div><div><span class="t-micro ink-3">NEEDED</span><strong data-votekick-needed>${ballot.needed}</strong></div></div><div class="room-vote-progress" data-votekick-progress role="progressbar" aria-label="Yes votes" aria-valuemin="0" aria-valuemax="${ballot.eligible}" aria-valuenow="${ballot.yes}"><span style="width:${ballot.progress}%"></span></div><p class="t-body ink-2 room-vote-consequence" data-votekick-consequence>${escapeText(ballot.result)}</p><p class="t-body ink-2" data-votekick-note tabindex="-1">${escapeText(ballot.note)}</p>${voteActionsMarkup(ballot)}${voteAnnouncement(ballot.announcement)}</section>`;
+}
+
+const BALLOT_NOTE = "[data-votekick-note]";
+const BALLOT_CHOICE = "[data-votekick-choice]";
+const BALLOT_STATUS = "[data-votekick-status]";
+
+const PATCHED_BALLOT_TEXT = {
+  yes: "[data-votekick-yes]",
+  no: "[data-votekick-no]",
+  needed: "[data-votekick-needed]",
+  result: "[data-votekick-consequence]",
+  note: BALLOT_NOTE,
+} as const;
+
+function replaceText(node: Element | null, value: string | number) {
+  const text = String(value);
+  if (node && node.textContent !== text) node.textContent = text;
+}
+
+function patchVoteCountdown(panel: HTMLElement, seconds: number) {
+  const expiry = panel.querySelector("[data-votekick-expiry]");
+  replaceText(expiry, `${seconds}s`);
+  expiry?.setAttribute?.("aria-label", `${seconds} seconds remaining`);
+}
+
+function patchVoteProgress(panel: HTMLElement, ballot: Ballot) {
+  const progress = panel.querySelector("[data-votekick-progress]");
+  progress?.setAttribute?.("aria-valuenow", String(ballot.yes));
+  const bar = progress?.querySelector?.<HTMLElement>("span");
+  if (bar?.style) bar.style.width = `${ballot.progress}%`;
+}
+
+function announceStatus(panel: HTMLElement, result: string) {
+  const announcer = panel.querySelector(BALLOT_STATUS);
+  if (!announcer) return;
+  announcer.textContent = result;
+  announcer.setAttribute?.("aria-live", "polite");
+}
+
+function patchVoteChoice(panel: HTMLElement, button: HTMLButtonElement, disabled: boolean) {
+  if (button.disabled === disabled) return;
+  const hadFocus = typeof document !== "undefined" && document.activeElement === button;
+  button.disabled = disabled;
+  if (hadFocus) panel.querySelector<HTMLElement>(BALLOT_NOTE)?.focus?.();
+}
+
+function patchCurrentVote(panel: HTMLElement, ballot: Ballot) {
+  patchVoteCountdown(panel, ballot.seconds);
+  const keys = Object.keys(PATCHED_BALLOT_TEXT) as (keyof typeof PATCHED_BALLOT_TEXT)[];
+  for (const key of keys) replaceText(panel.querySelector(PATCHED_BALLOT_TEXT[key]), ballot[key]);
+  patchVoteProgress(panel, ballot);
+  if (ballot.announcement) announceStatus(panel, ballot.announcement);
+  const buttons = panel.querySelectorAll?.<HTMLButtonElement>(BALLOT_CHOICE) || [];
+  buttons.forEach(button => patchVoteChoice(panel, button, ballot.disabled));
+}
+
+type PreviousChoice = Choice | "voted" | undefined;
+interface VoterState {
+  readonly isTarget: boolean;
+  readonly pending: boolean;
+  readonly previous: PreviousChoice;
+  readonly ineligible: boolean;
+}
+
+function openBallotNote({ isTarget, pending, previous, ineligible }: VoterState): string {
+  if (isTarget) return "This vote is about you, so you can't vote on it.";
+  if (pending) return "Sending your vote…";
+  if (previous === "voted") return "You already voted on this one.";
+  if (previous) return `You voted ${previous.toUpperCase()}.`;
+  return ineligible ? "You can't vote on this one." : "";
+}
+
+function focusWillBeDisabled(panel: HTMLElement, ballot: Ballot): boolean {
+  if (!ballot.disabled) return false;
+  const active = panel.ownerDocument?.activeElement;
+  if (!active?.matches?.(BALLOT_CHOICE)) return false;
+  if ("disabled" in active && active.disabled) return false;
+  return panel.contains(active);
+}
+
+function clearScheduledTimer(cancel: NonNullable<VoteOptions["cancel"]>, timer: Timer | null): null {
+  if (timer !== null) cancel(timer);
+  return null;
 }
 
 function nearestButton(event: MouseEvent, selector: string): HTMLButtonElement | null {
@@ -175,18 +266,9 @@ export function createRoomVoteController(renderer: VoteRenderer, {
   const myBallots = new Map<string, Choice | "voted">();
   const ineligibleVotes = new Set<string>();
 
-  const clearTimer = () => {
-    if (timer !== null) cancel(timer);
-    timer = null;
-  };
-  const clearLinger = () => {
-    if (lingerTimer !== null) cancel(lingerTimer);
-    lingerTimer = null;
-  };
-  const clearFeedbackTimer = () => {
-    if (feedbackTimer !== null) cancel(feedbackTimer);
-    feedbackTimer = null;
-  };
+  const clearTimer = () => { timer = clearScheduledTimer(cancel, timer); };
+  const clearLinger = () => { lingerTimer = clearScheduledTimer(cancel, lingerTimer); };
+  const clearFeedbackTimer = () => { feedbackTimer = clearScheduledTimer(cancel, feedbackTimer); };
 
   const findPlayer = (id: string | undefined) => players.find(player => String(player.serverId || player.id) === String(id));
   const pendingHere = () => pendingChoice !== null && pendingChoice.voteId === vote?.voteId;
@@ -225,55 +307,14 @@ export function createRoomVoteController(renderer: VoteRenderer, {
   };
 
   const voteView = (vote: VoteSnapshot, details: VoteDetails): DisplayBallot => {
-    const voteId = vote.voteId;
-    const isTarget = Boolean(localPlayerId()) && String(localPlayerId()) === String(vote.targetPlayerId);
-    const myChoice = myBallots.get(voteId);
-    const ineligible = ineligibleVotes.has(voteId);
-    const buttonsDisabled = !details.isActive || pendingHere() || Boolean(myChoice) || ineligible;
-    let note = "";
-    if (details.isActive) {
-      if (isTarget) note = "This vote is about you, so you can't vote on it.";
-      else if (pendingHere()) note = "Sending your vote…";
-      else if (myChoice === "yes" || myChoice === "no") note = `You voted ${myChoice.toUpperCase()}.`;
-      else if (myChoice) note = "You already voted on this one.";
-      else if (ineligible) note = "You can't vote on this one.";
-    }
-    if (feedback) note = feedback;
-    return { isTarget, buttonsDisabled, note };
-  };
-
-  const patchCurrentVote = (vote: VoteSnapshot, details: VoteDetails, view: DisplayBallot, resultCopy: string, previousStatus: string) => {
-    const set = (selector: string, text: string | number) => {
-      const node = panel.querySelector(selector);
-      if (node && node.textContent !== String(text)) node.textContent = String(text);
-    };
-    const expiry = panel.querySelector("[data-votekick-expiry]");
-    if (expiry) {
-      const text = `${details.seconds}s`;
-      if (expiry.textContent !== text) expiry.textContent = text;
-      expiry.setAttribute?.("aria-label", `${details.seconds} seconds remaining`);
-    }
-    set("[data-votekick-yes]", voteCount(vote.yesCount));
-    set("[data-votekick-no]", voteCount(vote.noCount));
-    set("[data-votekick-needed]", voteCount(vote.requiredYes));
-    set("[data-votekick-consequence]", resultCopy);
-    set("[data-votekick-note]", view.note);
-    const progress = panel.querySelector("[data-votekick-progress]");
-    progress?.setAttribute?.("aria-valuenow", String(voteCount(vote.yesCount)));
-    const bar = progress?.querySelector?.<HTMLElement>("span");
-    if (bar?.style) bar.style.width = `${voteProgress(vote)}%`;
-    const announcer = panel.querySelector("[data-votekick-status]");
-    if (announcer && previousStatus !== details.displayStatus) {
-      announcer.textContent = resultCopy;
-      announcer.setAttribute?.("aria-live", "polite");
-    }
-    const buttons = panel.querySelectorAll?.<HTMLButtonElement>("[data-votekick-choice]") || [];
-    buttons.forEach(button => {
-      if (button.disabled === view.buttonsDisabled) return;
-      const hadFocus = typeof document !== "undefined" && document.activeElement === button;
-      button.disabled = view.buttonsDisabled;
-      if (hadFocus) panel.querySelector<HTMLElement>("[data-votekick-note]")?.focus?.();
-    });
+    const playerId = localPlayerId();
+    const isTarget = Boolean(playerId) && String(playerId) === String(vote.targetPlayerId);
+    const previous = myBallots.get(vote.voteId);
+    const ineligible = ineligibleVotes.has(vote.voteId);
+    const pending = pendingHere();
+    const buttonsDisabled = !details.isActive || pending || Boolean(previous) || ineligible;
+    const note = details.isActive ? openBallotNote({ isTarget, pending, previous, ineligible }) : "";
+    return { isTarget, buttonsDisabled, note: feedback || note };
   };
 
   const scheduleClose = (vote: VoteSnapshot, details: VoteDetails) => {
@@ -286,40 +327,35 @@ export function createRoomVoteController(renderer: VoteRenderer, {
     }, CLOSED_LINGER_MS);
   };
 
+  const renderBallot = (key: string, ballot: Ballot, newAnnouncement: string) => {
+    if (renderer.hasRenderer()) {
+      // Preserve the one-shot screen-reader announcement between countdown ticks.
+      if (key !== renderedKey) announcement = newAnnouncement;
+      renderedKey = key;
+      const focusNote = focusWillBeDisabled(panel, ballot);
+      renderer.render(panel, { ...ballot, announcement });
+      if (focusNote) panel.querySelector<HTMLElement>(BALLOT_NOTE)?.focus();
+      return;
+    }
+    const announcedBallot = { ...ballot, announcement: newAnnouncement };
+    if (typeof panel.querySelector === "function" && key === renderedKey) {
+      patchCurrentVote(panel, announcedBallot);
+      return;
+    }
+    renderedKey = key;
+    panel.innerHTML = votePanelMarkup(announcedBallot);
+  };
+
   const renderCurrentVote = (vote: VoteSnapshot) => {
     const details = voteDisplay(vote, now() + serverOffset);
     const resultCopy = voteResultCopy(details.status, details.displayStatus, vote.summary);
-    const previousStatus = lastStatus;
+    const newAnnouncement = lastStatus !== details.displayStatus ? resultCopy : "";
     lastStatus = details.displayStatus;
+
     const view = voteView(vote, details);
-    const targetName = findPlayer(vote.targetPlayerId)?.name || "PLAYER";
+    const target = findPlayer(vote.targetPlayerId)?.name || "PLAYER";
     const key = `${vote.voteId}|${details.isActive}|${details.displayStatus}|${view.isTarget}`;
-    const canPatch = typeof panel.querySelector === "function" && key === renderedKey;
-    if (renderer.hasRenderer()) {
-      // Preserve the one-shot screen-reader announcement between countdown ticks.
-      if (key !== renderedKey) announcement = previousStatus !== details.displayStatus ? resultCopy : "";
-      renderedKey = key;
-      const active = panel.ownerDocument?.activeElement;
-      const focusNote = view.buttonsDisabled && active?.matches?.("[data-votekick-choice]") && !("disabled" in active && active.disabled) && panel.contains(active);
-      renderer.render(panel, {
-        kind: "ballot", voteId: vote.voteId, target: targetName, status: details.isActive ? "OPEN" : details.displayStatus.toUpperCase(),
-        active: details.isActive, seconds: details.seconds, yes: voteCount(vote.yesCount), no: voteCount(vote.noCount),
-        needed: voteCount(vote.requiredYes), eligible: voteCount(vote.eligibleCount), progress: voteProgress(vote),
-        result: resultCopy, note: view.note, isTarget: view.isTarget, disabled: view.buttonsDisabled, announcement,
-      });
-      if (focusNote) panel.querySelector<HTMLElement>("[data-votekick-note]")?.focus();
-    } else if (canPatch) {
-      patchCurrentVote(vote, details, view, resultCopy, previousStatus);
-    } else {
-      renderedKey = key;
-      panel.innerHTML = votePanelMarkup({
-        vote,
-        details: { ...details, targetName },
-        view,
-        resultCopy,
-        previousStatus,
-      });
-    }
+    renderBallot(key, ballotModel(vote, details, view, target, resultCopy), newAnnouncement);
     if (details.isActive) timer = schedule(render, 1000);
     else scheduleClose(vote, details);
   };
@@ -345,8 +381,19 @@ export function createRoomVoteController(renderer: VoteRenderer, {
     });
   };
 
+  const settleChoice = (voteId: string, choice: Choice, response?: VoteResponse | null) => {
+    if (pendingChoice?.voteId === voteId) pendingChoice = null;
+    if (response?.success !== false) {
+      myBallots.set(voteId, choice);
+      render();
+      return;
+    }
+    if (response.error === "already-voted") myBallots.set(voteId, "voted");
+    if (response.error === "ineligible-voter") ineligibleVotes.add(voteId);
+  };
+
   const onChoiceClick = (event: MouseEvent): boolean => {
-    const choiceButton = nearestButton(event, "[data-votekick-choice]");
+    const choiceButton = nearestButton(event, BALLOT_CHOICE);
     if (!choiceButton || choiceButton.disabled || pendingHere() || !vote?.voteId) return false;
     const voteId = vote.voteId;
     const choice = choiceButton.dataset.votekickChoice;
@@ -354,47 +401,40 @@ export function createRoomVoteController(renderer: VoteRenderer, {
     pendingChoice = { voteId, choice };
     clearFeedback();
     render();
-    emitVote("room-votekick-cast", {
-      voteId,
-      choice,
-      requestId: requestId(createRequestId),
-    }, response => {
-      if (pendingChoice?.voteId === voteId) pendingChoice = null;
-      if (response?.success !== false) {
-        myBallots.set(voteId, choice);
-        render();
-        return;
-      }
-      if (response.error === "already-voted") myBallots.set(voteId, "voted");
-      if (response.error === "ineligible-voter") ineligibleVotes.add(voteId);
-    });
+    emitVote("room-votekick-cast", { voteId, choice, requestId: requestId(createRequestId) }, response => settleChoice(voteId, choice, response));
     return true;
+  };
+
+  const cancelConfirmation = () => {
+    vote = null;
+    confirmTargetId = "";
+    clearFeedback();
+    render();
+  };
+
+  const dismissVote = () => {
+    if (!vote?.voteId) return;
+    dismissedVoteId = vote.voteId;
+    clearLinger();
+    render();
+  };
+
+  const startConfirmedVote = () => {
+    if (!confirmTargetId) return;
+    const targetPlayerId = confirmTargetId;
+    confirmTargetId = "";
+    render();
+    // Starting a vote casts the starter's own YES on the server.
+    emitVote("room-votekick-start", { targetPlayerId, requestId: requestId(createRequestId) }, response => {
+      if (response?.success !== false && response?.vote?.voteId) myBallots.set(response.vote.voteId, "yes");
+    });
   };
 
   const onActionClick = (event: MouseEvent) => {
     const action = nearestButton(event, "[data-votekick-action]")?.dataset.votekickAction;
-    if (action === "cancel") {
-      vote = null;
-      confirmTargetId = "";
-      clearFeedback();
-      render();
-      return;
-    }
-    if (action === "dismiss" && vote?.voteId) {
-      dismissedVoteId = vote.voteId;
-      clearLinger();
-      render();
-      return;
-    }
-    if (action === "start" && confirmTargetId) {
-      const targetPlayerId = confirmTargetId;
-      confirmTargetId = "";
-      render();
-      // Starting a vote casts the starter's own YES on the server.
-      emitVote("room-votekick-start", { targetPlayerId, requestId: requestId(createRequestId) }, response => {
-        if (response?.success !== false && response?.vote?.voteId) myBallots.set(response.vote.voteId, "yes");
-      });
-    }
+    if (action === "cancel") cancelConfirmation();
+    else if (action === "dismiss") dismissVote();
+    else if (action === "start") startConfirmedVote();
   };
 
   const onClick = (event: MouseEvent) => {

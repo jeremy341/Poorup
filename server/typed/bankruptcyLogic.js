@@ -43,27 +43,38 @@ function loanCollateralRejection(game, player, contract) {
         return null;
     return pledgedCollateralRejection(game, player, contract);
 }
+const LIVE_EQUITY_STATUSES = ['active', 'due', 'converted'];
+const EQUITY_KINDS = ['equity', 'hybrid'];
+function materializedShareTotal(shares) {
+    return shares.reduce((sum, entry) => {
+        const value = Number(entry?.share);
+        return sum + (Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0);
+    }, 0);
+}
+function pendingShareValue(candidate, property) {
+    if (Number(candidate.propertyIndex) !== Number(property.index))
+        return 0;
+    if (!LIVE_EQUITY_STATUSES.includes(candidate.status))
+        return 0;
+    if (!EQUITY_KINDS.includes(candidate.kind))
+        return 0;
+    return Number(candidate.equityShare || candidate.conversionShare) || 0;
+}
+function unmaterializedShareTotal(game, property, contractId, materializedIds) {
+    return (game.playerContracts || []).reduce((sum, candidate) => {
+        if (candidate.id === contractId || materializedIds.has(candidate.id))
+            return sum;
+        return sum + pendingShareValue(candidate, property);
+    }, 0);
+}
 function propertyShareRejection(game, player, contract, share) {
     const property = game.getTile(contract.propertyIndex);
     if (!deedStillHeldBy(property, player.id))
         return rejectContract(game, 'The equity property is no longer available.');
     const shares = Array.isArray(property.equityShares) ? property.equityShares : [];
     const materializedIds = new Set(shares.map(entry => entry?.contractId).filter(Boolean));
-    const existingShare = shares.reduce((sum, entry) => {
-        const value = Number(entry?.share);
-        return sum + (Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0);
-    }, 0);
-    const pendingContracts = (game.playerContracts || []).reduce((sum, candidate) => {
-        if (candidate.id === contract.id || materializedIds.has(candidate.id))
-            return sum;
-        if (Number(candidate.propertyIndex) !== Number(property.index))
-            return sum;
-        if (!['active', 'due', 'converted'].includes(candidate.status))
-            return sum;
-        if (!['equity', 'hybrid'].includes(candidate.kind))
-            return sum;
-        return sum + (Number(candidate.equityShare || candidate.conversionShare) || 0);
-    }, 0);
+    const existingShare = materializedShareTotal(shares);
+    const pendingContracts = unmaterializedShareTotal(game, property, contract.id, materializedIds);
     if (existingShare + pendingContracts + share > 100)
         return rejectContract(game, 'The property has no remaining equity.');
     return null;
@@ -122,27 +133,34 @@ export function outstandingDebtFor(game, player) {
     const creditor = debt.creditorId ? game.getPlayerById(debt.creditorId) : null;
     return { owes: true, creditor };
 }
+function isQueuedDebtOf(entry, playerId) {
+    return entry?.payment?.playerId === playerId;
+}
+function estateDebtIndex(game, player, owed, estateId) {
+    // If the departing seat owns the head, the estate already pays that claim.
+    if (game.pendingPayment?.playerId === player.id)
+        return -1;
+    return owed.findIndex(entry => (entry.payment.creditorId ?? null) === estateId);
+}
+function announceDebtWriteoff(game, player, payment) {
+    const { amountRemaining, creditorId } = payment;
+    const creditor = creditorId ? game.getPlayerById(creditorId) : null;
+    game.feedMessage(`${player.nickname}'s $${amountRemaining} debt to ${creditor ? creditor.nickname : 'the bank'} was written off.`);
+}
 // A departing debtor's queued claims leave the queue with its estate. The first claim owed to the
 // estate's creditor is paid by the estate; every other claim the seat owes is written off in the feed,
 // so none leaves the queue unannounced. The caller clears the head claim, since each exit settles it differently.
 export function settleQueuedDebtsOf(game, player, estateCreditor = null) {
     const queue = Array.isArray(game.pendingPaymentQueue) ? game.pendingPaymentQueue : [];
-    const owed = queue.filter((entry) => entry?.payment?.playerId === player.id);
+    const owed = queue.filter(entry => isQueuedDebtOf(entry, player.id));
     if (!owed.length)
         return;
     const estateId = estateCreditor ? estateCreditor.id : null;
-    // When the seat also owns the head, the estate's claim is the head, not a
-    // queued one.
-    const estateClaim = game.pendingPayment?.playerId === player.id
-        ? -1
-        : owed.findIndex(entry => (entry.payment.creditorId ?? null) === estateId);
-    game.pendingPaymentQueue = queue.filter(entry => entry?.payment?.playerId !== player.id);
+    const estateClaim = estateDebtIndex(game, player, owed, estateId);
+    game.pendingPaymentQueue = queue.filter(entry => !isQueuedDebtOf(entry, player.id));
     owed.forEach((entry, index) => {
-        if (index === estateClaim)
-            return;
-        const { amountRemaining, creditorId } = entry.payment;
-        const creditor = creditorId ? game.getPlayerById(creditorId) : null;
-        game.feedMessage(`${player.nickname}'s $${amountRemaining} debt to ${creditor ? creditor.nickname : 'the bank'} was written off.`);
+        if (index !== estateClaim)
+            announceDebtWriteoff(game, player, entry.payment);
     });
 }
 // A quitting seat must not leave obligations held by it blocking the rest
@@ -151,6 +169,36 @@ const QUIT_OBLIGATIONS = [
     { key: 'pendingTrade', suffix: 'A pending trade was cancelled.' },
     { key: 'pendingPlayerContract', suffix: 'A pending contract was cancelled.' }
 ];
+function resumesStayingDebtor(game, payment, departingId) {
+    if (payment.playerId === departingId || !game.hasRolled)
+        return false;
+    return payment.playerId === game.currentPlayerId;
+}
+// Clear the head silently: the bankruptcy announcement remains the first user-facing result.
+// A staying debtor who rolled onto this debt must resume the roll just as in collectPendingPayment.
+function clearDepartingPayment(game, departingId) {
+    const payment = game.pendingPayment;
+    if (!payment)
+        return;
+    if (payment.playerId !== departingId && payment.creditorId !== departingId)
+        return;
+    const turnOptions = game.pendingPaymentTurnOptions || {};
+    const resumesRoll = resumesStayingDebtor(game, payment, departingId);
+    game.clearPendingPayment();
+    if (resumesRoll)
+        game.resolveTurnAfterAction(turnOptions);
+}
+function cancelDepartingOffers(game, player) {
+    QUIT_OBLIGATIONS.forEach(({ key, suffix }) => {
+        const obligation = game[key];
+        if (!obligation)
+            return;
+        if (!involvesPlayer(obligation, player.id))
+            return;
+        game[key] = null;
+        game.feedMessage(`${player.nickname} left the table. ${suffix}`);
+    });
+}
 // `estateCreditor` is the creditor the seat's estate settles to (null = the
 // bank or no debt), as reported by outstandingDebtFor.
 export function clearQuitObligations(game, player, estateCreditor = null) {
@@ -161,30 +209,8 @@ export function clearQuitObligations(game, player, estateCreditor = null) {
     game.removeQueuedPaymentsForPlayer?.(player.id);
     if (game.pendingPurchaseOffer?.playerId === player.id)
         game.pendingPurchaseOffer = null;
-    // A pending payment cannot keep running after either side exits. The debtor's cash is handled by the
-    // bankruptcy caller first; this clear only removes the now-unresolvable table gate. Keep it silent so the
-    // existing bankruptcy announcement stays the first user-facing result.
-    const pendingPayment = game.pendingPayment;
-    if (pendingPayment && (pendingPayment.playerId === player.id || pendingPayment.creditorId === player.id)) {
-        // A staying debtor who rolled onto this debt resumes its roll when the debt
-        // goes (mirrors collectPendingPayment): the continuation only ever ran from
-        // the payment, so without it the turn stays wedged at "Resolve your roll".
-        const turnOptions = game.pendingPaymentTurnOptions || {};
-        const resumesRoll = pendingPayment.playerId !== player.id
-            && game.hasRolled && pendingPayment.playerId === game.currentPlayerId;
-        game.clearPendingPayment();
-        if (resumesRoll)
-            game.resolveTurnAfterAction(turnOptions);
-    }
-    QUIT_OBLIGATIONS.forEach(({ key, suffix }) => {
-        const obligation = game[key];
-        if (!obligation)
-            return;
-        if (!involvesPlayer(obligation, player.id))
-            return;
-        game[key] = null;
-        game.feedMessage(`${player.nickname} left the table. ${suffix}`);
-    });
+    clearDepartingPayment(game, player.id);
+    cancelDepartingOffers(game, player);
 }
 function canSeizeLoanCollateral(borrower, lender, collateral) {
     if (!borrower)
@@ -224,6 +250,36 @@ export function handlePlayerLoanDefault(game, contract, options = {}) {
     game.feedMessage((borrower?.nickname || 'PLAYER') + ' defaulted on a player loan.');
     settleDefaultClaims(game);
 }
+function transferDefaultCollateral(game, { plan, borrower, lender }) {
+    for (const index of plan.seizedTileIndices)
+        game.applyPropertyOwnershipChange(borrower, lender, game.getTile(index));
+    if (plan.seizedTileIndices.length)
+        borrower.collateralLost = true;
+}
+function announceCreditDefault(game, { borrower, plan, allowBankruptCollateral }) {
+    game.feedMessage(`${borrower?.nickname || 'PLAYER'} defaulted on a player loan. Collateral credit: $${plan.credit}; residual debt: $${plan.remaining}.`);
+    if (allowBankruptCollateral && plan.remaining > 0) {
+        game.feedMessage(`The $${plan.remaining} residual player-loan debt was written off on exit.`);
+    }
+}
+function completeCreditDefault(game, contract, decision) {
+    const { plan, reason, allowBankruptCollateral } = decision;
+    transferDefaultCollateral(game, decision);
+    recordCollateralCredit(contract, plan, game.roundNumber);
+    contract.defaultReason = reason;
+    if (plan.remaining > 0)
+        recordResidualClaim(game, contract, plan, { allowBankruptCollateral });
+    announceCreditDefault(game, decision);
+    if (!allowBankruptCollateral)
+        settleDefaultClaims(game);
+}
+function canStoreResidualClaim(game, contract, plan, allowBankruptCollateral) {
+    // A live debtor can retry next round. A legally departing seat cannot, so
+    // its residual is retained as an explicit write-off even without ledger room.
+    if (allowBankruptCollateral || !(plan.remaining > 0))
+        return true;
+    return canRecordDefaultClaim(game, contract);
+}
 function defaultPlayerLoanWithCredit(game, contract, { reason = 'loan-default', allowBankruptCollateral = false } = {}) {
     if (!['active', 'due'].includes(contract.status))
         return false;
@@ -233,25 +289,10 @@ function defaultPlayerLoanWithCredit(game, contract, { reason = 'loan-default', 
         return false;
     const outstanding = Math.max(0, Math.floor(Number(contract.remaining ?? contract.totalDue ?? contract.amount) || 0));
     const plan = collateralCreditPlan(game, lender && !lender.bankrupt ? borrower : null, contract, outstanding, { allowBankruptCollateral });
-    // A live debtor can retry next round. A legally departing seat cannot, so
-    // its residual is retained as an explicit write-off even without ledger room.
-    if (plan.remaining > 0 && !allowBankruptCollateral && !canRecordDefaultClaim(game, contract))
+    if (!canStoreResidualClaim(game, contract, plan, allowBankruptCollateral))
         return false;
-    return settleCollateralAtomically(game, contract, () => {
-        for (const index of plan.seizedTileIndices)
-            game.applyPropertyOwnershipChange(borrower, lender, game.getTile(index));
-        if (plan.seizedTileIndices.length)
-            borrower.collateralLost = true;
-        recordCollateralCredit(contract, plan, game.roundNumber);
-        contract.defaultReason = reason;
-        if (plan.remaining > 0)
-            recordResidualClaim(game, contract, plan, { allowBankruptCollateral });
-        game.feedMessage(`${borrower?.nickname || 'PLAYER'} defaulted on a player loan. Collateral credit: $${plan.credit}; residual debt: $${plan.remaining}.`);
-        if (allowBankruptCollateral && plan.remaining > 0)
-            game.feedMessage(`The $${plan.remaining} residual player-loan debt was written off on exit.`);
-        if (!allowBankruptCollateral)
-            settleDefaultClaims(game);
-    });
+    const decision = { borrower, lender, plan, reason, allowBankruptCollateral };
+    return settleCollateralAtomically(game, contract, () => completeCreditDefault(game, contract, decision));
 }
 function recordResidualClaim(game, contract, plan, { allowBankruptCollateral }) {
     const claim = recordDefaultClaim(game, contract, plan.remaining);
@@ -326,29 +367,36 @@ export function recordDefaultClaim(game, contract, principal = 0) {
     contract.defaultClaimId = claim.id;
     return claim;
 }
-export function settleDefaultClaim(game, contractId, amount = null) {
-    const claim = (game.defaultClaims || []).find(candidate => candidate.contractId === contractId && candidate.status === 'open');
-    if (!claim)
-        return { success: false, error: 'That default claim is no longer open.' };
+function claimPartyCanSettle(party) {
+    return Boolean(party && !party.bankrupt);
+}
+function claimParticipants(game, claim) {
     const borrower = game.getPlayerById?.(claim.borrowerId);
     const lender = game.getPlayerById?.(claim.lenderId);
-    if (!borrower || !lender || borrower.bankrupt || lender.bankrupt)
-        return { success: false, error: 'That default claim cannot be settled.' };
-    const hasRequestedAmount = amount !== null && amount !== undefined;
-    const requested = hasRequestedAmount ? Number(amount) : claim.remaining;
+    if (!claimPartyCanSettle(borrower) || !claimPartyCanSettle(lender))
+        return null;
+    return { borrower, lender };
+}
+function freeClaimCash(game, borrower) {
+    if (typeof game.spendableCash === 'function')
+        return Number(game.spendableCash(borrower));
+    return Number(borrower.cash);
+}
+function quoteClaimPayment(game, claim, borrower, amount) {
+    const requested = amount == null ? claim.remaining : Number(amount);
     if (!Number.isFinite(requested) || requested <= 0)
         return { success: false, error: 'Default-claim repayment must be a positive whole amount.' };
     const payment = Math.min(claim.remaining, Math.floor(requested));
-    // Only free cash pays a claim: the leading bid of an open auction is
-    // reserved, and a seat that still owes a parked debt needs every dollar for it.
-    const free = typeof game.spendableCash === 'function' ? Number(game.spendableCash(borrower)) : Number(borrower.cash);
+    // The leading bid of an open auction is reserved, and a seat that still
+    // owes a parked debt needs every dollar for it.
+    const free = freeClaimCash(game, borrower);
     if (!payment || free < payment)
         return { success: false, error: 'You do not have enough cash to settle the default claim.' };
     if (debtsOwedBy(game, borrower.id).length)
         return { success: false, error: 'Settle your pending payment before a default claim.' };
-    borrower.cash -= payment;
-    lender.cash += payment;
-    claim.remaining -= payment;
+    return payment;
+}
+function updateSettledClaim(game, claim, contractId) {
     const contract = (game.playerContracts || []).find(candidate => candidate.id === contractId);
     if (usesCollateralCredit(contract)) {
         contract.remaining = claim.remaining;
@@ -359,6 +407,22 @@ export function settleDefaultClaim(game, contractId, amount = null) {
         claim.status = 'settled';
         claim.settledRound = Math.max(0, Math.floor(Number(game.roundNumber) || 0));
     }
+}
+export function settleDefaultClaim(game, contractId, amount = null) {
+    const claim = (game.defaultClaims || []).find(candidate => candidate.contractId === contractId && candidate.status === 'open');
+    if (!claim)
+        return { success: false, error: 'That default claim is no longer open.' };
+    const parties = claimParticipants(game, claim);
+    if (!parties)
+        return { success: false, error: 'That default claim cannot be settled.' };
+    const { borrower, lender } = parties;
+    const payment = quoteClaimPayment(game, claim, borrower, amount);
+    if (typeof payment !== 'number')
+        return payment;
+    borrower.cash -= payment;
+    lender.cash += payment;
+    claim.remaining -= payment;
+    updateSettledClaim(game, claim, contractId);
     game.feedMessage?.(`${borrower.nickname || 'Player'} paid $${payment} toward a default claim.`);
     return { success: true, contractId, paid: payment, remaining: claim.remaining, status: claim.status };
 }

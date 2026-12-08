@@ -890,40 +890,69 @@ function memoizeContractResponse(game, playerId, requestId, contractId, result) 
     }
     return result;
 }
-export function respondContract(game, socketId, accept, requestId = null, contractId = null) {
+function isLegacyPendingContract(contract) {
+    if (!contract)
+        return false;
+    if (contract.rulesVersion !== CONTRACT_RULES_VERSION)
+        return true;
+    if (contract.kind !== 'equity')
+        return false;
+    return !isRentShareContract(contract);
+}
+function contractResponseRejection(game, accept) {
     const startedRejection = contractVerbRejection(game);
-    if (startedRejection)
+    if (startedRejection || !accept)
         return startedRejection;
-    if (accept && !playerFinanceEnabled(game))
+    if (!playerFinanceEnabled(game))
         return { success: false, error: FINANCE_DISABLED_ERROR };
-    if (accept && game.pendingPlayerContract && (game.pendingPlayerContract.rulesVersion !== CONTRACT_RULES_VERSION
-        || (game.pendingPlayerContract.kind === 'equity' && !isRentShareContract(game.pendingPlayerContract)))) {
+    if (isLegacyPendingContract(game.pendingPlayerContract))
         return { success: false, error: LEGACY_PENDING_ERROR };
-    }
-    const player = game.getPlayerBySocket(socketId);
-    const cached = contractResponseMemo(game, player?.id, requestId, contractId, Boolean(accept));
-    if (cached)
-        return cached;
+    return null;
+}
+function pendingResponseContract(game, player, contractId) {
     const contract = game.pendingPlayerContract;
     if (contractId && contract?.id !== contractId)
-        return { success: false, error: 'No matching player contract was found.' };
-    if (!responseTargetMatches(player, contract))
-        return { success: false, error: 'No matching player contract was found.' };
+        return null;
+    return responseTargetMatches(player, contract) ? contract : null;
+}
+function cashReservedForTransfer(game, borrower, transfer) {
+    // A raw shortfall must reach the settlement validator's own error.
+    if (!borrower)
+        return false;
+    return borrower.cash >= transfer.transferPrice && game.spendableCash(borrower) < transfer.transferPrice;
+}
+function settleTransferResponse(game, contract) {
+    const result = settleEquityTransfer(game, contract);
+    if (!result.success && game.pendingPlayerContract === contract)
+        game.pendingPlayerContract = null;
+    return result;
+}
+function completeContractResponse(game, player, contract, accept, requestId) {
     const settledContractId = contract.id;
     const borrower = game.getPlayerById(contract.toPlayerId);
     if (accept && contract.kind === 'equity-transfer') {
-        // A reserve refusal keeps the transfer open; a raw shortfall still reaches
-        // the settlement validator's own message.
-        if (borrower && borrower.cash >= contract.transferPrice && game.spendableCash(borrower) < contract.transferPrice) {
+        const transfer = contract;
+        // A reserve refusal keeps the offer open and does not memoize a response.
+        if (cashReservedForTransfer(game, borrower, transfer))
             return { success: false, error: AUCTION_COMMITTED_CASH_ERROR };
-        }
-        const result = settleEquityTransfer(game, contract);
-        if (!result.success && game.pendingPlayerContract === contract)
-            game.pendingPlayerContract = null;
+        const result = settleTransferResponse(game, transfer);
         return memoizeContractResponse(game, player?.id, requestId, settledContractId, result);
     }
     const result = accept ? acceptContract(game, borrower, contract) : declineContract(game, player);
     return memoizeContractResponse(game, player?.id, requestId, settledContractId, result);
+}
+export function respondContract(game, socketId, accept, requestId = null, contractId = null) {
+    const rejection = contractResponseRejection(game, accept);
+    if (rejection)
+        return rejection;
+    const player = game.getPlayerBySocket(socketId);
+    const cached = contractResponseMemo(game, player?.id, requestId, contractId, Boolean(accept));
+    if (cached)
+        return cached;
+    const contract = pendingResponseContract(game, player, contractId);
+    if (!contract)
+        return { success: false, error: 'No matching player contract was found.' };
+    return completeContractResponse(game, player, contract, accept, requestId);
 }
 // A hybrid note repays like a loan until it converts; conversion ends the
 // debt leg, so converted contracts are never repayable.

@@ -4,6 +4,34 @@ import { SOCIAL_PAGE, SOCIAL_CARD, SOCIAL_REQUEST_TIMEOUT_MS, socialTab } from "
 function socialRenderTarget(event) {
     return event.currentTarget instanceof HTMLElement && event.currentTarget.id === "social-page-content" ? SOCIAL_PAGE : SOCIAL_CARD;
 }
+function friendRequestCopy(action) {
+    if (action.kind === "cancel")
+        return "Friend request canceled.";
+    return action.accept ? "Friend request accepted." : "Friend request declined.";
+}
+function sameFriendRequestControl(button, focus) {
+    if (button.dataset.friendshipId !== focus.friendshipId)
+        return false;
+    return focus.cancel ? button.hasAttribute("data-social-request-cancel") : button.dataset.socialRequest === focus.pressedAction;
+}
+function restoreFriendRequestFocus(focus, success) {
+    const card = focus.document.querySelector(focus.surface);
+    if (!card)
+        return;
+    const buttons = [...card.querySelectorAll("[data-friendship-id]")];
+    const next = buttons.find(button => !button.disabled && (success || sameFriendRequestControl(button, focus)));
+    (next || card.querySelector(".social-feed"))?.focus({ preventScroll: true });
+}
+function removeCompletedRequest(state, friendshipId) {
+    const social = state.social;
+    if (!social)
+        return;
+    for (const key of ["requests", "outgoing"]) {
+        const rows = social[key];
+        if (rows)
+            social[key] = rows.filter(row => String(row.id) !== String(friendshipId));
+    }
+}
 export function createSocialActions(host) {
     const { state, renderSocialSurface, requestSocialData, notice } = host;
     const $ = (selector) => host.getDocument().querySelector(selector);
@@ -22,6 +50,37 @@ export function createSocialActions(host) {
         if ($(SOCIAL_PAGE))
             renderSocialSurface(SOCIAL_PAGE);
     }
+    // Record only a focused row's selection. An acknowledgement must not steal
+    // focus if the player has already navigated elsewhere while it was pending.
+    function rememberFriendRequestFocus(button, friendshipId) {
+        const surface = button.closest(SOCIAL_PAGE) ? SOCIAL_PAGE : SOCIAL_CARD;
+        const document = host.getDocument();
+        const row = button.closest(".social-request-row");
+        const restoreAction = !!row?.contains(document.activeElement);
+        const pressedAction = button.dataset.socialRequest;
+        const cancel = button.hasAttribute("data-social-request-cancel");
+        renderFriendRequestSurfaces();
+        const anchor = restoreAction ? document.activeElement : null;
+        return { surface, document, anchor, friendshipId, pressedAction, cancel };
+    }
+    function drawFriendRequestResult(focus, success) {
+        const restore = focus.anchor && focus.document.activeElement === focus.anchor;
+        renderFriendRequestSurfaces();
+        if (restore)
+            restoreFriendRequestFocus(focus, success);
+    }
+    function finishFriendRequest(focus, action, response) {
+        if (!response?.success) {
+            drawFriendRequestResult(focus, false);
+            notice({ body: response?.error || "Friend request could not be updated. Try again." });
+            return;
+        }
+        // A stale row cannot be acted on again during the refresh.
+        removeCompletedRequest(state, focus.friendshipId);
+        drawFriendRequestResult(focus, true);
+        notice({ title: "FRIEND REQUEST", body: friendRequestCopy(action) });
+        requestSocialData(focus.surface, { preserveFocus: true });
+    }
     function submitFriendRequestAction(button, action) {
         if (button.disabled)
             return;
@@ -31,50 +90,17 @@ export function createSocialActions(host) {
         const token = host.beginFriendRequestAction(friendshipId);
         if (!token)
             return;
-        const surface = button.closest(SOCIAL_PAGE) ? SOCIAL_PAGE : SOCIAL_CARD;
-        const document = host.getDocument();
-        const row = button.closest(".social-request-row");
-        const restoreAction = !!row?.contains(document.activeElement);
-        const pressedAction = button.dataset.socialRequest;
-        const cancel = button.hasAttribute("data-social-request-cancel");
-        renderFriendRequestSurfaces();
-        const focusAnchor = restoreAction ? document.activeElement : null;
-        const renderResult = (success) => {
-            const restore = focusAnchor && document.activeElement === focusAnchor;
-            renderFriendRequestSurfaces();
-            if (!restore)
-                return;
-            const card = $(surface);
-            const actions = [...(card?.querySelectorAll("[data-friendship-id]") || [])];
-            const target = success ? actions.find(node => !node.disabled) : actions.find(node => node.dataset.friendshipId === friendshipId
-                && (cancel ? node.hasAttribute("data-social-request-cancel") : node.dataset.socialRequest === pressedAction) && !node.disabled);
-            (target || card?.querySelector(".social-feed"))?.focus({ preventScroll: true });
-        };
+        const focus = rememberFriendRequestFocus(button, friendshipId);
         const timer = host.setTimeout(() => {
             if (!host.finishFriendRequestAction(friendshipId, token))
                 return;
-            renderResult(false);
+            drawFriendRequestResult(focus, false);
             notice({ body: "That friend request action timed out. Try again." });
         }, SOCIAL_REQUEST_TIMEOUT_MS);
         const settle = (response) => {
             host.clearTimeout(timer);
-            if (!host.finishFriendRequestAction(friendshipId, token))
-                return;
-            if (!response?.success) {
-                renderResult(false);
-                notice({ body: response?.error || "Friend request could not be updated. Try again." });
-                return;
-            }
-            // A stale row cannot be acted on again during the refresh.
-            for (const key of ["requests", "outgoing"]) {
-                if (state.social?.[key])
-                    state.social[key] = state.social[key].filter(row => String(row.id) !== String(friendshipId));
-            }
-            renderResult(true);
-            const message = action.kind === "cancel" ? "Friend request canceled."
-                : action.accept ? "Friend request accepted." : "Friend request declined.";
-            notice({ title: "FRIEND REQUEST", body: message });
-            requestSocialData(surface, { preserveFocus: true });
+            if (host.finishFriendRequestAction(friendshipId, token))
+                finishFriendRequest(focus, action, response);
         };
         if (action.kind === "cancel")
             host.emitServer("cancel-friend-request", { friendshipId }, settle);
@@ -128,6 +154,30 @@ export function createSocialActions(host) {
             return;
         }
     }
+    function settleSearch(surface, requestId, response) {
+        if (requestId !== latestSearch)
+            return;
+        host.clearTimeout(searchTimer);
+        searchTimer = null;
+        state.socialSearchLoading = false;
+        state.socialSearchError = response?.success === false ? response.error || "Player search is unavailable." : "";
+        state.socialSearchResults = response?.players || [];
+        renderSocialSurface(surface);
+    }
+    function searchPlayers(surface, input) {
+        const requestId = ++latestSearch;
+        host.clearTimeout(searchTimer);
+        state.socialSearchResults = [];
+        state.socialSearchError = "";
+        const shouldSearch = state.socialSearchQuery.trim().length >= 3;
+        state.socialSearchLoading = shouldSearch;
+        renderSocialSurface(surface);
+        if (!shouldSearch)
+            return;
+        const settle = (response) => settleSearch(surface, requestId, response);
+        searchTimer = host.setTimeout(() => settle({ success: false, error: "Player search timed out. Try again." }), SOCIAL_REQUEST_TIMEOUT_MS);
+        host.emitServer("search-players", { query: input?.value || "" }, settle);
+    }
     function handleSocialSubmit(event) {
         if (!(event.target instanceof HTMLFormElement) || !event.target.matches("[data-social-search-form]"))
             return;
@@ -135,30 +185,7 @@ export function createSocialActions(host) {
         const input = event.target.querySelector("[data-social-search-input]");
         state.socialSearchQuery = input?.value || "";
         input?.setAttribute("value", state.socialSearchQuery);
-        const surface = socialRenderTarget(event);
-        const requestId = ++latestSearch;
-        host.clearTimeout(searchTimer);
-        state.socialSearchResults = [];
-        state.socialSearchError = "";
-        if (state.socialSearchQuery.trim().length < 3) {
-            state.socialSearchLoading = false;
-            renderSocialSurface(surface);
-            return;
-        }
-        state.socialSearchLoading = true;
-        renderSocialSurface(surface);
-        function settle(response) {
-            if (requestId !== latestSearch)
-                return;
-            host.clearTimeout(searchTimer);
-            searchTimer = null;
-            state.socialSearchLoading = false;
-            state.socialSearchError = response?.success === false ? response.error || "Player search is unavailable." : "";
-            state.socialSearchResults = response?.players || [];
-            renderSocialSurface(surface);
-        }
-        searchTimer = host.setTimeout(() => settle({ success: false, error: "Player search timed out. Try again." }), SOCIAL_REQUEST_TIMEOUT_MS);
-        host.emitServer("search-players", { query: input?.value || "" }, settle);
+        searchPlayers(socialRenderTarget(event), input);
     }
     function onPlayerFriend(targetId, trigger) {
         const accepted = state.selectedPlayerRelationship === "accepted"

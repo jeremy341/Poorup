@@ -40,6 +40,27 @@ test('mortgage, redemption and sell retain the exact management payload and disa
   v.onAction('sell',null);
   assert.deepEqual(commands.slice(-3),['mortgage','unmortgage','sell-house'].map(action=>['manage-property',{tileIndex:property.i,action}]));
 });
+test('the server sibling level controls the mortgage explanation without overriding a specific refusal',()=>{
+  const sibling=TILES.find(tile=>tile.kind==='property' && tile.group===property.group && tile.i!==property.i);
+  const mortgage={enabled:false,reason:'You cannot mortgage this property right now.'};
+  display({actions:{mortgage}});
+  state.houses={ [sibling.i]:0 };
+  const deed=state.serverTiles[0];
+  state.serverTiles=[deed,{index:sibling.i,houseCount:1}];
+  renderDeedDetail();
+  assert.equal(view.mortgage.enabled,false);
+  assert.equal(view.mortgage.reason,'Sell all buildings in this color set before mortgaging.');
+
+  state.serverTiles=[{...deed,propertyActions:{mortgage:{...mortgage,reason:'Collateral is committed.'}}},state.serverTiles[1]];
+  renderDeedDetail();
+  assert.equal(view.mortgage.reason,'Collateral is committed.');
+
+  state.houses={ [sibling.i]:2 };
+  state.serverTiles=[deed,{index:sibling.i,houseCount:0}];
+  renderDeedDetail();
+  assert.equal(view.mortgage.reason,'You cannot mortgage this property right now.');
+});
+
 test('a rival sees a readable schedule but no controls; railroad reclaims the shared mount',()=>{
   const v=display({owned:false,level:2});assert.equal(v.mortgage,null);assert.equal(v.controls,null);
   assert.deepEqual(v.steps.filter(t=>t.current).map(t=>t.label),['2 HOUSES']);

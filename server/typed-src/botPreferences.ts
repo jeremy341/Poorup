@@ -93,39 +93,56 @@ export function createBotPreferences({
     return planningHorizon(game?.settings?.botDifficulty || 'table');
   }
 
+  function electionNeedsCash(game: PolicyGame, bot: MaybeSeat, fraction: number) {
+    return Number(bot?.cash || 0) < Number(game.settings?.startingCash || 1500) * fraction;
+  }
+
+  function lowTaxValue(tiles: readonly PolicyTile[], game: PolicyGame, bot: MaybeSeat, landingRate: number) {
+    const taxExposure = tiles.filter(tile => tile.type === 'tax')
+      .reduce((sum, tile) => sum + Math.max(0, Number(tile.amount || tile.price) || 0), 0);
+    const cashNeed = electionNeedsCash(game, bot, 0.5) ? 1.5 : 1;
+    return taxExposure * 0.4 * landingRate * cashNeed;
+  }
+
+  function electionOwnedGroups(game: PolicyGame, properties: readonly number[]) {
+    return [...new Set(properties.map(index => game.getTile?.(index)?.group).filter((group): group is string => Boolean(group)))];
+  }
+
+  function groupBuildSavings(game: PolicyGame, owner: SeatId, group: string) {
+    const board = (game.getGroupTiles?.(group) || []).map(tile => ({
+      ...tile,
+      ownerSeat: tile.ownerId === owner ? 'self' as const : 'bank' as const
+    }));
+    const plan = groupBuildPlan(board, group, tile => game.getPropertyHouseCost?.(tile));
+    return plan ? plan.cost * 0.35 : 0;
+  }
+
+  function electionOwnedRent(game: PolicyGame, index: number) {
+    const tile = game.getTile?.(index);
+    return Math.max(0, Number(game.calculateRent?.(tile) ?? tile?.rent) || 0);
+  }
+
+  function publicWorksValue(game: PolicyGame, bot: MaybeSeat, landingRate: number) {
+    const groups = electionOwnedGroups(game, bot?.properties || []);
+    const buildSavings = groups.reduce((sum, group) => sum + groupBuildSavings(game, bot!.id, group), 0);
+    const ownedRent = (bot?.properties || []).reduce((sum, index) => sum + electionOwnedRent(game, index), 0);
+    return buildSavings - ownedRent * 0.25 * landingRate;
+  }
+
+  function bankFirstValue(game: PolicyGame, bot: MaybeSeat) {
+    if (game.settings?.bankLoans === false) return -1;
+    const offer = game.getBankLoanOffer?.(bot);
+    const premiumSavings = offer?.available ? Number(offer.premium || 0) * 0.2 : 0;
+    return premiumSavings + (electionNeedsCash(game, bot, 0.35) ? 25 : 0);
+  }
+
   function cityElectionChoiceUtility(game: PolicyGame, bot: MaybeSeat, choice: EventChoice) {
     const horizon = eventChoiceHorizon(game);
     const tiles = Array.isArray(game?.tiles) ? game.tiles : [];
     const landingRate = 0.08 * horizon;
-    if (choice.id === 'low-tax') {
-      const taxExposure = tiles.filter(tile => tile.type === 'tax')
-        .reduce((sum, tile) => sum + Math.max(0, Number(tile.amount || tile.price) || 0), 0);
-      const cashNeed = Number(bot?.cash || 0) < Number(game.settings?.startingCash || 1500) * 0.5 ? 1.5 : 1;
-      return taxExposure * 0.4 * landingRate * cashNeed;
-    }
-    if (choice.id === 'public-works') {
-      const ownedGroups = [...new Set((bot?.properties || []).map(index => game.getTile?.(index)?.group).filter((group): group is string => Boolean(group)))];
-      const buildSavings = ownedGroups.reduce((sum, group) => {
-        const board = (game.getGroupTiles?.(group) || []).map(tile => ({
-          ...tile,
-          ownerSeat: tile.ownerId === bot!.id ? 'self' as const : 'bank' as const
-        }));
-        const plan = groupBuildPlan(board, group, tile => game.getPropertyHouseCost?.(tile));
-        return sum + (plan ? plan.cost * 0.35 : 0);
-      }, 0);
-      const ownedRent = (bot?.properties || []).reduce((sum, index) => {
-        const tile = game.getTile?.(index);
-        return sum + Math.max(0, Number(game.calculateRent?.(tile) ?? tile?.rent) || 0);
-      }, 0);
-      return buildSavings - ownedRent * 0.25 * landingRate;
-    }
-    if (choice.id === 'bank-first') {
-      if (game.settings?.bankLoans === false) return -1;
-      const offer = game.getBankLoanOffer?.(bot);
-      const premiumSavings = offer?.available ? Number(offer.premium || 0) * 0.2 : 0;
-      const liquidityNeed = Number(bot?.cash || 0) < Number(game.settings?.startingCash || 1500) * 0.35 ? 25 : 0;
-      return premiumSavings + liquidityNeed;
-    }
+    if (choice.id === 'low-tax') return lowTaxValue(tiles, game, bot, landingRate);
+    if (choice.id === 'public-works') return publicWorksValue(game, bot, landingRate);
+    if (choice.id === 'bank-first') return bankFirstValue(game, bot);
     return 0;
   }
 
@@ -254,6 +271,24 @@ export function createBotPreferences({
     return Number(player?.cash || 0);
   }
 
+  function knownSeatLive(seat: MaybeSeat) {
+    return !seat || isLiveSeat(seat);
+  }
+
+  function tradeDeedsDeliverable(game: PolicyGame, trade: Trade) {
+    const giveTiles = (trade.givePropertyIndexes || []).map(index => game.getTile?.(index));
+    const requestTiles = (trade.requestPropertyIndexes || []).map(index => game.getTile?.(index));
+    return giveTiles.every(tile => tradeLegDeliverable(game, tile, trade.fromPlayerId))
+      && requestTiles.every(tile => tradeLegDeliverable(game, tile, trade.toPlayerId));
+  }
+
+  function tradeCashDeliverable(game: PolicyGame, trade: Trade, from: MaybeSeat, to: MaybeSeat) {
+    if (to && spendableCashOf(game, to) < Number(trade.requestCash || 0)) return false;
+    // The engine checks the proposer's raw cash against giveCash at settlement.
+    if (from && Number(from.cash || 0) < Number(trade.giveCash || 0)) return false;
+    return true;
+  }
+
   // The accept-side guards the engine runs when an offer is answered (tradeApi.js settlement guards): both seats must
   // be alive, both deed legs deliverable, and the answering seat able to fund its cash leg. An offer that fails them is void
   // the moment the bot says yes, so the bot never accepts one.
@@ -263,16 +298,51 @@ export function createBotPreferences({
     const from = game.getPlayerById(trade.fromPlayerId);
     const to = game.getPlayerById(trade.toPlayerId);
     // A seat the board cannot resolve (a bare stub) is left to the engine.
-    if (from && !isLiveSeat(from)) return false;
-    if (to && !isLiveSeat(to)) return false;
-    const giveTiles = (trade.givePropertyIndexes || []).map(index => game.getTile?.(index));
-    const requestTiles = (trade.requestPropertyIndexes || []).map(index => game.getTile?.(index));
-    if (giveTiles.some(tile => !tradeLegDeliverable(game, tile, trade.fromPlayerId))) return false;
-    if (requestTiles.some(tile => !tradeLegDeliverable(game, tile, trade.toPlayerId))) return false;
-    if (to && spendableCashOf(game, to) < Number(trade.requestCash || 0)) return false;
-    // The engine checks the proposer's raw cash against giveCash at settlement.
-    if (from && Number(from.cash || 0) < Number(trade.giveCash || 0)) return false;
-    return true;
+    if (!knownSeatLive(from) || !knownSeatLive(to)) return false;
+    if (!tradeDeedsDeliverable(game, trade)) return false;
+    return tradeCashDeliverable(game, trade, from, to);
+  }
+
+  type PortfolioSeat = PolicySeat & { properties: readonly number[] };
+
+  function hasPortfolio(seat: MaybeSeat): seat is PortfolioSeat {
+    return Boolean(seat && Array.isArray(seat.properties));
+  }
+
+  function changeInPortfolio(game: MaybeGame, responder: PortfolioSeat, outgoing: readonly number[], incoming: readonly number[]) {
+    const nextProperties = [...new Set([
+      ...responder.properties.filter(index => !outgoing.includes(Number(index))),
+      ...incoming
+    ])];
+    return portfolioValue(game, responder.id, nextProperties) - portfolioValue(game, responder.id, responder.properties);
+  }
+
+  function tradeCashDelta(trade: Trade) {
+    return Number(trade.giveCash || 0) - Number(trade.requestCash || 0);
+  }
+
+  function exchangesDeeds(outgoing: readonly number[], incoming: readonly number[]) {
+    return outgoing.length > 0 && incoming.length > 0;
+  }
+
+  function acceptsPortfolioTrade(trade: Trade, getTile: TileLookup, game: MaybeGame, responder: PortfolioSeat, factor: number) {
+    const outgoing = (trade.requestPropertyIndexes || []).map(Number);
+    const incoming = (trade.givePropertyIndexes || []).map(Number);
+    const propertyDelta = changeInPortfolio(game, responder, outgoing, incoming);
+    // Set protection: losing a complete set requires gaining another one.
+    const sets = tradeSetChanges(game, responder.id, outgoing, incoming);
+    if (sets.breaks.length > sets.completes.length) return false;
+    const net = tradeCashDelta(trade) + propertyDelta;
+    // Value-neutral deed swaps merely churn the board.
+    if (exchangesDeeds(outgoing, incoming) && net < TRADE_MIN_NET_GAIN) return false;
+    const askValue = tradeLegValue({ cash: trade.requestCash, propertyIndexes: outgoing }, getTile);
+    return clearsTradeBar(net, askValue, factor - 1);
+  }
+
+  function acceptsFaceValueTrade(trade: Trade, getTile: TileLookup, factor: number) {
+    const giveValue = tradeLegValue({ cash: trade.giveCash, propertyIndexes: trade.givePropertyIndexes }, getTile);
+    const askValue = tradeLegValue({ cash: trade.requestCash, propertyIndexes: trade.requestPropertyIndexes }, getTile);
+    return clearsTradeBar(giveValue, askValue, factor);
   }
 
   function shouldAcceptTrade(trade: Trade, getTile: TileLookup, game: MaybeGame = null) {
@@ -280,29 +350,8 @@ export function createBotPreferences({
     if (tradeVetoed(game, trade)) return false;
     const factor = teamingAcceptFactor(game, trade, TRADE_ACCEPT_RATIO);
     const responder = typeof game?.getPlayerById === 'function' ? game.getPlayerById(trade?.toPlayerId) : null;
-    if (responder && Array.isArray(responder.properties)) {
-      const outgoing = (trade.requestPropertyIndexes || []).map(Number);
-      const incoming = (trade.givePropertyIndexes || []).map(Number);
-      const nextProperties = [...new Set([
-        ...responder.properties.filter(index => !outgoing.includes(Number(index))),
-        ...incoming
-      ])];
-      const propertyDelta = portfolioValue(game, responder.id, nextProperties)
-        - portfolioValue(game, responder.id, responder.properties);
-      // Set protection: a trade that costs the responder a complete colour set is
-      // only taken when it hands another one back.
-      const sets = tradeSetChanges(game, responder.id, outgoing, incoming);
-      if (sets.breaks.length > sets.completes.length) return false;
-      const cashDelta = Number(trade.giveCash || 0) - Number(trade.requestCash || 0);
-      const net = cashDelta + propertyDelta;
-      // Value-neutral deed swaps are refused: they only churn the board.
-      if (outgoing.length && incoming.length && net < TRADE_MIN_NET_GAIN) return false;
-      const askValue = tradeLegValue({ cash: trade.requestCash, propertyIndexes: outgoing }, getTile);
-      return clearsTradeBar(net, askValue, factor - 1);
-    }
-    const giveValue = tradeLegValue({ cash: trade.giveCash, propertyIndexes: trade.givePropertyIndexes }, getTile);
-    const askValue = tradeLegValue({ cash: trade.requestCash, propertyIndexes: trade.requestPropertyIndexes }, getTile);
-    return clearsTradeBar(giveValue, askValue, factor);
+    if (hasPortfolio(responder)) return acceptsPortfolioTrade(trade, getTile, game, responder, factor);
+    return acceptsFaceValueTrade(trade, getTile, factor);
   }
 
   // The bot is the recipient of the offer. The terms it will sign live in

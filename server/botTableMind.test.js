@@ -87,6 +87,32 @@ check('alliance scores contracts, votes, and live offers', () => {
   assert.equal(allianceScore(game, 'H', 'H'), 0);
 });
 
+check('alliance evidence is symmetric and counts each live deal only once', () => {
+  const game = fakeGame({
+    playerContracts: [
+      { status: 'due', fromPlayerId: 'C', toPlayerId: 'H' },
+      { status: 'active', fromPlayerId: 'H', toPlayerId: 'C' },
+      { status: 'paid', fromPlayerId: 'H', toPlayerId: 'C' },
+    ],
+    pendingTrade: { fromPlayerId: 'C', toPlayerId: 'H' },
+    pendingSponsoredPurchase: { buyerId: 'H', contributions: [{ sponsorId: 'C' }, { sponsorId: 'C' }] },
+  });
+  game.players[1].coalitionTrade = true;
+  game.players[2].coalitionTrade = true;
+  assert.equal(allianceScore(game, 'H', 'C'), 8);
+  assert.equal(allianceScore(game, 'C', 'H'), 8);
+  assert.equal(allianceScore(game, 'H', 'H'), 0);
+});
+
+check('desperation and casino losses take precedence over the relationship ledger', () => {
+  const bot = { gratitude: { H: 2 }, grudge: { H: 4 } };
+  const game = fakeGame({ pendingPayment: { playerId: 'H' } });
+  assert.equal(emotionReadout(game, bot, { id: 'H', cash: 25, casinoNet: -800 }), 'desperate');
+  assert.equal(emotionReadout(game, bot, { id: 'H', cash: 800, casinoNet: -800 }), 'tilting');
+  assert.equal(emotionReadout(game, bot, { id: 'H', cash: 800 }), 'cooperative');
+  assert.equal(emotionReadout(game, { grudge: { H: 4 } }, { id: 'H', cash: 800 }), 'hostile');
+});
+
 check('coalition flags teaming pairs at threshold', () => {
   const game = fakeGame({
     playerContracts: [{ status: 'active', fromPlayerId: 'H', toPlayerId: 'C' }],

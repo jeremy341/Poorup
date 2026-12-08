@@ -5,10 +5,10 @@ import path from 'node:path';
 import { RoomManager } from '../server/gameLogic.js';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 
-async function fixture(page) {
+async function fixture(page, renderer) {
   const source = await readFile(new URL('./visual-capture/ipad-modal-fixture.browser.js', import.meta.url), 'utf8');
   await page.route('**/qa/items-fixture.js', route => route.fulfill({ contentType: 'text/javascript', body: source }));
-  await page.goto('/');
+  await page.goto(renderer ? '/?client=' + renderer : '/');
   await page.evaluate(async () => {
     const { state } = await import('/clientState.js');
     state.players = [{ id: 'p1', serverId: 'visual-host', clientId: state.clientId, name: 'HOST', cash: 1500, color: '#d74438', textColor: '#d74438' }, { id: 'p2', serverId: 'visual-guest', clientId: 'other', name: 'GUEST', cash: 1200, color: '#286ea1', textColor: '#286ea1' }];
@@ -61,6 +61,48 @@ test('a host can enable item rewards independently and preserve the choice betwe
   await profile.selectOption('standard'); await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await shot(page, info, 'item-setting', 'Item rewards can be independently enabled', '#right-rail-lobby'); await noPageOverflow(page);
 });
+
+for (const renderer of ['legacy', 'react']) {
+  test('wallet restores item focus and scroll through a refresh in ' + renderer, async ({ page }) => {
+    await fixture(page, renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    await page.evaluate(() => {
+      const f = window.__ipadModalCapture;
+      f.state.players[0].items = Array.from({ length: 35 }, (_, index) => ({
+        itemId: 'focus-' + index, catalogId: 'silver-keepsake', name: 'Silver Keepsake',
+        description: 'A collectible.', quantity: 1, sellValue: 600, canUse: false, canSell: true,
+      }));
+      f.wallet.configureWalletUi({
+        emitServer: (event, payload, acknowledge) => acknowledge({ success: false, error: 'Sale declined.' }),
+        renderRightRail() {}, renderHud() {}, refreshWalletSnapshot() {},
+      });
+      f.openWallet('items');
+      f.wallet.submitWalletItemAction('sell', 'focus-0');
+    });
+    const card = page.locator('#wallet-card');
+    await expect(card.getByRole('status')).toHaveText('Sale declined.');
+    const list = card.locator('.wallet-items-list');
+    const sell = card.locator('[data-wallet-item-action="sell"][data-wallet-item-id="focus-10"]');
+    const scroll = await list.evaluate((element) => {
+      element.scrollTop = 200;
+      return element.scrollTop;
+    });
+    expect(scroll).toBeGreaterThan(0);
+    await sell.evaluate(button => button.focus({ preventScroll: true }));
+    await page.evaluate(() => window.__ipadModalCapture.wallet.renderWalletModalIfOpen());
+    await expect(sell).toBeFocused();
+    expect(await list.evaluate(element => element.scrollTop)).toBe(scroll);
+
+    await page.evaluate(() => {
+      const { state, wallet } = window.__ipadModalCapture;
+      state.players[0].items = state.players[0].items.filter(item => item.itemId !== 'focus-10');
+      wallet.renderWalletModalIfOpen();
+    });
+    await expect(sell).toHaveCount(0);
+    await expect(card.getByRole('status')).toBeFocused();
+    expect(await list.evaluate(element => element.scrollTop)).toBe(scroll);
+  });
+}
 
 test('real catalog items show their value and exercise server-owned effects', async ({ page }, info) => {
   const { game, owner } = startedItemRoom({ host: 'ui-host', guest: 'ui-guest' });

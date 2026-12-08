@@ -215,6 +215,24 @@ assert.deepEqual(actionOrder(disabledSenderHTML), ['adjust', 'cancel']);
 assert.match(disabledSenderHTML, /data-deal-action="adjust"[^>]*disabled/);
 assert.match(disabledSenderHTML, /class="cta-red"[^>]*data-deal-action="cancel"/);
 assert.doesNotMatch(disabledFinanceHTML, /ask the host to enable/i);
+state.settings.playerFinance = true;
+const rentOffer = {
+  id: 'rent-share', kind: 'equity', rentShareVersion: 1, rulesVersion: 2,
+  fromPlayerId: 'p2', toPlayerId: 'p1', counterDepth: 1,
+  amount: 300, durationRounds: 3, equityShare: 20, status: 'pending',
+};
+const model = deal.playerContractOfferModel(rentOffer);
+assert.equal(model.status, 'RENT SHARE · AWAITING REVIEW', 'the first counter makes the recipient the current proposer');
+assert.deepEqual(model.actions, [
+  { action: 'cancel', label: 'CANCEL OFFER', primary: false, reason: '' },
+  { action: 'adjust', label: 'ADJUST', primary: true, reason: '' },
+]);
+assert.deepEqual(model.terms, ['$300 ADVANCE', '20% RENT SHARE', '3 ROUNDS FROM ACCEPTANCE']);
+assert.match(model.disclosure, /no capital refund/i);
+const overriddenProposer = deal.playerContractOfferModel({ ...rentOffer, lastProposerId: 'p2' });
+assert.equal(overriddenProposer.status, 'RENT SHARE · NEEDS YOU');
+assert.deepEqual(overriddenProposer.actions.map(action => action.action), ['decline', 'negotiate', 'accept']);
+
 console.log('real item rows, lifecycle, eligibility, replay retry and unavailable offer checks passed');
 
 const { renderLobbyRail } = await import('./clientLobbyUi.js');

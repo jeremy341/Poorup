@@ -121,14 +121,22 @@ function marketQuantity(card: HTMLElement) {
   return quantityFromRaw(field?.value, field?.validity?.badInput);
 }
 
+function recordedQuote(raw: NumericValue) {
+  if (raw == null || (typeof raw === "string" && raw.trim() === "")) return null;
+  const quote = Number(raw);
+  return Number.isFinite(quote) ? quote : null;
+}
+
+function chartPoint(point: MarketQuotePoint | null, id: string) {
+  if (point?.round == null) return [];
+  const round = Number(point.round);
+  const value = recordedQuote(point.quotes?.[id]);
+  return Number.isFinite(round) && value != null ? [{ round, value, eventId: point.eventId || null }] : [];
+}
+
 export function selectedMarketPoints(marketState: MarketState, id: string = selectedIndex, limit: NumericValue = null) {
   const history: readonly (MarketQuotePoint | null)[] = Array.isArray(marketState.quoteHistory) ? marketState.quoteHistory : [];
-  const points = history.flatMap(point => {
-    const quote = point?.quotes?.[id];
-    if (point?.round == null || quote == null || (typeof quote === "string" && quote.trim() === "")
-      || !Number.isFinite(Number(point.round)) || !Number.isFinite(Number(quote))) return [];
-    return [{ round: Number(point.round), value: Number(quote), eventId: point.eventId || null }];
-  });
+  const points = history.flatMap(point => chartPoint(point, id));
   const count = Number(limit);
   return Number.isInteger(count) && count > 0 ? points.slice(-count) : points;
 }
@@ -138,25 +146,29 @@ function selectedHistoryLimit() {
   return Number.isInteger(count) && count > 0 ? count : null;
 }
 
+function nonnegativeWhole(value: number | null) {
+  return value != null && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : null;
+}
+
+function quoteMovement(quote: number | null, previousQuote: number | null) {
+  if (quote == null || previousQuote == null) return { change: null, percentChange: null };
+  const change = quote - previousQuote;
+  const percentChange = previousQuote > 0 ? Math.round((change / previousQuote) * 1000) / 10 : null;
+  return { change, percentChange };
+}
+
 export function marketQuoteSummary(marketState: MarketState, id: string) {
   const points = selectedMarketPoints(marketState, id);
-  const rawQuote = marketState.quotes?.[id];
-  const quoteValue = rawQuote == null || (typeof rawQuote === "string" && rawQuote.trim() === "") ? Number.NaN : Number(rawQuote);
-  const quote = Number.isFinite(quoteValue) ? Math.max(0, Math.floor(quoteValue)) : null;
-  const latestPoint = points.at(-1) || null;
-  const roundValue = Number(marketState.round);
-  const round = Number.isFinite(roundValue) ? Math.max(0, Math.floor(roundValue)) : (latestPoint?.round || 0);
-  const previousPoint = points.filter(point => point.round < round).at(-1) || null;
-  const change = quote != null && previousPoint ? quote - previousPoint.value : null;
-  const percentChange = change != null && previousPoint && previousPoint.value > 0
-    ? Math.round((change / previousPoint.value) * 1000) / 10
-    : null;
+  const quote = nonnegativeWhole(recordedQuote(marketState.quotes?.[id]));
+  const latestPoint = points.at(-1);
+  const round = nonnegativeWhole(Number(marketState.round)) ?? (latestPoint?.round || 0);
+  const previousPoint = points.filter(point => point.round < round).at(-1);
+  const previousQuote = previousPoint?.value ?? null;
   return {
     quote,
     round,
-    change,
-    percentChange,
-    previousQuote: previousPoint?.value ?? null,
+    ...quoteMovement(quote, previousQuote),
+    previousQuote,
     previousRound: previousPoint?.round ?? null,
     eventId: latestPoint?.round === round ? latestPoint.eventId : null,
   };

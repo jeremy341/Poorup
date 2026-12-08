@@ -25,38 +25,56 @@ function allGroups(game: Maybe<BoardSurface>) {
   return [...new Set(tiles.map(tile => tile?.group).filter((group): group is string => Boolean(group)))];
 }
 
+function groupOwnership(game: Maybe<BoardSurface>, group: string, owner: SeatId): GroupProgress {
+  const tiles = groupTiles(game, group);
+  return { group, owned: tiles.filter(tile => tile?.ownerId === owner).length, total: tiles.length };
+}
+
 // Wanted groups, most-urgent first: owned/total fraction then group size.
 export function wantedGroups(game: Maybe<BoardSurface>, opponentId: SeatId) {
-  const out: GroupProgress[] = [];
-  for (const group of allGroups(game)) {
-    const tiles = groupTiles(game, group);
-    if (!tiles.length) continue;
-    const owned = tiles.filter(tile => tile?.ownerId === opponentId).length;
-    if (!owned || owned >= tiles.length) continue;
-    out.push({ group, owned, total: tiles.length });
-  }
-  return out.sort((a, b) => b.owned / b.total - a.owned / a.total || a.total - b.total);
+  return allGroups(game).map(group => groupOwnership(game, group, opponentId))
+    .filter(({ owned, total }) => owned > 0 && owned < total)
+    .sort((a, b) => b.owned / b.total - a.owned / a.total || a.total - b.total);
+}
+
+function portfolioStatus({ owned, total }: GroupProgress) {
+  if (!total) return 'empty';
+  if (owned >= total) return 'complete';
+  return owned >= total - 1 ? 'near' : 'partial';
+}
+
+function portfolioDesire(game: Maybe<BoardSurface>, seat: SeatId, cash: number) {
+  const groups = allGroups(game).map(group => portfolioStatus(groupOwnership(game, group, seat)));
+  if (groups.includes('complete')) return cash >= 100 ? 'developer' : 'monopolist';
+  return groups.includes('near') ? 'monopolist' : 'drifter';
+}
+
+function startingCash(game: Maybe<MindGame>) {
+  return Math.max(1, Math.floor(finiteNumber(game?.settings?.startingCash, 1500)));
+}
+
+function availableCash(opponent: MindSeat) {
+  return Math.max(0, Math.floor(finiteNumber(opponent.cash)));
+}
+
+function owesPayment(game: Maybe<MindGame>, opponent: MindSeat) {
+  return game?.pendingPayment?.playerId === opponent.id;
 }
 
 // Desire class from portfolio facts: monopolist / developer / survivor /
 // spoiler / drifter. Drives stage-gated risk and targeting.
 export function desireClass(game: Maybe<MindGame>, opponent: Maybe<MindSeat>) {
   if (!opponent) return 'drifter';
-  const cash = Math.max(0, Math.floor(finiteNumber(opponent.cash)));
-  const starting = Math.max(1, Math.floor(finiteNumber(game?.settings?.startingCash, 1500)));
-  if (game?.pendingPayment?.playerId === opponent.id || cash < starting * 0.35) return 'survivor';
-  let complete = 0;
-  let nearComplete = 0;
-  for (const group of allGroups(game)) {
-    const tiles = groupTiles(game, group);
-    if (!tiles.length) continue;
-    const owned = tiles.filter(tile => tile?.ownerId === opponent.id).length;
-    if (owned >= tiles.length) complete += 1;
-    else if (owned >= tiles.length - 1) nearComplete += 1;
-  }
-  if (complete > 0 && cash >= 100) return 'developer';
-  if (complete > 0 || nearComplete > 0) return 'monopolist';
-  return 'drifter';
+  const cash = availableCash(opponent);
+  const starting = startingCash(game);
+  if (owesPayment(game, opponent) || cash < starting * 0.35) return 'survivor';
+  return portfolioDesire(game, opponent.id, cash);
+}
+
+function receivesSupport(bot: Maybe<LedgerSeat>, opponentId: SeatId) {
+  const gratitude = finiteNumber(bot?.gratitude?.[opponentId]);
+  const sponsorship = finiteNumber(bot?.sponsoredBy?.[opponentId]);
+  return gratitude > 0 || sponsorship > 0;
 }
 
 // Emotion readout, derived from facts only (chat is never trusted):
@@ -64,41 +82,59 @@ export function desireClass(game: Maybe<MindGame>, opponent: Maybe<MindSeat>) {
 // cooperative (funded me / dealt fairly, from my ledger).
 export function emotionReadout(game: Maybe<MindGame>, bot: Maybe<LedgerSeat>, opponent: Maybe<MindSeat>) {
   if (!opponent) return 'unknown';
-  const cash = Math.max(0, Math.floor(finiteNumber(opponent.cash)));
-  const starting = Math.max(1, Math.floor(finiteNumber(game?.settings?.startingCash, 1500)));
-  if (game?.pendingPayment?.playerId === opponent.id && cash < starting * 0.35) return 'desperate';
+  const cash = availableCash(opponent);
+  const starting = startingCash(game);
+  if (owesPayment(game, opponent) && cash < starting * 0.35) return 'desperate';
   if (finiteNumber(opponent.casinoNet) < -starting * 0.5) return 'tilting';
-  const gratitude = Math.max(finiteNumber(bot?.gratitude?.[opponent.id]), finiteNumber(bot?.sponsoredBy?.[opponent.id]) > 0 ? 1 : 0);
-  if (gratitude > 0) return 'cooperative';
-  const grudge = finiteNumber(bot?.grudge?.[opponent.id]);
-  if (grudge >= 3) return 'hostile';
-  return 'steady';
+  if (receivesSupport(bot, opponent.id)) return 'cooperative';
+  return finiteNumber(bot?.grudge?.[opponent.id]) >= 3 ? 'hostile' : 'steady';
+}
+
+type DealPair = NonNullable<MindGame['pendingTrade']>;
+
+function interSeatDeal(deal: Maybe<DealPair>, aId: SeatId, bId: SeatId) {
+  if (!deal) return false;
+  if (deal.fromPlayerId === aId) return deal.toPlayerId === bId;
+  return deal.fromPlayerId === bId && deal.toPlayerId === aId;
+}
+
+function liveContractEvidence(game: Maybe<MindGame>, aId: SeatId, bId: SeatId) {
+  const contracts = game?.playerContracts || [];
+  return contracts.filter(contract => {
+    if (contract?.status !== 'active' && contract?.status !== 'due') return false;
+    return interSeatDeal(contract, aId, bId);
+  }).length * 2;
+}
+
+function getMindSeat(game: Maybe<MindGame>, id: SeatId) {
+  return typeof game?.getPlayerById === 'function' ? game.getPlayerById(id) : null;
+}
+
+function tableAlignment(a: Maybe<MindSeat>, b: Maybe<MindSeat>) {
+  const vote = a?.lastVoteChoice && a.lastVoteChoice === b?.lastVoteChoice ? 1 : 0;
+  const coalition = a?.coalitionTrade && b?.coalitionTrade ? 1 : 0;
+  return vote + coalition;
+}
+
+function sponsorshipEvidence(sponsor: MindGame['pendingSponsoredPurchase'], aId: SeatId, bId: SeatId) {
+  if (!sponsor) return 0;
+  const sponsors = (sponsor.contributions || []).map(entry => entry.sponsorId);
+  const counterpart = sponsor.buyerId === aId ? bId : sponsor.buyerId === bId ? aId : null;
+  return counterpart !== null && sponsors.includes(counterpart) ? 1 : 0;
 }
 
 // Alliance score between two seats from existing state only:
 // active contracts (2 each) + vote alignment (1) + coalition flag (1) +
 // live pending trade/sponsor between them (1 each). Bounded small ints.
 export function allianceScore(game: Maybe<MindGame>, aId: Maybe<SeatId>, bId: Maybe<SeatId>) {
-  if (!aId || !bId || aId === bId) return 0;
-  let score = 0;
-  for (const contract of game?.playerContracts || []) {
-    if (contract?.status !== 'active' && contract?.status !== 'due') continue;
-    const pair = [contract.fromPlayerId, contract.toPlayerId];
-    if (pair.includes(aId) && pair.includes(bId)) score += 2;
-  }
-  const a = typeof game?.getPlayerById === 'function' ? game.getPlayerById(aId) : null;
-  const b = typeof game?.getPlayerById === 'function' ? game.getPlayerById(bId) : null;
-  if (a?.lastVoteChoice && a.lastVoteChoice === b?.lastVoteChoice) score += 1;
-  if (a?.coalitionTrade && b?.coalitionTrade) score += 1;
-  const trade = game?.pendingTrade;
-  if (trade && ((trade.fromPlayerId === aId && trade.toPlayerId === bId) || (trade.fromPlayerId === bId && trade.toPlayerId === aId))) score += 1;
-  const sponsor = game?.pendingSponsoredPurchase;
-  if (sponsor) {
-    const sponsors = (sponsor.contributions || []).map(entry => entry.sponsorId);
-    if (sponsor.buyerId === aId && sponsors.includes(bId)) score += 1;
-    if (sponsor.buyerId === bId && sponsors.includes(aId)) score += 1;
-  }
-  return score;
+  if (!aId || !bId) return 0;
+  if (aId === bId) return 0;
+  const contracts = liveContractEvidence(game, aId, bId);
+  const a = getMindSeat(game, aId);
+  const b = getMindSeat(game, bId);
+  const alignment = tableAlignment(a, b);
+  const trade = interSeatDeal(game?.pendingTrade, aId, bId) ? 1 : 0;
+  return contracts + alignment + trade + sponsorshipEvidence(game?.pendingSponsoredPurchase, aId, bId);
 }
 
 // Strongest teaming signal against me: max alliance between any two OTHER
@@ -115,26 +151,31 @@ export function coalitionAgainst(game: Maybe<MindGame>, botId: SeatId) {
   return { ...top, teaming: top.score >= 3 };
 }
 
+function decayRelationship(ledger: LedgerSeat['grudge']) {
+  if (!ledger || typeof ledger !== 'object') return;
+  for (const id of Object.keys(ledger)) {
+    const remaining = Math.floor(finiteNumber(ledger[id]) * 0.9);
+    ledger[id] = remaining;
+    if (remaining <= 0) delete ledger[id];
+  }
+}
+
+function pruneCooldowns(cooldowns: LedgerSeat['tradeCooldowns'], roundNumber: number | undefined) {
+  if (!cooldowns || typeof cooldowns !== 'object') return;
+  const round = finiteNumber(roundNumber);
+  for (const key of Object.keys(cooldowns)) {
+    if (finiteNumber(cooldowns[key]) <= round) delete cooldowns[key];
+  }
+}
+
 // Relationship ledger on my own seat: gratitude/grudge per opponent with
 // per-round decay. Call once per decision tick; pure besides bot fields.
 export function tickLedger(bot: Maybe<LedgerSeat>, roundNumber: number | undefined) {
-  if (!bot) return;
-  if (bot.ledgerRound === roundNumber) return;
+  if (!bot || bot.ledgerRound === roundNumber) return;
   bot.ledgerRound = roundNumber;
-  for (const key of ['grudge', 'gratitude'] as const) {
-    const ledger = bot[key];
-    if (!ledger || typeof ledger !== 'object') continue;
-    for (const id of Object.keys(ledger)) {
-      ledger[id] = Math.floor(finiteNumber(ledger[id]) * 0.9);
-      if (ledger[id] <= 0) delete ledger[id];
-    }
-  }
-  const cooldowns = bot.tradeCooldowns;
-  if (cooldowns && typeof cooldowns === 'object') {
-    for (const key of Object.keys(cooldowns)) {
-      if (finiteNumber(cooldowns[key]) <= finiteNumber(roundNumber)) delete cooldowns[key];
-    }
-  }
+  decayRelationship(bot.grudge);
+  decayRelationship(bot.gratitude);
+  pruneCooldowns(bot.tradeCooldowns, roundNumber);
 }
 
 // Per-offer cool-off after a decline. The grudge ledger blocks a whole partner and decays after a turn, so an identical offer
@@ -170,7 +211,7 @@ export function addGratitude(bot: Maybe<LedgerSeat>, opponentId: Maybe<SeatId>, 
 
 // Full mind readout for one opponent, for traces and advisor context.
 export function readMind(game: Maybe<MindGame>, bot: Maybe<LedgerSeat>, opponentId: SeatId) {
-  const opponent = typeof game?.getPlayerById === 'function' ? game.getPlayerById(opponentId) : null;
+  const opponent = getMindSeat(game, opponentId);
   const others = livePlayers(game).map(player => player.id).filter(id => id !== bot?.id && id !== opponentId);
   return {
     id: opponentId,

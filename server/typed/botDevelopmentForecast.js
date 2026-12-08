@@ -32,6 +32,30 @@ function ownGroupTiles(board, group, seat = 'self') {
 function groupSize(board, group) {
     return (board || []).filter(tile => tile?.group === group).length;
 }
+function buildLevel(tile) {
+    return Math.floor(finiteNumber(tile?.houseCount));
+}
+function tileGainToLevel(tile, group, from, need, baseGain) {
+    let gain = baseGain;
+    const weight = trafficPercent(group);
+    for (let level = from; level < from + need; level += 1) {
+        const delta = Math.max(0, rentAtLevel(tile, level + 1) - rentAtLevel(tile, level));
+        gain += Math.floor(delta * weight / 100);
+    }
+    return gain;
+}
+function planDeed(tile, houseCostOf) {
+    if (tile.mortgaged || tile.constructionBlocked)
+        return null;
+    const level = Math.max(0, Math.min(5, buildLevel(tile)));
+    const need = Math.max(0, 3 - level);
+    if (!need)
+        return { need, cost: 0, level };
+    const unit = Math.max(0, Math.floor(finiteNumber(houseCostOf?.(tile))));
+    if (!unit)
+        return null;
+    return { need, cost: unit * need, level };
+}
 // Full development plan for one owned group: cost to bring every deed to 3
 // houses, traffic-weighted rent gain per circuit, payback rank. Null when
 // the group is not fully owned, has no buildable deeds, or is complete at 3+.
@@ -42,45 +66,42 @@ export function groupBuildPlan(board, group, houseCostOf) {
         return null;
     let cost = 0;
     let gain = 0;
-    let housesToThree = 0;
     // Even building adds one house per deed per round, so the slowest deed sets
     // how many rounds the whole plan takes.
     let buildRounds = 0;
     for (const tile of tiles) {
-        if (tile?.mortgaged || tile?.constructionBlocked)
+        const deed = planDeed(tile, houseCostOf);
+        if (!deed)
             return null;
-        const level = Math.max(0, Math.min(5, Math.floor(finiteNumber(tile?.houseCount))));
-        const need = Math.max(0, 3 - level);
-        if (!need)
-            continue;
-        const unit = Math.max(0, Math.floor(finiteNumber(houseCostOf?.(tile))));
-        if (!unit)
-            return null;
-        cost += unit * need;
-        housesToThree += need;
-        buildRounds = Math.max(buildRounds, need);
-        for (let step = 0; step < need; step += 1) {
-            const delta = Math.max(0, rentAtLevel(tile, level + step + 1) - rentAtLevel(tile, level + step));
-            gain += Math.floor(delta * trafficPercent(group) / 100);
-        }
+        cost += deed.cost;
+        gain = tileGainToLevel(tile, group, deed.level, deed.need, gain);
+        buildRounds = Math.max(buildRounds, deed.need);
     }
-    if (!housesToThree || gain <= 0)
+    if (!buildRounds || gain <= 0)
         return null;
     return { group, cost, gainPerCircuit: gain, paybackRounds: Math.max(1, Math.ceil(cost / gain)), buildRounds };
+}
+function boardGroups(board) {
+    return [...new Set((board || []).map(tile => tile?.group).filter((group) => Boolean(group)))];
+}
+function beatsBuildPlan(plan, best) {
+    if (!best)
+        return true;
+    if (plan.paybackRounds !== best.paybackRounds)
+        return plan.paybackRounds < best.paybackRounds;
+    return plan.gainPerCircuit > best.gainPerCircuit;
 }
 // Best development target across owned complete groups: lowest payback,
 // ties broken by larger gain. The "concentrate to 3 houses on ONE set" rule.
 export function bestBuildTarget(board, houseCostOf) {
-    const groups = [...new Set((board || []).map(tile => tile?.group).filter((group) => Boolean(group)))];
+    const groups = boardGroups(board);
     let best = null;
     for (const group of groups) {
         const plan = groupBuildPlan(board, group, houseCostOf);
         if (!plan)
             continue;
-        if (!best || plan.paybackRounds < best.paybackRounds
-            || (plan.paybackRounds === best.paybackRounds && plan.gainPerCircuit > best.gainPerCircuit)) {
+        if (beatsBuildPlan(plan, best))
             best = plan;
-        }
     }
     return best;
 }
@@ -98,7 +119,7 @@ export function groupGainToThree(board, group) {
 // Group with the largest gain-to-3: the "concentrate development HERE"
 // answer. Drives the planner concentration bonus.
 export function bestGainGroup(board) {
-    const groups = [...new Set((board || []).map(tile => tile?.group).filter((group) => Boolean(group)))];
+    const groups = boardGroups(board);
     let best = null;
     for (const group of groups) {
         const plan = groupGainToThree(board, group);
@@ -109,48 +130,57 @@ export function bestGainGroup(board) {
     }
     return best;
 }
+function groupedDeeds(board) {
+    const byGroup = new Map();
+    for (const tile of board || []) {
+        if (!tile?.group)
+            continue;
+        const group = byGroup.get(tile.group);
+        if (group)
+            group.push(tile);
+        else
+            byGroup.set(tile.group, [tile]);
+    }
+    return byGroup;
+}
+function hasSingleOwner(tiles) {
+    const owner = tiles[0]?.ownerSeat;
+    if (!owner || owner === 'bank')
+        return false;
+    return tiles.every(tile => tile.ownerSeat === owner);
+}
+function developmentFacts(board) {
+    const groups = groupedDeeds(board);
+    const monopolies = [...groups.values()].filter(hasSingleOwner).length;
+    const levels = [...groups.values()].flatMap(tiles => tiles.map(buildLevel));
+    const hotels = levels.filter(level => level >= 5).length;
+    const houses = levels.reduce((sum, level) => sum + Math.max(0, Math.min(4, level)), 0);
+    return { monopolies, hotels, houses };
+}
 // Table stage from development facts: early (no monopolies yet), mid
 // (first monopolies / houses going up), late (hotels or multiple
 // monopolies). Drives phase-aware policy, not difficulty.
 export function developmentStage(board) {
-    const groups = [...new Set((board || []).map(tile => tile?.group).filter((group) => Boolean(group)))];
-    let monopolies = 0;
-    let houses = 0;
-    let hotels = 0;
-    for (const group of groups) {
-        const tiles = (board || []).filter(tile => tile?.group === group);
-        const bySeat = new Map();
-        for (const tile of tiles) {
-            const seat = tile?.ownerSeat || 'bank';
-            bySeat.set(seat, (bySeat.get(seat) || 0) + 1);
-            houses += Math.max(0, Math.min(4, Math.floor(finiteNumber(tile?.houseCount))));
-            if (Math.floor(finiteNumber(tile?.houseCount)) >= 5)
-                hotels += 1;
-        }
-        for (const [seat, count] of bySeat) {
-            if (seat !== 'bank' && count >= tiles.length)
-                monopolies += 1;
-        }
-    }
+    const { monopolies, hotels, houses } = developmentFacts(board);
     if (hotels > 0 || monopolies >= 3)
         return 'late';
     if (monopolies > 0 || houses >= 3)
         return 'mid';
     return 'early';
 }
+const ENGINE_RENT_TYPES = new Set(['property', 'railroad', 'utility']);
+const HIT_FIELDS = ['ownerSeat', 'houseCount', 'mortgaged', 'type', 'group', 'rent'];
 // Keep the same engine rent seam while its implementation is independently migrated.
 export function createDevelopmentReserve(rentFromSnapshot) {
     // The rent an opponent's tile would really charge. With a snapshot, the engine's own math applies (event modifiers,
     // the rent cap, set and utility ladders). Without one, the static house ladder is all that is known.
     function hitRent(board, tile, snapshot) {
         const type = tile?.type;
-        if (snapshot && (type === 'property' || type === 'railroad' || type === 'utility')) {
-            // A utility is the one tile whose rent grows with the dice, so the
-            // worst case is the highest total.
-            const diceTotal = type === 'utility' ? 12 : 7;
-            return rentFromSnapshot({ ...snapshot, board }, tile, diceTotal);
-        }
-        return rentAtLevel(tile, tile?.houseCount);
+        if (!snapshot || !ENGINE_RENT_TYPES.has(type))
+            return rentAtLevel(tile, tile?.houseCount);
+        // A utility is the one tile whose rent grows with the dice, so the worst case is the highest total.
+        const diceTotal = type === 'utility' ? 12 : 7;
+        return rentFromSnapshot({ ...snapshot, board }, tile, diceTotal);
     }
     // Biggest single rent hit an opponent can deal next circuit: max over
     // opponent-owned, unmortgaged, developed tiles of traffic-weighted rent.
@@ -158,29 +188,23 @@ export function createDevelopmentReserve(rentFromSnapshot) {
     // Every tile field the hit reads (the rent facts and the group weights) goes into the key, so a memo hit can only return the
     // value the scan would compute. One snapshot prices its reserve once per distinct board, not once per candidate.
     const MAX_HIT_MEMO = new WeakMap();
-    const HIT_FIELDS = 6;
     function hitFieldsOf(board) {
-        const fields = new Array(board.length * HIT_FIELDS);
+        const fields = new Array(board.length * HIT_FIELDS.length);
         board.forEach((tile, index) => {
-            const at = index * HIT_FIELDS;
-            fields[at] = tile?.ownerSeat;
-            fields[at + 1] = tile?.houseCount;
-            fields[at + 2] = tile?.mortgaged;
-            fields[at + 3] = tile?.type;
-            fields[at + 4] = tile?.group;
-            fields[at + 5] = tile?.rent;
+            const at = index * HIT_FIELDS.length;
+            HIT_FIELDS.forEach((name, offset) => { fields[at + offset] = tile?.[name]; });
         });
         return fields;
     }
+    function matchesHitTile(fields, at, tile) {
+        return HIT_FIELDS.every((name, offset) => fields[at + offset] === tile?.[name]);
+    }
     // Strict equality on every field: any difference (even a string versus a number) is a miss, never a wrong hit.
     function sameHitFields(fields, board) {
-        if (fields.length !== board.length * HIT_FIELDS)
+        if (fields.length !== board.length * HIT_FIELDS.length)
             return false;
         for (let index = 0; index < board.length; index += 1) {
-            const tile = board[index];
-            const at = index * HIT_FIELDS;
-            if (fields[at] !== tile?.ownerSeat || fields[at + 1] !== tile?.houseCount || fields[at + 2] !== tile?.mortgaged
-                || fields[at + 3] !== tile?.type || fields[at + 4] !== tile?.group || fields[at + 5] !== tile?.rent)
+            if (!matchesHitTile(fields, index * HIT_FIELDS.length, board[index]))
                 return false;
         }
         return true;
