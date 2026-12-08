@@ -391,6 +391,35 @@ assert.equal(bidEmits.length, 1, "aria-disabled bid ignores a second activation"
 bidEmits[0]({ success: true });
 auctionUi.stopAuctionTimer();
 
+/* An unsynced countdown still updates the bid, but leaves timed controls and roster alone. */
+const originalAuctionNow = Date.now;
+try {
+  const now = 1_800_000_000_000;
+  Date.now = () => now;
+  state.serverTimeOffset = 0;
+  state.players = [
+    { id: "p1", cash: 130, name: "ME", textColor: "#fff", color: "#fff" },
+    { id: "p2", cash: 600, name: "RIVAL", textColor: "#faa", color: "#faa" },
+  ];
+  Object.assign(state.auction, { bid: 125, leaderId: "p2", deadline: null });
+  auctionUi.renderAuction();
+  assert.equal(document.querySelector("#auction-timer").textContent, "SYNCING");
+  assert.equal(document.querySelector("#auction-status").textContent, "Auction update: RIVAL leads with $125.");
+  assert.equal(document.querySelector("#auction-bid").textContent, "125");
+  assert.doesNotMatch(document.querySelector("#auction-players").innerHTML, /RIVAL/);
+  assert.equal(bidButtons[1].getAttribute("aria-disabled"), "false");
+
+  state.auction.deadline = now + 1800;
+  auctionUi.renderAuction();
+  assert.equal(document.querySelector("#auction-timer").textContent, "1.8s");
+  assert.equal(document.querySelector("#auction-bar").style.transform, "scaleX(0.36)");
+  assert.equal(document.querySelector("#auction-bar").classList.contains("is-low"), true);
+  assert.match(document.querySelector("#auction-players").innerHTML, /RIVAL/);
+  assert.equal(bidButtons[1].getAttribute("aria-disabled"), "true");
+} finally {
+  Date.now = originalAuctionNow;
+}
+
 /* The KEYS switch and its stored preference are gone from every generated and static header. */
 const { renderPageHeaders } = await import("./clientPageHeader.js");
 const renderHeader = (view) => renderPageHeaders(`<header data-page-header="${view}"></header>`);

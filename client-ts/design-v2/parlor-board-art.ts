@@ -46,34 +46,44 @@ function startPlacement(grid: HTMLElement, count: number) {
   };
 }
 
+function decoratePlate(leaf: HTMLElement) {
+  const { sprite, parlorArt } = leaf.dataset;
+  if (parlorArt === sprite) return;
+  const markup = artworkFor(leaf, sprite);
+  if (!markup) return;
+  leaf.innerHTML = markup;
+  leaf.dataset.done = '1';
+  leaf.dataset.parlorArt = sprite!;
+}
+
+function decorateBoardArt(root: HTMLElement) {
+  for (const leaf of root.querySelectorAll<HTMLElement>(DETAIL_PLATES)) decoratePlate(leaf);
+}
+
+function decorateInsertedTile(node: Node) {
+  if (!(node instanceof HTMLElement)) return;
+  if (node.matches('.tile') || node.id === 'react-board-tiles') decorateBoardArt(node);
+}
+
+function decorateTileInsertion(grid: HTMLElement, { target, addedNodes }: MutationRecord) {
+  if (target !== grid && (target as HTMLElement).id !== 'react-board-tiles') return;
+  for (const node of addedNodes) decorateInsertedTile(node);
+}
+
+function observeTileInsertions(grid: HTMLElement) {
+  // Variant switches/rematches can replace the tiles. Observe the two tile
+  // insertion points only; pawn motion and ownership don't repaint the art.
+  const observer = new MutationObserver(records => {
+    for (const record of records) decorateTileInsertion(grid, record);
+  });
+  observer.observe(grid, { childList: true, subtree: true });
+}
+
 export function installParlorBoardArt(grid: HTMLElement | null | undefined) {
   if (!grid || grid.hasAttribute('data-parlor-board-art')) return;
-  function decorate(root: HTMLElement) {
-    for (const leaf of root.querySelectorAll<HTMLElement>(DETAIL_PLATES)) {
-      const { sprite, parlorArt } = leaf.dataset;
-      if (parlorArt === sprite) continue;
-      const markup = artworkFor(leaf, sprite);
-      if (!markup) continue;
-      leaf.innerHTML = markup;
-      leaf.dataset.done = '1';
-      leaf.dataset.parlorArt = sprite!;
-    }
-  }
-  decorate(grid);
+  decorateBoardArt(grid);
   grid.setAttribute('data-parlor-board-art', '');
   configureLocalStartTilePlacement((count: number) => startPlacement(grid, count));
   placePieces();
-
-  // Variant switches/rematches can replace the tiles. Observe the two tile
-  // insertion points only; pawn motion and ownership don't repaint the art.
-  new MutationObserver(records => {
-    for (const { target, addedNodes } of records) {
-      if (target !== grid && (target as HTMLElement).id !== 'react-board-tiles') continue;
-      for (const node of addedNodes) {
-        if (node instanceof HTMLElement && (node.matches('.tile') || node.id === 'react-board-tiles')) {
-          decorate(node);
-        }
-      }
-    }
-  }).observe(grid, { childList: true, subtree: true });
+  observeTileInsertions(grid);
 }

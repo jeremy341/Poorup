@@ -88,6 +88,33 @@ check('filters drilldown actors by requested dimension and preserves association
   if (previous === undefined) delete process.env.POORUP_ANALYTICS_PSEUDONYM_KEY; else process.env.POORUP_ANALYTICS_PSEUDONYM_KEY = previous;
 });
 
+check('board drilldown keeps matching cohort rows in input order', () => {
+  const generatedAt = '2026-09-13T12:00:00.000Z';
+  const row = (pseudonymId, boardVariant, observations = 5) => ({
+    pseudonymId, pseudonymVersion: 'hmac-v1', observations,
+    scope: { boardVariant, seasonId: 'S', rulesetRevision: '3', balanceRevision: 7 },
+  });
+  const actorRollups = [
+    row('P-FIRST', 'standard-40'),
+    row('P-LOW-COHORT', 'standard-40', 4),
+    row('P-OTHER-BOARD', 'metro-52'),
+    row('P-DIFFERENT-CASE', 'STANDARD-40'),
+    row('P-LAST', 'standard-40', 6),
+  ];
+  const query = { seasonId: 's', rulesetRevision: 3, balanceRevision: 7, boardVariant: 'standard-40', dimension: 'board' };
+  const previous = process.env.POORUP_ANALYTICS_PSEUDONYM_KEY;
+  process.env.POORUP_ANALYTICS_PSEUDONYM_KEY = 'fixture-key';
+  try {
+    const rollup = { health: () => ({ loaded: true, fresh: true }), query: () => ({ generatedAt, actorRollups }) };
+    const result = buildAnalyticsDrilldown({ rollup, accountId: 'acct-owner', adminIds: ['acct-owner'], query });
+    assert.equal(result.success, true);
+    assert.deepEqual(result.breakdowns.map(item => item.pseudonymId), ['P-FIRST', 'P-LAST']);
+  } finally {
+    if (previous === undefined) delete process.env.POORUP_ANALYTICS_PSEUDONYM_KEY;
+    else process.env.POORUP_ANALYTICS_PSEUDONYM_KEY = previous;
+  }
+});
+
 const KPI_ORDER = ['online-now', 'error-rate', 'p95-action-latency', 'completion-rate', 'started', 'peak-24h'];
 
 check('emits the six console KPIs in contract order with live numbers from the registry', () => {

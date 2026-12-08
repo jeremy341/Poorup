@@ -16,7 +16,7 @@ type MarketInput = {
 };
 type OutcomeGroup = { observations?: unknown; count?: unknown; successes?: unknown; completed?: unknown; wins?: unknown };
 type AssociationInput = { exposed?: OutcomeGroup; control?: OutcomeGroup };
-type Dimension = Bag & {
+type Dimension = Bag & Partial<Record<(typeof MATCH_COUNTERS)[number], unknown>> & {
   dimensionKey?: string; seasonId?: string; rulesetRevision?: number; balanceRevision?: number; boardVariant?: string;
   rulesetPreset?: string; marketComplexity?: string; eventId?: string; botMode?: string; provider?: string;
   durationSeconds?: DurationInput; features?: Record<string, FeatureInput>; events?: Record<string, EventInput>; market?: MarketInput;
@@ -169,17 +169,22 @@ function dimensionsOf(snapshot: Snapshot): DimensionEntry[] {
   return Object.entries(source).map(([key, value]) => ({ key, value: value || {}, dimensions: { ...dimensionFromKey(key), ...(value || {}) } }));
 }
 
+const TEXT_DIMENSIONS = ['boardVariant', 'rulesetPreset', 'marketComplexity', 'eventId', 'botMode', 'provider'] as const;
+
+function textDimensionMatches(expected: unknown, actual: unknown) {
+  if (!expected || expected === 'all') return true;
+  return String(expected).toLowerCase() === String(actual || '').toLowerCase();
+}
+
+function revisionMatches(expected: number | null, actual: unknown) {
+  return expected === null || number(expected) === number(actual);
+}
+
 function matchesQuery(dimensions: Dimension, query: AnalyticsQuery) {
-  const equal = (expected: unknown, actual: unknown) => !expected || expected === 'all' || String(expected).toLowerCase() === String(actual || '').toLowerCase();
-  return equal(query.seasonId, dimensions.seasonId)
-    && (query.rulesetRevision === null || number(query.rulesetRevision) === number(dimensions.rulesetRevision))
-    && (query.balanceRevision === null || number(query.balanceRevision) === number(dimensions.balanceRevision))
-    && equal(query.boardVariant, dimensions.boardVariant)
-    && equal(query.rulesetPreset, dimensions.rulesetPreset)
-    && equal(query.marketComplexity, dimensions.marketComplexity)
-    && equal(query.eventId, dimensions.eventId)
-    && equal(query.botMode, dimensions.botMode)
-    && equal(query.provider, dimensions.provider);
+  if (!textDimensionMatches(query.seasonId, dimensions.seasonId)) return false;
+  if (!revisionMatches(query.rulesetRevision, dimensions.rulesetRevision)) return false;
+  if (!revisionMatches(query.balanceRevision, dimensions.balanceRevision)) return false;
+  return TEXT_DIMENSIONS.every(field => textDimensionMatches(query[field], dimensions[field]));
 }
 
 function selectedDimensions(rollup: RollupInput, query: AnalyticsQuery) {
@@ -187,21 +192,110 @@ function selectedDimensions(rollup: RollupInput, query: AnalyticsQuery) {
   return { snapshot, entries: dimensionsOf(snapshot).filter(entry => matchesQuery(entry.dimensions, query)) };
 }
 
+const MATCH_COUNTERS = ['started', 'completed', 'stalled', 'botOnlyMatches', 'reconnects', 'afk', 'bankruptcies', 'comebacks', 'rewardClaims'] as const;
+const MARKET_COUNTERS = ['liquidations', 'marginPositions', 'shortDefaults', 'shortPositions', 'optionExercises', 'collateralizedOptions', 'negativeCashPreventions'] as const;
+const FEATURE_COUNTERS = ['eligible', 'used', 'observations'] as const;
+const EVENT_COUNTERS = ['eligible', 'warnings', 'active', 'choices', 'voters', 'recovered'] as const;
+const BOT_COUNTERS = ['matches', 'completed', 'wins', 'decisions', 'fallback'] as const;
+const SAMPLE_LIMIT = 4096;
+
+function emptyDuration(): Duration {
+  return { count: 0, sum: 0, values: [] };
+}
+
+function newAggregate() {
+  return {
+    started: 0, completed: 0, stalled: 0, botOnlyMatches: 0,
+    competitiveCompleted: 0, competitiveSeen: false, competitiveRewardClaims: 0, competitiveRewardSeen: false,
+    reconnects: 0, afk: 0, bankruptcies: 0, comebacks: 0, rewardClaims: 0,
+    durationSeconds: emptyDuration(),
+    features: {} as Record<string, Feature>,
+    events: {} as Record<string, Event>,
+    market: {
+      volatility: emptyDuration(), liquidations: 0, marginPositions: 0, shortDefaults: 0, shortPositions: 0,
+      optionExercises: 0, collateralizedOptions: 0, negativeCashPreventions: 0,
+    },
+    achievements: {} as Counters, competitiveAchievements: {} as Counters, bots: {} as Record<string, Bot>,
+  };
+}
+type Aggregate = ReturnType<typeof newAggregate>;
+
+function addCounters<Key extends string>(target: Record<Key, number>, source: Partial<Record<Key, unknown>> | null | undefined, keys: readonly Key[]) {
+  keys.forEach(key => { target[key] += Math.max(0, number(source?.[key])); });
+}
+
+function addLooseCounters(target: Counters, source: Bag | undefined) {
+  Object.entries(source || {}).forEach(([key, count]) => { target[key] = (target[key] || 0) + Math.max(0, number(count)); });
+}
+
+function appendSamples(target: number[], source: unknown) {
+  if (!Array.isArray(source)) return;
+  target.push(...source.slice(0, SAMPLE_LIMIT - target.length).map(number));
+}
+
+function addDuration(target: Duration, source: DurationInput | null | undefined) {
+  if (!source || typeof source !== 'object') return;
+  target.count += Math.max(0, number(source.count));
+  target.sum += number(source.sum);
+  appendSamples(target.values, source.values);
+}
+
+function addMatchSummary(target: Aggregate, value: Dimension) {
+  addCounters(target, value, MATCH_COUNTERS);
+  if (Object.hasOwn(value, 'competitiveCompleted')) {
+    target.competitiveSeen = true;
+    target.competitiveCompleted += Math.max(0, number(value.competitiveCompleted));
+  }
+  if (Object.hasOwn(value, 'competitiveRewardClaims')) {
+    target.competitiveRewardSeen = true;
+    target.competitiveRewardClaims += Math.max(0, number(value.competitiveRewardClaims));
+  }
+  addDuration(target.durationSeconds, value.durationSeconds);
+}
+
+function addMarket(target: Aggregate['market'], market: MarketInput | undefined) {
+  addDuration(target.volatility, market?.volatility);
+  addCounters(target, market, MARKET_COUNTERS);
+}
+
+function addFeatures(target: Aggregate['features'], features: Dimension['features']) {
+  Object.entries(features || {}).forEach(([key, feature]) => {
+    const item = target[key] || { eligible: 0, used: 0, observations: 0 };
+    addCounters(item, feature, FEATURE_COUNTERS);
+    target[key] = item;
+  });
+}
+
+function addEvents(target: Aggregate['events'], events: Dimension['events']) {
+  Object.entries(events || {}).forEach(([key, event]) => {
+    const item = target[key] || { eligible: 0, warnings: 0, active: 0, choices: 0, voters: 0, recovered: 0, durationSeconds: emptyDuration(), combinations: {} };
+    addCounters(item, event, EVENT_COUNTERS);
+    addDuration(item.durationSeconds, event.durationSeconds);
+    addLooseCounters(item.combinations, event.combinations);
+    target[key] = item;
+  });
+}
+
+function addBots(target: Aggregate['bots'], bots: Dimension['bots']) {
+  Object.entries(bots || {}).forEach(([key, bot]) => {
+    const item = target[key] || { botMode: bot.botMode, provider: bot.provider, matches: 0, completed: 0, wins: 0, decisions: 0, fallback: 0, placements: [], actions: {} };
+    addCounters(item, bot, BOT_COUNTERS);
+    appendSamples(item.placements, bot.placements);
+    addLooseCounters(item.actions, bot.actions);
+    target[key] = item;
+  });
+}
+
 function aggregate(entries: DimensionEntry[]) {
-  const result = { started: 0, completed: 0, stalled: 0, botOnlyMatches: 0, competitiveCompleted: 0, competitiveSeen: false, competitiveRewardClaims: 0, competitiveRewardSeen: false, reconnects: 0, afk: 0, bankruptcies: 0, comebacks: 0, rewardClaims: 0, durationSeconds: { count: 0, sum: 0, values: [] as number[] }, features: {} as Record<string, Feature>, events: {} as Record<string, Event>, market: { volatility: { count: 0, sum: 0, values: [] as number[] }, liquidations: 0, marginPositions: 0, shortDefaults: 0, shortPositions: 0, optionExercises: 0, collateralizedOptions: 0, negativeCashPreventions: 0 }, achievements: {} as Counters, competitiveAchievements: {} as Counters, bots: {} as Record<string, Bot> };
-  const addDuration = (target: Duration, value: DurationInput | null | undefined) => { if (!value || typeof value !== 'object') return; target.count += Math.max(0, number(value.count)); target.sum += number(value.sum); if (Array.isArray(value.values)) target.values.push(...value.values.slice(0, 4096 - target.values.length).map(number)); };
+  const result = newAggregate();
   entries.forEach(({ value }) => {
-    (['started', 'completed', 'stalled', 'botOnlyMatches', 'reconnects', 'afk', 'bankruptcies', 'comebacks', 'rewardClaims'] as const).forEach(key => { result[key] += Math.max(0, number(value[key])); });
-    if (Object.hasOwn(value, 'competitiveCompleted')) { result.competitiveSeen = true; result.competitiveCompleted += Math.max(0, number(value.competitiveCompleted)); }
-    if (Object.hasOwn(value, 'competitiveRewardClaims')) { result.competitiveRewardSeen = true; result.competitiveRewardClaims += Math.max(0, number(value.competitiveRewardClaims)); }
-    addDuration(result.durationSeconds, value.durationSeconds);
-    addDuration(result.market.volatility, value.market?.volatility);
-    (['liquidations', 'marginPositions', 'shortDefaults', 'shortPositions', 'optionExercises', 'collateralizedOptions', 'negativeCashPreventions'] as const).forEach(key => { result.market[key] += Math.max(0, number(value.market?.[key])); });
-    Object.entries(value.features || {}).forEach(([key, feature]) => { const item: Feature = result.features[key] || { eligible: 0, used: 0, observations: 0 }; (['eligible', 'used', 'observations'] as const).forEach(counter => { item[counter] += Math.max(0, number(feature?.[counter])); }); result.features[key] = item; });
-    Object.entries(value.events || {}).forEach(([key, event]) => { const item: Event = result.events[key] || { eligible: 0, warnings: 0, active: 0, choices: 0, voters: 0, recovered: 0, durationSeconds: { count: 0, sum: 0, values: [] }, combinations: {} }; (['eligible', 'warnings', 'active', 'choices', 'voters', 'recovered'] as const).forEach(counter => { item[counter] += Math.max(0, number(event?.[counter])); }); addDuration(item.durationSeconds, event.durationSeconds); Object.entries(event.combinations || {}).forEach(([combo, count]) => { item.combinations[combo] = (item.combinations[combo] || 0) + Math.max(0, number(count)); }); result.events[key] = item; });
-    Object.entries(value.achievements || {}).forEach(([rarity, count]) => { result.achievements[rarity] = (result.achievements[rarity] || 0) + Math.max(0, number(count)); });
-    Object.entries(value.competitiveAchievements || {}).forEach(([rarity, count]) => { result.competitiveAchievements[rarity] = (result.competitiveAchievements[rarity] || 0) + Math.max(0, number(count)); });
-    Object.entries(value.bots || {}).forEach(([key, bot]) => { const item: Bot = result.bots[key] || { botMode: bot.botMode, provider: bot.provider, matches: 0, completed: 0, wins: 0, decisions: 0, fallback: 0, placements: [], actions: {} }; (['matches', 'completed', 'wins', 'decisions', 'fallback'] as const).forEach(counter => { item[counter] += Math.max(0, number(bot?.[counter])); }); if (Array.isArray(bot.placements)) item.placements.push(...bot.placements.slice(0, 4096 - item.placements.length).map(number)); Object.entries(bot.actions || {}).forEach(([action, count]) => { item.actions[action] = (item.actions[action] || 0) + Math.max(0, number(count)); }); result.bots[key] = item; });
+    addMatchSummary(result, value);
+    addMarket(result.market, value.market);
+    addFeatures(result.features, value.features);
+    addEvents(result.events, value.events);
+    addLooseCounters(result.achievements, value.achievements);
+    addLooseCounters(result.competitiveAchievements, value.competitiveAchievements);
+    addBots(result.bots, value.bots);
   });
   if (!result.competitiveSeen) result.competitiveCompleted = Math.max(0, result.completed - result.botOnlyMatches);
   if (!result.competitiveRewardSeen) result.competitiveRewardClaims = result.competitiveCompleted > 0 ? result.rewardClaims : 0;
@@ -212,7 +306,19 @@ function startedCount(data: { started?: unknown; completed?: unknown; stalled?: 
 
 function generated(snapshot: Snapshot) { return typeof snapshot?.generatedAt === 'string' ? snapshot.generatedAt : new Date().toISOString(); }
 
-function kpi(id: string, label: string, value: number | null, unit: string, definition: string, extra: Bag = {}) {
+// In display order. Live tiles read the metrics registry; match tiles read the rollup window.
+const OVERVIEW_COPY = {
+  'online-now': { label: 'Online now', unit: 'connections', definition: 'Browser connections open right now (live gauge; resets when the server restarts).' },
+  'error-rate': { label: 'Error rate', unit: 'percent', definition: 'Unhandled player action errors divided by the player actions handled since the server started. HTTP request failures are counted apart.' },
+  'p95-action-latency': { label: 'P95 action latency', unit: 'milliseconds', definition: '95th percentile of the server time spent on each of the most recent player actions (up to 1024, since the server started).' },
+  'completion-rate': { label: 'Completion rate', unit: 'percent', definition: 'Completed matches divided by started matches in the selected window.' },
+  started: { label: 'Matches started', unit: 'matches', definition: 'Matches that began in the selected window.' },
+  'peak-24h': { label: 'Peak in 24h', unit: 'connections', definition: 'Most browser connections open at once in the last 24 hours (or since the server started, if that is newer).' },
+};
+export const OVERVIEW_KPI_IDS = Object.freeze(Object.keys(OVERVIEW_COPY));
+
+function kpi(id: keyof typeof OVERVIEW_COPY, value: number | null, extra: Bag = {}) {
+  const { label, unit, definition } = OVERVIEW_COPY[id];
   const item: { id: string; label: string; value: number | null; unit: string; definition: string } & Bag = { id, label, value, unit, definition, ...extra };
   Object.keys(item).forEach(key => { if (item[key] === undefined) delete item[key]; });
   return item;
@@ -231,34 +337,53 @@ function aggregatedWindow(rollup: RollupInput, queryInput: unknown) {
   return { query, snapshot, entries, data: aggregate(entries) };
 }
 
-// The six tiles of the Status tab, in display order. Live tiles read the
-// metrics registry (since the process started); match tiles read the rollup for
-// the selected window. A tile the server cannot compute carries value: null.
-export const OVERVIEW_KPI_IDS = Object.freeze(['online-now', 'error-rate', 'p95-action-latency', 'completion-rate', 'started', 'peak-24h']);
+function matchCountsAreKnown(started: number, quality: Quality | undefined) {
+  // A stale zero is “no data”; an empty rollup is a verified zero.
+  if (started > 0) return true;
+  return quality?.fresh !== false || quality?.empty === true;
+}
+
+function previousMatchCounts(previous: RollupInput, query: AnalyticsQuery) {
+  if (!previous) return { started: null, completion: null };
+  const data = aggregate(selectedDimensions(previous, query).entries);
+  const started = startedCount(data);
+  return { started, completion: started > 0 ? measure(data.completed, started).value : null };
+}
+
+function matchOverviewCards(data: Aggregate, snapshot: Snapshot, query: AnalyticsQuery, previous: RollupInput) {
+  const started = startedCount(data);
+  const completion = measure(data.completed, started);
+  const known = matchCountsAreKnown(started, snapshot?.quality);
+  const prior = previousMatchCounts(previous, query);
+  const period = `previous ${query.range}`;
+  return [
+    kpi('completion-rate', known ? completion.value : null, {
+      numerator: completion.numerator, denominator: completion.denominator,
+      comparison: periodComparison(completion.value, prior.completion, period),
+    }),
+    kpi('started', known ? started : null, { comparison: periodComparison(started, prior.started, period) }),
+  ];
+}
+
+function playerErrorCard(live: Live) {
+  // HTTP errors share the old error counter but are not failed player actions.
+  const socketErrors = live.socketErrorCount ?? Number(live.errorCount || 0);
+  if (!(live.actionCount! > 0)) return kpi('error-rate', null);
+  const numerator = Number(socketErrors || 0);
+  return kpi('error-rate', numerator / live.actionCount!, { numerator, denominator: live.actionCount });
+}
 
 export function buildOverview(rollup: RollupInput, queryInput: unknown = {}, { previous = null }: { previous?: RollupInput } = {}) {
   const { query, snapshot, data } = aggregatedWindow(rollup, queryInput);
   const live = snapshot?.quality?.live || {};
-  const started = startedCount(data);
-  const completion = measure(data.completed, started);
-  // A stale rollup that shows zero started matches is "no data", not a verified
-  // zero. A rollup with nothing recorded yet is empty, which is a verified zero.
-  const rollupKnown = started > 0 || snapshot?.quality?.fresh !== false || snapshot?.quality?.empty === true;
-  const prior = previous ? aggregate(selectedDimensions(previous, query).entries) : null;
-  const priorStarted = prior ? startedCount(prior) : null;
-  const priorCompletion = prior && priorStarted! > 0 ? measure(prior.completed, priorStarted).value : null;
-  const period = `previous ${query.range}`;
-  // The rate is a player-action rate: HTTP request failures share the error
-  // counter but are not failed player actions.
-  const socketErrors = live.socketErrorCount ?? Number(live.errorCount || 0);
-  const errorRate = live.actionCount! > 0 ? Number(socketErrors || 0) / live.actionCount! : null;
+  const matchCards = matchOverviewCards(data, snapshot, query, previous);
+  const errorCard = playerErrorCard(live);
   const kpis = [
-    kpi('online-now', 'Online now', live.activeSockets ?? null, 'connections', 'Browser connections open right now (live gauge; resets when the server restarts).'),
-    kpi('error-rate', 'Error rate', errorRate, 'percent', 'Unhandled player action errors divided by the player actions handled since the server started. HTTP request failures are counted apart.', live.actionCount! > 0 ? { numerator: Number(socketErrors || 0), denominator: live.actionCount } : {}),
-    kpi('p95-action-latency', 'P95 action latency', live.latencyP95Ms ?? null, 'milliseconds', '95th percentile of the server time spent on each of the most recent player actions (up to 1024, since the server started).', { sampleSize: live.latencySamples ?? 0 }),
-    kpi('completion-rate', 'Completion rate', rollupKnown ? completion.value : null, 'percent', 'Completed matches divided by started matches in the selected window.', { numerator: completion.numerator, denominator: completion.denominator, comparison: periodComparison(completion.value, priorCompletion, period) }),
-    kpi('started', 'Matches started', rollupKnown ? started : null, 'matches', 'Matches that began in the selected window.', { comparison: periodComparison(started, priorStarted, period) }),
-    kpi('peak-24h', 'Peak in 24h', live.peakSockets24h ?? null, 'connections', 'Most browser connections open at once in the last 24 hours (or since the server started, if that is newer).')
+    kpi('online-now', live.activeSockets ?? null),
+    errorCard,
+    kpi('p95-action-latency', live.latencyP95Ms ?? null, { sampleSize: live.latencySamples ?? 0 }),
+    ...matchCards,
+    kpi('peak-24h', live.peakSockets24h ?? null),
   ].map(item => ({ ...item, generatedAt: generated(snapshot) }));
   return { kpis, cards: kpis, generatedAt: generated(snapshot), filters: query };
 }

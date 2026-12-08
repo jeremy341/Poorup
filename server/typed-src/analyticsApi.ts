@@ -141,28 +141,34 @@ function rollupHealth(rollup: AnalyticsRollup): Health {
   }
 }
 
-function snapshotWithLiveMetrics(rollup: AnalyticsRollup, registry: AnalyticsRegistry, query: Query): Snapshot | null {
-  let snapshot = null;
-  if (typeof rollup?.query === 'function') snapshot = rollup.query(query);
-  else if (rollup && typeof rollup === 'object') snapshot = rollup;
-  if (!snapshot || typeof snapshot !== 'object') return null;
-  const live = registry?.snapshotMetrics?.(query.range);
-  if (!live?.metrics) return snapshot;
+function selectRollupSnapshot(rollup: AnalyticsRollup, query: Query): Snapshot | null {
+  if (typeof rollup?.query === 'function') {
+    const snapshot = rollup.query(query);
+    return snapshot && typeof snapshot === 'object' ? snapshot : null;
+  }
+  return rollup && typeof rollup === 'object' ? rollup : null;
+}
+
+function qualityWithLiveMetrics(snapshot: Snapshot, live: LiveSnapshot, registry: AnalyticsRegistry): Quality {
   const runtime = summarizeRuntimeMetrics(registry);
   // Runtime numbers can explicitly be null. The projection's numeric
   // readers already treat these as missing, just like persisted snapshots.
   const quality: Quality = { ...(snapshot.quality || {}), liveGeneratedAt: live.generatedAt, ...(runtime ? { live: runtime as Quality['live'] } : {}) };
-  const activeRooms = live.metrics['active-rooms'];
+  const activeRooms = live.metrics!['active-rooms'];
   if (activeRooms) quality.activeRooms = Number(activeRooms.value ?? activeRooms.last) || 0;
+  return quality;
+}
+
+function snapshotWithLiveMetrics(rollup: AnalyticsRollup, registry: AnalyticsRegistry, query: Query): Snapshot | null {
+  const snapshot = selectRollupSnapshot(rollup, query);
+  if (!snapshot) return null;
+  const live = registry?.snapshotMetrics?.(query.range);
+  if (!live?.metrics) return snapshot;
+  const quality = qualityWithLiveMetrics(snapshot, live, registry);
   return { ...snapshot, quality };
 }
 
-// The window just before the selected one, for the "vs previous" delta. Only
-// returned when the stored history reaches back past its start; otherwise the
-// comparison would silently describe a shorter period.
-function previousPeriodSnapshot(rollup: AnalyticsRollup, query: Query, current: Snapshot) {
-  const duration = (RANGE_MS as Readonly<Record<string, number | undefined>>)[query.range];
-  if (!duration || query.from || query.to || typeof rollup?.query !== 'function') return null;
+function precedingWindow(current: Snapshot, duration: number) {
   const generated = Date.parse(current?.generatedAt as string);
   const oldest = Date.parse(current?.quality?.oldestAt as string);
   if (!Number.isFinite(generated) || !Number.isFinite(oldest)) return null;
@@ -172,7 +178,17 @@ function previousPeriodSnapshot(rollup: AnalyticsRollup, query: Query, current: 
   const to = generated - duration - 3_600_000;
   const from = generated - 2 * duration;
   if (oldest > from) return null;
-  return rollup.query({ ...query, from: new Date(from).toISOString(), to: new Date(to).toISOString() });
+  return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+}
+
+// Only compare a complete preceding window, never a shortened one.
+function previousPeriodSnapshot(rollup: AnalyticsRollup, query: Query, current: Snapshot) {
+  const duration = (RANGE_MS as Readonly<Record<string, number | undefined>>)[query.range];
+  if (!duration) return null;
+  if (query.from || query.to) return null;
+  if (typeof rollup?.query !== 'function') return null;
+  const window = precedingWindow(current, duration);
+  return window ? rollup.query({ ...query, ...window }) : null;
 }
 
 function pad(value: number) { return String(value).padStart(2, '0'); }
@@ -252,6 +268,10 @@ function viewFor(snapshot: Snapshot, query: Query) {
   }
 }
 
+function reportAssociation(snapshot: Snapshot, query: Query) {
+  return query.dimension === 'feature' ? buildAssociation(snapshot, query, query.metric) : null;
+}
+
 export function buildAnalyticsBalance({ rollup, registry, accountId, adminIds, query: queryInput = {} }: ReportOptions = {}) {
   if (!isAdminAccount(accountId, adminIds)) return failure(403, 'Forbidden.');
   const query = normalizeAnalyticsQuery(queryInput);
@@ -269,46 +289,86 @@ export function buildAnalyticsBalance({ rollup, registry, accountId, adminIds, q
   const view = viewFor(snapshot, query);
   const breakdowns = query.tab === 'overview' ? [] : [view];
   const series = activitySeries(snapshot, query);
-  const association = query.dimension === 'feature' ? buildAssociation(snapshot, query, query.metric) : null;
+  const association = reportAssociation(snapshot, query);
   return responseEnvelope({ snapshot, query, overview, series, breakdowns, association, dataQuality: buildDataQuality(snapshot, query) });
+}
+
+function actorRows(snapshot: Snapshot) {
+  const rows = snapshot.actorRollups;
+  return Array.isArray(rows) ? rows : Object.values(rows || {});
+}
+
+function actorMeetsCohort(row: ActorRow, version: string) {
+  if (row?.pseudonymVersion !== version) return false;
+  return Number(row?.observations) >= MIN_COHORT;
+}
+
+function drilldownRows(snapshot: Snapshot, query: Query, pseudonymizer: Pseudonymizer): Packet[] {
+  if (!process.env.POORUP_ANALYTICS_PSEUDONYM_KEY) return [suppressedRow('PSEUDONYM_UNAVAILABLE')];
+  const eligible = actorRows(snapshot).filter(row => actorMeetsCohort(row, pseudonymizer.version) && actorMatchesQuery(row, query));
+  if (!eligible.length) return [suppressedRow('MIN_COHORT')];
+  return sanitizeAnalyticsRows(eligible, { pseudonymizer, scope: query, trusted: true });
+}
+
+function drilldownUnavailable(health: Health) {
+  if (health.loaded === false) return true;
+  return health.fresh === false && health.empty !== true;
 }
 
 export function buildAnalyticsDrilldown({ rollup, accountId, adminIds, query: queryInput = {} }: Omit<ReportOptions, 'registry'> = {}) {
   if (!isAdminAccount(accountId, adminIds)) return failure(403, 'Forbidden.');
   const query = normalizeAnalyticsQuery(queryInput);
-  const health = rollupHealth(rollup);
-  if (health.loaded === false || (health.fresh === false && health.empty !== true)) return failure(503, 'Rollup unavailable.');
+  if (drilldownUnavailable(rollupHealth(rollup))) return failure(503, 'Rollup unavailable.');
   const snapshot = snapshotWithLiveMetrics(rollup, null, query);
   if (!snapshot) return failure(503, 'Rollup unavailable.');
   const pseudonymizer = createPseudonymizer({ key: process.env.POORUP_ANALYTICS_PSEUDONYM_KEY });
-  let breakdowns;
-  if (!process.env.POORUP_ANALYTICS_PSEUDONYM_KEY) {
-    breakdowns = [suppressedRow('PSEUDONYM_UNAVAILABLE')];
-  } else {
-    const actors = Array.isArray(snapshot.actorRollups)
-      ? snapshot.actorRollups
-      : Object.values(snapshot.actorRollups || {});
-    const eligible = actors.filter(row => row?.pseudonymVersion === pseudonymizer.version && Number(row?.observations) >= MIN_COHORT && actorMatchesQuery(row, query));
-    breakdowns = eligible.length ? sanitizeAnalyticsRows(eligible, { pseudonymizer, scope: query, trusted: true }) : [suppressedRow('MIN_COHORT')];
-  }
-  const association = query.dimension === 'feature' ? buildAssociation(snapshot, query, query.metric) : null;
-  return responseEnvelope({ snapshot, query, overview: {}, series: [], breakdowns, association, dataQuality: buildDataQuality(snapshot, query), pseudonymVersion: pseudonymizer.version });
+  const breakdowns = drilldownRows(snapshot, query, pseudonymizer);
+  return responseEnvelope({
+    snapshot, query, overview: {}, series: [], breakdowns, association: reportAssociation(snapshot, query),
+    dataQuality: buildDataQuality(snapshot, query), pseudonymVersion: pseudonymizer.version,
+  });
 }
 
 const ACTOR_SCOPE_FIELDS = ['seasonId', 'rulesetRevision', 'balanceRevision', 'boardVariant', 'rulesetPreset', 'marketComplexity', 'eventId', 'actionId', 'botMode', 'provider'] as const;
 type ActorScopeKey = (typeof ACTOR_SCOPE_FIELDS)[number];
+type ActorScope = NonNullable<ActorRow['scope']>;
+type ActorQuery = Query & { actionId?: unknown };
 
-function actorMatchesQuery(row: ActorRow, query: Query & { actionId?: unknown }) {
-  const scope = row?.scope || {};
-  for (const name of ACTOR_SCOPE_FIELDS) {
-    const expected = query[name];
-    if (expected === undefined || expected === null || expected === '' || expected === 'all') continue;
-    if (String(expected).toLowerCase() !== String(scope[name] ?? '').toLowerCase()) return false;
+function actorScopeFieldIsSelected(expected: unknown) {
+  if (expected === undefined || expected === null) return false;
+  return expected !== '' && expected !== 'all';
+}
+
+function actorScopeMatches(scope: ActorScope, query: ActorQuery) {
+  return ACTOR_SCOPE_FIELDS.every(field => {
+    const expected = query[field];
+    if (!actorScopeFieldIsSelected(expected)) return true;
+    return String(expected).toLowerCase() === String(scope[field] ?? '').toLowerCase();
+  });
+}
+
+function panelScopeMatches(expected: string, scope: ActorScope, field: ActorScopeKey) {
+  if (!expected || expected === 'all') return true;
+  return expected === scope[field];
+}
+
+function eventPanelMatches(scope: ActorScope, expected: string) {
+  if (!scope.eventId) return false;
+  return !expected || expected === scope.eventId;
+}
+
+// The chosen panel may additionally require an exact scope or a labelled row.
+function actorPanelMatches(scope: ActorScope, query: Query) {
+  switch (query.dimension) {
+    case 'board': return panelScopeMatches(query.boardVariant, scope, 'boardVariant');
+    case 'ruleset': return panelScopeMatches(query.rulesetPreset, scope, 'rulesetPreset');
+    case 'event': return eventPanelMatches(scope, query.eventId);
+    case 'bot': return Boolean(scope.botMode) && panelScopeMatches(query.botMode, scope, 'botMode');
+    default: return true;
   }
-  if (!query.dimension) return true;
-  if (query.dimension === 'board') return !query.boardVariant || query.boardVariant === 'all' || query.boardVariant === scope.boardVariant;
-  if (query.dimension === 'ruleset') return !query.rulesetPreset || query.rulesetPreset === 'all' || query.rulesetPreset === scope.rulesetPreset;
-  if (query.dimension === 'event') return Boolean(scope.eventId) && (!query.eventId || query.eventId === scope.eventId);
-  if (query.dimension === 'bot') return Boolean(scope.botMode) && (!query.botMode || query.botMode === 'all' || query.botMode === scope.botMode);
-  return true;
+}
+
+function actorMatchesQuery(row: ActorRow, query: ActorQuery) {
+  const scope = row?.scope || {};
+  return actorScopeMatches(scope, query) && actorPanelMatches(scope, query);
 }

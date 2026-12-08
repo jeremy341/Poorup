@@ -109,31 +109,43 @@ function releaseReactAuction(card: HTMLElement | null) {
   if (card) renderClientSlot("liveAuction", card, null);
   shown = null;
 }
+function auctionAnnouncement(a: AuctionSnapshot, leader: AuctionPlayer | null, previous: AuctionViewState | null, key: string) {
+  if (previous?.key === key) return previous.announcement;
+  if (leader) return `Auction update: ${leader.name} leads with $${a.bid}.`;
+  return previous ? "Auction update: no bids remain." : "Auction update: no bids yet.";
+}
+
+function auctionRaises(a: AuctionSnapshot, cash: number): LiveAuctionModel["raises"] {
+  const awaitingClock = a.deadline == null;
+  return BID_STEPS.map(step => {
+    const amount = (a.bid + step).toLocaleString();
+    return { step, amount, disabled: awaitingClock ? undefined : auctionActionPending || cash < a.bid + step,
+      title: awaitingClock ? "" : `Raise to $${amount} · you hold $${Number(cash).toLocaleString()}` };
+  });
+}
+
+function auctionRoster(a: AuctionSnapshot): LiveAuctionModel["people"] {
+  if (a.deadline == null) return [];
+  return state.players.map((p, index) => {
+    const { status, cls } = auctionPlayerStatus(p, a);
+    return { id: p.id, name: p.name, color: p.textColor, leading: p.id === a.leaderId, status, tone: cls, avatar: avatarFaceView(p, 2, index) };
+  });
+}
+
 function showReactAuction(card: HTMLElement, a: AuctionSnapshot, tile: Tile) {
   const id = a.id ?? String(a.tileIndex);
   publishClock(a.deadline);
   if (shown?.auction === a && shown.people === state.players && shown.pending === auctionActionPending) return;
   const leader = findAuctionLeader(a);
   const key = String(a.bid) + ":" + (a.leaderId || "");
-  const first = !shown || shown.id !== id;
-  const announcement = shown && !first && shown.key === key ? shown.announcement : leader
-    ? `Auction update: ${leader.name} leads with $${a.bid}.`
-    : first ? "Auction update: no bids yet." : "Auction update: no bids remain.";
+  const previous = shown?.id === id ? shown : null;
+  const announcement = auctionAnnouncement(a, leader, previous, key);
   shown = { id, key, announcement, auction: a, people: state.players, pending: auctionActionPending };
   const cash = state.players[0]?.cash ?? 0;
   const model: LiveAuctionModel = {
     name: tile.name, kind: kindLabel(tile), accent: accentOf(tile), paintDeedIcon: fixedDeedArt(tile),
     bid: a.bid, clock, leader: leader ? { name: leader.name, color: leader.textColor } : null, announcement,
-    raises: BID_STEPS.map(step => {
-      const amount = (a.bid + step).toLocaleString();
-      const awaitingClock = a.deadline == null;
-      return { step, amount, disabled: awaitingClock ? undefined : auctionActionPending || cash < a.bid + step,
-        title: awaitingClock ? "" : `Raise to $${amount} · you hold $${Number(cash).toLocaleString()}` };
-    }),
-    people: a.deadline == null ? [] : state.players.map((p, index) => {
-      const { status, cls } = auctionPlayerStatus(p, a);
-      return { id: p.id, name: p.name, color: p.textColor, leading: p.id === a.leaderId, status, tone: cls, avatar: avatarFaceView(p, 2, index) };
-    }),
+    raises: auctionRaises(a, cash), people: auctionRoster(a),
     onRaise: humanBid, onClose: () => closeSurface("#auction-modal"),
   };
   renderClientSlot("liveAuction", card, model);
@@ -420,31 +432,40 @@ function renderAuctionPlayers(a: AuctionSnapshot) {
   listEl.innerHTML = html;
 }
 
-function updateAuctionLive() {
-  const a = state.auction;
-  if (!a) return;
-  if (hasClientRenderer("liveAuction")) {
-    const card = $("#auction-card");
-    const tile = TILES[a.tileIndex];
-    if (card && tile) showReactAuction(card, a, tile);
-    return;
-  }
-  if (a.deadline == null) {
-    const timerEl = $("#auction-timer");
-    if (timerEl) timerEl.textContent = "SYNCING";
-    renderAuctionBid(a);
-    renderAuctionLeader(a);
-    renderAuctionStatus(a);
-    return;
-  }
+function updateReactAuction(a: AuctionSnapshot) {
+  const card = $("#auction-card");
+  const tile = TILES[a.tileIndex];
+  if (!card || !tile) return;
+  showReactAuction(card, a, tile);
+}
+
+function renderAuctionStanding(a: AuctionSnapshot) {
+  renderAuctionBid(a);
+  renderAuctionLeader(a);
+  renderAuctionStatus(a);
+}
+
+function renderSyncingAuction(a: AuctionSnapshot) {
+  const timer = $("#auction-timer");
+  if (timer) timer.textContent = "SYNCING";
+  renderAuctionStanding(a);
+}
+
+function updateLegacyAuction(a: AuctionSnapshot) {
+  if (a.deadline == null) return renderSyncingAuction(a);
   const me = state.players[0];
   const remaining = Math.max(0, a.deadline - serverNow());
   const pct = Math.max(0, Math.min(100, (remaining / AUCTION_MS) * 100));
   renderAuctionBar(remaining, pct);
   renderAuctionTimer(remaining);
-  renderAuctionBid(a);
-  renderAuctionLeader(a);
-  renderAuctionStatus(a);
+  renderAuctionStanding(a);
   if (me) disableAuctionBids(me, a);
   renderAuctionPlayers(a);
+}
+
+function updateAuctionLive() {
+  const a = state.auction;
+  if (!a) return;
+  if (hasClientRenderer("liveAuction")) return updateReactAuction(a);
+  updateLegacyAuction(a);
 }

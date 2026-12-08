@@ -81,3 +81,58 @@ test('the Parlor player history button keeps the disabled, selection, pending, t
   assert.equal(button.disabled, false);
   assert.equal(timers.has(retryTimer), false);
 });
+
+test('the original Parlor plates repaint only on board and React tile insertions', async t => {
+  class BoardElement {
+    constructor(id = '', tile = false, leaves = []) {
+      this.id = id;
+      this.tile = tile;
+      this.leaves = leaves;
+      this.attributes = new Map();
+    }
+    querySelectorAll() { return this.leaves; }
+    matches(selector) { return selector === '.tile' && this.tile; }
+    hasAttribute(name) { return this.attributes.has(name); }
+    setAttribute(name, value) { this.attributes.set(name, value); }
+  }
+
+  const leaf = sprite => ({ dataset: { sprite }, innerHTML: '' });
+  const original = leaf('board-power');
+  const grid = new BoardElement('fixture-grid', false, [original]);
+  const observers = [];
+  class FixtureObserver {
+    constructor(callback) { this.notify = callback; }
+    observe(target) { if (target === grid) observers.push(this); }
+  }
+  const replacements = { HTMLElement: BoardElement, MutationObserver: FixtureObserver };
+  const descriptors = Object.keys(replacements).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  Object.assign(globalThis, replacements);
+  t.after(() => {
+    for (const [name, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  });
+
+  const { installParlorBoardArt } = await import('../../public/design-v2/parlor-board-art.js');
+  installParlorBoardArt(grid);
+  installParlorBoardArt(grid);
+  assert.equal(observers.length, 1, 'one installation observes tile insertions');
+  assert.deepEqual(original.dataset, { sprite: 'board-power', done: '1', parlorArt: 'board-power' });
+  assert.match(original.innerHTML, /<svg[^>]*viewBox="0 0 5 6"/);
+
+  const prison = leaf('board-prison');
+  const passingBy = leaf('board-passing');
+  const nested = leaf('board-water');
+  const ignored = leaf('board-water');
+  const reactRoot = new BoardElement('react-board-tiles', false, [prison]);
+  observers[0].notify([
+    { target: grid, addedNodes: [reactRoot, new BoardElement('', false, [ignored])] },
+    { target: reactRoot, addedNodes: [new BoardElement('', true, [passingBy])] },
+    { target: new BoardElement('token-layer'), addedNodes: [new BoardElement('', true, [nested])] },
+  ]);
+  assert.match(prison.innerHTML, /<svg[^>]*viewBox="0 0 16 10"/);
+  assert.match(passingBy.innerHTML, /passing-by-bars[.]svg/);
+  assert.equal(ignored.innerHTML, '');
+  assert.equal(nested.innerHTML, '');
+});
