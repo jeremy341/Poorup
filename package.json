@@ -28,7 +28,9 @@
     "admin:lint": "npm --prefix admin run lint",
     "admin:test": "npm --prefix admin test",
     "admin:build": "npm --prefix admin run build",
-    "test:admin-desk": "npm run admin:build && node qa/admin-desk-run.mjs"
+    "test:admin-desk": "npm run admin:build && node qa/admin-desk-run.mjs",
+    "build:shared-browser": "node scripts/build-shared-browser.mjs",
+    "check:shared-browser": "node scripts/build-shared-browser.mjs --check"
   },
   "dependencies": {
     "express": "^5.3.0",
@@ -43,7 +45,8 @@
     "c8": "^12.0.0",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
-    "socket.io-client": "^4.8.4"
+    "socket.io-client": "^4.8.4",
+    "typescript": "5.9.3"
   },
   "engines": {
     "node": "22.x"
