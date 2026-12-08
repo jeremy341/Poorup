@@ -68,6 +68,8 @@ const TEXT_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', 
 const MUTED_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', '--desk-chrome', '--desk-bg-hover', '--desk-bg-active'];
 // Faint text is limited to grounds it passes on. It is never used on hover or active fills.
 const FAINT_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', '--desk-bg-sunken', '--desk-chrome'];
+const SHARED_STYLESHEETS = ['index.css', 'base.css', 'shell.css', 'components.css', 'layout.css'];
+
 const STATUS = ['success', 'warning', 'error', 'info', 'neutral'] as const;
 
 const themes: Array<[string, Declarations]> = [['light', LIGHT], ['dark', DARK_THEME]];
@@ -176,7 +178,7 @@ describe('Admin Desk tokens: structure', () => {
   });
 
   it('keeps type weights to 450, 550 and 650 across the stylesheets', () => {
-    for (const file of ['index.css', 'base.css', 'shell.css', 'components.css', 'layout.css']) {
+    for (const file of SHARED_STYLESHEETS) {
       for (const match of read(file).matchAll(/font-weight:\s*([^;]+);/g)) {
         const value = (match[1] ?? '').trim();
         const allowed = ['450', '550', '650', 'inherit'].includes(value) || value.startsWith('var(--desk-weight-');
@@ -186,7 +188,7 @@ describe('Admin Desk tokens: structure', () => {
   });
 
   it('uses tokens, not hex colours, outside tokens.css', () => {
-    for (const file of ['index.css', 'base.css', 'shell.css', 'components.css', 'layout.css']) {
+    for (const file of SHARED_STYLESHEETS) {
       expect(read(file).match(/#[0-9a-f]{3,8}\b/gi), `${file} hex colour`).toBeNull();
     }
   });
@@ -218,10 +220,16 @@ function bodiesFor(file: string, selector: string): string[] {
 
 describe('Admin Desk layout rhythm', () => {
   it('spaces stacked blocks 24px, titles 12px from content and grid cards 16px', () => {
-    expect(bodiesFor('layout.css', '.page-stack').join(' ')).toMatch(/gap:\s*var\(--desk-space-6\)/);
-    expect(bodiesFor('layout.css', '.section-block').join(' ')).toMatch(/gap:\s*var\(--desk-space-3\)/);
-    expect(bodiesFor('layout.css', '.tile-grid').join(' ')).toMatch(/gap:\s*var\(--desk-space-4\)/);
-    expect(bodiesFor('layout.css', '.kpi-strip').join(' ')).toMatch(/gap:\s*var\(--desk-space-4\)/);
+    const layoutGaps = {
+      '.page-stack': 6,
+      '.section-block': 3,
+      '.tile-grid': 4,
+      '.kpi-strip': 4,
+    };
+    for (const [selector, gap] of Object.entries(layoutGaps)) {
+      expect(bodiesFor('layout.css', selector).join(' '), selector)
+        .toMatch(new RegExp(String.raw`gap:\s*var\(--desk-space-${gap}\)`));
+    }
   });
 
   it('gives cards 16px padding and keeps the body gap at half the padding or less', () => {
@@ -231,7 +239,7 @@ describe('Admin Desk layout rhythm', () => {
   });
 
   it('has no page-specific spacing overrides left in the stylesheets', () => {
-    for (const file of ['index.css', 'base.css', 'shell.css', 'components.css', 'layout.css']) {
+    for (const file of SHARED_STYLESHEETS) {
       expect(read(file), file).not.toMatch(/overview-(page|metric)/);
     }
   });

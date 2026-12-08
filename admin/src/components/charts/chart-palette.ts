@@ -83,6 +83,27 @@ export function readChartPalette(element: Element | null): ChartPalette {
   };
 }
 
+function observeTheme(refresh: () => void): () => void {
+  const observer = typeof MutationObserver === 'function' ? new MutationObserver(refresh) : null;
+  observer?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+  return () => observer?.disconnect();
+}
+
+function watchPreferences(refresh: () => void): () => void {
+  if (typeof window.matchMedia !== 'function') return () => {};
+  const queries = ['(prefers-color-scheme: dark)', '(prefers-reduced-motion: reduce)'].map(query => window.matchMedia(query));
+  for (const query of queries) query.addEventListener?.('change', refresh);
+  return () => {
+    for (const query of queries) query.removeEventListener?.('change', refresh);
+  };
+}
+
+function watchFonts(refresh: () => void): () => void {
+  let cancelled = false;
+  void document.fonts?.ready.then(() => { if (!cancelled) refresh(); });
+  return () => { cancelled = true; };
+}
+
 // Re-reads the palette when the theme changes (data-theme or the colour scheme), when the reduced-motion
 // preference changes, and when the self-hosted fonts finish loading, so the canvas is never drawn in a stale
 // theme or a fallback face. `version` changes on each re-read, so the chart can be redrawn under a new key.
@@ -96,24 +117,8 @@ export function useChartPalette(ref: RefObject<Element | null>): { palette: Char
     const refresh = () => setState(previous => ({ palette: readChartPalette(ref.current), version: previous.version + 1 }));
     refresh();
     if (typeof window === 'undefined') return undefined;
-
-    const observer = typeof MutationObserver === 'function' ? new MutationObserver(refresh) : null;
-    observer?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
-
-    const schemeQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-    const motionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-    schemeQuery?.addEventListener?.('change', refresh);
-    motionQuery?.addEventListener?.('change', refresh);
-
-    let cancelled = false;
-    void document.fonts?.ready.then(() => { if (!cancelled) refresh(); });
-
-    return () => {
-      cancelled = true;
-      observer?.disconnect();
-      schemeQuery?.removeEventListener?.('change', refresh);
-      motionQuery?.removeEventListener?.('change', refresh);
-    };
+    const cleanup = [observeTheme(refresh), watchPreferences(refresh), watchFonts(refresh)];
+    return () => { cleanup.forEach(stop => stop()); };
   }, [ref]);
 
   return state;

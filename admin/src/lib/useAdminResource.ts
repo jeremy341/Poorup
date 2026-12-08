@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ApiFailure, ApiFailureKind, LoadResult } from './types';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import type { ApiFailure, LoadResult } from './types';
 
 interface ResourceState<T> {
   result: LoadResult<T>;
@@ -24,17 +24,54 @@ export function nextPollDelayMs(failure: ApiFailure, intervalMs: number, previou
   return { delayMs: intervalMs, backoffMs: 0 };
 }
 
+type ResourceLoader<T> = (signal: AbortSignal) => Promise<T>;
+type LoadState<T> = ResourceState<T> & { loader: ResourceLoader<T> };
+
+function loadFailure(error: unknown): ApiFailure {
+  if (error && typeof error === 'object' && 'kind' in error) return error as ApiFailure;
+  return { kind: 'malformed', message: 'The response could not be read.', status: null, retryAfterSeconds: null };
+}
+
+function failedLoad<T>(previous: LoadState<T>, loader: ResourceLoader<T>, error: ApiFailure): LoadState<T> {
+  const retained = previous.loader === loader && error.kind !== 'denied' ? previous : loading;
+  return {
+    loader,
+    result: { status: 'failure', error, data: 'data' in retained.result ? retained.result.data : undefined },
+    updatedAt: retained.updatedAt,
+    refreshing: false,
+  };
+}
+
+function useBackgroundPoll(
+  intervalMs: number, run: (isRefresh: boolean) => Promise<void>,
+  controller: RefObject<AbortController | null>, nextPollAt: RefObject<number>,
+): void {
+  useEffect(() => {
+    if (intervalMs <= 0) return;
+    const pollIfDue = (): void => {
+      if (controller.current || document.visibilityState !== 'visible') return;
+      if (Date.now() >= nextPollAt.current) void run(true);
+    };
+    document.addEventListener('visibilitychange', pollIfDue);
+    const timer = window.setInterval(pollIfDue, intervalMs);
+    return () => {
+      document.removeEventListener('visibilitychange', pollIfDue);
+      window.clearInterval(timer);
+    };
+  }, [intervalMs, run, controller, nextPollAt]);
+}
+
 // One loader per mounted view. Polling only runs while the tab is visible, and a refresh aborts the
 // previous in-flight request so a slow answer can never overwrite a newer one. Background polls
 // wait for the active load instead of repeatedly cancelling a slow request. Callers pass a stable
 // loader (a module-level function or useCallback) so changing a filter starts a fresh load.
-export function useAdminResource<T>(load: (signal: AbortSignal) => Promise<T>, intervalMs = 30_000): ResourceState<T> & {
+export function useAdminResource<T>(load: ResourceLoader<T>, intervalMs = 30_000): ResourceState<T> & {
   refresh: () => void;
 } {
   const controller = useRef<AbortController | null>(null);
   const nextPollAt = useRef(0);
   const backoffMs = useRef(0);
-  const [state, setState] = useState<ResourceState<T> & { loader: typeof load }>({ ...loading, loader: load });
+  const [state, setState] = useState<LoadState<T>>({ ...loading, loader: load });
 
   const run = useCallback(async (isRefresh: boolean) => {
     controller.current?.abort();
@@ -49,22 +86,12 @@ export function useAdminResource<T>(load: (signal: AbortSignal) => Promise<T>, i
       setState({ loader: load, result: { status: 'success', data }, updatedAt: new Date().toISOString(), refreshing: false });
     } catch (error) {
       if (current.signal.aborted) return;
-      const failure: ApiFailure = error && typeof error === 'object' && 'kind' in error
-        ? error as ApiFailure
-        : { kind: 'malformed' as ApiFailureKind, message: 'The response could not be read.', status: null, retryAfterSeconds: null };
+      const failure = loadFailure(error);
       if (failure.kind === 'cancelled') return;
       const pacing = nextPollDelayMs(failure, intervalMs, backoffMs.current);
       backoffMs.current = pacing.backoffMs;
       nextPollAt.current = Date.now() + pacing.delayMs;
-      setState(previous => {
-        const keepSnapshot = previous.loader === load && failure.kind !== 'denied';
-        return {
-          loader: load,
-          result: { status: 'failure', error: failure, data: keepSnapshot ? previous.result.data : undefined },
-          updatedAt: keepSnapshot ? previous.updatedAt : null,
-          refreshing: false,
-        };
-      });
+      setState(previous => failedLoad(previous, load, failure));
     } finally {
       if (controller.current === current) controller.current = null;
     }
@@ -80,19 +107,7 @@ export function useAdminResource<T>(load: (signal: AbortSignal) => Promise<T>, i
     };
   }, [run]);
 
-  useEffect(() => {
-    if (intervalMs <= 0) return;
-    const pollIfDue = (): void => {
-      if (controller.current || document.visibilityState !== 'visible') return;
-      if (Date.now() >= nextPollAt.current) void run(true);
-    };
-    document.addEventListener('visibilitychange', pollIfDue);
-    const timer = window.setInterval(pollIfDue, intervalMs);
-    return () => {
-      document.removeEventListener('visibilitychange', pollIfDue);
-      window.clearInterval(timer);
-    };
-  }, [intervalMs, run]);
+  useBackgroundPoll(intervalMs, run, controller, nextPollAt);
 
   const refresh = useCallback(() => { void run(true); }, [run]);
   return { ...(state.loader === load ? state : loading), refresh };

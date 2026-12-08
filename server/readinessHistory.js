@@ -38,6 +38,25 @@ function cleanText(value, max) {
   return String(value ?? '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, max);
 }
 
+const MODES = ['normal', 'draining', 'maintenance'];
+
+function cleanChecks(rawChecks) {
+  const checks = {};
+  if (!Array.isArray(rawChecks)) return checks;
+  for (const check of rawChecks.slice(0, 16)) {
+    const id = cleanId(check?.id);
+    if (id) checks[id] = cleanState(check.state);
+  }
+  return checks;
+}
+
+function cleanSample(result, at) {
+  const checks = cleanChecks(result?.checks);
+  const releaseId = cleanText(result?.releaseId, 80) || 'local';
+  const mode = MODES.includes(result?.mode) ? result.mode : 'normal';
+  return { at, state: cleanState(result?.state), checks, releaseId, mode };
+}
+
 export function createReadinessHistory({
   capacity = DEFAULT_CAPACITY,
   intervalMs = DEFAULT_SAMPLE_MS,
@@ -62,21 +81,20 @@ export function createReadinessHistory({
     if (markers.length > MAX_MARKERS) markers = markers.slice(-MAX_MARKERS);
   }
 
-  function record(result) {
-    const at = new Date(nowMs()).toISOString();
-    const checks = {};
-    for (const check of Array.isArray(result?.checks) ? result.checks.slice(0, 16) : []) {
-      const id = cleanId(check?.id);
-      if (id) checks[id] = cleanState(check.state);
-    }
-    const releaseId = cleanText(result?.releaseId, 80) || 'local';
-    const mode = ['normal', 'draining', 'maintenance'].includes(result?.mode) ? result.mode : 'normal';
-    const sample = { at, state: cleanState(result?.state), checks, releaseId, mode };
+  function recordTransition(sample, sourceStartedAt) {
+    const { at, releaseId, mode } = sample;
     if (!last) {
-      processStartedAt = typeof result?.processStartedAt === 'string' ? result.processStartedAt : at;
+      processStartedAt = typeof sourceStartedAt === 'string' ? sourceStartedAt : at;
       addMarker('process-start', processStartedAt, releaseId, mode);
-    } else if (last.releaseId !== releaseId) addMarker('release-change', at, releaseId, mode);
+      return;
+    }
+    if (last.releaseId !== releaseId) addMarker('release-change', at, releaseId, mode);
     else if (last.mode !== mode) addMarker('mode-change', at, releaseId, mode);
+  }
+
+  function record(result) {
+    const sample = cleanSample(result, new Date(nowMs()).toISOString());
+    recordTransition(sample, last ? undefined : result?.processStartedAt);
     samples.push(sample);
     if (samples.length > limit) samples = samples.slice(-limit);
     last = sample;

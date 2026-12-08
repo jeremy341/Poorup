@@ -18,6 +18,7 @@ import { ResourceNotice } from '../components/ui/ResourceNotice';
 import { StateDisplay } from '../components/ui/StateDisplay';
 import { DeniedGate, SkeletonBlock, isDenied, isStaleSnapshot } from './pageStates';
 import { blockReason, emptyProviderForm, profileBody } from './providerHelpers';
+import type { OpsAudit } from '../lib/types';
 import type { ProviderForm, ProviderProfile } from './providerHelpers';
 import './providers.css';
 import './desk-pages.css';
@@ -26,7 +27,9 @@ interface ProviderResponse { providers: ProviderProfile[]; active: ProviderProfi
 interface ProviderTest { ok: boolean; reason?: string }
 interface WriteResponse { audited?: boolean; test?: ProviderTest }
 interface ProviderAudit { area?: string; action?: string; outcome?: string; at?: string; timestamp?: string }
-type ProviderAction = 'test' | 'activate' | 'delete';
+type ConfirmAction = 'activate' | 'delete';
+type ProviderAction = 'test' | ConfirmAction;
+interface Confirmation { action: ConfirmAction; profile: ProviderProfile }
 interface WriteKind { label: string; test?: boolean }
 interface Notice { tone: AlertTone; text: string }
 const POLL_MS = 30_000;
@@ -67,82 +70,65 @@ const auditColumns: Column<ProviderAudit & { rowKey: string }>[] = [
   { key: 'outcome', header: 'Recorded outcome', render: row => labelForState(row.outcome ?? 'unknown') },
 ];
 
-export function ProvidersPage() {
-  const providers = useAdminResource(loadProviders, POLL_MS);
-  const audit = useAdminResource(loadAudit, 60_000);
-  const data = providers.result.data;
-  const stale = isStaleSnapshot(providers.result) || isOlderThan(providers.updatedAt, POLL_MS * 2);
-  useShellStatus({ iso: providers.updatedAt, refreshing: providers.refreshing, stale, refresh: providers.refresh });
-  const [selected, setSelected] = useState<string | null>(null);
-  const [form, setForm] = useState<ProviderForm>(emptyProviderForm);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [confirmation, setConfirmation] = useState<{ action: 'activate' | 'delete'; profile: ProviderProfile } | null>(null);
-  const activeId = data?.active?.id ?? null;
-  const current = data?.providers.find(profile => profile.id === selected);
-
-  function edit(profile: ProviderProfile) {
-    setSelected(profile.id);
-    setForm({ label: profile.label, baseUrl: profile.baseUrl, model: profile.model, protocol: profile.protocol, timeoutMs: String(profile.timeoutMs), maxDecisionsPerGame: String(profile.maxDecisionsPerGame), apiKey: '' });
-    setNotice(null);
+function writeNotice(result: WriteResponse, kind: WriteKind): { notice: Notice; success: boolean } {
+  const sentence = testSentence(result.test);
+  if (result.test && !result.test.ok) return { notice: { tone: 'error', text: sentence ?? 'Test failed.' }, success: false };
+  if (kind.test) {
+    return sentence
+      ? { notice: { tone: 'success', text: sentence }, success: true }
+      : { notice: { tone: 'warning', text: 'Test finished, but the server reported no result.' }, success: false };
   }
-  function reset() { setSelected(null); setForm(emptyProviderForm()); }
-  function update(field: keyof ProviderForm, value: string) { setForm(previous => ({ ...previous, [field]: value })); }
+  const audited = result.audited !== false;
+  const saved = audited ? `${kind.label}.` : `${kind.label}, but its audit entry could not be saved.`;
+  return { notice: { tone: audited ? 'success' : 'warning', text: sentence ? `${saved} ${sentence}.` : saved }, success: true };
+}
 
-  // Returns true only when the write took effect and any test it ran passed.
-  async function perform(path: string, method: 'POST' | 'PATCH' | 'DELETE', kind: WriteKind, body?: Record<string, unknown>): Promise<boolean> {
-    setBusy(true); setNotice(null);
-    try {
-      const result = await request<WriteResponse>(path, { method, ...(body ? { body } : {}), timeoutMs: 65_000 });
-      const sentence = testSentence(result.test);
-      if (result.test && !result.test.ok) { setNotice({ tone: 'error', text: sentence ?? 'Test failed.' }); return false; }
-      if (kind.test) {
-        setNotice(sentence
-          ? { tone: 'success', text: sentence }
-          : { tone: 'warning', text: 'Test finished, but the server reported no result.' });
-        return sentence !== null;
-      }
-      const saved = result.audited === false ? `${kind.label}, but its audit entry could not be saved.` : `${kind.label}.`;
-      setNotice({ tone: result.audited === false ? 'warning' : 'success', text: sentence ? `${saved} ${sentence}.` : saved });
-      return true;
-    } catch (error) {
-      setNotice({ tone: 'error', text: describeFailure(error) });
-      return false;
-    } finally {
-      setBusy(false);
-      providers.refresh();
-      audit.refresh();
-    }
-  }
-  async function save() {
-    if (selected && (!current || current.readOnly)) return;
-    const success = await perform(selected ? `/admin/ai/providers/${encodeURIComponent(selected)}` : '/admin/ai/providers', selected ? 'PATCH' : 'POST', { label: 'Saved' }, profileBody(form));
-    setForm(previous => ({ ...previous, apiKey: '' }));
-    if (success) reset();
-  }
-  async function run(action: ProviderAction, profile: ProviderProfile) {
-    if (profile.readOnly || (action !== 'test' && blockReason(action, profile, activeId))) return;
-    const path = `/admin/ai/providers/${encodeURIComponent(profile.id)}${action === 'delete' ? '' : `/${action}`}`;
-    const kind: WriteKind = action === 'test' ? { label: 'Test', test: true } : { label: action === 'delete' ? 'Deleted' : 'Activated' };
-    const success = await perform(path, action === 'delete' ? 'DELETE' : 'POST', kind, action === 'delete' ? undefined : {});
-    if (success && action === 'delete' && selected === profile.id) reset();
-    setConfirmation(null);
-  }
+const PROVIDER_ACTIONS = {
+  test: { suffix: '/test', method: 'POST', kind: { label: 'Test', test: true }, body: {} },
+  activate: { suffix: '/activate', method: 'POST', kind: { label: 'Activated' }, body: {} },
+  delete: { suffix: '', method: 'DELETE', kind: { label: 'Deleted' }, body: undefined },
+} as const;
 
-  if (isDenied(providers.result)) {
-    return <div className="page-stack">
-      <PageHeader eyebrow="Bots & AI" title="Provider settings" description="Manage server-side AI connections. Keys are write-only." />
-      <DeniedGate refresh={providers.refresh} />
-    </div>;
-  }
+const CONFIRM_ACTIONS = [
+  { action: 'activate', label: 'Activate', variant: 'secondary' },
+  { action: 'delete', label: 'Delete', variant: 'danger' },
+] as const;
 
-  const formTitle = selected ? `Edit ${current?.label ?? 'profile'}` : 'New profile';
-  return <div className={cn('page-stack', stale && 'is-stale')}>
-    <PageHeader eyebrow="Bots & AI" title="Provider settings" description="Manage server-side AI connections. Keys are write-only." />
-    <ResourceNotice result={providers.result} refresh={providers.refresh} />
-    {notice ? <Alert tone={notice.tone} role="status" title={notice.text} testId="provider-notice" /> : null}
+interface ProviderListOptions {
+  activeId: string | null;
+  busy: boolean;
+  onReset: () => void;
+  onEdit: (profile: ProviderProfile) => void;
+  onTest: (profile: ProviderProfile) => void;
+  onConfirm: (confirmation: Confirmation) => void;
+}
 
-    <Panel title="Active provider" busy={providers.refreshing}>
+function ProviderAuditNotice({ health }: { health: OpsAudit['health'] }) {
+  if (!health || health.state === 'ok') return null;
+  const unavailable = ['unreadable', 'corrupt'].includes(health.state);
+  return <StateDisplay state={unavailable ? 'unavailable' : 'partial'}
+    title={`Audit trail is ${labelForState(health.state).toLowerCase()}`} detail="History may be incomplete." />;
+}
+
+function ProviderKeyField({ configured, value, onChange }: { configured: boolean; value: string; onChange: (value: string) => void }) {
+  return (
+    <Field id="provider-key" label="API key"
+      hint={configured ? 'Leave blank to keep the existing key. A stored key is never shown.' : 'Stored on the server. It is never shown again after saving.'}>
+      <Input id="provider-key" type="password" autoComplete="new-password" value={value}
+        placeholder={configured ? 'Leave blank to keep existing key' : 'Enter server-side key'}
+        onChange={event => onChange(event.target.value)} />
+    </Field>
+  );
+}
+
+function activeKeyLabel(active: ProviderProfile | null): string {
+  if (!active) return 'No active key';
+  return active.keyConfigured ? 'Configured · write-only' : 'Not configured';
+}
+
+function ActiveProviderPanel({ data, refreshing }: { data: ProviderResponse | undefined; refreshing: boolean }) {
+  return (
+    <Panel title="Active provider" busy={refreshing}>
       {data ? (
         <dl className="desk-facts">
           <div><dt>Profile</dt><dd>{data.active?.label ?? 'None'}</dd></div>
@@ -152,58 +138,73 @@ export function ProvidersPage() {
             <div><dt>Health</dt><dd className="reading-missing">Not active</dd></div>
           )}
           <div><dt>Model</dt><dd>{data.active?.model ?? '—'}</dd></div>
-          <div><dt>Key</dt><dd>{data.active ? (data.active.keyConfigured ? 'Configured · write-only' : 'Not configured') : 'No active key'}</dd></div>
+          <div><dt>Key</dt><dd>{activeKeyLabel(data.active)}</dd></div>
         </dl>
       ) : <SkeletonBlock rows={4} height={18} />}
     </Panel>
+  );
+}
 
-    <Panel title="Profiles" busy={providers.refreshing} actions={<Button variant="secondary" size="small" onClick={reset} disabled={busy}>New profile</Button>}>
+function ProviderProfiles({ data, refreshing, ...options }: ProviderListOptions & { data: ProviderResponse | undefined; refreshing: boolean }) {
+  return (
+    <Panel title="Profiles" busy={refreshing} actions={<Button variant="secondary" size="small" onClick={options.onReset} disabled={options.busy}>New profile</Button>}>
       {data ? (
         data.providers.length === 0 ? (
           <EmptyState title="No provider profiles configured" description="Create a profile below. Its key is stored on the server and is never shown again." />
         ) : (
           <ul className="provider-list">
-            {data.providers.map(profile => {
-              const actions = (['activate', 'delete'] as const).map(action => ({ action, reason: blockReason(action, profile, activeId) }));
-              // One explanation per profile: the same reason can apply to both actions, so it is shown once.
-              const reasons = [...new Set(actions.map(item => item.reason).filter(Boolean))];
-              return (
-                <li className="provider-item" key={profile.id}>
-                  <div className="provider-item-head">
-                    <strong className="provider-name">{profile.label}</strong>
-                    {activeId === profile.id ? <Badge tone="success">Active</Badge> : null}
-                    {profile.readOnly ? <Badge>Read-only</Badge> : null}
-                  </div>
-                  <p className="provider-detail">{profile.model} · {profile.detectedProtocol || profile.protocol} · {profile.keyConfigured ? 'Key stored on server' : 'No key'}</p>
-                  <p className="provider-detail">Last test: {lastTestText(profile)}</p>
-                  <div className="provider-actions" role="group" aria-label={`Actions for ${profile.label}`}>
-                    <Button variant="secondary" size="small" disabled={busy} onClick={() => edit(profile)}>View / edit</Button>
-                    <Button variant="secondary" size="small" disabled={busy || profile.readOnly} onClick={() => void run('test', profile)}>Test</Button>
-                    {actions.map(({ action, reason }) => (
-                      <Button
-                        key={action}
-                        variant={action === 'delete' ? 'danger' : 'secondary'}
-                        size="small"
-                        disabled={busy || !!reason}
-                        aria-label={`${action === 'activate' ? 'Activate' : 'Delete'} ${profile.label}`}
-                        aria-describedby={reason ? `provider-${profile.id}-reason` : undefined}
-                        onClick={() => setConfirmation({ action, profile })}
-                      >
-                        {action === 'activate' ? 'Activate' : 'Delete'}
-                      </Button>
-                    ))}
-                  </div>
-                  {reasons.length ? <p className="provider-reason" id={`provider-${profile.id}-reason`}>{reasons.join(' ')}</p> : null}
-                </li>
-              );
-            })}
+            {data.providers.map(profile => <ProviderListItem key={profile.id} profile={profile} options={options} />)}
           </ul>
         )
       ) : <SkeletonBlock rows={3} />}
     </Panel>
+  );
+}
 
+function ProviderListItem({ profile, options }: { profile: ProviderProfile; options: ProviderListOptions }) {
+  const { activeId, busy, onEdit, onTest, onConfirm } = options;
+  const actions = CONFIRM_ACTIONS.map(item => ({ ...item, reason: blockReason(item.action, profile, activeId) }));
+  // One explanation per profile even if the same reason applies to both actions.
+  const reasons = [...new Set(actions.map(item => item.reason).filter(Boolean))];
+  return (
+    <li className="provider-item" key={profile.id}>
+      <div className="provider-item-head">
+        <strong className="provider-name">{profile.label}</strong>
+        {activeId === profile.id ? <Badge tone="success">Active</Badge> : null}
+        {profile.readOnly ? <Badge>Read-only</Badge> : null}
+      </div>
+      <p className="provider-detail">{profile.model} · {profile.detectedProtocol || profile.protocol} · {profile.keyConfigured ? 'Key stored on server' : 'No key'}</p>
+      <p className="provider-detail">Last test: {lastTestText(profile)}</p>
+      <div className="provider-actions" role="group" aria-label={`Actions for ${profile.label}`}>
+        <Button variant="secondary" size="small" disabled={busy} onClick={() => onEdit(profile)}>View / edit</Button>
+        <Button variant="secondary" size="small" disabled={busy || profile.readOnly} onClick={() => onTest(profile)}>Test</Button>
+        {actions.map(({ action, reason, label, variant }) => (
+          <Button
+            key={action}
+            variant={variant}
+            size="small"
+            disabled={busy || !!reason}
+            aria-label={`${label} ${profile.label}`}
+            aria-describedby={reason ? `provider-${profile.id}-reason` : undefined}
+            onClick={() => onConfirm({ action, profile })}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {reasons.length ? <p className="provider-reason" id={`provider-${profile.id}-reason`}>{reasons.join(' ')}</p> : null}
+    </li>
+  );
+}
+
+function ProviderEditor({ form, current, selected, busy, onSave, onReset, update }: {
+  form: ProviderForm; current: ProviderProfile | undefined; selected: string | null; busy: boolean;
+  onSave: () => void; onReset: () => void; update: (field: keyof ProviderForm, value: string) => void;
+}) {
+  const formTitle = selected ? `Edit ${current?.label ?? 'profile'}` : 'New profile';
+  return (
     <Panel title={formTitle} busy={busy} description={current?.readOnly ? 'This environment profile is read-only.' : 'Active connection edits are tested by the server before applying.'}>
-      <form className="provider-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+      <form className="provider-form" onSubmit={event => { event.preventDefault(); onSave(); }}>
         <fieldset className="provider-fieldset" disabled={busy || !!current?.readOnly || (!!selected && !current)}>
           <legend className="sr-only">{formTitle}</legend>
           <div className="form-grid">
@@ -229,34 +230,24 @@ export function ProvidersPage() {
             <Field id="provider-cap" label="Decision cap per game" hint="Between 1 and 10,000 decisions.">
               <Input id="provider-cap" type="number" min={1} max={10000} required value={form.maxDecisionsPerGame} onChange={event => update('maxDecisionsPerGame', event.target.value)} />
             </Field>
-            <Field
-              id="provider-key"
-              label="API key"
-              hint={current?.keyConfigured ? 'Leave blank to keep the existing key. A stored key is never shown.' : 'Stored on the server. It is never shown again after saving.'}
-            >
-              <Input id="provider-key" type="password" autoComplete="new-password" value={form.apiKey}
-                placeholder={current?.keyConfigured ? 'Leave blank to keep existing key' : 'Enter server-side key'}
-                onChange={event => update('apiKey', event.target.value)} />
-            </Field>
+            <ProviderKeyField configured={Boolean(current?.keyConfigured)} value={form.apiKey} onChange={value => update('apiKey', value)} />
           </div>
           <div className="form-actions">
-            {selected ? <Button variant="ghost" onClick={reset}>Cancel</Button> : null}
+            {selected ? <Button variant="ghost" onClick={onReset}>Cancel</Button> : null}
             <Button variant="primary" type="submit">{selected ? 'Save changes' : 'Create profile'}</Button>
           </div>
         </fieldset>
       </form>
     </Panel>
+  );
+}
 
+function ProviderAuditPanel({ audit }: { audit: ReturnType<typeof useAdminResource<OpsAudit>> }) {
+  return (
     <Panel title="Provider audit history" description="Recent provider actions from the fetched audit window." busy={audit.refreshing}>
       <ResourceNotice result={audit.result} refresh={audit.refresh} />
       {audit.result.data ? <>
-        {audit.result.data.health && audit.result.data.health.state !== 'ok' ? (
-          <StateDisplay
-            state={audit.result.data.health.state === 'unreadable' || audit.result.data.health.state === 'corrupt' ? 'unavailable' : 'partial'}
-            title={`Audit trail is ${labelForState(audit.result.data.health.state).toLowerCase()}`}
-            detail="History may be incomplete."
-          />
-        ) : null}
+        <ProviderAuditNotice health={audit.result.data.health} />
         <DataTable
           caption="Provider audit entries"
           dense
@@ -267,16 +258,104 @@ export function ProvidersPage() {
         />
       </> : audit.result.status === 'loading' ? <SkeletonBlock rows={2} /> : null}
     </Panel>
+  );
+}
 
+function ProviderConfirmation({ confirmation, busy, cancel, confirm }: {
+  confirmation: Confirmation | null; busy: boolean; cancel: () => void; confirm: (confirmation: Confirmation) => void;
+}) {
+  const deleting = confirmation?.action === 'delete';
+  return (
     <ConfirmDialog
       open={!!confirmation}
-      title={confirmation?.action === 'delete' ? 'Delete provider?' : 'Activate provider?'}
-      description={confirmation?.action === 'delete' ? `Delete ${confirmation.profile.label}?` : `New AI decisions will use ${confirmation?.profile.label ?? 'this profile'}.`}
-      confirmLabel={confirmation?.action === 'delete' ? 'Delete' : 'Activate'}
-      destructive={confirmation?.action === 'delete'}
+      title={deleting ? 'Delete provider?' : 'Activate provider?'}
+      description={deleting ? `Delete ${confirmation?.profile.label}?` : `New AI decisions will use ${confirmation?.profile.label ?? 'this profile'}.`}
+      confirmLabel={deleting ? 'Delete' : 'Activate'}
+      destructive={deleting}
       busy={busy}
-      onCancel={() => { if (!busy) setConfirmation(null); }}
-      onConfirm={() => { if (confirmation) void run(confirmation.action, confirmation.profile); }}
+      onCancel={() => { if (!busy) cancel(); }}
+      onConfirm={() => { if (confirmation) confirm(confirmation); }}
     />
+  );
+}
+
+export function ProvidersPage() {
+  const providers = useAdminResource(loadProviders, POLL_MS);
+  const audit = useAdminResource(loadAudit, 60_000);
+  const data = providers.result.data;
+  const stale = isStaleSnapshot(providers.result) || isOlderThan(providers.updatedAt, POLL_MS * 2);
+  useShellStatus({ iso: providers.updatedAt, refreshing: providers.refreshing, stale, refresh: providers.refresh });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [form, setForm] = useState<ProviderForm>(emptyProviderForm);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const activeId = data?.active?.id ?? null;
+  const current = data?.providers.find(profile => profile.id === selected);
+
+  function edit(profile: ProviderProfile) {
+    setSelected(profile.id);
+    setForm({ label: profile.label, baseUrl: profile.baseUrl, model: profile.model, protocol: profile.protocol, timeoutMs: String(profile.timeoutMs), maxDecisionsPerGame: String(profile.maxDecisionsPerGame), apiKey: '' });
+    setNotice(null);
+  }
+  function reset() { setSelected(null); setForm(emptyProviderForm()); }
+  function update(field: keyof ProviderForm, value: string) { setForm(previous => ({ ...previous, [field]: value })); }
+
+  // Returns true only when the write took effect and any test it ran passed.
+  async function perform(path: string, method: 'POST' | 'PATCH' | 'DELETE', kind: WriteKind, body?: Record<string, unknown>): Promise<boolean> {
+    setBusy(true); setNotice(null);
+    try {
+      const result = await request<WriteResponse>(path, { method, ...(body ? { body } : {}), timeoutMs: 65_000 });
+      const { notice, success } = writeNotice(result, kind);
+      setNotice(notice);
+      return success;
+    } catch (error) {
+      setNotice({ tone: 'error', text: describeFailure(error) });
+      return false;
+    } finally {
+      setBusy(false);
+      providers.refresh();
+      audit.refresh();
+    }
+  }
+  async function save() {
+    if (selected && (!current || current.readOnly)) return;
+    const success = await perform(selected ? `/admin/ai/providers/${encodeURIComponent(selected)}` : '/admin/ai/providers', selected ? 'PATCH' : 'POST', { label: 'Saved' }, profileBody(form));
+    setForm(previous => ({ ...previous, apiKey: '' }));
+    if (success) reset();
+  }
+  async function run(action: ProviderAction, profile: ProviderProfile) {
+    if (profile.readOnly || (action !== 'test' && blockReason(action, profile, activeId))) return;
+    const { suffix, method, kind, body } = PROVIDER_ACTIONS[action];
+    const path = `/admin/ai/providers/${encodeURIComponent(profile.id)}${suffix}`;
+    const success = await perform(path, method, kind, body);
+    if (success && action === 'delete' && selected === profile.id) reset();
+    setConfirmation(null);
+  }
+
+  if (isDenied(providers.result)) {
+    return <div className="page-stack">
+      <PageHeader eyebrow="Bots & AI" title="Provider settings" description="Manage server-side AI connections. Keys are write-only." />
+      <DeniedGate refresh={providers.refresh} />
+    </div>;
+  }
+
+  return <div className={cn('page-stack', stale && 'is-stale')}>
+    <PageHeader eyebrow="Bots & AI" title="Provider settings" description="Manage server-side AI connections. Keys are write-only." />
+    <ResourceNotice result={providers.result} refresh={providers.refresh} />
+    {notice ? <Alert tone={notice.tone} role="status" title={notice.text} testId="provider-notice" /> : null}
+
+    <ActiveProviderPanel data={data} refreshing={providers.refreshing} />
+
+    <ProviderProfiles data={data} activeId={activeId} refreshing={providers.refreshing} busy={busy}
+      onReset={reset} onEdit={edit} onTest={profile => void run('test', profile)} onConfirm={setConfirmation} />
+
+    <ProviderEditor form={form} current={current} selected={selected} busy={busy}
+      onSave={() => void save()} onReset={reset} update={update} />
+
+    <ProviderAuditPanel audit={audit} />
+
+    <ProviderConfirmation confirmation={confirmation} busy={busy}
+      cancel={() => setConfirmation(null)} confirm={({ action, profile }) => void run(action, profile)} />
   </div>;
 }

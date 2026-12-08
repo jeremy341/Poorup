@@ -188,34 +188,50 @@ export interface AdoptionModel {
 }
 
 // A bar's label carries its numerator and denominator, so the share can be checked against the counts.
+function measureAdoption(row: AdoptionInput): AdoptionBar | null {
+  if (row.value === null || row.value === undefined || !Number.isFinite(row.value)) return null;
+  const counts = row.numerator !== undefined && row.denominator !== undefined
+    ? `${formatCount(row.numerator)} of ${formatCount(row.denominator)} eligible`
+    : 'denominator not reported';
+  return { feature: row.feature, value: row.value, numerator: row.numerator, denominator: row.denominator, label: `${row.feature}: ${counts}` };
+}
+
+function withheldText(count: number, minimumCohort: number | undefined): string {
+  if (!count) return '';
+  const minimum = minimumCohort === undefined ? '' : ` below the minimum cohort of ${formatCount(minimumCohort)}`;
+  return ` ${count} ${count === 1 ? 'cohort is' : 'cohorts are'} withheld${minimum}`;
+}
+
+function adoptionSummary(range: RangeKey, top: AdoptionBar | undefined, withheld: string): string {
+  const windowName = WINDOW_NAME[range];
+  if (!top) return `No feature adoption was measured in ${windowName}.${withheld ? `${withheld}, not zero.` : ''}`;
+  const topLabel = top.label.split(': ')[1] ?? '';
+  const omission = withheld ? `${withheld}; not drawn and not zero.` : '';
+  return `Feature adoption as a share of eligible matches in ${windowName}. Highest: ${top.feature} at ${formatPercent(top.value)} (${topLabel}).${omission}`;
+}
+
+function readAdoption(row: AdoptionInput): { bar: AdoptionBar } | { reason: string } {
+  if (row.denominator === 0) return { reason: 'No eligible matches, so the rate is undefined rather than 0%' };
+  const bar = measureAdoption(row);
+  return bar ? { bar } : { reason: 'No rate recorded' };
+}
+
 export function adoptionModel(range: RangeKey, rows: AdoptionInput[], minimumCohort?: number): AdoptionModel {
   const bars: AdoptionBar[] = [];
   const withheld: AdoptionModel['withheld'] = [];
   const unmeasured: AdoptionModel['unmeasured'] = [];
   for (const row of rows) {
+    const { feature } = row;
     if (row.suppressed) {
-      withheld.push({ feature: row.feature, reason: row.reason ?? 'MIN_COHORT' });
+      withheld.push({ feature, reason: row.reason ?? 'MIN_COHORT' });
       continue;
     }
-    if (row.denominator === 0) {
-      unmeasured.push({ feature: row.feature, reason: 'No eligible matches, so the rate is undefined rather than 0%' });
-      continue;
-    }
-    if (row.value === null || row.value === undefined || !Number.isFinite(row.value)) {
-      unmeasured.push({ feature: row.feature, reason: 'No rate recorded' });
-      continue;
-    }
-    const counts = row.numerator !== undefined && row.denominator !== undefined
-      ? `${formatCount(row.numerator)} of ${formatCount(row.denominator)} eligible`
-      : 'denominator not reported';
-    bars.push({ feature: row.feature, value: row.value, numerator: row.numerator, denominator: row.denominator, label: `${row.feature}: ${counts}` });
+    const measurement = readAdoption(row);
+    if ('bar' in measurement) bars.push(measurement.bar);
+    else unmeasured.push({ feature, reason: measurement.reason });
   }
   bars.sort((left, right) => right.value - left.value || left.feature.localeCompare(right.feature));
-  const top = bars[0];
-  const minimumText = minimumCohort === undefined ? '' : ` below the minimum cohort of ${formatCount(minimumCohort)}`;
-  const summary = bars.length === 0
-    ? `No feature adoption was measured in ${WINDOW_NAME[range]}.${withheld.length ? ` ${withheld.length} ${withheld.length === 1 ? 'cohort is' : 'cohorts are'} withheld${minimumText}, not zero.` : ''}`
-    : `Feature adoption as a share of eligible matches in ${WINDOW_NAME[range]}. Highest: ${top?.feature} at ${formatPercent(top?.value)} (${top?.label.split(': ')[1] ?? ''}).${withheld.length ? ` ${withheld.length} ${withheld.length === 1 ? 'cohort is' : 'cohorts are'} withheld${minimumText}; not drawn and not zero.` : ''}`;
+  const summary = adoptionSummary(range, bars[0], withheldText(withheld.length, minimumCohort));
   const table = [
     ...bars.map(bar => ({ feature: bar.feature, state: 'Measured', adoption: formatPercent(bar.value), used: formatCount(bar.numerator), eligible: formatCount(bar.denominator) })),
     ...unmeasured.map(row => ({ feature: row.feature, state: row.reason, adoption: '—', used: '—', eligible: '—' })),

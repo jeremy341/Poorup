@@ -49,43 +49,54 @@ function balanceFor(tab, state) {
   };
 }
 
+function scenarioAnswer(route, state, body) {
+  if (state === 'loading') return hold();
+  if (state === 'denied') return route.fulfill({ status: 403, json: denied });
+  if (state === 'unavailable') return route.fulfill({ status: 503, json: unavailable });
+  return route.fulfill({ json: body() });
+}
+
+const OVERVIEW_STATUS = { degraded: degradedStatus, empty: emptyStatus };
+const OPS_FIXTURE_PAGE = { rooms: 'rooms', 'join-funnel': 'rooms', bots: 'bots' };
+const EMPTY_OPS = {
+  rooms: { total: 0, returned: 0, limit: 3, totals: { rooms: 0, lobby: 0, playing: 0, humans: 0, bots: 0 }, rooms: [] },
+  'join-funnel': { windows: {} },
+  bots: { totals: { botMatches: 0, decisions: 0, fallbacks: 0, fallbackRate: null, sampleSize: 0 }, providers: [] },
+};
+
+function opsFixture(name, state) {
+  const base = opsReads[name];
+  if (state === 'empty') return { ...base, ...EMPTY_OPS[name] };
+  if (state === 'degraded' && name === 'bots') return { ...base, provider: { ...base.provider, state: 'degraded' } };
+  return base;
+}
+
+function opsScenario(name, state) {
+  // Rooms exercises partial failure in both directions: the list and funnel fail separately.
+  if (state === 'degraded' && name === 'join-funnel') return 'unavailable';
+  if (state === 'unavailable' && name === 'join-funnel') return 'healthy';
+  return state;
+}
+
+function mockOpsRead(route, target, state) {
+  const name = new URL(route.request().url()).pathname.split('/').at(-1);
+  if (route.request().method() !== 'GET' || !Object.hasOwn(opsReads, name)) return route.fallback();
+  if (OPS_FIXTURE_PAGE[name] !== target) return route.fulfill({ json: opsReads[name] });
+  return scenarioAnswer(route, opsScenario(name, state), () => opsFixture(name, state));
+}
+
 async function mockApis(page, target, state) {
-  const loading = state === 'loading';
-  // Status feeds the shell too, so it is always answered. Only the Overview page changes its state.
   await page.route('**/admin/ops/status', route => {
-    if (target === 'overview' && loading) return hold();
-    if (target === 'overview' && state === 'denied') return route.fulfill({ status: 403, json: denied });
-    if (target === 'overview' && state === 'unavailable') return route.fulfill({ status: 503, json: unavailable });
-    if (target === 'overview' && state === 'degraded') return route.fulfill({ json: degradedStatus });
-    if (target === 'overview' && state === 'empty') return route.fulfill({ json: emptyStatus });
-    return route.fulfill({ json: healthyStatus });
+    // Status feeds the shell too; only the Overview page changes its state.
+    const statusScenario = target === 'overview' ? state : 'healthy';
+    return scenarioAnswer(route, statusScenario, () => OVERVIEW_STATUS[statusScenario] ?? healthyStatus);
   });
   await page.route('**/admin/analytics/balance*', route => {
     const tab = new URL(route.request().url()).searchParams.get('tab');
     if (tab !== target) return route.fulfill({ json: healthyBalance });
-    if (loading) return hold();
-    if (state === 'denied') return route.fulfill({ status: 403, json: denied });
-    if (state === 'unavailable') return route.fulfill({ status: 503, json: unavailable });
-    return route.fulfill({ json: balanceFor(tab, state) });
+    return scenarioAnswer(route, state, () => balanceFor(tab, state));
   });
-  await page.route(/\/admin\/ops\//, route => {
-    const name = new URL(route.request().url()).pathname.split('/').at(-1);
-    if (route.request().method() !== 'GET' || !Object.hasOwn(opsReads, name)) return route.fallback();
-    if (target === 'rooms' || target === 'bots') {
-      const mine = target === 'rooms' ? ['rooms', 'join-funnel'] : ['bots'];
-      if (!mine.includes(name)) return route.fulfill({ json: opsReads[name] });
-      if (loading) return hold();
-      if (state === 'denied') return route.fulfill({ status: 403, json: denied });
-      if (state === 'unavailable' && name === (target === 'rooms' ? 'rooms' : 'bots')) return route.fulfill({ status: 503, json: unavailable });
-      if (state === 'degraded' && name === 'join-funnel') return route.fulfill({ status: 503, json: unavailable });
-      if (state === 'degraded' && name === 'bots') return route.fulfill({ json: { ...opsReads.bots, provider: { ...opsReads.bots.provider, state: 'degraded' } } });
-      if (state === 'empty' && name === 'rooms') return route.fulfill({ json: { ...opsReads.rooms, total: 0, returned: 0, limit: 3, totals: { rooms: 0, lobby: 0, playing: 0, humans: 0, bots: 0 }, rooms: [] } });
-      if (state === 'empty' && name === 'join-funnel') return route.fulfill({ json: { ...opsReads['join-funnel'], windows: {} } });
-      if (state === 'empty' && name === 'bots') return route.fulfill({ json: { ...opsReads.bots, totals: { botMatches: 0, decisions: 0, fallbacks: 0, fallbackRate: null, sampleSize: 0 }, providers: [] } });
-      return route.fulfill({ json: opsReads[name] });
-    }
-    return route.fulfill({ json: opsReads[name] });
-  });
+  await page.route(/\/admin\/ops\//, route => mockOpsRead(route, target, state));
   await page.route('**/admin/ai/providers', route => route.fulfill({ json: {
     success: true, active: null, provider: { state: 'healthy' }, providers: [],
   } }));
@@ -136,38 +147,33 @@ async function snapSegments(page, profile, name) {
   await page.evaluate(() => { document.querySelector('.content').scrollTop = 0; });
 }
 
-async function expectState(page, target, state) {
-  if (state === 'healthy') {
-    await expect(page.locator('[data-testid="state-unavailable"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="stat-tile"]').first()).toBeVisible();
-    return;
-  }
-  if (state === 'loading') {
-    await expect(page.locator('[data-testid="state-loading"]').first()).toBeVisible();
-    await expect(page.locator('.skeleton').first()).toBeVisible();
-    return;
-  }
-  if (state === 'denied') {
-    await expect(page.getByText('Admin access required').first()).toBeVisible();
-    await expect(page.locator('[data-testid="stat-tile"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="data-table"]')).toHaveCount(0);
-    return;
-  }
-  if (state === 'unavailable') {
-    await expect(page.locator('[data-testid="state-unavailable"]').first()).toBeVisible();
-    return;
-  }
-  if (state === 'empty') {
-    await expect(page.locator('[data-testid="state-empty"]').first()).toBeVisible();
-    return;
-  }
-  // degraded: a stale, unavailable, suppressed or degraded word is always visible.
-  if (target === 'overview') await expect(page.locator('[data-testid="state-stale"]').first()).toBeVisible();
-  if (target === 'rooms') await expect(page.locator('[data-testid="state-unavailable"]').first()).toBeVisible();
-  if (target === 'match-health') await expect(page.locator('[data-testid="state-stale"]').first()).toBeVisible();
-  if (target === 'economy') await expect(page.locator('[data-testid="state-suppressed"]').first()).toBeVisible();
-  if (target === 'bots') await expect(page.getByText('Degraded', { exact: true }).first()).toBeVisible();
+function marker(page, state) {
+  return page.getByTestId(`state-${state}`).first();
 }
+
+const DEGRADED_MARKER = { overview: 'stale', rooms: 'unavailable', 'match-health': 'stale', economy: 'suppressed' };
+const STATE_ASSERTIONS = {
+  async healthy(page) {
+    await expect(page.getByTestId('state-unavailable')).toHaveCount(0);
+    await expect(page.getByTestId('stat-tile').first()).toBeVisible();
+  },
+  async loading(page) {
+    await expect(marker(page, 'loading')).toBeVisible();
+    await expect(page.locator('.skeleton').first()).toBeVisible();
+  },
+  async denied(page) {
+    await expect(page.getByText('Admin access required').first()).toBeVisible();
+    await expect(page.getByTestId('stat-tile')).toHaveCount(0);
+    await expect(page.getByTestId('data-table')).toHaveCount(0);
+  },
+  unavailable: page => expect(marker(page, 'unavailable')).toBeVisible(),
+  empty: page => expect(marker(page, 'empty')).toBeVisible(),
+  degraded(page, target) {
+    const state = DEGRADED_MARKER[target];
+    const notice = state ? marker(page, state) : page.getByText('Degraded', { exact: true }).first();
+    return expect(notice).toBeVisible();
+  },
+};
 
 for (const scheme of SCHEMES) {
   test.describe(`pages A · ${scheme}`, () => {
@@ -181,7 +187,7 @@ for (const scheme of SCHEMES) {
           await mockApis(page, target.id, state);
           await page.goto(target.path);
           await expect(page.getByRole('heading', { name: target.heading, exact: true })).toBeVisible();
-          await expectState(page, target.id, state);
+          await STATE_ASSERTIONS[state](page, target.id);
           await expectNoDocumentOverflow(page);
           const name = `${target.id}-${state}-${scheme}`;
           if (state === 'healthy' || state === 'degraded') {
