@@ -84,7 +84,7 @@ the variable in the error. Every deploy replaces the release directory, so a
 store kept there is deleted by the next release. Relative values are resolved
 to absolute paths at boot in every environment.
 
-The internal `/admin/analytics?admin=provider` surface stores provider
+The internal `/admin/legacy?admin=provider` surface stores provider
 profiles in `POORUP_DATA_DIR/ai-providers.json`. `POORUP_AI_CONFIG_KEY` is
 required for durable encrypted API-key storage; without it, provider profiles
 remain memory-only. The optional `POORUP_AI_API_KEY`, `POORUP_AI_BASE_URL`,

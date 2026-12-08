@@ -312,7 +312,7 @@ export function gateIndexEnv(env = process.env) {
 }
 export function createMetadataRouter(createRouter, { env = process.env, indexFile = "", getOptions } = {}) {
     const router = createRouter();
-    router.get("*", (req, res, next) => {
+    router.get("/{*path}", (req, res, next) => {
         if (!METADATA_PATHS.has(req.path) || !indexFile)
             return next();
         let html;

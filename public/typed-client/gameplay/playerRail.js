@@ -1,5 +1,11 @@
 // Generated from client-v2/src/gameplay; do not edit.
 import { formatInactiveTime, inactiveBadgeHTML, inactiveBadgeModel, URGENT_MS } from './roomPresence.js';
+export const PLAYER_RAIL_ROLE_LABEL = {
+    host: 'HOST',
+    computer: 'COMPUTER',
+    ready: 'READY',
+    waiting: 'NOT READY',
+};
 function lobbyAddSeatHTML() {
     return `<button class="player-add-row" type="button" data-add-computer>
     <span class="player-row-avatar" aria-hidden="true">+</span>
@@ -30,6 +36,15 @@ export function createPlayerRailRenderer(state, hooks) {
     function hasHostSeat(player) {
         return Boolean(player && (player.isHost || (player.serverId && player.serverId === state.hostId)));
     }
+    function roleFor(player) {
+        if (state.phase === 'playing')
+            return null;
+        if (hasHostSeat(player))
+            return 'host';
+        if (player.bot)
+            return 'computer';
+        return state.phase === 'lobby' && player.online ? (player.ready ? 'ready' : 'waiting') : null;
+    }
     function row(player, index) {
         const playing = state.phase === 'playing';
         const spectating = Boolean(player.spectating || (player.bankrupt && !player.bot));
@@ -38,7 +53,7 @@ export function createPlayerRailRenderer(state, hooks) {
             spectating,
             eliminated: Boolean(player.bankrupt),
             online: Boolean(player.online),
-            role: playing ? null : hasHostSeat(player) ? 'host' : player.bot ? 'computer' : null,
+            role: roleFor(player),
             status: playerStatusLabel(player, spectating),
             cash: Number(player.visualCash ?? player.cash ?? 0).toLocaleString(),
         };
@@ -47,7 +62,7 @@ export function createPlayerRailRenderer(state, hooks) {
         const { active, spectating, eliminated, online, status, role, cash } = row(player, index);
         const playerId = hooks.escape(player.serverId || player.id);
         const name = hooks.escape(player.name);
-        const tag = role ? `<span class="player-row-tag player-row-tag-${role} t-micro">${role.toUpperCase()}</span>` : '';
+        const tag = role ? `<span class="player-row-tag player-row-tag-${role} t-micro">${PLAYER_RAIL_ROLE_LABEL[role]}</span>` : '';
         return `<button class="player-row player-row-action${active ? ' is-active' : ''}${spectating ? ' is-spectating' : ''}${eliminated ? ' is-eliminated' : ''}" type="button" data-player-id="${playerId}" aria-label="Open player card for ${name}${spectating ? ', spectating' : eliminated ? ', bankrupt' : ''}">
         ${active ? `<span class="player-row-arrow">${hooks.spriteHtml('arrow', 3)}</span>` : ''}
         <div class="player-row-avatar${spectating ? ' player-row-avatar-spectating' : ''}">${hooks.avatarHtml(player, 4, index)}</div>

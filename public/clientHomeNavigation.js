@@ -9,7 +9,7 @@ import { openRoomsModal, renderHome, requestRoomsDirectory, setHomeTab } from ".
 import { createHomeNavigationBinding } from "./typed-client/desktop/homeNavigationBinding.js";
 
 export const {
-  configureHomeNavigation, onTopSurfaceClick, onTopBackClick, onHomeTabClick, bindHomeNavigation, bindRulesPage,
+  configureHomeNavigation, onTopSurfaceClick, onTopBackClick, onHomeTabClick, openPlayNow, bindHomeNavigation, bindRulesPage,
 } = createHomeNavigationBinding(() => ({
   document,
   navigation: location,

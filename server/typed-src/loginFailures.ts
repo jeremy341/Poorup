@@ -9,9 +9,9 @@ const WINDOW_MS = 15 * 60_000;
 const MAX_NAMES = 20_000;
 const MAX_SOURCES_PER_NAME = 50;
 
-type Counter = { startedAt: number; count: number };
+type Counter = { startedAt: number; count: number; announced?: boolean };
 type NameFailure = { total: Counter; sources: Map<string, Counter> };
-type LoginFailureOptions = { now?: () => number; sourceLimit?: number; accountLimit?: number; windowMs?: number; maxNames?: number };
+type LoginFailureOptions = { now?: () => number; sourceLimit?: number; accountLimit?: number; windowMs?: number; maxNames?: number; onLockout?: (() => void) | null };
 
 export class LoginFailureTracker {
   now: () => number;
@@ -19,14 +19,16 @@ export class LoginFailureTracker {
   accountLimit: number;
   windowMs: number;
   maxNames: number;
+  onLockout: (() => void) | null;
   names: Map<string, NameFailure>;
 
-  constructor({ now = Date.now, sourceLimit = SOURCE_FAILURE_LIMIT, accountLimit = ACCOUNT_FAILURE_LIMIT, windowMs = WINDOW_MS, maxNames = MAX_NAMES }: LoginFailureOptions = {}) {
+  constructor({ now = Date.now, sourceLimit = SOURCE_FAILURE_LIMIT, accountLimit = ACCOUNT_FAILURE_LIMIT, windowMs = WINDOW_MS, maxNames = MAX_NAMES, onLockout = null }: LoginFailureOptions = {}) {
     this.now = now;
     this.sourceLimit = sourceLimit;
     this.accountLimit = accountLimit;
     this.windowMs = windowMs;
     this.maxNames = maxNames;
+    this.onLockout = typeof onLockout === 'function' ? onLockout : null;
     // handle -> { total: { startedAt, count }, sources: Map(source -> { startedAt, count }) }
     this.names = new Map();
   }
@@ -37,16 +39,29 @@ export class LoginFailureTracker {
     return Boolean(entry) && this.now() - entry!.startedAt < this.windowMs;
   }
 
+  // onLockout fires once per lock: on the transition from unlocked to locked, not on every refused check while
+  // the lock holds. A lock that clears (its window lapses or a success lifts it) re-arms the next announcement.
+  #locked(entry: Counter | undefined, limit: number) {
+    const locked = this.#live(entry) && entry.count >= limit;
+    if (!locked) {
+      if (entry) entry.announced = false;
+      return false;
+    }
+    if (!entry.announced) {
+      entry.announced = true;
+      try { this.onLockout?.(); } catch { /* telemetry is best effort */ }
+    }
+    return true;
+  }
+
   // This source has used up its tries for this username.
   sourceLocked(handle: string, source: string) {
-    const entry = this.names.get(handle)?.sources.get(source);
-    return this.#live(entry) && entry.count >= this.sourceLimit;
+    return this.#locked(this.names.get(handle)?.sources.get(source), this.sourceLimit);
   }
 
   // Failures from all sources together have used up the username's cap.
   accountLocked(handle: string) {
-    const total = this.names.get(handle)?.total;
-    return this.#live(total) && total.count >= this.accountLimit;
+    return this.#locked(this.names.get(handle)?.total, this.accountLimit);
   }
 
   recordFailure(handle: string, source: string) {

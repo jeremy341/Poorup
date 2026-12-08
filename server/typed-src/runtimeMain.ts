@@ -1,4 +1,7 @@
 import { fileURLToPath } from 'node:url';
+import { createOpsTelemetry, noteRateLimit, setOpsTelemetry } from '../opsTelemetry.js';
+import { createReadinessHistory, readReadinessSampleMs } from '../readinessHistory.js';
+import { collectReadiness, readinessSample } from './healthRoutes.js';
 import type { Server as SocketIo } from 'socket.io';
 import { bindRuntimeSockets, listenAndManageRuntime, mountStatefulRuntimeHttp } from './runtimeFinalBindings.js';
 import { createRuntimeTransport } from './runtimeTransport.js';
@@ -91,7 +94,7 @@ export type LegacyRuntimeBindings =
   Omit<TransportPorts, 'env' | 'publicPath' | 'noteAdmissionRejection'>
   & Omit<RoomPorts, 'env' | 'dataDirectory' | 'roomManager' | 'incrementMetric' | 'initialBroadcast'>
   & Omit<AccountPorts, 'env' | 'dataDirectory' | 'publicOrigin' | 'httpsDeployment' | 'io' | 'accountStore' | 'maintenanceAccess'>
-  & Omit<StorePorts, 'env' | 'dataDirectory' | 'analyticsRollupStore'>
+  & Omit<StorePorts, 'env' | 'dataDirectory' | 'analyticsRollupStore' | 'noteLoginLockout'>
   & Pick<BackupPorts, 'isBackupStoreCandidate' | 'isQuarantinedStore' | 'backupJsonStores'>
   & Pick<GamePorts, 'createBotAdvisor'
     | 'registerAiProviderRoutes' | 'registerAdminOpsRoutes' | 'createSocialApi' | 'createRuntime'>
@@ -101,6 +104,7 @@ export type LegacyRuntimeBindings =
   & {
     RoomManager: new () => Rooms;
     normalizeAdminIds(value: string | undefined): string[];
+    registerAdminAppRoutes(app: RuntimeApp, options: { publicPath: string; adminDistPath: string; mode: string }): unknown;
     registerMaintenanceAccessRoutes(app: RuntimeApp, options: {
       access: Access; publicOrigin: string; forceSecure: boolean; trustProxy: boolean;
     }): unknown;
@@ -118,7 +122,7 @@ export function startProductionRuntime(legacy: LegacyRuntimeBindings, env: NodeJ
   const {
     createApp, staticMiddleware, assertPersistenceMode, metadataConfig, indexingWarning, errorPage,
     RoomManager, normalizeAdminIds, loadJson, writeJson, createAuthoritativeStore, createPubSubAdapter, createRoomPersistence,
-    createPseudonymizer, createAnalyticsRollupStore, createAdminAuditLog, createRoomActivityTracker, registerMaintenanceAccessRoutes,
+    createPseudonymizer, createAnalyticsRollupStore, createAdminAuditLog, createRoomActivityTracker, registerMaintenanceAccessRoutes, registerAdminAppRoutes,
     gateIndexEnv, createMetadataRouter, registerSeoRoutes, AccountStore, SocialStore, MatchStore, AchievementStore, RetiredAccountStore,
     parseCookieHeader, sessionCookieName, createSessionStore, createRequestAccount, createMailAdapter,
     createAccountRecovery, isBackupStoreCandidate, isQuarantinedStore, backupJsonStores, createBotAdvisor,
@@ -149,6 +153,10 @@ export function startProductionRuntime(legacy: LegacyRuntimeBindings, env: NodeJ
   const roomManager = new RoomManager();
   const metrics = createMetricsRegistry();
   metrics.initializeCounter('restore-failures', { source: 'room-session' });
+  const opsTelemetry = createOpsTelemetry();
+  setOpsTelemetry(opsTelemetry);
+  const { processStartedAt } = opsTelemetry.processInfo();
+  const readinessHistory = createReadinessHistory({ intervalMs: readReadinessSampleMs(env) });
   const adminAccountIds = normalizeAdminIds(env.POORUP_ADMIN_ACCOUNT_IDS);
   const dataDirectory = resolveDataDirectory(env);
   const {
@@ -172,6 +180,11 @@ export function startProductionRuntime(legacy: LegacyRuntimeBindings, env: NodeJ
     forceSecure: httpsDeployment,
     trustProxy: trustedProxy.enabled
   });
+  registerAdminAppRoutes(app, {
+    publicPath,
+    adminDistPath: fileURLToPath(new URL('../../admin/dist', import.meta.url)),
+    mode: env.POORUP_ADMIN_UI || '',
+  });
   registerPublicPageRoutes(app, {
     env,
     publicPath,
@@ -186,6 +199,7 @@ export function startProductionRuntime(legacy: LegacyRuntimeBindings, env: NodeJ
     auxiliaryStorePaths, allStorePaths, accountStore, socialStore, matchStore, achievementStore, retiredAccountStore, telemetryStore
   } = openRuntimeCoreStores({
     env, dataDirectory, analyticsRollupStore,
+    noteLoginLockout: () => noteRateLimit('login_lockout', 'sign_in'),
     AccountStore, SocialStore, MatchStore, AchievementStore, RetiredAccountStore
   });
   const storesLoaded = true;
@@ -200,9 +214,12 @@ export function startProductionRuntime(legacy: LegacyRuntimeBindings, env: NodeJ
     isBackupStoreCandidate, isQuarantinedStore, backupJsonStores,
     incrementMetric: (name, labels) => metrics.incrementMetric(name, labels)
   });
+  const healthInputs: Health = { roomManager, maintenance, analyticsRollupStore, isStoresLoaded: () => storesLoaded, getBackupHealth, env };
+  readinessHistory.bindSampler(() => readinessSample(collectReadiness(healthInputs), { processStartedAt }));
   // ── 6. Provider and admin routes, social/game runtime, account rights ──
   const { runtime, social } = createRuntimeGameServices({
     app, env, productionRuntime, providerFilePath: auxiliaryStorePaths.aiProviders,
+    opsContext: { opsTelemetry, readinessHistory, processStartedAt },
     publicOrigin: configuredPublicOrigin, accountResolver: requestAccount, adminIds: adminAccountIds, sessionStore,
     auditLog: adminAuditLog, rollup: analyticsRollupStore, roomActivity, getBackupHealth, backupIntervalMs, storesLoaded, dataDirectory,
     io, roomManager, accountStore, socialStore, matchStore, achievementStore, telemetryStore,
@@ -228,7 +245,7 @@ export function startProductionRuntime(legacy: LegacyRuntimeBindings, env: NodeJ
     account: target => registerAccountHttpRoutes(target, { requestAccount, accountStore, sessionStore, accountRecovery, accountRights, adminIds: adminAccountIds }),
     analytics: target => registerAnalyticsRoutes(target, { requestAccount, accountStore, metrics, analyticsRollupStore, adminIds: adminAccountIds }),
     internal: target => registerInternalRoutes(target, { maintenance, adminAuditLog, retentionJob })
-  }, { roomManager, maintenance, analyticsRollupStore, isStoresLoaded: () => storesLoaded, getBackupHealth }, metrics, errorPage);
+  }, healthInputs, metrics, errorPage);
 
   bindRuntimeSockets({
     onConnection: listener => io.on('connection', listener),
@@ -245,7 +262,8 @@ export function startProductionRuntime(legacy: LegacyRuntimeBindings, env: NodeJ
 
   listenAndManageRuntime({
     port: env.PORT || 8080,
-    listen: (port, ready) => server.listen(port, ready),
+    listen: (port, ready) => server.listen(port, () => { readinessHistory.start(); ready(); }),
+    stopReadinessHistory: () => { readinessHistory.stop(); setOpsTelemetry(null); },
     closeNetwork: done => io.close(() => server.close(done)),
     maintenance, roomManager, roomActivityTimer, roomPersistenceTimer, roomPersistence,
     social, retentionJob, runtime, pubsubAdapter, telemetryStore, analyticsRollupStore

@@ -106,6 +106,7 @@ type Shutdown = Timers & {
   telemetryStore: { close?(): Promise<unknown> | unknown };
   analyticsRollupStore: { close?(): Promise<unknown> | unknown };
   closeNetwork: ServerLifecycleDependencies['closeNetwork'];
+  stopReadinessHistory?(): void;
 };
 
 export function listenAndManageRuntime(deps: Shutdown) {
@@ -119,6 +120,7 @@ export function listenAndManageRuntime(deps: Shutdown) {
     shutdownReleaseId: SHUTDOWN_RELEASE_ID,
     dispose: () => {
       clearInterval(deps.roomActivityTimer);
+      deps.stopReadinessHistory?.();
       if (deps.roomPersistenceTimer) clearInterval(deps.roomPersistenceTimer);
       deps.roomPersistence?.flush({ force: true });
       deps.social.dispose?.();

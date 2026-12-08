@@ -7,7 +7,7 @@ export { showDesktopView } from './desktop/pages.js';
 const destinations = ['play', 'rooms', 'profile', 'rankings', 'social', 'rules'] as const;
 
 function Brand({ page }: { page: HeaderPage }) {
-  const logo = <><span data-sprite="logo" data-size="4" /><div className="hdr-brand-text"><div className="hdr-wordmark">Poorup</div><div className="t-micro ink-3 hdr-sub">after-hours parlor</div></div></>;
+  const logo = <><img className="hdr-logo" src="/favicon.svg" alt="" width={32} height={32} aria-hidden="true" /><div className="hdr-brand-text"><div className="hdr-wordmark">Poorup</div><div className="t-micro ink-3 hdr-sub">after-hours parlor</div></div></>;
   if (page === 'home') return <div className="hdr-brand">{logo}</div>;
   const label = page === 'about' ? 'Back to the previous view' : 'Back to home';
   return <button className="hdr-brand profile-back page-header-back" type="button" data-page-back=""
@@ -17,7 +17,7 @@ function Brand({ page }: { page: HeaderPage }) {
 
 function Navigation({ page, activeHomeTab, activeSurface }: PageHeaderModel) {
   const home = page === 'home';
-  return <nav className="home-nav" id={home ? 'home-nav' : undefined} data-global-nav="" aria-label="Parlor navigation">
+  return <nav className="home-nav" id={page + '-nav'} data-global-nav="" aria-label="Parlor navigation">
     {destinations.map((to, i) => {
       const isHomeTab = i < 3;
       const active = to === (isHomeTab ? activeHomeTab : activeSurface);
@@ -37,23 +37,7 @@ function AudioButton({ page, kind }: { page: HeaderPage; kind: 'sound' | 'music'
   </button>;
 }
 
-function Settings({ page }: { page: HeaderPage }) {
-  return <div className="home-menu-wrap">
-    <button className="btn-dark audio-toggle home-menu-btn" type="button" id={page + '-menu-btn'} data-settings-toggle=""
-      title="Settings" aria-label="Settings" aria-haspopup="true" aria-expanded="false" aria-controls={page + '-menu'}><span className="home-menu-icon" aria-hidden="true" /></button>
-    <div className="home-menu is-hidden" id={page + '-menu'} data-settings-menu="" role="group" aria-label="Settings">
-      <div className="t-micro g400 home-menu-title">SETTINGS</div>
-      {page !== 'home' && <div className="header-menu-connection" role="status" aria-live="polite">
-        <span className="dot dot-green blink" data-global-online="" aria-hidden="true" />{' '}<span className="t-label f12 ink" data-global-connection-label="">CONNECTING…</span>
-      </div>}
-      <button className="btn-dark hdr-rules home-menu-item" type="button" id={page + '-shortcut-toggle-btn'} data-shortcut-toggle=""><span className="t-label f12">KEYS: ON</span></button>
-      <p className="t-micro ink-3 home-menu-note">Single-key shortcuts: B browse, C create, J join, P profile.</p>
-      <a className="btn-dark home-menu-item about-menu-entry" href="/about" data-about-link=""><span className="t-label f12">ABOUT POORUP</span></a>
-    </div>
-  </div>;
-}
-
-// The same elements stay mounted for the lifetime of the shell. Audio, shortcuts,
+// The same elements stay mounted for the lifetime of the shell. Audio, menus,
 // focus restoration and player identity keep their single existing controllers.
 export function DesktopPageHeader(model: PageHeaderModel) {
   const { page } = model;
@@ -62,14 +46,21 @@ export function DesktopPageHeader(model: PageHeaderModel) {
     <div className="page-header-brand"><Brand page={page} /></div>
     <Navigation {...model} />
     <div className="hdr-right">
+      {!home && <span className="hdr-connection" role="status" aria-live="polite">
+        <span data-global-online="" aria-hidden="true"><span className="dot dot-green blink" /></span>
+        <span className="t-label f11" data-global-connection-label="">CONNECTING…</span>
+      </span>}
       <button className="you-chip you-chip-btn" type="button" id={home ? 'open-profile-btn' : undefined} data-global-profile-trigger="" title="Edit profile">
         <span className="you-chip-av" id={home ? 'home-you-avatar' : undefined} data-global-you-avatar="" /><span className="you-chip-text">
           <span className="t-micro g400">you are</span><span className="t-label f12 g300" id={home ? 'home-you-name' : undefined} data-global-you-name="">guest</span>
         </span>
       </button>
-      <Settings page={page} />
       <AudioButton page={page} kind="sound" /><AudioButton page={page} kind="music" />
       {home && <span className="sr-live" id="music-status" role="status" aria-live="polite" />}
+      <button className="btn-dark nav-toggle" type="button" id={page + '-nav-toggle'} data-nav-toggle=""
+        aria-expanded="false" aria-controls={page + '-nav'} aria-label="Navigation menu" title="Navigation menu">
+        <span className="nav-toggle-icon" aria-hidden="true" />
+      </button>
     </div>
   </>;
 }

@@ -13,6 +13,7 @@ export default defineConfig({
     outDir: absolute('../public/client-v2-dist'),
     emptyOutDir: true,
     sourcemap: false,
+    license: { fileName: 'THIRD_PARTY_LICENSES.md' },
     lib: { entry: absolute('./src/entry.tsx'), formats: ['es'] },
     // Vite's normal library mode leaves React's development NODE_ENV checks intact.
     minify: 'esbuild',

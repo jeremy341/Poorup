@@ -10,6 +10,7 @@ export function createHomeNavigationBinding(getDependencies) {
         controller = createHomeNavigation({
             ...dependencies,
             showView,
+            isHome: () => state.phase === "home",
             replaceHomeUrl: () => getHistory().replaceState(null, "", "/"),
             openHomeProfile: () => openProfileEditor("home", homeProfileEditTarget()),
             toggleRulesIndex: () => { state.rulesIndexExpanded = !state.rulesIndexExpanded; },
@@ -21,6 +22,7 @@ export function createHomeNavigationBinding(getDependencies) {
         configureHomeNavigation,
         onTopSurfaceClick: (button) => getController().onTopSurfaceClick(button),
         onTopBackClick: (button) => getController().onTopBackClick(button),
+        openPlayNow: () => getController().openPlayNow(),
         onHomeTabClick: (button) => getController().onHomeTabClick(button),
         bindHomeNavigation: () => getController().bindHomeNavigation(),
         bindRulesPage: () => getController().bindRulesPage(),

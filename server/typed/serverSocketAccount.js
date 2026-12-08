@@ -4,7 +4,8 @@
 import { normalizeClientId, normalizeRequestId, normalizeRoomCode, normalizeRoomId, normalizeAvatarGrid, buildRoomParticipant, buildCreateRoomRequest, validateCreateRoomRequest, validateJoinRoomRequest, toRoomCreationOptions, toJoinPlayerInfo } from '../roomSetup.js';
 import { reply } from '../socketHandlerSupport.js';
 import { readAbuseLimits, readTrustedProxy, resolveClientAddress } from './serverConfig.js';
-import { createAbuseBudgets } from './abuseBudgets.js';
+import { createAbuseBudgets, SOCKET_BUDGET_FAMILIES } from './abuseBudgets.js';
+import { noteJoinRejection, noteJoinSuccess, noteRateLimit, noteRoomCreated, noteRoundStarted } from '../opsTelemetry.js';
 import { withAdminFlag } from '../analyticsApi.js';
 import { RATE_LIMITED_CODE, RATE_LIMITED_MESSAGE, peerBucketKey, pruneWindowBuckets, windowBucket } from './rateBuckets.js';
 // Limits come from readAbuseLimits unless the runtime carries its own (tests do). Per-identity budgets live on the runtime, so every
@@ -17,8 +18,11 @@ function limitsFor(runtime) {
     return defaultAbuseLimits;
 }
 function budgetsFor(runtime) {
-    if (!runtime.abuseBudgets)
-        runtime.abuseBudgets = createAbuseBudgets(limitsFor(runtime));
+    if (!runtime.abuseBudgets) {
+        runtime.abuseBudgets = createAbuseBudgets(limitsFor(runtime), {
+            onReject: name => noteRateLimit('abuse_budget', SOCKET_BUDGET_FAMILIES[name] || 'other'),
+        });
+    }
     return runtime.abuseBudgets;
 }
 // Stable refusals: `code` is the contract, `error` is text for people. Ack shapes of the existing handlers are unchanged.
@@ -107,7 +111,10 @@ function allowAuthAttempt(socket, { limit, windowMs }) {
     const bucket = windowBucket(authAttempts, authAttemptKey(socket), now, windowMs);
     bucket.count += 1;
     pruneWindowBuckets(authAttempts, now, windowMs);
-    return bucket.count <= limit;
+    const allowed = bucket.count <= limit;
+    if (!allowed)
+        noteRateLimit('auth_attempt', 'account_auth');
+    return allowed;
 }
 // Username availability answers "is this name registered", so it is walked at
 // socket speed unless each address has its own budget.
@@ -119,7 +126,10 @@ function allowUsernameCheck(socket, { limit, windowMs }, now = Date.now()) {
     const bucket = windowBucket(usernameChecks, authAttemptKey(socket), now, windowMs);
     bucket.count += 1;
     pruneWindowBuckets(usernameChecks, now, windowMs);
-    return bucket.count <= limit;
+    const allowed = bucket.count <= limit;
+    if (!allowed)
+        noteRateLimit('auth_attempt', 'username_check');
+    return allowed;
 }
 // Private invite codes are short enough to guess at socket speed, so each peer
 // gets a budget of failed joins per window. Successful joins never count.
@@ -131,7 +141,10 @@ function joinAttemptsExhausted(socket, { limit, windowMs }, now = Date.now()) {
     const current = joinFailures.get(authAttemptKey(socket));
     if (!current || now - current.startedAt >= windowMs)
         return false;
-    return current.count >= limit;
+    const exhausted = current.count >= limit;
+    if (exhausted)
+        noteRateLimit('abuse_budget', 'join_failure');
+    return exhausted;
 }
 function recordJoinFailure(socket, { windowMs }, now = Date.now()) {
     const bucket = windowBucket(joinFailures, authAttemptKey(socket), now, windowMs);
@@ -292,6 +305,7 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
         return reply(callback, result === true ? { success: true, state: 'verified' } : { success: false, code: 'RECOVERY_TOKEN_INVALID', error: 'That verification link is invalid or expired.' });
     });
     on('set-setting', handleSetSetting);
+    on('set-ready', handleSetReady);
     on('start-game', handleStartGame);
     // register/login/restore share the exact same flow: run the store verb,
     // adopt the session account on the socket, forward the store's ack verbatim.
@@ -537,6 +551,7 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
         runtime.releaseSocketSeats?.(socket);
         runtime.leaveAllGameRooms(socket);
         const room = roomManager.createRoom(toRoomCreationOptions(request, clientId, socket.id));
+        noteRoomCreated(room);
         socket.join(room.roomCode);
         runtime.emitRoomState(room);
         socket.emit('system-message', { text: 'Room created. Waiting for players...' });
@@ -716,11 +731,14 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
     }
     function rejectJoin(callback, error) {
         recordJoinFailure(socket, joinBudget());
+        noteJoinRejection(error);
         return reply(callback, { success: false, error });
     }
     function handleJoinRoom(payload, callback) {
-        if (joinAttemptsExhausted(socket, joinBudget()))
+        if (joinAttemptsExhausted(socket, joinBudget())) {
+            noteJoinRejection(JOIN_THROTTLED_ERROR, 'RATE_LIMITED');
             return reply(callback, { success: false, error: JOIN_THROTTLED_ERROR });
+        }
         const roomCode = normalizeRoomCode(payload?.roomCode);
         const roomId = normalizeRoomId(payload?.roomId);
         const account = runtime.social.accountForSocket(socket, payload);
@@ -740,8 +758,11 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
         if (typeof runtime.canJoinRoom === 'function') {
             const seatRoom = roomManager.getRoomByClient(clientId);
             const reconnecting = Boolean(seatRoom) && seatRoom === joinRoomTarget(roomManager, roomCode, roomId);
-            if (!runtime.canJoinRoom(socket, account, { reconnecting }))
-                return reply(callback, maintenanceRefusal('New rooms are paused for maintenance.'));
+            if (!runtime.canJoinRoom(socket, account, { reconnecting })) {
+                const refusal = maintenanceRefusal('New rooms are paused for maintenance.');
+                noteJoinRejection('New rooms are paused for maintenance.', 'MAINTENANCE_PAUSED');
+                return reply(callback, refusal);
+            }
         }
         const room = joinRoomTarget(roomManager, roomCode, roomId);
         if (!room) {
@@ -761,6 +782,8 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
             return rejectJoin(callback, result.error);
         }
         runtime.clearDisconnectTimer(clientId, room);
+        if (!reconnectingSeat)
+            noteJoinSuccess();
         // Do not abandon the current room until the target seat has passed all
         // capacity/state checks. A failed join must leave the player exactly where
         // they were, including their socket-room membership and seat mapping.
@@ -845,6 +868,22 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
             runtime.scheduleRoomsUpdated();
         }
     }
+    function handleSetReady(payload = {}, callback) {
+        const account = runtime.social.accountForSocket(socket, payload);
+        if (account?.accountDeactivated === true)
+            return reply(callback, restrictedError);
+        const writeWait = budgets.accountWrite.take(accountBudgetKey(socket, account));
+        if (writeWait)
+            return reply(callback, budgetRefusal(writeWait));
+        const room = runtime.getRoomForSocket(socket, callback);
+        if (!room)
+            return;
+        const result = room.setPlayerReady(socket.id, payload?.ready);
+        if (!result.success)
+            return reply(callback, result);
+        runtime.emitRoomState(room);
+        reply(callback, result);
+    }
     function handleStartGame(_, callback) {
         const room = runtime.getRoomForSocket(socket, callback);
         if (!room)
@@ -856,10 +895,12 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
         if (typeof runtime.canStartRound === 'function' && !runtime.canStartRound(socket)) {
             return reply(callback, maintenanceRefusal('New rounds are paused for maintenance.'));
         }
-        const result = room.startGame();
+        const result = room.startGame({ requireReady: true });
         if (!result.success) {
-            return reply(callback, { success: false, error: result.error });
+            const error = result.code ? { code: result.code, error: result.error } : { error: result.error };
+            return reply(callback, { success: false, ...error });
         }
+        noteRoundStarted(room);
         runtime.emitRoomState(room);
         reply(callback, { success: true });
         runtime.scheduleRoomsUpdated();

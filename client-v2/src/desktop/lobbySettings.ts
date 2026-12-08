@@ -1,6 +1,8 @@
 // Strict shared lobby settings presentation and action intent. The browser
 // applies an existing optimistic setting and delegates the request to the
 // authoritative server path; entry, acknowledgements and gameplay stay outside.
+import { readinessView, renderLobbyReadiness, type ReadinessSeat } from "./lobbyReadiness.js";
+
 type SettingValue = string | number | boolean | undefined;
 type StepperId = "bots" | "maxPlayers";
 type StepDirection = -1 | 1;
@@ -30,7 +32,8 @@ type SettingResult = { readonly valid: false } | { readonly valid: true; readonl
 interface LobbyControlsHost {
   readonly state: {
     readonly phase: string;
-    readonly players: readonly { readonly isHost?: boolean }[];
+    readonly players: readonly ReadinessSeat[];
+    readonly hostId?: string | null;
     readonly settings: Settings;
     readonly botProviderStatus?: { readonly state?: string } | null;
   };
@@ -190,7 +193,7 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
     return renderLobbyRailContent(
       state.settings,
       state.phase === "setup",
-      state.phase === "lobby" && !state.players[0]?.isHost,
+      state.phase === "lobby" && !readinessView(state.players, state).isHost,
     );
   }
 
@@ -244,11 +247,16 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
       onStep: stepLobbySetting,
       onSelect: (key, value) => applyLobbySetting(key, value, undefined, "value"),
     });
+    const view = readinessView(state.players, state);
+    const copy = renderLobbyReadiness(host.getDocument(), view, locked);
+    const waitingOnGuests = view.isHost && copy.startBlocked;
     const startBtn = $<HTMLButtonElement>("#lobby-start-btn");
     if (startBtn) {
-      startBtn.disabled = locked || hostLocked;
+      startBtn.disabled = locked || hostLocked || waitingOnGuests;
       const label = startBtn.querySelector(".cta-text");
-      if (label) label.textContent = locked ? "Finish Setup First" : hostLocked ? "Host Starts Round" : "Start Round";
+      if (label) {
+        label.textContent = locked ? "Finish Setup First" : hostLocked ? "Host Starts Round" : (copy.startLabel || "Start Round");
+      }
     }
     if (rendered || !body) return;
     body.innerHTML = lobbySetupNotice(locked, hostLocked) + sections.map(legacySection).join("");

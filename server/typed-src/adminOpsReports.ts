@@ -2,7 +2,7 @@
 // reads the clock, filesystem or socket. An unknown value is null, never a guess, and no payload
 // carries a room code, nickname, account id or chat.
 import crypto from 'node:crypto';
-import { MIN_PERCENTILE_SAMPLES } from './metricsRegistry.js';
+import { MAX_LATENCY_SAMPLES, MIN_PERCENTILE_SAMPLES } from './metricsRegistry.js';
 import { buildBots, normalizeAnalyticsQuery } from './analyticsProjection.js';
 type BotProjectionRow = ReturnType<typeof buildBots>['rows'][number];
 type BotRollup = Parameters<typeof buildBots>[0];
@@ -16,6 +16,7 @@ type Metrics = {
   socketErrorCount?: number;
   restoreFailures?: number | null;
   latencySamples?: number;
+  recentActionLatency?: { sampleSize?: unknown; minimumSamples?: unknown; p95Ms?: unknown; window?: unknown; maxSamples?: unknown };
   latencyP95Ms?: number | null;
   roomReconnects?: number | null;
   botFallbacks?: number | null;
@@ -26,7 +27,7 @@ type Maintenance = { mode?: string; lockout?: boolean; message?: string; release
 type Runtime = { uptimeSeconds?: number; sockets?: number; rooms?: number; activeRounds?: number };
 type StatusOptions = {
   now?: ClockInput; runtime?: Runtime; metrics?: Metrics | null; backup?: Backup | null;
-  backupIntervalMs?: number | null; storage?: Storage; maintenance?: Maintenance | null; operatorPassword?: boolean;
+  backupIntervalMs?: number | null; storage?: Storage; maintenance?: Maintenance | null; operatorPassword?: boolean; processStartedAt?: string | null;
 };
 type GameProgress = {
   started?: boolean; roundNumber?: number; currentPlayerId?: string; diceRollSequence?: number;
@@ -41,7 +42,7 @@ type ActivityOptions = { now?: () => number; key?: Parameters<typeof crypto.crea
 type Tracker = { idFor(room: Room): string; timings(room: Room): Timing | null };
 type RoomReportOptions = { rooms?: Iterable<RoomInput>; tracker?: Tracker; now?: ClockInput; metrics?: Metrics | null };
 type ProviderStatus = { active?: { label?: unknown; maxDecisionsPerGame?: number }; provider?: { state?: unknown; budgetLimit?: number } };
-type BotOptions = { rollup?: BotRollup; range?: string; providerStatus?: ProviderStatus | null; now?: ClockInput; metrics?: Metrics | null };
+type BotOptions = { rollup?: BotRollup & { health?(): { pendingWrites?: number } }; range?: string; providerStatus?: ProviderStatus | null; now?: ClockInput; metrics?: Metrics | null };
 
 
 // status
@@ -175,6 +176,34 @@ function sinceStart(metrics: Metrics | null, name: keyof Metrics) {
   return value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Math.max(0, Math.floor(Number(value)));
 }
 
+// The registry supplies the bounded percentile with its own limits. Hand-built summaries (tests,
+// other callers) get the same threshold applied to their fields rather than a bare P95.
+function recentActionLatencyView(metrics: Metrics | null) {
+  const supplied = metrics?.recentActionLatency;
+  if (supplied && typeof supplied === 'object') {
+    const sampleSize = nonNegativeInt(supplied.sampleSize);
+    const minimumSamples = nonNegativeInt(supplied.minimumSamples) || MIN_PERCENTILE_SAMPLES;
+    const p95 = supplied.p95Ms == null || !Number.isFinite(Number(supplied.p95Ms)) ? null : Number(supplied.p95Ms);
+    return {
+      // Withheld below the sample threshold here too, not only on the registry path.
+      p95Ms: sampleSize >= minimumSamples && p95 !== null ? p95 : null,
+      sampleSize,
+      minimumSamples,
+      window: typeof supplied.window === 'string' && supplied.window ? supplied.window : 'recent-actions-since-process-start',
+      maxSamples: nonNegativeInt(supplied.maxSamples) || MAX_LATENCY_SAMPLES,
+    };
+  }
+  const sampleSize = nonNegativeInt(metrics?.latencySamples);
+  const p95 = metrics?.latencyP95Ms == null || !Number.isFinite(Number(metrics.latencyP95Ms)) ? null : Number(metrics.latencyP95Ms);
+  return {
+    p95Ms: sampleSize >= MIN_PERCENTILE_SAMPLES ? p95 : null,
+    sampleSize,
+    minimumSamples: MIN_PERCENTILE_SAMPLES,
+    window: 'recent-actions-since-process-start',
+    maxSamples: MAX_LATENCY_SAMPLES,
+  };
+}
+
 // operatorPassword says only whether POORUP_MAINTENANCE_PASSWORD is set; this
 // view is admin-only, so the public site never learns it from here.
 function maintenanceView(snapshot: Maintenance | null, operatorPassword = false) {
@@ -208,7 +237,7 @@ function runtimeSummary(runtime: Runtime) {
   };
 }
 
-export function buildOpsStatus({ now = Date.now(), runtime = {}, metrics = null, backup = null, backupIntervalMs = null, storage = {}, maintenance = null, operatorPassword = false }: StatusOptions = {}) {
+export function buildOpsStatus({ now = Date.now(), runtime = {}, metrics = null, backup = null, backupIntervalMs = null, storage = {}, maintenance = null, operatorPassword = false, processStartedAt = null }: StatusOptions = {}) {
   const nowMs = toEpochMs(now);
   const checks = [
     backupCheck(backup, backupIntervalMs, nowMs),
@@ -221,6 +250,10 @@ export function buildOpsStatus({ now = Date.now(), runtime = {}, metrics = null,
   return {
     success: true,
     generatedAt: new Date(nowMs).toISOString(),
+    processStartedAt,
+    uptimeSeconds: nonNegativeInt(runtime.uptimeSeconds),
+    scope: 'process-lifetime',
+    recentActionLatency: recentActionLatencyView(metrics),
     health: {
       state: overallState(checks, view),
       checks,
@@ -317,6 +350,7 @@ function roomRow(tracker: Tracker, room: Room, timing: Timing, nowMs: number) {
   const idleSeconds = Math.max(0, Math.floor((nowMs - timing.changedAt) / 1000));
   return {
     id: tracker.idFor(room),
+    firstSeenAt: new Date(timing.firstSeenAt).toISOString(),
     phase,
     visibility: room.visibility === 'private' ? 'private' : 'public',
     humans,
@@ -350,13 +384,17 @@ export function buildOpsRooms({ rooms = [], tracker, now = Date.now(), metrics =
   }
   items.reverse();
   items.sort((a, b) => b.firstSeenAt - a.firstSeenAt);
+  const rows = items.slice(0, ROOM_LIST_LIMIT).map(item => item.row);
   return {
     success: true,
     generatedAt: new Date(nowMs).toISOString(),
     totals: roomTotals(items.map(item => item.row)),
+    total: items.length,
+    returned: rows.length,
+    limit: ROOM_LIST_LIMIT,
     // Seats that came back inside their reconnect grace since the process started.
     sinceStart: { reconnects: sinceStart(metrics, 'roomReconnects') },
-    rooms: items.slice(0, ROOM_LIST_LIMIT).map(item => item.row),
+    rooms: rows,
   };
 }
 
@@ -436,20 +474,40 @@ function botTotals(providers: ReturnType<typeof providerRow>[]) {
   };
 }
 
+// Only what the rollup can state. Provider attempts, post-attempt fallbacks, preflight skips and house-engine
+// decisions are not recorded in the historical rollup, so they are not reported as null placeholders either;
+// the metric definitions say so.
+function aiOutcomeView(provider: ReturnType<typeof providerView>, rollup: BotOptions['rollup']) {
+  let oldestAt = null;
+  let pendingWrites = null;
+  try {
+    const health = typeof rollup?.health === 'function' ? rollup.health() : null;
+    if (typeof health?.pendingWrites === 'number' && Number.isFinite(health.pendingWrites)) pendingWrites = nonNegative(health.pendingWrites);
+    const quality = typeof rollup?.query === 'function' ? (rollup.query(normalizeAnalyticsQuery({})) as { quality?: { oldestAt?: unknown } } | null)?.quality : null;
+    if (typeof quality?.oldestAt === 'string') oldestAt = quality.oldestAt;
+  } catch { /* storage reporting is best effort and never changes the report */ }
+  return {
+    providerState: provider?.state || 'unknown',
+    durability: { pendingWrites, oldestAt },
+  };
+}
+
 export function buildOpsBots({ rollup, range = 'day', providerStatus = null, now = Date.now(), metrics = null }: BotOptions = {}) {
   const nowMs = toEpochMs(now);
   const query = normalizeAnalyticsQuery({ range });
   const view = buildBots(rollup, query);
   const providers = (view.rows || []).map(providerRow).filter(hasBotActivity);
+  const provider = providerView(providerStatus);
   return {
     success: true,
     range: query.range,
     generatedAt: new Date(nowMs).toISOString(),
     totals: botTotals(providers),
     providers,
+    ai: aiOutcomeView(provider, rollup),
     // AI decisions answered by the house engine since the process started (a live
     // counter; the windowed numbers above come from the rollup and survive restarts).
     sinceStart: { fallbacks: sinceStart(metrics, 'botFallbacks') },
-    provider: providerView(providerStatus),
+    provider,
   };
 }

@@ -91,7 +91,7 @@ function consumeRequest({ req, res, limit, window, buckets, trustProxy, now }) {
     rejectLimitedRequest({ res, retryAfterMs });
     return true;
 }
-export function createHttpRateLimiter({ max = 0, windowMs = 60_000, trustProxy = false, now = () => Date.now() } = {}) {
+export function createHttpRateLimiter({ max = 0, windowMs = 60_000, trustProxy = false, now = () => Date.now(), onReject = null } = {}) {
     const limit = normalizedLimit(max);
     const window = normalizedWindow(windowMs);
     const buckets = new Map();
@@ -100,8 +100,15 @@ export function createHttpRateLimiter({ max = 0, windowMs = 60_000, trustProxy =
             return next();
         const observed = Number(now());
         const current = Number.isFinite(observed) ? observed : Date.now();
-        if (consumeRequest({ req, res, limit, window, buckets, trustProxy, now: current }))
+        if (consumeRequest({ req, res, limit, window, buckets, trustProxy, now: current })) {
+            // The callback receives no path, headers or identity.
+            try {
+                if (typeof onReject === 'function')
+                    onReject();
+            }
+            catch { /* a counter never changes a refusal */ }
             return;
+        }
         next();
     };
 }

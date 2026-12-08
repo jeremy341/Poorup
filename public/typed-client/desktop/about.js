@@ -123,6 +123,11 @@ export function createAboutNavigation(host) {
                 target?.focus({ preventScroll: true });
             }
         }
+        if (plain && clicked.closest('#about-page-content [data-play-now]')) {
+            event.preventDefault();
+            host.openPlayNow();
+            return;
+        }
         const entry = clicked.closest('#about-page-content [data-home-tab], #about-page-content [data-top-surface]');
         if (entry && plain) {
             event.preventDefault();

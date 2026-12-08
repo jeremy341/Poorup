@@ -227,6 +227,7 @@ export function instrumentHandler(registry, handler, clock = () => performance.n
 }
 // Fewer values than this is not a percentile worth showing.
 export const MIN_PERCENTILE_SAMPLES = 20;
+export const MAX_LATENCY_SAMPLES = MAX_SAMPLES;
 /**
  * HTTP request failures and failed player actions share the error-count counter. The socket error rate has its own
  * denominator (player actions handled), so the two sources are counted apart.
@@ -284,6 +285,13 @@ export function summarizeRuntimeMetrics(registry) {
         botFallbacks: counter('bot-fallbacks'),
         latencyP95Ms: enough ? latency.value : null,
         latencySamples: latency.sampleSize,
+        recentActionLatency: {
+            p95Ms: enough ? latency.value : null,
+            sampleSize: latency.sampleSize,
+            minimumSamples: MIN_PERCENTILE_SAMPLES,
+            window: 'recent-actions-since-process-start',
+            maxSamples: MAX_LATENCY_SAMPLES,
+        },
     };
 }
 export { METRIC_TYPES };

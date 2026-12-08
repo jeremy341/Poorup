@@ -127,6 +127,8 @@ try {
   await send(lender, 'set-setting', { key: 'randomizePlayerOrder', value: false });
   await send(lender, 'set-setting', { key: 'rulesProfile', value: 'advanced' });
   await send(lender, 'set-setting', { key: 'playerFinance', value: true });
+  await send(borrower, 'set-ready', { ready: true });
+  await send(tablePeer, 'set-ready', { ready: true });
   await send(lender, 'start-game');
   const first = await eventually(() => latest(lender)?.game.started && latest(lender), 'lender never got the start snapshot');
   const borrowerId = seatNamed(first, 'Borrower').id;

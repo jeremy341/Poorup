@@ -101,7 +101,7 @@ export class AccountStore {
   declare rejectedCount: number;
   declare rejectedAtLoad: unknown[];
 
-  constructor(filePath = DEFAULT_FILE) {
+  constructor(filePath = DEFAULT_FILE, { onLockout = null }: { onLockout?: (() => void) | null } = {}) {
     this.filePath = filePath;
     this.accounts = new Map();
     this.idIndex = new Map();
@@ -113,7 +113,7 @@ export class AccountStore {
     // Account id: { startedAt, count }. Bounded by the account count.
     this.passwordFailures = new Map();
     // Sign-in failures per (username, source address), plus a higher cap per username across all sources.
-    this.loginFailures = new LoginFailureTracker();
+    this.loginFailures = new LoginFailureTracker({ onLockout });
     // Record accounting for persist(): records on disk at load, records that
     // failed validation and are not yet moved aside, and the count of records
     // still represented on disk only by those rejects.

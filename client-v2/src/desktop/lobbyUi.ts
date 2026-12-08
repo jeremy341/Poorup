@@ -2,6 +2,7 @@
 // controllers. State, server authority and the renderer stay in their owners.
 import { createLobbyEntryController } from "./lobbyEntry.js";
 import { createLobbySettingsController } from "./lobbySettings.js";
+import { readinessView } from "./lobbyReadiness.js";
 import type { createAccountAppearance } from "./accountAppearance.js";
 import type { createLobbySetup, AppearanceChoice } from "./lobbySetup.js";
 
@@ -125,7 +126,33 @@ export function createLobbyUi({
     reconcileParlorEntrySnapshot, enterParlor, goHome, leaveRoomForHome,
   } = entry;
 
+  let pendingReadyRequest: symbol | null = null;
+  function toggleLobbyReady() {
+    const view = readinessView(state.players, state);
+    if (!view.isGuest || pendingReadyRequest) return;
+    const button = getDocument().querySelector("#lobby-ready-btn");
+    const request = Symbol();
+    pendingReadyRequest = request;
+    button?.setAttribute("aria-disabled", "true");
+    function settle() {
+      if (pendingReadyRequest !== request) return;
+      pendingReadyRequest = null;
+      button?.removeAttribute("aria-disabled");
+      renderLobbyRail();
+    }
+    const fallback = setTimeout(settle, 5000);
+    host.emitServer("set-ready", { ready: !view.mine }, response => {
+      clearTimeout(fallback);
+      if (pendingReadyRequest !== request) return;
+      if (response?.success === false) {
+        entryDependencies.parlorNotice("READY", response.error || "Your ready state could not be changed.", "warning");
+      }
+      settle();
+    });
+  }
+
   function bindLobbyUi() {
+    getDocument().querySelector("#lobby-ready-btn")?.addEventListener("click", toggleLobbyReady);
     bindSetupControls({
       setTableAppearanceOverride,
       clearTableAppearanceOverride,

@@ -1,3 +1,8 @@
+// /admin/ops/*: the operator console's server surface. Same guard as
+// /admin/ai/* (session, admin allow-list, same-origin, write rate limit) and
+// every response is no-store, including the 401/403 refusals.
+import { buildOpsMetricDefinitions } from '../opsMetricDefinitions.js';
+import { DEFAULT_SAMPLE_MS } from '../readinessHistory.js';
 const MODES = Object.freeze(['normal', 'draining', 'maintenance']);
 // A drain deadline is armed with setTimeout, which treats a delay beyond about
 // 24.8 days as 1 ms and would end the drain at once. Two weeks is far longer
@@ -26,7 +31,7 @@ function parseReleaseId(value) {
     }
     return { releaseId: value.trim() };
 }
-export function registerAdminOpsRoutes(app, { accountStore = null, accountResolver = null, adminIds = [], publicOrigin = '', maintenance, auditLog = null, metrics = null, rollup = null, providerManager = null, roomManager = null, roomActivity, operatorPassword = false, readRuntime = () => ({}), now = () => Date.now(), createRouter, json, setAnalyticsNoStoreHeaders, createAdminGuard, jsonBodyErrorHandler, buildOpsStatus, buildOpsRooms, buildOpsBots, summarizeRuntimeMetrics, normalizeAnalyticsQuery, cleanText, maxMessageLength, }) {
+export function registerAdminOpsRoutes(app, { accountStore = null, accountResolver = null, adminIds = [], publicOrigin = '', maintenance, auditLog = null, metrics = null, rollup = null, providerManager = null, roomManager = null, roomActivity, operatorPassword = false, readRuntime = () => ({}), now = () => Date.now(), opsTelemetry = null, readinessHistory = null, processStartedAt = null, createRouter, json, setAnalyticsNoStoreHeaders, createAdminGuard, jsonBodyErrorHandler, buildOpsStatus, buildOpsRooms, buildOpsBots, summarizeRuntimeMetrics, normalizeAnalyticsQuery, cleanText, maxMessageLength, }) {
     const router = createRouter();
     const { requireAdmin, writeGuard } = createAdminGuard({
         accountStore,
@@ -39,25 +44,37 @@ export function registerAdminOpsRoutes(app, { accountStore = null, accountResolv
     function audit(req, target, outcome, action = 'mode') {
         // The action stands either way; an entry that was not saved is reported so
         // the operator knows the trail has a hole in it ({ audited: false }).
+        if (!auditLog)
+            return { auditRecorded: null };
         try {
-            const entry = auditLog?.record({ area: 'release', action, target, accountId: req.adminAccountId, outcome });
-            if (auditLog && (!entry || entry.persisted === false)) {
+            const entry = auditLog.record({ area: 'release', action, target, accountId: req.adminAccountId, outcome });
+            if (!entry || entry.persisted === false) {
                 console.error('Admin audit entry could not be saved:', action, target);
-                return { audited: false };
+                return { audited: false, auditRecorded: false };
             }
         }
         catch (error) {
             console.error('Admin audit failed:', error?.message || 'unknown error');
-            return { audited: false };
+            return { audited: false, auditRecorded: false };
         }
-        return {};
+        return { auditRecorded: true };
+    }
+    // Three separate outcomes: the controller applied the change, the change became
+    // durable, and the operator trail recorded it. None is inferred from another.
+    function outcomes(effective, persisted, auditRecorded) {
+        return { effective: effective === true, persisted: persisted === undefined || persisted === null ? null : persisted, auditRecorded: auditRecorded === undefined ? null : auditRecorded };
+    }
+    function persistenceOutcome() {
+        if (typeof maintenance?.lastPersistFailed !== 'function')
+            return null;
+        return maintenance.lastPersistFailed() !== true;
     }
     function auditHealth() {
         try {
-            return auditLog?.health?.() || { state: 'ok', since: null, preservedAs: null, message: null };
+            return auditLog?.health?.() || { state: 'ok', since: null, preservedAs: null, message: null, entries: 0, capacity: null, oldestAt: null, lastWriteOk: null };
         }
         catch {
-            return { state: 'unreadable', since: null, preservedAs: null, message: 'The audit log state could not be read.' };
+            return { state: 'unreadable', since: null, preservedAs: null, message: 'The audit log state could not be read.', entries: 0, capacity: null, oldestAt: null, lastWriteOk: null };
         }
     }
     router.use((_req, res, next) => { setAnalyticsNoStoreHeaders(res); next(); });
@@ -77,6 +94,7 @@ export function registerAdminOpsRoutes(app, { accountStore = null, accountResolv
                 storage: { storesLoaded: runtime.storesLoaded, dataDirectory: runtime.dataDirectory, rollup: rollup?.health?.() },
                 maintenance: maintenance?.snapshot?.() || null,
                 operatorPassword: operatorPassword === true,
+                processStartedAt,
             }),
             // A corrupt or unreadable audit file is reported here, not hidden behind an empty-looking log.
             auditLog: auditHealth(),
@@ -89,15 +107,15 @@ export function registerAdminOpsRoutes(app, { accountStore = null, accountResolv
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         const mode = typeof body.mode === 'string' ? body.mode.trim().toLowerCase() : '';
         if (!MODES.includes(mode)) {
-            audit(req, 'invalid', 'failed');
-            return res.status(400).json({ success: false, error: 'Choose normal, draining, or maintenance.' });
+            const note = audit(req, 'invalid', 'failed');
+            return res.status(400).json({ success: false, error: 'Choose normal, draining, or maintenance.', outcomes: outcomes(false, null, note.auditRecorded) });
         }
         const parsed = mode === 'draining' ? parseDeadline(body.deadline, now()) : { deadline: null };
         const identified = mode === 'normal' ? {} : parseReleaseId(body.releaseId);
         const refusal = parsed.error || identified.error;
         if (refusal) {
-            audit(req, mode, 'failed');
-            return res.status(400).json({ success: false, error: refusal });
+            const note = audit(req, mode, 'failed');
+            return res.status(400).json({ success: false, error: refusal, outcomes: outcomes(false, null, note.auditRecorded) });
         }
         let snapshot;
         if (mode === 'draining')
@@ -107,13 +125,13 @@ export function registerAdminOpsRoutes(app, { accountStore = null, accountResolv
         else
             snapshot = maintenance.finishMaintenance();
         if (snapshot.mode !== mode) {
-            audit(req, mode, 'failed');
-            return res.status(409).json({ success: false, error: 'The table is in maintenance. Finish it before starting a drain.', maintenance: snapshot });
+            const note = audit(req, mode, 'failed');
+            return res.status(409).json({ success: false, error: 'The table is in maintenance. Finish it before starting a drain.', maintenance: snapshot, outcomes: outcomes(false, null, note.auditRecorded) });
         }
         // The change is live but a restart would revert it: say so.
         const unsaved = maintenance.lastPersistFailed?.() === true;
         const note = audit(req, mode, unsaved ? 'failed' : 'ok');
-        return res.json({ success: true, maintenance: snapshot, ...(unsaved ? { persisted: false } : {}), ...note });
+        return res.json({ success: true, maintenance: snapshot, ...(unsaved ? { persisted: false } : {}), ...note, outcomes: outcomes(true, persistenceOutcome(), note.auditRecorded) });
     });
     // The "under maintenance" panel. On closes the public site (operator password or admin sign-in
     // still works). Off drops the panel but keeps maintenance; reopen:true returns to normal. Repeating
@@ -122,14 +140,14 @@ export function registerAdminOpsRoutes(app, { accountStore = null, accountResolv
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         const reopen = body.reopen === undefined ? false : body.reopen;
         if (typeof body.enabled !== 'boolean' || typeof reopen !== 'boolean' || (body.enabled && reopen)) {
-            audit(req, 'invalid', 'failed', 'lockout');
-            return res.status(400).json({ success: false, error: 'Send enabled: true or false (reopen: true only with enabled: false).' });
+            const note = audit(req, 'invalid', 'failed', 'lockout');
+            return res.status(400).json({ success: false, error: 'Send enabled: true or false (reopen: true only with enabled: false).', outcomes: outcomes(false, null, note.auditRecorded) });
         }
         const target = body.enabled ? 'on' : (reopen ? 'reopen' : 'off');
         const identified = body.enabled ? parseReleaseId(body.releaseId) : {};
         if (identified.error) {
-            audit(req, target, 'failed', 'lockout');
-            return res.status(400).json({ success: false, error: identified.error });
+            const note = audit(req, target, 'failed', 'lockout');
+            return res.status(400).json({ success: false, error: identified.error, outcomes: outcomes(false, null, note.auditRecorded) });
         }
         let snapshot;
         if (body.enabled)
@@ -140,7 +158,7 @@ export function registerAdminOpsRoutes(app, { accountStore = null, accountResolv
             snapshot = maintenance.setLockout(false);
         const unsaved = maintenance.lastPersistFailed?.() === true;
         const note = audit(req, target, unsaved ? 'failed' : 'ok', 'lockout');
-        return res.json({ success: true, maintenance: snapshot, ...(unsaved ? { persisted: false } : {}), ...note });
+        return res.json({ success: true, maintenance: snapshot, ...(unsaved ? { persisted: false } : {}), ...note, outcomes: outcomes(true, persistenceOutcome(), note.auditRecorded) });
     });
     router.get('/rooms', (_req, res) => {
         const rooms = roomManager?.rooms ? [...roomManager.rooms.values()] : [];
@@ -156,8 +174,121 @@ export function registerAdminOpsRoutes(app, { accountStore = null, accountResolv
     // The log keeps the newest 500 entries; the console reads the newest 50 unless it asks for more (?limit=, up to 500).
     router.get('/audit', (req, res) => {
         const limit = Math.min(500, Math.max(1, Math.floor(Number(req.query?.limit)) || 50));
-        return res.json({ success: true, entries: auditLog ? auditLog.list().slice(0, limit) : [], health: auditHealth() });
+        const all = auditLog ? auditLog.list() : [];
+        const entries = all.slice(0, limit);
+        const health = auditHealth();
+        return res.json({
+            success: true,
+            entries,
+            // Bounds and write status for the trail itself, separate from its entries.
+            total: all.length,
+            returned: entries.length,
+            limit,
+            capacity: health.capacity ?? null,
+            oldestAt: all.length ? (all[all.length - 1]?.at || null) : null,
+            lastWriteOk: health.lastWriteOk ?? null,
+            // Filtering is over the returned page in the client. The server does not
+            // implement a search query, and this field tells the console that scope.
+            filtering: { scope: 'returned-entries', serverSide: false, limit, returned: entries.length },
+            health,
+        });
     });
+    // ── Process-local operational telemetry ──
+    // All four endpoints inherit the router's no-store headers and admin guard. Every number is a
+    // bounded count or a closed-enum state; nothing here carries an address, account id, room code or chat.
+    function unavailable(scope) {
+        return {
+            success: true,
+            generatedAt: new Date(now()).toISOString(),
+            scope: 'unavailable',
+            reason: `Process telemetry is not wired for ${scope} in this process.`,
+            processStartedAt,
+            uptimeSeconds: null,
+        };
+    }
+    // rollup.query() prunes stored buckets as a side effect, so a GET must not run it on every request. The quality
+    // read is cached for a few seconds per process; the cost is documented in docs/admin-console.md.
+    const PIPELINE_QUALITY_TTL_MS = 5_000;
+    let qualityCache = null;
+    function pipelineQuality() {
+        const at = Number(now());
+        if (qualityCache && at - qualityCache.at < PIPELINE_QUALITY_TTL_MS)
+            return qualityCache.value;
+        let value = null;
+        try {
+            value = typeof rollup?.query === 'function' ? rollup.query({})?.quality ?? null : null;
+        }
+        catch { /* quality is best effort */ }
+        qualityCache = { at, value };
+        return value;
+    }
+    function analyticsPipelineView() {
+        let health = null;
+        try {
+            health = typeof rollup?.health === 'function' ? rollup.health() : null;
+        }
+        catch { /* health is best effort */ }
+        const quality = pipelineQuality();
+        const loaded = health ? health.loaded !== false : Boolean(rollup);
+        const pending = typeof health?.pendingWrites === 'number' && Number.isFinite(health.pendingWrites) ? Math.max(0, Math.floor(health.pendingWrites)) : null;
+        const lagSeconds = typeof health?.lagSeconds === 'number' && Number.isFinite(health.lagSeconds) ? Math.max(0, Math.floor(health.lagSeconds)) : null;
+        const empty = health?.empty === true;
+        // A verdict about the write pipeline only. The legacy analytics balance/drilldown
+        // stale-503 gate is not read, changed or bypassed by this endpoint.
+        let pipelineHealth = 'unknown';
+        if (!loaded)
+            pipelineHealth = 'down';
+        else if (empty)
+            pipelineHealth = 'unknown';
+        else if (health?.fresh === false || (pending !== null && pending > 50))
+            pipelineHealth = 'degraded';
+        else if (health)
+            pipelineHealth = 'ok';
+        return {
+            success: true,
+            generatedAt: new Date(now()).toISOString(),
+            pipelineHealth,
+            rollupLagSeconds: lagSeconds,
+            lastGameplayActivityAt: typeof quality?.latestAt === 'string' ? quality.latestAt : null,
+            rollup: {
+                loaded,
+                fresh: health?.fresh ?? null,
+                empty: health?.empty ?? null,
+                pendingWrites: pending,
+                rejectedEvents: health?.rejectedEvents ?? null,
+                oldestAt: typeof quality?.oldestAt === 'string' ? quality.oldestAt : null,
+            },
+            scope: 'analytics-rollup',
+        };
+    }
+    // A read only returns the ring. Samples come from the readiness timer (started on listen), never from a GET.
+    router.get('/health-history', (_req, res) => {
+        if (!readinessHistory || typeof readinessHistory.snapshot !== 'function')
+            return res.json(unavailable('health-history'));
+        const snapshot = readinessHistory.snapshot();
+        return res.json({
+            success: true,
+            generatedAt: new Date(now()).toISOString(),
+            ...snapshot,
+            scope: 'process-lifetime',
+            sampleIntervalMs: snapshot.sampleIntervalMs || DEFAULT_SAMPLE_MS,
+            processStartedAt: snapshot.processStartedAt || processStartedAt,
+        });
+    });
+    router.get('/join-funnel', (_req, res) => {
+        if (!opsTelemetry || typeof opsTelemetry.joinFunnel !== 'function')
+            return res.json(unavailable('join-funnel'));
+        return res.json(opsTelemetry.joinFunnel());
+    });
+    router.get('/rate-limits', (_req, res) => {
+        if (!opsTelemetry || typeof opsTelemetry.rateLimits !== 'function')
+            return res.json(unavailable('rate-limits'));
+        return res.json(opsTelemetry.rateLimits());
+    });
+    router.get('/metric-definitions', (_req, res) => res.json(buildOpsMetricDefinitions(now)));
+    // Separate from the legacy analytics views: reporting a lag here never changes
+    // the stale/503 behaviour of /admin/analytics/balance or /admin/analytics/drilldown.
+    router.get('/analytics-pipeline', (_req, res) => res.json(analyticsPipelineView()));
     // Body-parser failures are the caller's fault; anything else goes to the
     // app's own error handler.
     router.use(jsonBodyErrorHandler);

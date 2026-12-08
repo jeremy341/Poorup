@@ -36,7 +36,7 @@ export function registerPublicPageRoutes<A extends PageRouter>(app: A, {
   // Serve per-route metadata and explicit crawler responses before the generic SPA fallback.
   app.use(createMetadataRouter({ env: pageEnv, indexFile }));
   registerSeoRoutes(app, { env, pageEnv, publicOrigin });
-  app.get('*', (req, res, next) => {
+  app.get('/{*path}', (req, res, next) => {
     if (req.path.startsWith('/socket.io')) return next();
     if (!SPA_PATHS.has(req.path) || isStaticRequest(req.path)) return next();
     res.sendFile(indexFile, err => {

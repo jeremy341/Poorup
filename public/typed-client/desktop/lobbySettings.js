@@ -1,3 +1,7 @@
+// Strict shared lobby settings presentation and action intent. The browser
+// applies an existing optimistic setting and delegates the request to the
+// authoritative server path; entry, acknowledgements and gameplay stay outside.
+import { readinessView, renderLobbyReadiness } from "./lobbyReadiness.js";
 function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
@@ -131,7 +135,7 @@ export function createLobbySettingsController(host) {
         $("#right-rail-lobby")?.classList.toggle("is-hidden", !preGame);
         if (!preGame)
             return;
-        return renderLobbyRailContent(state.settings, state.phase === "setup", state.phase === "lobby" && !state.players[0]?.isHost);
+        return renderLobbyRailContent(state.settings, state.phase === "setup", state.phase === "lobby" && !readinessView(state.players, state).isHost);
     }
     function lobbyTableRules(s) {
         return lobbySection("Table Rules", [
@@ -180,12 +184,16 @@ export function createLobbySettingsController(host) {
             onStep: stepLobbySetting,
             onSelect: (key, value) => applyLobbySetting(key, value, undefined, "value"),
         });
+        const view = readinessView(state.players, state);
+        const copy = renderLobbyReadiness(host.getDocument(), view, locked);
+        const waitingOnGuests = view.isHost && copy.startBlocked;
         const startBtn = $("#lobby-start-btn");
         if (startBtn) {
-            startBtn.disabled = locked || hostLocked;
+            startBtn.disabled = locked || hostLocked || waitingOnGuests;
             const label = startBtn.querySelector(".cta-text");
-            if (label)
-                label.textContent = locked ? "Finish Setup First" : hostLocked ? "Host Starts Round" : "Start Round";
+            if (label) {
+                label.textContent = locked ? "Finish Setup First" : hostLocked ? "Host Starts Round" : (copy.startLabel || "Start Round");
+            }
         }
         if (rendered || !body)
             return;

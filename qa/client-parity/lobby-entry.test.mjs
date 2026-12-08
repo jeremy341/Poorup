@@ -28,7 +28,7 @@ function fixture({ saved = false, guestAllowed = true, reactJoin = true } = {}) 
   };
   const doc = { activeElement: element('the initiating control'), querySelector: selector => controls.get(selector) || null };
   for (const selector of [
-    '#quick-table-btn', '#play-vs-computer-btn', '#rooms-modal', '#rooms-panel-join', '#join-form-error',
+    '#quick-play-btn', '#play-vs-computer-btn', '#rooms-modal', '#rooms-panel-join', '#join-form-error',
     '#join-room-submit', '#room-join', '#log-drawer', '#right-rail-lobby', '#right-rail-game',
   ]) controls.set(selector, element(selector));
   const modal = controls.get('#rooms-modal'), joinPanel = controls.get('#rooms-panel-join');
@@ -102,8 +102,8 @@ function fixture({ saved = false, guestAllowed = true, reactJoin = true } = {}) 
 
 test('quick table keeps one directory intent, prefers the fullest open room, and retries only twice', () => {
   const q = fixture();
-  q.click('#quick-table-btn');
-  q.click('#quick-table-btn');
+  q.click('#quick-play-btn');
+  q.click('#quick-play-btn');
   q.controller.enterParlor('OTHER1');
   q.click('#play-vs-computer-btn');
   assert.deepEqual(q.events(), ['list-rooms']);
@@ -129,7 +129,7 @@ test('quick table keeps one directory intent, prefers the fullest open room, and
 
 test('directory timeout creates exactly one public Standard table; entry retry preserves its packet and stable request ID', () => {
   const q = fixture({ saved: true });
-  q.click('#quick-table-btn');
+  q.click('#quick-play-btn');
   q.advance(5000);
   assert.deepEqual(q.events(), ['list-rooms', 'create-room']);
   const create = q.packets.at(-1);
@@ -261,7 +261,7 @@ test('home confirmation is phase-specific and clears the old table only on confi
 
 test('guest gates both shortcut paths and direct entry before state or transport is touched', () => {
   const q = fixture({ guestAllowed: false });
-  q.click('#quick-table-btn');
+  q.click('#quick-play-btn');
   q.click('#play-vs-computer-btn');
   q.controller.enterParlor('PRVT22');
   assert.deepEqual(q.events(), []);

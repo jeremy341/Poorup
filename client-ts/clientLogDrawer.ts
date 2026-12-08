@@ -89,15 +89,6 @@ export function toggleLogDrawerFromButton() {
   focusSurface("#log-drawer");
 }
 
-export function toggleLogDrawerFromKey() {
-  if (flipLogDrawer()) {
-    bindDrawerEscape();
-    renderLogDrawer();
-    revealDock();
-    focusSurface("#log-drawer", "#drawer-close");
-  }
-}
-
 function revealDock() {
   const drawer = query("#log-drawer");
   if (!drawer) return;

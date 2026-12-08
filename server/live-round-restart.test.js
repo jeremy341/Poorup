@@ -127,6 +127,7 @@ try {
   let bob = await connect(server);
   const { roomCode } = await success(alice, 'create-room', { clientId: aliceId, nickname: 'Alice', visibility: 'private', roomCode: 'LIVE01' });
   await success(bob, 'join-room', { clientId: bobId, nickname: 'Bob', roomCode });
+  await success(bob, 'set-ready', { ready: true });
   await success(alice, 'start-game', { actionId: 'start-1' });
   const alicePlayer = alice.snapshot.game.currentPlayerId;
   await success(alice, 'roll-dice', { actionId: 'roll-1' });
@@ -223,6 +224,7 @@ try {
   await success(bob, 'join-room', { clientId: 'debt_bob', nickname: 'Bob', roomCode: debtRoom.roomCode });
   await success(alice, 'set-setting', { key: 'startingCash', value: 100 });
   await success(alice, 'set-setting', { key: 'bankLoans', value: true });
+  await success(bob, 'set-ready', { ready: true });
   await success(alice, 'start-game', { actionId: 'start-debt' });
   const expectedPayer = alice.snapshot.game.currentPlayerId;
   assert.equal(alice.snapshot.game.players.find(seat => seat.id === expectedPayer).cash, 100);
@@ -272,6 +274,7 @@ try {
   await success(alice, 'set-setting', { key: 'market', value: true });
   await success(alice, 'set-setting', { key: 'marketComplexity', value: 'shorting' });
   await success(alice, 'set-setting', { key: 'auction', value: false });
+  await success(bob, 'set-ready', { ready: true });
   await success(alice, 'start-game', { actionId: 'start-market' });
   const marketOrder = { instrumentId: 'brazil', side: 'buy', quantity: 1, actionId: 'buy-one-index', requestId: 'buy-one-index' };
   const traded = await success(alice, 'market-order', marketOrder);
@@ -351,6 +354,7 @@ try {
   await success(alice, 'set-setting', { key: 'startingCash', value: 100 });
   await success(alice, 'set-setting', { key: 'bankLoans', value: true });
   await success(alice, 'set-setting', { key: 'auction', value: false });
+  await success(bob, 'set-ready', { ready: true });
   await success(alice, 'start-game', { actionId: 'secured-start' });
   const debtorId = alice.snapshot.game.currentPlayerId;
   const witnessId = alice.snapshot.game.players.find(player => player.id !== debtorId).id;
@@ -435,6 +439,8 @@ try {
   await success(bob, 'join-room', { clientId: clients.Bob, nickname: 'Bob', roomCode: estateRoom.roomCode });
   await success(charlie, 'join-room', { clientId: clients.Charlie, nickname: 'Charlie', roomCode: estateRoom.roomCode });
   await success(alice, 'set-setting', { key: 'market', value: true });
+  await success(bob, 'set-ready', { ready: true });
+  await success(charlie, 'set-ready', { ready: true });
   await success(alice, 'start-game', { actionId: 'estate-start' });
   const retireeId = alice.snapshot.game.currentPlayerId;
   const estateOrder = await success(alice, 'market-order', {
@@ -507,6 +513,7 @@ try {
   await success(bob, 'join-room', { clientId: borrowerClientId, nickname: 'Bob', roomCode: contractRoom.roomCode });
   await success(alice, 'set-setting', { key: 'playerFinance', value: true });
   await success(alice, 'set-setting', { key: 'auction', value: false });
+  await success(bob, 'set-ready', { ready: true });
   await success(alice, 'start-game', { actionId: 'notes-start' });
   const lenderId = alice.snapshot.game.currentPlayerId;
   const borrowerId = alice.snapshot.game.players.find(player => player.id !== lenderId).id;
@@ -609,6 +616,7 @@ try {
     await success(bob, 'join-room', { clientId: guestClientId, nickname: 'Bob', roomCode: turnsRoom.roomCode });
     await success(alice, 'set-setting', { key: 'boardVariant', value: board });
     await success(alice, 'set-setting', { key: 'auction', value: false });
+    await success(bob, 'set-ready', { ready: true });
     await success(alice, 'start-game', { actionId: 'turns-start' });
     const host = alice.snapshot.game.currentPlayerId;
     const guest = alice.snapshot.game.players.find(player => player.id !== host).id;
@@ -711,6 +719,7 @@ try {
     await success(bob, 'join-room', { clientId: guestClientId, nickname: 'Bob', roomCode: cardsRoom.roomCode });
     await success(alice, 'set-setting', { key: 'boardVariant', value: board });
     await success(alice, 'set-setting', { key: 'auction', value: false });
+    await success(bob, 'set-ready', { ready: true });
     await success(alice, 'start-game', { actionId: 'cards-start' });
     const host = alice.snapshot.game.currentPlayerId;
     const guest = alice.snapshot.game.players.find(player => player.id !== host).id;
@@ -767,6 +776,7 @@ try {
     await success(alice, 'set-setting', { key: 'boardVariant', value: board });
     await success(alice, 'set-setting', { key: 'auction', value: false });
     await success(alice, 'set-setting', { key: 'globalEvents', value: true });
+    await success(bob, 'set-ready', { ready: true });
     await success(alice, 'start-game', { actionId: 'council-start' });
     const host = alice.snapshot.game.currentPlayerId;
     const guest = alice.snapshot.game.players.find(player => player.id !== host).id;
@@ -845,6 +855,7 @@ try {
     for (const [key, value] of [['boardVariant', board], ['startingCash', 100], ['playerFinance', true], ['auction', false]]) {
       await success(alice, 'set-setting', { key, value });
     }
+    await success(bob, 'set-ready', { ready: true });
     await success(alice, 'start-game', { actionId: 'sponsor-start' });
     assert.equal(alice.snapshot.game.boardVariant, board);
     assert.equal(alice.snapshot.game.tiles.length, size);
@@ -1005,6 +1016,7 @@ try {
   await success(bob, 'join-room', { clientId: airportHolderClientId, nickname: 'Bob', roomCode: sharedAirportRoom.roomCode });
   await success(alice, 'set-setting', { key: 'playerFinance', value: true });
   await success(alice, 'set-setting', { key: 'auction', value: false });
+  await success(bob, 'set-ready', { ready: true });
   await success(alice, 'start-game', { actionId: 'live-airport-share-start' });
   const airportOwner = alice.snapshot.game.currentPlayerId;
   const airportHolder = alice.snapshot.game.players.find(player => player.id !== airportOwner).id;

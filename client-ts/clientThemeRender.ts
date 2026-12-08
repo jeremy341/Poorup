@@ -2,6 +2,8 @@
 // existing Poorup surfaces. It never reads or writes game state.
 import { DEFAULT_THEME_ID, getTheme, MUSIC_TOKEN_SETS } from "./clientThemeData.js";
 
+import { paintSkyline } from "./typed-client/gameplay/skyline.js";
+
 import type { PedestrianPoses, Theme, ThemeId, ThemeProps, ThemeSurface, ThemeTransitionOptions } from "./clientThemeTypes.js";
 
 const VIEW_SELECTORS = ["#view-home", "#view-game", "#view-profile", "#view-rankings", "#view-social", "#view-rules", "#view-about"];
@@ -118,10 +120,33 @@ function setThemeVariables(theme: Theme) {
   document.body.style.setProperty("--theme-sky", theme.tokens["--bg-canvas"] || "#01070a");
 }
 
+function renderOriginalPageHouses(theme: Theme): HTMLElement {
+  const track = document.createElement("div");
+  track.className = "home-house-drift-track";
+  for (let index = 0; index < 4; index += 1) {
+    const skyline = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    skyline.setAttribute("class", "skyline");
+    skyline.setAttribute("viewBox", "0 0 88 36");
+    skyline.setAttribute("preserveAspectRatio", "xMidYMax meet");
+    skyline.setAttribute("shape-rendering", "crispEdges");
+    skyline.setAttribute("aria-hidden", "true");
+    paintSkyline(skyline, theme.skyline.home, {
+      far: theme.palette.far ?? "", near: theme.palette.near ?? "", light: theme.palette.light ?? "",
+    });
+    track.appendChild(skyline);
+  }
+  const houses = document.createElement("div");
+  houses.className = "home-house-drift theme-house-drift";
+  houses.setAttribute("aria-hidden", "true");
+  houses.appendChild(track);
+  return houses;
+}
+
 function renderLayer(selector: string, theme: Theme, surface: ThemeSurface, animate: boolean) {
   const layer = query(selector);
   if (!layer) return;
   layer.innerHTML = themeSceneMarkup(theme, surface);
+  if (surface === "page" && theme.id === DEFAULT_THEME_ID) layer.appendChild(renderOriginalPageHouses(theme));
   layer.dataset.themeId = theme.id;
   layer.querySelectorAll(".theme-scene").forEach((scene) => {
     scene.classList.remove("is-entering");

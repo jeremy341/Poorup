@@ -340,7 +340,7 @@ export function createMetadataRouter<R extends MetadataRouter>(
   { env = process.env, indexFile = "", getOptions }: MetadataRouterOptions = {},
 ) {
   const router = createRouter();
-  router.get("*", (req, res, next) => {
+  router.get("/{*path}", (req, res, next) => {
     if (!METADATA_PATHS.has(req.path) || !indexFile) return next();
     let html;
     try {

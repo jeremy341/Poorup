@@ -16,6 +16,7 @@ export function createRuntimeGameServices(deps) {
     deps.registerAdminOpsRoutes(app, {
         ...accountRouteDependencies, maintenance, metrics, rollup, providerManager, roomManager, roomActivity,
         operatorPassword: maintenanceAccess.enabled,
+        ...deps.opsContext,
         readRuntime: () => ({
             uptimeSeconds: process.uptime(),
             sockets: io.sockets.sockets.size,

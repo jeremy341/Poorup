@@ -5,8 +5,8 @@ type HomeNavigation = ReturnType<typeof createHomeNavigation>;
 type NavigationHost = Parameters<typeof createHomeNavigation>[0];
 type NavigationHooks = Pick<NavigationHost, "showView"> & { homeProfileEditTarget(): string | null };
 type NavigationDependencies = Omit<NavigationHost,
-  "showView" | "replaceHomeUrl" | "openHomeProfile" | "toggleRulesIndex" | "collapseRulesIndex" | "focusOnNextFrame"> & {
-  readonly state: { rulesIndexExpanded?: boolean };
+  "isHome" | "showView" | "replaceHomeUrl" | "openHomeProfile" | "toggleRulesIndex" | "collapseRulesIndex" | "focusOnNextFrame"> & {
+  readonly state: { rulesIndexExpanded?: boolean; phase?: string };
   getHistory(): Pick<History, "replaceState">;
   nextFrame(run: () => void): void;
   openProfileEditor(from: "home", profileId: string | null): void;
@@ -22,6 +22,7 @@ export function createHomeNavigationBinding(getDependencies: () => NavigationDep
     controller = createHomeNavigation({
       ...dependencies,
       showView,
+      isHome: () => state.phase === "home",
       replaceHomeUrl: () => getHistory().replaceState(null, "", "/"),
       openHomeProfile: () => openProfileEditor("home", homeProfileEditTarget()),
       toggleRulesIndex: () => { state.rulesIndexExpanded = !state.rulesIndexExpanded; },
@@ -34,6 +35,7 @@ export function createHomeNavigationBinding(getDependencies: () => NavigationDep
     configureHomeNavigation,
     onTopSurfaceClick: (button: HTMLElement) => getController().onTopSurfaceClick(button),
     onTopBackClick: (button: HTMLElement) => getController().onTopBackClick(button),
+    openPlayNow: () => getController().openPlayNow(),
     onHomeTabClick: (button: HTMLElement) => getController().onHomeTabClick(button),
     bindHomeNavigation: () => getController().bindHomeNavigation(),
     bindRulesPage: () => getController().bindRulesPage(),

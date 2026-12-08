@@ -53,6 +53,7 @@ export function listenAndManageRuntime(deps) {
         shutdownReleaseId: SHUTDOWN_RELEASE_ID,
         dispose: () => {
             clearInterval(deps.roomActivityTimer);
+            deps.stopReadinessHistory?.();
             if (deps.roomPersistenceTimer)
                 clearInterval(deps.roomPersistenceTimer);
             deps.roomPersistence?.flush({ force: true });

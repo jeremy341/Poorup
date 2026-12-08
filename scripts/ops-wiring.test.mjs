@@ -166,12 +166,16 @@ assert.match(campaign, /uses: actions\/upload-artifact@v6[\s\S]*path: campaign\.
 // a .dockerignore keeps live data and secrets out of the image, and the health
 // check uses readiness so a draining container is not reported healthy.
 const dockerfile = read('Dockerfile');
-const [buildStage, runStage] = dockerfile.split(/^FROM /m).slice(1);
+const [adminStage, buildStage, runStage] = dockerfile.split(/^FROM /m).slice(1);
+assert.match(adminStage, / AS admin-build$/m, 'the independent Admin Desk compiler is named');
+assert.match(adminStage, /COPY admin\/package\.json admin\/package-lock\.json[\s\S]*RUN npm run build/, 'Admin Desk dependencies and build stay isolated');
+assert.match(buildStage, / AS parity-build$/m, 'the TypeScript/browser compiler is named');
+assert.match(runStage, /^COPY --from=admin-build \/admin\/dist \.\/admin\/dist$/m, 'the optional Desk shell is available in the runtime image');
 for (const directory of ['public', 'server', 'client-ts', 'client-v2', 'client-entry', 'scripts']) {
   assert.ok(buildStage.indexOf(`COPY ${directory} ./${directory}\n`) >= 0, `the compiler receives ${directory}`);
   assert.ok(buildStage.indexOf(`COPY ${directory} ./${directory}\n`) < buildStage.indexOf('RUN npm run build:server'), `${directory} is copied before compilation`);
 }
-assert.match(runStage, /^COPY --from=0 \/app\/public \.\/public$/m, 'the image serves the complete built browser tree');
+assert.match(runStage, /^COPY --from=parity-build \/app\/public \.\/public$/m, 'the image serves the complete built browser tree');
 assert.doesNotMatch(runStage, /^COPY public \.\/public$/m, 'a stale raw browser tree cannot replace the built tree');
 
 assert.equal((dockerfile.match(/^VOLUME /gm) || []).length, 1, 'the Dockerfile declares one VOLUME');
@@ -188,7 +192,8 @@ assert.match(dockerfile, /mkdir -p [^\n]*\/var\/lib\/poorup\/(?:data|backups)[^\
 assert.ok(dockerfile.indexOf('chown -R node:node') < dockerfile.indexOf('\nUSER node'), 'ownership is set before the USER switch');
 assert.match(dockerfile, /HEALTHCHECK[\s\S]*\/readyz/, 'the container health check uses readiness');
 const dockerignore = read('.dockerignore').split('\n').map(line => line.trim());
-for (const entry of ['server/data', 'server/backups', '.env*', '.git', 'node_modules', 'qa-artifacts']) {
+// `**/node_modules` (not a bare root entry) keeps admin/node_modules out of the image too.
+for (const entry of ['server/data', 'server/backups', '.env*', '.git', '**/node_modules', 'qa-artifacts']) {
   assert.ok(dockerignore.includes(entry), `.dockerignore excludes ${entry}`);
 }
 
@@ -197,7 +202,7 @@ const license = read('LICENSE');
 assert.match(license, /^MIT License/, 'the repository carries an MIT LICENSE file');
 assert.match(license, /Permission is hereby granted, free of charge/, 'the LICENSE file contains the MIT grant');
 const fontCredits = read('public/assets/fonts/README.md');
-for (const file of ['ibm-plex-mono-500.woff2', 'ibm-plex-mono-600.woff2', 'jersey15-regular.woff2', 'pixelify-sans-400.woff2', 'pixelify-sans-700.woff2', 'silkscreen-regular.ttf']) {
+for (const file of ['ibm-plex-mono-500.woff2', 'ibm-plex-mono-600.woff2', 'jersey15-regular.woff2', 'pixelify-sans-400.woff2', 'pixelify-sans-700.woff2', 'silkscreen-regular.ttf', 'dotgothic16-latin.woff']) {
   assert.ok(fontCredits.includes(file), `the font credits name ${file}`);
 }
 

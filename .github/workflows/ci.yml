@@ -84,6 +84,8 @@ jobs:
         run: npm audit --omit=dev --audit-level=moderate
       - name: Verify typed source and checked runtime outputs
         run: npm run typecheck:server && npm run check:server-build && npm run check:typed-clients
+      - name: Verify the browser bundle shipped in source archives
+        run: npm run check:client-build
       - run: npm run lint
       - run: npm run lint:client
       - name: Run TypeScript client and dice contracts in Node
@@ -98,6 +100,44 @@ jobs:
         run: |
           node server/docs-parity.test.js
           node server/docsFeatureStatus.test.js
+
+  admin-desk:
+    name: admin desk build and contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [plan]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            admin/package-lock.json
+      - run: npm ci
+      - run: npm run admin:install
+      - run: npm run admin:typecheck
+      - run: npm run admin:lint
+      - run: npm run admin:test
+      - run: npm run admin:build
+      - name: Admin shell routes (throwaway data and backup directories)
+        run: |
+          DESK_DIR="$RUNNER_TEMP/poorup-admin-desk"
+          mkdir -p "$DESK_DIR/data" "$DESK_DIR/backups"
+          POORUP_DATA_DIR="$DESK_DIR/data" POORUP_BACKUP_DIR="$DESK_DIR/backups" node server/adminAppRoutes.test.js
+      - name: Fixture browser coverage and real screenshots
+        run: |
+          npx playwright install chromium --with-deps
+          POORUP_VISUAL_CAPTURE_DIR=qa-artifacts/admin-desk npm run test:admin-desk
+      - name: Upload Admin Desk screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: admin-desk-screenshots
+          path: qa-artifacts/admin-desk
+          if-no-files-found: warn
+          retention-days: 14
 
   server-tests:
     name: server and client contracts · shard ${{ matrix.shard }}
@@ -307,7 +347,7 @@ jobs:
         if: steps.node-modules.outputs.cache-hit != 'true'
       - name: Start the local parlor
         run: |
-          PORT=8099 node server/server.js > /tmp/poorup-browser.log 2>&1 &
+          PORT=8099 POORUP_ADMIN_UI=legacy node server/server.js > /tmp/poorup-browser.log 2>&1 &
           for i in $(seq 1 30); do
             curl -fsS localhost:8099/ >/dev/null 2>&1 && break
             sleep 0.5
@@ -403,7 +443,7 @@ jobs:
     timeout-minutes: 10
     # ci-report is observability and intentionally outside the gate: a report
     # hiccup must never block a merge.
-    needs: [plan, lint, server-tests, coverage, boot, docker, browser, tree-check]
+    needs: [plan, lint, admin-desk, server-tests, coverage, boot, docker, browser, tree-check]
     if: always()
     steps:
       - name: Tier-aware gate for the required test check
@@ -442,6 +482,7 @@ jobs:
 
           expect "pipeline tier" "${{ needs.plan.result }}" required
           expect "lint and audit" "${{ needs.lint.result }}" required
+          expect "admin desk" "${{ needs.admin-desk.result }}" required
           expect "server tests" "${{ needs.server-tests.result }}" "$SERVER"
           expect "coverage" "${{ needs.coverage.result }}" "$COVERAGE"
           expect "boot smoke" "${{ needs.boot.result }}" required

@@ -87,7 +87,7 @@ export interface RankingsPageModel {
   readonly self: { readonly rank: string; readonly tone: "green" | "g-muted"; readonly stat: string };
   readonly syncLabel: string;
   readonly scope: { readonly id: RankingScope; readonly label: string; readonly choices: readonly Choice[] };
-  readonly metric: { readonly id: RankingMetric; readonly label: string; readonly number: string; readonly description: string; readonly choices: readonly Choice[] };
+  readonly metric: { readonly id: RankingMetric; readonly label: string; readonly description: string; readonly choices: readonly Choice[] };
   readonly valueTone: "green" | "g300";
   readonly page: { readonly number: number; readonly total: number; readonly count: number };
   readonly search: { readonly expanded: boolean; readonly query: string; readonly lookup: Lookup };

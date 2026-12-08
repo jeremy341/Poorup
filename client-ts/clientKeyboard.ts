@@ -1,9 +1,8 @@
 // KEYBOARD: the single window "keydown" controller. Night-shift chords, the surface focus trap,
-// the ordered modal Escape gate chain and KEY_ACTIONS shortcuts. Game-bound handlers come from
+// and the ordered modal Escape gate chain. Game-bound handlers come from
 // the entry module. Surface and drawer helpers are imported directly.
 import { state as roomState } from "./clientState.js";
 import { PARLOR_PATROL_ENABLED } from "./clientParlorPatrolFlag.js";
-import { shortcutsEnabled } from "./clientShortcutPrefs.js";
 import {
   syncSurfaceA11y,
   surfaceFocusable,
@@ -14,7 +13,6 @@ import {
 import {
   isLogDrawerOpen,
   closeLogDrawer,
-  toggleLogDrawerFromKey,
 } from "./clientLogDrawer.js";
 import { dismissBankruptcyModal } from "./clientGameModalsUi.js";
 
@@ -333,53 +331,7 @@ function handleModalEscape(event: KeyboardEvent) {
   return handleDrawerEscape(event);
 }
 
-/* KEY_ACTIONS: shortcuts available once no surface owns the key. */
-const HOME_KEYS: Readonly<Partial<Record<string, () => void>>> = {
-  b: () => {
-    host.setHomeTab("rooms");
-    host.openRoomsModal("browse");
-  },
-  c: () => host.openRoomsModal("create"),
-  p: () => host.openProfileEditor("home"),
-  j: () => host.openRoomsModal("join"),
-};
-
-function handleHomeKeys(event: KeyboardEvent) {
-  const action = HOME_KEYS[pressedKey(event)];
-  if (!action) return false;
-  if (state.phase !== "home") return false;
-  event.preventDefault();
-  action();
-  return true;
-}
-
-function handleTurnKey(event: KeyboardEvent) {
-  if (event.code === "Space" || pressedKey(event) === "r") {
-    if (state.phase !== "playing") return;
-    event.preventDefault();
-    host.primaryTurnAction();
-  }
-}
-
-function handleGameShortcuts(event: KeyboardEvent, target: EventTarget | null) {
-  if (typingTag(target)) return;
-  // Browser chords (Ctrl/Cmd/Alt + key: print, copy, find...) are never ours.
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
-  // Single-key shortcuts never act behind an open blocking surface.
-  if (visibleSurfaces().length) return;
-  // WCAG 2.1.4: the viewer can switch every single-key shortcut off.
-  if (!shortcutsEnabled()) return;
-  if (handleHomeKeys(event)) return;
-  if (pressedKey(event) === "l") {
-    event.preventDefault();
-    toggleLogDrawerFromKey();
-    return;
-  }
-  handleTurnKey(event);
-}
-
 function onKeyDown(event: KeyboardEvent) {
-  const target = event.target;
   const homeVisible = modalOpen("#view-home");
   if (handleShiftNightShift(event, homeVisible)) return;
   const activeSurface = syncSurfaceA11y();
@@ -389,8 +341,7 @@ function onKeyDown(event: KeyboardEvent) {
   }
   if (handleTabNavigation(event)) return;
   if (handleNightShiftOpen(event)) return;
-  if (handleModalEscape(event)) return;
-  handleGameShortcuts(event, target);
+  handleModalEscape(event);
 }
 
 /* Skip link target: jump past the header, rails and ~40 board tiles to the

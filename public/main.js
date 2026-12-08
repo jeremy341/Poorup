@@ -25,6 +25,7 @@ import { renderBoardFeed } from "./clientBoardFeed.js";
 import { renderChatDock } from "./clientChatDock.js";
 import { bindHomeMenu, closeHeaderMenus } from "./clientHomeMenu.js";
 import { bindKeyboard } from "./clientKeyboard.js";
+import { retireShortcutPreference } from "./clientShortcutPrefs.js";
 import { configureRailEvents } from "./clientRailEvents.js";
 import { configureProfileRender, renderAccountPanel } from "./clientProfileRender.js";
 import { applyPatrolState, configureNightShift, handlePatrolDisconnect, nightShiftState, startNightShift, stopNightShift, } from "./clientNightShift.js";
@@ -53,7 +54,6 @@ import { renderPatrolHud, startHomeClock, stopHomeClock, playPatrolHitSound, sto
 import { configureAuctionUi, renderAuction, startAuctionTimer, stopAuctionTimer, } from "./clientAuctionUi.js";
 import { bindHomeEntry } from "./clientHomeEntryBindings.js";
 import { bindAudioControls, syncAudioButtons } from "./clientAudioControls.js";
-import { bindShortcutToggles } from "./clientShortcutPrefs.js";
 import { copyRoomCode } from "./clientRoomShare.js";
 import { configureThemeUi as configureBrowserThemeUi, initThemePreference, bindThemeVisibility } from "./clientTheme.js";
 import { renderTheme } from "./clientThemeRender.js";
@@ -64,7 +64,7 @@ import { initAdminAiProvider } from "./clientAdminAiProvider.js";
 import { configureAccountRights, bindAccountRights } from "./clientAccountRights.js";
 import { setDocumentMeta } from "./clientDocumentMeta.js";
 import { configureAboutUi, bindAboutUi, openAboutSurface, syncAboutNavigation } from "./clientAboutUi.js";
-import { bindRoomsUi, closeRoomsModal, configureRoomsUi, openRoomsModal, refreshHomeDirectory, renderHomeSignals, renderHome, setHomeTab, syncGlobalNavigation, } from "./clientRoomsUi.js";
+import { bindRoomsUi, closeRoomsModal, configureRoomsUi, openRoomsModal, refreshHomeDirectory, renderHomeSignals, renderHome, syncGlobalNavigation, } from "./clientRoomsUi.js";
 import { configureSocketListeners, reconcileSignedOutState } from "./clientSocketListeners.js";
 import { roomIngress } from "./clientRoomProjection.js";
 import { syncLog } from "./clientStateSync.js";
@@ -73,12 +73,12 @@ import { bindGameModalSurfaces, closeCardGallery, closeChoiceModalAsPass, config
 import { bindSponsorshipUi, closeSponsorshipModal, configureSponsorshipUi, requestSponsorship, } from "./clientSponsorshipUi.js";
 import { bindDeedDetail, openDeedDetail, closeDeedDetail, configureDeedDetail, renderDeedDetail, } from "./clientDeedDetailUi.js";
 import { addComputerPlayer, removeComputerPlayer, bindLobbyUi, configureLobbyUi, enterParlor, reconcileParlorEntrySnapshot, goHome, leaveRoomForHome, renderLobbyRail, renderSetup, } from "./clientLobbyUi.js";
-import { bindProfileUi, closeProfileEditor, configureProfileBindings, openProfileEditor, } from "./clientProfileBindings.js";
+import { bindProfileUi, closeProfileEditor, configureProfileBindings, } from "./clientProfileBindings.js";
 import { clearSave, configureGameSave, handleRestoreSessionResponse, loadSavedGame, resumeGame, refreshRoomSession, saveGame, } from "./clientGameSave.js";
 import { playSound, resumeSuspendedAudioContext } from "./clientSfx.js";
 import { configureSocketAdapter, emitServer, reconnectAccountSocket, retryPatrolAfterAuthReady, socket, } from "./clientSocketAdapter.js";
 import { configureGameActions, buyTile as browserBuyTile, primaryTurnAction, startGame, startRound, } from "./clientGameActions.js";
-import { configureHomeNavigation, bindHomeNavigation, bindRulesPage, onHomeTabClick, onTopSurfaceClick, } from "./clientHomeNavigation.js";
+import { configureHomeNavigation, bindHomeNavigation, bindRulesPage, onHomeTabClick, openPlayNow, onTopSurfaceClick, } from "./clientHomeNavigation.js";
 import { configureRailBindings, bindRail, openSurfaceFromUrl } from "./clientRailBindings.js";
 import { configurePlayerRail, renderPlayers } from "./clientPlayerRail.js";
 import { createViewRouter, showDesktopView, startInitialPage } from "./typed-client/desktop/pages.js";
@@ -290,7 +290,7 @@ startTableApplication({
         surfaces: () => configureSurfaces({ notice: parlorNotice }),
         beforeUnloadGuard: bindBeforeUnloadGuard,
         socialSurfaces: () => configureSocialSurfaces({ emitServer, showView }),
-        aboutUi: () => configureAboutUi({ showView, openHomeTab: onHomeTabClick, openTopSurface: onTopSurfaceClick }),
+        aboutUi: () => configureAboutUi({ showView, openHomeTab: onHomeTabClick, openTopSurface: onTopSurfaceClick, openPlayNow }),
         bindAbout: bindAboutUi,
         dealUi: () => configureDealUi({ emitServer, say, captureActionStatusNode, announceActionStatus, renderChat, renderRightRail, openTradeNegotiation: openTradeFromDeal, openFinancingNegotiation, openConfirmModal }),
         accountIdentity: () => configureAccountIdentity({
@@ -355,15 +355,15 @@ startTableApplication({
         bindGameModalSurfaces, bindDealUi, bindWalletUi, bindFlightUi, bindMarketUi, bindCasinoUi,
         bindSponsorshipUi, bindDeedDetail, bindHomeMenu, bindProfileUi, bindAccountRights,
         bindAudioControls: () => bindAudioControls({ playSound, syncHomeMusic, musicController, setMusicEnabled }),
-        bindShortcutToggles, retryAudioAfterGesture, syncPatrolAvailability: syncParlorPatrolAvailability,
+        retireShortcutPreference, retryAudioAfterGesture, syncPatrolAvailability: syncParlorPatrolAvailability,
         parlorPatrolEnabled: PARLOR_PATROL_ENABLED, hitHomeHelicopter, startNightShift, stopNightShift,
         bindLobbyUi, bindGameActions, onChatFormSubmit, bindBoardLayout, bindRail,
         bindKeyboard: () => bindKeyboard({
-            startNightShift, stopNightShift, isNightShiftActive: () => nightShiftState.active, goHome, setHomeTab,
-            openRoomsModal, openProfileEditor, closeAccountModal, closeAchievementModal, closeFinancingModal,
+            startNightShift, stopNightShift, isNightShiftActive: () => nightShiftState.active, goHome,
+            closeAccountModal, closeAchievementModal, closeFinancingModal,
             closeWalletModal, closeFlightDesk, closeMarketDesk, closeCasinoDesk, closePanelMenu, isPanelMenuOpen,
             closeSponsorshipModal, closeCardGallery, closeChoiceModalAsPass, closeRoomsModal, closeProfileEditor,
-            closeOfferWithoutResponse, closeDeedDetail, closeTradeModal, closeDealDetails, closePopup, primaryTurnAction,
+            closeOfferWithoutResponse, closeDeedDetail, closeTradeModal, closeDealDetails, closePopup,
         }),
     },
     renderHome,

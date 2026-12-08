@@ -83,6 +83,7 @@ try {
   const bobGrant = await request(bob, 'account-register', { username: 'matchbob', displayName: 'Match Bob', password });
   const create = await request(alice, 'create-room', { sessionToken: aliceGrant.sessionToken, clientId: 'account-match-alice', nickname: 'Match Alice', roomCode: 'MAT001', visibility: 'private' });
   await request(bob, 'join-room', { sessionToken: bobGrant.sessionToken, clientId: 'account-match-bob', nickname: 'Match Bob', roomCode: create.roomCode });
+  assert.equal((await request(bob, 'set-ready', { ready: true })).success, true);
   await request(alice, 'start-game', {});
   await request(bob, 'declare-bankruptcy', {});
   const preRestart = await request(alice, 'account-login', { username: 'matchalice', password });
@@ -123,6 +124,7 @@ try {
 
   const rematch = await request(returning, 'create-room', { sessionToken: aliceAfter.sessionToken, clientId: 'account-match-alice', nickname: 'Match Alice', roomCode: 'MAT002', visibility: 'private' });
   await request(returningBob, 'join-room', { sessionToken: bobAfter.sessionToken, clientId: 'account-match-bob', nickname: 'Match Bob', roomCode: rematch.roomCode });
+  assert.equal((await request(returningBob, 'set-ready', { ready: true })).success, true);
   await request(returning, 'start-game', {});
   await request(returningBob, 'declare-bankruptcy', {});
   const finalAlice = await request(returning, 'account-login', { username: 'matchalice', password });

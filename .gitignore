@@ -15,11 +15,18 @@ server/backups/
 !.env.example
 dist
 dist-ssr
+# Admin Desk build output and its own dependency tree (separate manifest and lockfile).
+/admin/dist/
+/admin/node_modules/
+# Real screenshots from the Admin Desk QA lane are local evidence, never source.
+/qa-artifacts/admin-desk/
 # The generated CSS bundle is committed so fresh checkouts and the image can
 # serve it without a build step; only other dist/ directories stay ignored.
 !public/dist/
 !public/dist/**
-public/client-v2-dist/
+# Nest installs production dependencies from source archives; ship the built client.
+!public/client-v2-dist/
+!public/client-v2-dist/**
 *.local
 coverage/
 qa-artifacts/

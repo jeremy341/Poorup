@@ -37,7 +37,7 @@ export function EventBanner(v: EventBannerModel) {
           <Icon className="global-event-timer-icon" id="global-event-timer-icon" sprite={v.sprite} name="hourglass" size={2}/>
           <span className="t-micro ink-3" id="global-event-rounds">{v.rounds}</span>
         </span>{' '}
-        <button className="global-event-toggle" id="global-event-toggle" type="button" aria-expanded={!v.compact} aria-controls="global-event-body-wrap" title={v.compact ? 'Expand event details [H]' : 'Hide event details [H]'}>
+        <button className="global-event-toggle" id="global-event-toggle" type="button" aria-expanded={!v.compact} aria-controls="global-event-body-wrap" title={v.compact ? 'Expand event details' : 'Hide event details'}>
           <span className="global-event-toggle-label" id="global-event-toggle-label">{v.compact ? 'SHOW' : 'HIDE'}</span>
           <Icon className="global-event-toggle-icon" id="global-event-toggle-icon" sprite={v.sprite} name={v.compact ? 'chevronDown' : 'chevronUp'} size={2}/>
         </button>

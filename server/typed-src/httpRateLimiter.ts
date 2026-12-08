@@ -20,6 +20,7 @@ type RateLimitOptions = {
   windowMs?: NumericSetting;
   trustProxy?: boolean;
   now?: () => number;
+  onReject?: (() => void) | null;
 };
 type Buckets = Map<string, WindowBucket>;
 type RequestBudget = {
@@ -122,7 +123,7 @@ function consumeRequest({ req, res, limit, window, buckets, trustProxy, now }: R
   return true;
 }
 
-export function createHttpRateLimiter({ max = 0, windowMs = 60_000, trustProxy = false, now = () => Date.now() }: RateLimitOptions = {}) {
+export function createHttpRateLimiter({ max = 0, windowMs = 60_000, trustProxy = false, now = () => Date.now(), onReject = null }: RateLimitOptions = {}) {
   const limit = normalizedLimit(max);
   const window = normalizedWindow(windowMs);
   const buckets: Buckets = new Map();
@@ -130,7 +131,11 @@ export function createHttpRateLimiter({ max = 0, windowMs = 60_000, trustProxy =
     if (!limit) return next();
     const observed = Number(now());
     const current = Number.isFinite(observed) ? observed : Date.now();
-    if (consumeRequest({ req, res, limit, window, buckets, trustProxy, now: current })) return;
+    if (consumeRequest({ req, res, limit, window, buckets, trustProxy, now: current })) {
+      // The callback receives no path, headers or identity.
+      try { if (typeof onReject === 'function') onReject(); } catch { /* a counter never changes a refusal */ }
+      return;
+    }
     next();
   };
 }

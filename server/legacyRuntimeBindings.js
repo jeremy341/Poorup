@@ -20,6 +20,7 @@ import { assertPersistenceMode } from './persistenceMode.js';
 import { registerMaintenanceAccessRoutes } from './maintenanceAccess.js';
 import { createAdminAuditLog } from './adminAuditLog.js';
 import { registerAdminOpsRoutes } from './adminOpsRoutes.js';
+import { registerAdminAppRoutes } from './adminAppRoutes.js';
 import { createRoomActivityTracker } from './adminOpsReports.js';
 import { normalizeAdminIds } from './analyticsApi.js';
 import { createPseudonymizer } from './analyticsPrivacy.js';
@@ -48,7 +49,7 @@ export const legacyRuntimeBindings = {
   createApp: express, staticMiddleware: express.static, assertPersistenceMode,
   metadataConfig, indexingWarning, errorPage,
   RoomManager, normalizeAdminIds, loadJson, writeJson, createAuthoritativeStore, createPubSubAdapter, createRoomPersistence,
-  createPseudonymizer, createAnalyticsRollupStore, createAdminAuditLog, createRoomActivityTracker, registerMaintenanceAccessRoutes,
+  createPseudonymizer, createAnalyticsRollupStore, createAdminAuditLog, createRoomActivityTracker, registerMaintenanceAccessRoutes, registerAdminAppRoutes,
   gateIndexEnv, createMetadataRouter, registerSeoRoutes, AccountStore, SocialStore, MatchStore, AchievementStore, RetiredAccountStore,
   parseCookieHeader, sessionCookieName: SESSION_COOKIE_NAME, createSessionStore, createRequestAccount, createMailAdapter,
   createAccountRecovery, isBackupStoreCandidate, isQuarantinedStore, backupJsonStores, createBotAdvisor,

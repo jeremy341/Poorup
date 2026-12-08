@@ -144,6 +144,8 @@
 /* ---- seat tags in the left rail (host / cpu) ---- */
 .player-row-tag { padding: 1px 5px; color: var(--gold-300); border: 1px solid color-mix(in srgb, var(--gold-300) 50%, transparent); border-radius: 2px; letter-spacing: 0.14em; font-size: 11px; line-height: 1.4; }
 .player-row-tag-host { color: var(--gold-050); background: color-mix(in srgb, var(--gold-300) 22%, transparent); }
+.player-row-tag-ready { color: var(--green-status, #35a653); border-color: currentColor; }
+.player-row-tag-waiting { color: var(--text-muted, #a99b7c); border-color: var(--line-subtle, #4a4331); }
 .player-row-tag-computer { color: var(--gold-050); border-color: var(--gold-300); font-size: 12px; padding: 2px 7px; letter-spacing: 0.1em; }
 .player-add-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin-top: 6px; padding: 6px 10px; background: transparent; border: 1px dashed var(--gold-300); color: var(--gold-100); text-align: left; cursor: pointer; }
 .player-add-row:hover, .player-add-row:focus-visible { background: var(--surface-hover); }
@@ -267,7 +269,7 @@
 }
 :root {
   --font-ui: "PoorupDigits", "Pixelify Sans", "Courier New", monospace;
-  --font-body: "PoorupDigits", "Pixelify Sans", "Courier New", monospace;
+  --font-body: "PoorupDigits", "DotGothic16", ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-pixel: "PoorupDigits", "Silkscreen", "Courier New", monospace;
   --font-numeric: "PoorupDigits", "Silkscreen", monospace;
   --font-numeric-display: "PoorupDigits", "Silkscreen", monospace;
@@ -314,7 +316,7 @@
   #view-rules .rules-intro-copy { flex: 1 1 180px; min-width: 180px; }
 }
 
-/* ---- home settings menu: one quiet icon, the shortcut switch lives inside ---- */
+/* ---- home settings menu icon ---- */
 .home-menu-wrap { position: relative; display: inline-flex; }
 .home-menu-icon { display: block; width: 22px; height: 22px; background:
   linear-gradient(currentColor, currentColor) 3px 5px / 16px 3px no-repeat,
@@ -480,3 +482,6 @@
 #market-modal .market-desk-summary { grid-template-columns: minmax(0, 1fr); }
 /* The computer-player button adds a row inside this card, which otherwise crowds the Patrol hint above it at 1280x720. */
 #view-home .home-entry-desk { margin-top: 13px; }
+
+.player-row-tag-ready { color: var(--green-status, #35a653); border-color: currentColor; }
+.player-row-tag-waiting { color: var(--text-muted, #a99b7c); border-color: var(--line-subtle, #4a4331); }

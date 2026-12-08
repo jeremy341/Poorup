@@ -5,6 +5,7 @@ interface AboutNavigationHost {
   readonly getWindow: () => Window;
   readonly getDocument: () => Document;
   readonly showView: (view: ViewName) => void;
+  readonly openPlayNow: () => void;
   readonly openHomeTab: (entry: HTMLElement) => void;
   readonly openTopSurface: (entry: HTMLElement) => void;
   readonly closeHeaderMenus: () => void;
@@ -144,6 +145,11 @@ export function createAboutNavigation(host: AboutNavigationHost) {
         target?.scrollIntoView({ block: 'start' });
         target?.focus({ preventScroll: true });
       }
+    }
+    if (plain && clicked.closest('#about-page-content [data-play-now]')) {
+      event.preventDefault();
+      host.openPlayNow();
+      return;
     }
     const entry = clicked.closest<HTMLElement>('#about-page-content [data-home-tab], #about-page-content [data-top-surface]');
     if (entry && plain) {

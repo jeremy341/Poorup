@@ -1,10 +1,16 @@
 /* global process, document, window, innerWidth, innerHeight, getComputedStyle */
 import { test, expect } from '@playwright/test';
+import { clickPageNav } from './page-nav-test-helper.js';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 
 test.describe('Poorup ruleset and social surfaces', () => {
   test('home keeps the global navigation and audio controls @ui-smoke', async ({ page }) => {
     await page.goto('/');
+    const menu = page.locator('#home-nav-toggle');
+    if (await menu.isVisible()) {
+      await expect(menu).toHaveAttribute('aria-expanded', 'false');
+      await menu.click();
+    }
     await expect(page.locator('#home-nav')).toBeVisible();
     await expect(page.locator('#sound-toggle-btn')).toHaveAttribute('aria-label', /sound effects/i);
     await expect(page.locator('#music-toggle-btn')).toHaveAttribute('aria-label', /parlor music/i);
@@ -55,7 +61,7 @@ test.describe('Poorup ruleset and social surfaces', () => {
   test('rules book is internally scrollable and names active systems', async ({ page }) => {
     await page.goto('/?rules=book');
     await expect(page.locator('#view-rules')).toBeVisible();
-    if (await page.locator('#home-rules-tab').isVisible()) await page.locator('#home-rules-tab').click();
+    if (await page.locator('#home-rules-tab').isVisible()) await clickPageNav(page.locator('#home-rules-tab'));
     await expect(page.locator('#rules-page-content')).toContainText('How to play Poorup');
     await expect(page.locator('#rules-book-page-scroll')).toBeVisible();
     // Optional systems live under one fold so the contents list stays short.
@@ -65,11 +71,11 @@ test.describe('Poorup ruleset and social surfaces', () => {
 
   test('rankings, social, and profile designs stay in their independent pages', async ({ page }) => {
     await page.goto('/');
-    await page.locator('#home-rankings-tab').click();
+    await clickPageNav(page.locator('#home-rankings-tab'));
     await expect(page.locator('#rankings-page-content')).toBeVisible();
-    await page.locator('#view-rankings [data-top-surface="social"]').click();
+    await clickPageNav(page.locator('#view-rankings [data-top-surface="social"]'));
     await expect(page.locator('#social-page-content')).toBeVisible();
-    await page.locator('#view-social [data-home-tab="profile"]').click();
+    await clickPageNav(page.locator('#view-social [data-home-tab="profile"]'));
     await expect(page.locator('#view-profile')).toBeVisible();
     await expect(page.locator('#profile-panel-designs .profile-editor-actions')).toHaveCount(0);
     await expect(page.locator('#profile-panel-designs #profile-library-save-btn')).toHaveCount(1);
@@ -81,11 +87,13 @@ test.describe('Poorup ruleset and social surfaces', () => {
 
   test('rankings uses one readable stage with keyboard metric navigation', async ({ page }, testInfo) => {
     await page.goto('/');
-    await page.locator('#home-rankings-tab').click();
+    await clickPageNav(page.locator('#home-rankings-tab'));
     const stage = page.locator('#rankings-page-content [data-ranking-stage]');
     await expect(stage).toBeVisible();
-    await expect(stage.locator('[data-ranking-step="-1"]')).toHaveAttribute('aria-label', /previous/i);
-    await expect(stage.locator('[data-ranking-step="1"]')).toHaveAttribute('aria-label', /next/i);
+    await expect(stage.locator('[data-ranking-metric]')).toHaveCount(1);
+    await expect(stage.locator('[data-ranking-step]')).toHaveCount(0);
+    await expect(stage.locator('.rankings-stage-toolbar [data-ranking-metric]')).toBeVisible();
+    await expect(stage.locator('.rankings-stage-toolbar [data-ranking-scope]')).toHaveCount(3);
     await expect(page.locator('#rankings-page-content .rankings-context-reading')).toHaveCount(0);
     const searchToggle = page.locator('#rankings-page-content [data-ranking-search-toggle]');
     const isTablet = testInfo.project.name.startsWith('ipad-');
@@ -108,7 +116,7 @@ test.describe('Poorup ruleset and social surfaces', () => {
     }
     const heading = stage.locator('h3');
     await expect(heading).toContainText('WINS');
-    await stage.locator('[data-ranking-step="1"]').click();
+    await stage.locator('[data-ranking-metric]').selectOption({ index: 1 });
     await expect(heading).toContainText(/GAMES|WIN RATE/);
     await stage.focus();
     await page.keyboard.press('ArrowLeft');
@@ -139,14 +147,14 @@ test.describe('Poorup ruleset and social surfaces', () => {
       const { state } = await import('/clientState.js');
       state.phase = 'home';
     });
-    await page.locator('#home-social-tab').click();
+    await clickPageNav(page.locator('#home-social-tab'));
     await expect(page.locator('#social-page-content')).toBeVisible();
     await expect(page.locator('#social-modal')).toHaveClass(/is-hidden/);
   });
 
   test('guest social surface is clearly gated and underlying content is inert', async ({ page }) => {
     await page.goto('/');
-    await page.locator('#home-social-tab').click();
+    await clickPageNav(page.locator('#home-social-tab'));
     await expect(page.locator('[data-social-guest-gate]')).toBeVisible();
     await expect(page.locator('[data-social-guest-gate]')).toContainText('YOU DO NOT HAVE AN ACCOUNT');
     await expect(page.locator('[data-social-guest-gate] [data-social-action="account"]')).toBeVisible();
@@ -158,7 +166,7 @@ test.describe('Poorup ruleset and social surfaces', () => {
     test.skip(testInfo.project.name !== 'desktop-1920x1080', 'desktop geometry contract');
     await page.goto('/');
     await page.locator('#home-alias').fill('DESKTOPHOST');
-    await page.locator('#home-social-tab').click();
+    await clickPageNav(page.locator('#home-social-tab'));
     const searchGeometry = await page.evaluate(() => {
       const input = document.querySelector('#social-page-search-input');
       const button = document.querySelector('#social-page-search-form .social-search-submit');
@@ -173,7 +181,7 @@ test.describe('Poorup ruleset and social surfaces', () => {
     expect(searchGeometry.topDelta).toBeLessThanOrEqual(1);
     expect(searchGeometry.scrollWidth).toBe(searchGeometry.viewport);
 
-    await page.locator('#view-social [data-home-tab="play"]').click();
+    await clickPageNav(page.locator('#view-social [data-home-tab="play"]'));
     await page.locator('#open-create-btn').click();
     await page.locator('#room-create-btn').click();
     await page.locator('#setup-start-btn').click();
@@ -190,14 +198,14 @@ test.describe('Poorup ruleset and social surfaces', () => {
   test('mobile keeps the primary social, rules, and achievement content reachable', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-390', 'This geometry contract targets the mobile layout.');
     await page.goto('/');
-    await page.locator('#home-rankings-tab').click();
+    await clickPageNav(page.locator('#home-rankings-tab'));
     await expect.poll(() => page.locator('#rankings-page-content .rankings-stage').evaluate(el => el.clientHeight)).toBeGreaterThan(400);
     await expect.poll(() => page.locator('#rankings-page-content .ranking-list').evaluate(el => el.clientHeight)).toBeGreaterThan(180);
-    await page.locator('#view-rankings [data-top-surface="social"]').click();
+    await clickPageNav(page.locator('#view-rankings [data-top-surface="social"]'));
     await expect.poll(() => page.locator('#social-page-content .social-feed').evaluate(el => el.clientHeight)).toBeGreaterThan(240);
-    await page.locator('#view-social [data-top-surface="rules"]').click();
+    await clickPageNav(page.locator('#view-social [data-top-surface="rules"]'));
     await expect.poll(() => page.locator('#rules-page-content .rules-book-page').evaluate(el => el.clientHeight)).toBeGreaterThan(380);
-    await page.locator('#view-rules [data-home-tab="profile"]').click();
+    await clickPageNav(page.locator('#view-rules [data-home-tab="profile"]'));
     await page.locator('#profile-tab-achievements').click();
     await expect.poll(() => page.locator('#profile-panel-achievements .achievements-grid').evaluate(el => el.clientHeight)).toBeGreaterThan(180);
   });
@@ -219,7 +227,7 @@ test.describe('Poorup ruleset and social surfaces', () => {
 
     await guest.goto('/');
     await guest.locator('#home-alias').fill('BETA');
-    await guest.locator('#open-join-btn').click();
+    await guest.locator('#play-now-btn').click();
     await guest.locator('#room-join').fill(metroCode);
     await guest.locator('#join-nickname').fill('BETA');
     await guest.locator('#join-room-submit').click();
@@ -234,6 +242,7 @@ test.describe('Poorup ruleset and social surfaces', () => {
     await expect(page.locator('#lobby-settings-body')).toContainText('DERIVATIVES');
     const casinoToggle = page.locator('#lobby-settings-body [data-setting="casino"]');
     if (!await casinoToggle.evaluate((node) => node.classList.contains('is-on'))) await casinoToggle.click();
+    await guest.locator('#lobby-ready-btn').click();
     await page.locator('#lobby-start-btn').click();
     await expect(page.locator('#right-rail-game')).toBeVisible();
     await page.locator('#hud-cash-action').click();
@@ -283,6 +292,10 @@ test.describe('Landscape iPad desk contract', () => {
   }
 
   function assertHeaderHeight(geometry, surfaceId, isIpad) {
+    if (geometry.viewport.width <= 960) {
+      expect(Math.abs(geometry.header.height - 56), `${surfaceId} compact navigation header height`).toBeLessThanOrEqual(1);
+      return;
+    }
     if (isIpad) {
       expect(Math.abs(geometry.header.height - 64), `${surfaceId} iPad header height`).toBeLessThanOrEqual(1);
       return;
@@ -342,7 +355,7 @@ test.describe('Landscape iPad desk contract', () => {
           : surface.id === 'profile'
             ? `#view-${previous.id} [data-home-tab="profile"]`
             : `#view-${previous.id} [data-top-surface="${surface.id}"]`;
-        await page.locator(route).click();
+        await clickPageNav(page.locator(route));
       }
       const geometry = await page.evaluate(({ headerSelector, brandSelector, navSelector, firstSelector }) => {
         const rect = selector => {
@@ -354,7 +367,7 @@ test.describe('Landscape iPad desk contract', () => {
         return {
           header: rect(headerSelector),
           brand: rect(brandSelector),
-          nav: rect(navSelector),
+          nav: rect(navSelector)?.height ? rect(navSelector) : rect(headerSelector + ' [data-nav-toggle]'),
           first: rect(firstSelector),
           viewport: { width: innerWidth, height: innerHeight },
           document: {
@@ -412,13 +425,13 @@ test.describe('Landscape iPad desk contract', () => {
     await page.goto('/');
     await expect.poll(() => page.evaluate(() => ({ width: document.body.clientWidth, scrollWidth: document.body.scrollWidth, height: document.body.clientHeight, scrollHeight: document.body.scrollHeight }))).toEqual({ width: viewport.width, scrollWidth: viewport.width, height: viewport.height, scrollHeight: viewport.height });
 
-    await page.locator('#home-rankings-tab').click();
+    await clickPageNav(page.locator('#home-rankings-tab'));
     await expect(page.locator('#rankings-page-content [data-ranking-stage]')).toBeVisible();
     await expect.poll(() => page.locator('#rankings-page-content .rankings-stage').evaluate(el => el.clientHeight)).toBeGreaterThan(minimumPanelHeight);
     await expect.poll(() => page.locator('#rankings-page-content .ranking-list').evaluate(el => el.clientHeight)).toBeGreaterThan(24);
     await expect(page.locator('#rankings-page-content .rankings-context')).toHaveCount(0);
 
-    await page.locator('#view-rankings [data-top-surface="social"]').click();
+    await clickPageNav(page.locator('#view-rankings [data-top-surface="social"]'));
     await expect(page.locator('#social-page-content .social-feed')).toBeVisible();
     await expect.poll(() => page.locator('#social-page-content .social-feed').evaluate(el => el.clientHeight)).toBeGreaterThan(minimumPanelHeight);
     await expect.poll(() => page.locator('#social-page-content .social-surface-body').evaluate(el => el.clientHeight)).toBeGreaterThan(120);
@@ -428,14 +441,14 @@ test.describe('Landscape iPad desk contract', () => {
   test('destination focus and touch targets remain intentional', async ({ page }, testInfo) => {
     skipNonTablet(testInfo);
     await page.goto('/');
-    await page.locator('#home-profile-tab').click();
+    await clickPageNav(page.locator('#home-profile-tab'));
     await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('profile-hero-name');
-    await page.locator('#view-profile [data-top-surface="rankings"]').click();
+    await clickPageNav(page.locator('#view-profile [data-top-surface="rankings"]'));
     await expect.poll(() => page.evaluate(() => document.activeElement?.matches('[data-ranking-stage]'))).toBe(true);
-    await page.locator('#view-rankings [data-top-surface="social"]').click();
+    await clickPageNav(page.locator('#view-rankings [data-top-surface="social"]'));
     await expect.poll(() => page.evaluate(() => document.activeElement?.matches('.social-feed, [data-social-guest-gate]'))).toBe(true);
 
-    await page.locator('#view-social [data-home-tab="play"]').click();
+    await clickPageNav(page.locator('#view-social [data-home-tab="play"]'));
     await page.locator('#open-create-btn').click();
     const closeSize = await page.locator('#rooms-close').evaluate(el => { const box = el.getBoundingClientRect(); return { width: box.width, height: box.height }; });
     expect(closeSize.width).toBeGreaterThanOrEqual(24);
@@ -457,12 +470,13 @@ test.describe('Landscape iPad desk contract', () => {
 
     await guest.goto('/');
     await guest.locator('#home-alias').fill('BETA');
-    await guest.locator('#open-join-btn').click();
+    await guest.locator('#play-now-btn').click();
     await guest.locator('#room-join').fill(code);
     await guest.locator('#join-nickname').fill('BETA');
     await guest.locator('#join-room-submit').click();
     await guest.waitForFunction(() => [...document.querySelectorAll('#setup-wrap, #lobby-start-btn')].some(el => el.getClientRects().length > 0));
     if (await guest.locator('#setup-start-btn').isVisible()) await guest.locator('#setup-start-btn').click();
+    await guest.locator('#lobby-ready-btn').click();
     await page.locator('#lobby-start-btn').click();
     await expect(page.locator('#view-game')).toBeVisible();
 

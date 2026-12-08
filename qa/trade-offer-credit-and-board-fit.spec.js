@@ -115,13 +115,14 @@ async function createRound(page, browser, boardVariant) {
   await page.locator('#setup-start-btn').click();
   await page.locator('[data-setting="boardVariant"]').selectOption(boardVariant);
   await openApp(guest, new URL('/', page.url()).href);
-  await guest.locator('#open-join-btn').click();
+  await guest.locator('#play-now-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('LAYOUT GUEST');
   await guest.locator('#join-room-submit').click();
   await guest.waitForFunction(() => [...document.querySelectorAll('#setup-wrap, #lobby-start-btn')].some(el => el.getClientRects().length > 0));
   if (await guest.locator('#setup-start-btn').isVisible()) await guest.locator('#setup-start-btn').click();
   await expect(page.locator('#player-list .player-row')).toHaveCount(2);
+  await guest.locator('#lobby-ready-btn').click();
   await page.locator('#lobby-start-btn').click();
   await expect(page.locator('#view-game')).toBeVisible();
   return guestContext;

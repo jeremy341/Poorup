@@ -52,6 +52,7 @@ export function projectSeat(seat, viewer, core) {
         casinoNet: numberOrZero(seat.casinoNet),
         marketPositions: seat.marketPositions || {},
         isHost: Boolean(seat.isHost),
+        ready: seat.ready === true,
         avatarGrid: sanitizeAvatarGrid(seat.avatarGrid),
         botBrain: seat.botBrain || null,
         botDifficulty: seat.botDifficulty || null,

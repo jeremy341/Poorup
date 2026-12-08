@@ -4,8 +4,9 @@ import { playwrightUse, supportedViewports } from './visual-capture/viewports.mj
 
 export default defineConfig({
   testDir: './',
-  // Node's test runner executes contract tests separately.
   testMatch: /\.spec\.[cm]?[jt]s$/,
+  // The Desk specs have their own gated browser shard and run against the Desk shell.
+  testIgnore: ['admin-desk*.spec.js'],
   timeout: 30_000,
   fullyParallel: true,
   // CI retries once so a one-off flake does not fail a whole release shard;
@@ -32,6 +33,7 @@ export default defineConfig({
     // Parallel browser workers open many sockets from one loopback address.
     // The production per-peer cap (default 5) is a DoS guard, not a fit for
     // that harness shape; unit tests cover the cap itself.
-    env: { ...process.env, POORUP_SOCKET_MAX_PER_PEER: '1000' }
+    // Browser specs exercise the legacy console; a built admin/dist must not flip /admin to the desk.
+    env: { ...process.env, POORUP_SOCKET_MAX_PER_PEER: '1000', POORUP_ADMIN_UI: 'legacy' }
   }
 });

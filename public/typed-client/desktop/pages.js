@@ -19,6 +19,9 @@ export function showDesktopView(host, view) {
 }
 export function resolveInitialRoute({ pathname, hash }) {
     switch (pathname) {
+        case '/admin/legacy':
+        case '/admin/legacy/':
+        case '/admin/analytics/':
         case '/admin/analytics': return { kind: 'analytics' };
         case '/about': return { kind: 'about' };
         case '/rules':

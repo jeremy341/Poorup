@@ -2,6 +2,7 @@
 
 import { AUCTION_DURATION_MS } from '../gameLogic.js';
 import { ensureRoomHost } from '../roomSeat.js';
+import { noteReconnect } from '../opsTelemetry.js';
 import { passPendingPurchaseForSeatRemoval, settleAfkPayment } from '../seatDeparture.js';
 import { recordMatchStalledTelemetry, roomTelemetryVersions } from '../matchTelemetry.js';
 import { reassignHostIfNeeded, runRoomTimer } from './socketRuntimeHelpers.js';
@@ -211,6 +212,7 @@ export function createSeatsDomain(ctx: SeatContext) {
     if (seat && !seat.disconnected && seat.socketId) seat.disconnectedAt = 0;
     if (reconnected || (seat && !seat.disconnected && seat.socketId)) {
       try { metrics?.incrementMetric?.('room-reconnects', { scope: 'seat' }); } catch { /* best effort */ }
+      noteReconnect('recovered_within_grace');
     }
   }
 
@@ -294,6 +296,8 @@ export function createSeatsDomain(ctx: SeatContext) {
     const droppedAt = now();
     const deadline = droppedAt + ctx.disconnectGraceMs;
     player.disconnected = true;
+    // Readiness is an agreement from this connection, not a persisted seat property.
+    player.ready = false;
     player.socketId = null;
     player.disconnectDeadline = deadline;
     // A lobby seat's grace restarts for ever, so the deadline cannot tell a
@@ -358,6 +362,7 @@ export function createSeatsDomain(ctx: SeatContext) {
     }
     ctx.disconnectTimers.delete(timer.key);
     if (roomManager.getRoomBySocket(timer.socketId) === currentRoom) roomManager.socketRoom.delete(timer.socketId!);
+    noteReconnect('grace_expired');
     return true;
   }
 

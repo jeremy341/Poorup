@@ -68,7 +68,7 @@ const DUMMY_PASSWORD_SALT = crypto.randomBytes(16).toString('hex');
 const isValidResetGeneration = (generation) => Number.isSafeInteger(generation) && generation >= 1;
 const canRecoverPassword = (password, generation) => validPasswordShape(password) && isValidResetGeneration(generation);
 export class AccountStore {
-    constructor(filePath = DEFAULT_FILE) {
+    constructor(filePath = DEFAULT_FILE, { onLockout = null } = {}) {
         this.filePath = filePath;
         this.accounts = new Map();
         this.idIndex = new Map();
@@ -80,7 +80,7 @@ export class AccountStore {
         // Account id: { startedAt, count }. Bounded by the account count.
         this.passwordFailures = new Map();
         // Sign-in failures per (username, source address), plus a higher cap per username across all sources.
-        this.loginFailures = new LoginFailureTracker();
+        this.loginFailures = new LoginFailureTracker({ onLockout });
         // Record accounting for persist(): records on disk at load, records that
         // failed validation and are not yet moved aside, and the count of records
         // still represented on disk only by those rejects.

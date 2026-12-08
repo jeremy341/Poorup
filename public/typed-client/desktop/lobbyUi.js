@@ -2,6 +2,7 @@
 // controllers. State, server authority and the renderer stay in their owners.
 import { createLobbyEntryController } from "./lobbyEntry.js";
 import { createLobbySettingsController } from "./lobbySettings.js";
+import { readinessView } from "./lobbyReadiness.js";
 function noop() { }
 export function createLobbyUi({ escape, hasClientRenderer, renderClientSlot, hasSavedActiveDesign, syncLocalAppearance, applyProfileToHomeUI, renderAccountPanel, renderProfileLibrary, bindSetupControls, accountAppearancePayload, saveFaceToAccount, warn, ...entryDependencies }) {
     const { state, getDocument, saveActiveDesignId, renderSetup, focusSurface } = entryDependencies;
@@ -74,7 +75,35 @@ export function createLobbyUi({ escape, hasClientRenderer, renderClientSlot, has
         hasSavedActiveDesign: () => hasSavedActiveDesign(state.profiles),
     });
     const { enterLobby, syncServerAppearance, bindTableEntryActions, reconcileParlorEntrySnapshot, enterParlor, goHome, leaveRoomForHome, } = entry;
+    let pendingReadyRequest = null;
+    function toggleLobbyReady() {
+        const view = readinessView(state.players, state);
+        if (!view.isGuest || pendingReadyRequest)
+            return;
+        const button = getDocument().querySelector("#lobby-ready-btn");
+        const request = Symbol();
+        pendingReadyRequest = request;
+        button?.setAttribute("aria-disabled", "true");
+        function settle() {
+            if (pendingReadyRequest !== request)
+                return;
+            pendingReadyRequest = null;
+            button?.removeAttribute("aria-disabled");
+            renderLobbyRail();
+        }
+        const fallback = setTimeout(settle, 5000);
+        host.emitServer("set-ready", { ready: !view.mine }, response => {
+            clearTimeout(fallback);
+            if (pendingReadyRequest !== request)
+                return;
+            if (response?.success === false) {
+                entryDependencies.parlorNotice("READY", response.error || "Your ready state could not be changed.", "warning");
+            }
+            settle();
+        });
+    }
     function bindLobbyUi() {
+        getDocument().querySelector("#lobby-ready-btn")?.addEventListener("click", toggleLobbyReady);
         bindSetupControls({
             setTableAppearanceOverride,
             clearTableAppearanceOverride,

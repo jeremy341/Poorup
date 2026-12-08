@@ -46,9 +46,6 @@ export interface KeyboardHooks {
   readonly stopNightShift: () => void;
   readonly isNightShiftActive: () => boolean;
   readonly goHome: () => void;
-  readonly setHomeTab: (tab: "rooms") => void;
-  readonly openRoomsModal: (mode: "browse" | "create" | "join") => void;
-  readonly openProfileEditor: (returnTo: "home") => void;
   readonly closeAccountModal: () => void;
   readonly closeAchievementModal: () => void;
   readonly closeFinancingModal: () => void;
@@ -68,5 +65,4 @@ export interface KeyboardHooks {
   readonly closeTradeModal: () => void;
   readonly closeDealDetails: () => void;
   readonly closePopup: () => void;
-  readonly primaryTurnAction: () => void;
 }

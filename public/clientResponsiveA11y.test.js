@@ -84,9 +84,9 @@ check("decorative compositor hints are scoped to active animation states", () =>
   expectMatch(styles, /\.theme-pedestrian-a\s*,\s*\.theme-pedestrian-b[\s\S]{0,200}will-change:\s*transform/i, "pedestrian animated children lack compositor hints");
 });
 
-check("mobile navigation retains a visible overflow cue", () => {
-  expectMatch(styles, /\.hdr \.home-nav[^}]*mask-image:\s*linear-gradient/i, "mobile nav mask cue is missing");
-  expectMatch(styles, /\.hdr \.home-nav[^}]*-webkit-mask-image:\s*linear-gradient/i, "mobile nav webkit mask cue is missing");
+check("mobile navigation discloses as a keyboard-reachable grid", () => {
+  expectMatch(styles, /\.page-header \.home-nav\.is-open\s*\{[^}]*display:\s*grid/i, "mobile nav disclosure grid is missing");
+  expectMatch(styles, /\.page-header \.home-nav-tab\s*\{[^}]*min-height:\s*44px/i, "mobile nav tap targets are too small");
 });
 
 check("event summaries wrap at narrow widths", () => {

@@ -32,6 +32,9 @@ type InitialRoute = { readonly kind: 'about' | 'home' | 'analytics' } | { readon
 
 export function resolveInitialRoute({ pathname, hash }: Pick<Location, 'pathname' | 'hash'>): InitialRoute {
   switch (pathname) {
+    case '/admin/legacy':
+    case '/admin/legacy/':
+    case '/admin/analytics/':
     case '/admin/analytics': return { kind: 'analytics' };
     case '/about': return { kind: 'about' };
     case '/rules':

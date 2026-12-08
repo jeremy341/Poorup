@@ -33,21 +33,26 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 1
 
-      # The Nest host installs runtime dependencies only. Compile the exact
-      # verified SHA before packaging, not after the production drain begins.
-      - name: Install build toolchain
-        uses: actions/setup-node@v4
+      # The host installs runtime dependencies only. Compile the exact checked
+      # SHA and both browser trees before packaging, not after draining.
+      - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: 22
           cache: npm
-
+          cache-dependency-path: |
+            package-lock.json
+            admin/package-lock.json
       - run: npm ci
-      - run: npm run build:server && npm run build:typed-clients && npm run build:client
-
+      - name: Build checked browser and server artifacts
+        run: npm run build:server && npm run build:typed-clients && npm run build:client
+      - name: Build the Admin Desk
+        run: npm run admin:install && npm run admin:build
+      - name: Verify the two browser entry points are present
+        run: test -s public/client-v2-dist/entry.js && test -s admin/dist/index.html
       - name: Create immutable release archive
         env:
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: tar --exclude=.git --exclude=node_modules --exclude=server/data --exclude=coverage --exclude=qa-artifacts -czf "$RUNNER_TEMP/poorup-$RELEASE_SHA.tgz" .
+        run: tar --exclude=.git --exclude=node_modules --exclude=admin/node_modules --exclude=docs/ops/protected --exclude=server/data --exclude=coverage --exclude=qa-artifacts -czf "$RUNNER_TEMP/poorup-$RELEASE_SHA.tgz" .
 
       - name: Configure SSH
         env:

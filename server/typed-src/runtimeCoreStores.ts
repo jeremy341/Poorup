@@ -7,7 +7,8 @@ type Options<Account, Social, Match, Achievement, Retired, Rollup extends Teleme
   env: NodeJS.ProcessEnv;
   dataDirectory: string;
   analyticsRollupStore: Rollup;
-  AccountStore: StoreConstructor<Account>;
+  AccountStore: new (filePath: string | undefined, options?: { onLockout?: () => void }) => Account;
+  noteLoginLockout?: () => void;
   SocialStore: StoreConstructor<Social>;
   MatchStore: StoreConstructor<Match>;
   AchievementStore: StoreConstructor<Achievement>;
@@ -15,7 +16,7 @@ type Options<Account, Social, Match, Achievement, Retired, Rollup extends Teleme
 };
 
 export function openRuntimeCoreStores<Account, Social, Match, Achievement, Retired, Rollup extends TelemetryRollup>({
-  env, dataDirectory, analyticsRollupStore,
+  env, dataDirectory, analyticsRollupStore, noteLoginLockout,
   AccountStore, SocialStore, MatchStore, AchievementStore, RetiredAccountStore,
 }: Options<Account, Social, Match, Achievement, Retired, Rollup>) {
   const storePaths = resolveStorePaths(env);
@@ -30,7 +31,7 @@ export function openRuntimeCoreStores<Account, Social, Match, Achievement, Retir
     ...retiredStorePaths,
     ...(dataDirectory ? { adminAudit: path.join(dataDirectory, 'admin-audit.json') } : {}),
   };
-  const accountStore = new AccountStore(storePaths.accounts);
+  const accountStore = new AccountStore(storePaths.accounts, { onLockout: noteLoginLockout });
   const socialStore = new SocialStore(storePaths.social);
   const matchStore = new MatchStore(storePaths.matches);
   const achievementStore = new AchievementStore(storePaths.achievements);

@@ -144,7 +144,7 @@ export function bindHomeEntry(host: HomeEntryHost): void {
     const actual = host.saveGuestAlias(alias?.value || '');
     host.setAlias(actual);
     host.renderGuestAliasField(actual ? '' : 'CREATE AN ALIAS BEFORE JOINING A TABLE.');
-    if (actual) document.getElementById('open-join-btn')?.focus({ preventScroll: true });
+    if (actual) document.getElementById('play-now-btn')?.focus({ preventScroll: true });
   });
   alias?.addEventListener('input', () => {
     const actual = normalizedAlias(alias.value);

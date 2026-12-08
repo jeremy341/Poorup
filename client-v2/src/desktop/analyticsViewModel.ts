@@ -168,4 +168,4 @@ export function metricValue(value: unknown) {
   return finite(entry.value ?? entry.last ?? entry.total, 0);
 }
 
-export function isAnalyticsPath(pathname: unknown) { return String(pathname || '').split('?')[0] === '/admin/analytics'; }
+export function isAnalyticsPath(pathname: unknown) { return /^\/admin\/(?:analytics|legacy)\/?$/.test(String(pathname || '').split('?')[0] ?? ''); }

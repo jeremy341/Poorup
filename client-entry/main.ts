@@ -82,6 +82,7 @@ import { renderBoardFeed } from "../public/clientBoardFeed.js";
 import { renderChatDock } from "../public/clientChatDock.js";
 import { bindHomeMenu, closeHeaderMenus } from "../public/clientHomeMenu.js";
 import { bindKeyboard } from "../public/clientKeyboard.js";
+import { retireShortcutPreference } from "../public/clientShortcutPrefs.js";
 import { configureRailEvents } from "../client-ts/clientRailEvents.js";
 import { configureProfileRender, renderAccountPanel } from "../public/clientProfileRender.js";
 import {
@@ -161,7 +162,6 @@ import {
 } from "../client-ts/clientAuctionUi.js";
 import { bindHomeEntry } from "../public/clientHomeEntryBindings.js";
 import { bindAudioControls, syncAudioButtons } from "../public/clientAudioControls.js";
-import { bindShortcutToggles } from "../public/clientShortcutPrefs.js";
 import { copyRoomCode } from "../public/clientRoomShare.js";
 import { configureThemeUi as configureBrowserThemeUi, initThemePreference, bindThemeVisibility } from "../public/clientTheme.js";
 import { renderTheme } from "../public/clientThemeRender.js";
@@ -180,7 +180,6 @@ import {
   refreshHomeDirectory,
   renderHomeSignals,
   renderHome,
-  setHomeTab,
   syncGlobalNavigation,
 } from "../public/clientRoomsUi.js";
 import { configureSocketListeners, reconcileSignedOutState } from "./clientSocketListeners.js";
@@ -232,7 +231,6 @@ import {
   bindProfileUi,
   closeProfileEditor,
   configureProfileBindings,
-  openProfileEditor,
 } from "../public/clientProfileBindings.js";
 import {
   clearSave,
@@ -263,6 +261,7 @@ import {
   bindHomeNavigation,
   bindRulesPage,
   onHomeTabClick,
+  openPlayNow,
   onTopSurfaceClick,
 } from "../public/clientHomeNavigation.js";
 import { configureRailBindings, bindRail, openSurfaceFromUrl } from "../client-ts/clientRailBindings.js";
@@ -509,7 +508,7 @@ startTableApplication({
     surfaces: () => configureSurfaces({ notice: parlorNotice }),
     beforeUnloadGuard: bindBeforeUnloadGuard,
     socialSurfaces: () => configureSocialSurfaces({ emitServer, showView }),
-    aboutUi: () => configureAboutUi({ showView, openHomeTab: onHomeTabClick, openTopSurface: onTopSurfaceClick }),
+    aboutUi: () => configureAboutUi({ showView, openHomeTab: onHomeTabClick, openTopSurface: onTopSurfaceClick, openPlayNow }),
     bindAbout: bindAboutUi,
     dealUi: () => configureDealUi({ emitServer, say, captureActionStatusNode, announceActionStatus, renderChat, renderRightRail, openTradeNegotiation: openTradeFromDeal, openFinancingNegotiation, openConfirmModal }),
     accountIdentity: () => configureAccountIdentity({
@@ -572,15 +571,15 @@ startTableApplication({
     bindGameModalSurfaces, bindDealUi, bindWalletUi, bindFlightUi, bindMarketUi, bindCasinoUi,
     bindSponsorshipUi, bindDeedDetail, bindHomeMenu, bindProfileUi, bindAccountRights,
     bindAudioControls: () => bindAudioControls({ playSound, syncHomeMusic, musicController, setMusicEnabled }),
-    bindShortcutToggles, retryAudioAfterGesture, syncPatrolAvailability: syncParlorPatrolAvailability,
+    retireShortcutPreference, retryAudioAfterGesture, syncPatrolAvailability: syncParlorPatrolAvailability,
     parlorPatrolEnabled: PARLOR_PATROL_ENABLED, hitHomeHelicopter, startNightShift, stopNightShift,
     bindLobbyUi, bindGameActions, onChatFormSubmit, bindBoardLayout, bindRail,
     bindKeyboard: () => bindKeyboard({
-      startNightShift, stopNightShift, isNightShiftActive: () => nightShiftState.active, goHome, setHomeTab,
-      openRoomsModal, openProfileEditor, closeAccountModal, closeAchievementModal, closeFinancingModal,
+      startNightShift, stopNightShift, isNightShiftActive: () => nightShiftState.active, goHome,
+      closeAccountModal, closeAchievementModal, closeFinancingModal,
       closeWalletModal, closeFlightDesk, closeMarketDesk, closeCasinoDesk, closePanelMenu, isPanelMenuOpen,
       closeSponsorshipModal, closeCardGallery, closeChoiceModalAsPass, closeRoomsModal, closeProfileEditor,
-      closeOfferWithoutResponse, closeDeedDetail, closeTradeModal, closeDealDetails, closePopup, primaryTurnAction,
+      closeOfferWithoutResponse, closeDeedDetail, closeTradeModal, closeDealDetails, closePopup,
     }),
   },
   renderHome,

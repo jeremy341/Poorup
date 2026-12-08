@@ -22,7 +22,9 @@ test('the public Rankings entry uses the current leaderboard object and the orig
   assert.equal(runtime.normalizeRankingMetric(' rent '), 'wins');
   const markup = rankingMetricNavigationHTML('rent');
   assert.deepEqual([...markup.matchAll(/<option value="([^"]+)"/g)].map(match => match[1]), options);
-  assert.match(markup, /value="rent" selected>RENT COLLECTED<\/option>.*09 \/ 14/);
+  assert.match(markup, /value="rent" selected>RENT COLLECTED<\/option>/);
+
+  assert.doesNotMatch(markup, /data-ranking-step|ranking-position/);
 
   const start = { metric: 'rent', scope: 'all', page: 0, requestId: 1, loading: false, error: '', rows: [] };
   state.leaderboard = start;

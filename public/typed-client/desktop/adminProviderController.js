@@ -1,3 +1,4 @@
+import { isAnalyticsPath } from "./analyticsViewModel.js";
 import { setSectionState, setSectionFailure } from './adminPanelState.js';
 import { PROTOCOL_LABELS, activateBlockReason, isProviderProtocol, mergeProviderHealth, normalizeProviderProfile, providerFields, safeText } from './adminProviderModel.js';
 import { providerElement, announce, setStatus, readForm, fillForm, setField, field, renderActive, renderProfiles } from './adminProviderView.js';
@@ -12,7 +13,7 @@ function setDone(payload, message) {
         setStatus(message, 'green');
 }
 export function mountAdminAiProvider({ request, confirm, expose }) {
-    if (globalThis.window?.location?.pathname !== '/admin/analytics')
+    if (!isAnalyticsPath(globalThis.window?.location?.pathname))
         return false;
     const root = providerElement('[data-admin-provider-roster]');
     const form = providerElement('[data-admin-provider-form]');

@@ -6,6 +6,7 @@ import { MARKET_FEE_RATE, marketQuoteHistorySnapshot, type MarketGame } from './
 import { computePlacementById } from './gamePlacement.js';
 import { stripRetiredRoomSettings, type RoomRuleOverride } from './roomSettings.js';
 import { botPersonaStore } from '../botPersonaStore.js';
+import { seatReadiness } from './lobbyReadiness.js';
 
 import type { GameState } from './gameState.js';
 import type { RoomPlayer } from './rooms.js';
@@ -133,7 +134,7 @@ function playerSummaryFields(game: SummaryContext, player: SummaryPlayer, viewer
     },
     isHost: player.isHost,
     properties: player.properties,
-    ready: player.ready,
+    ready: seatReadiness(game, player),
     isBot: player.isBot,
     finalNetWorth: !game.started && game.lastWinner?.id && Number.isFinite(game.finalNetWorthById?.[player.id])
       ? game.finalNetWorthById![player.id]

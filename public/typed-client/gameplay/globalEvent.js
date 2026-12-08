@@ -292,7 +292,7 @@ export function createGlobalEventController(env) {
         const compactRow = $("#global-event-compact-row");
         if (toggleBtn) {
             toggleBtn.setAttribute("aria-expanded", String(!isCompact));
-            toggleBtn.title = isCompact ? "Expand event details [H]" : "Hide event details [H]";
+            toggleBtn.title = isCompact ? "Expand event details" : "Hide event details";
         }
         const compactVote = $("#global-event-compact-vote");
         compactVote?.setAttribute("aria-expanded", String(!isCompact));
@@ -329,16 +329,6 @@ export function createGlobalEventController(env) {
             else if (isCompact && target.closest("#global-event-compact-vote")) {
                 toggleCompactMode();
                 $("#global-event-toggle")?.focus({ preventScroll: true });
-            }
-        });
-        env.window()?.addEventListener("keydown", (e) => {
-            if (e.key === "h" || e.key === "H") {
-                const tag = env.document()?.activeElement?.tagName;
-                if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT")
-                    return;
-                if (state.globalEvent && eventVisible(state.globalEvent)) {
-                    toggleCompactMode();
-                }
             }
         });
         listenerAttached = true;

@@ -4,7 +4,8 @@ import { assertProductionStoragePaths } from './serverStorePaths.js';
 import { assertProductionCors, assertProxyPosture, assertTrustedProxyConfig, createCorsOrigin, expressTrustProxy, isAllowedSocketOrigin, parseAllowedOrigins, readAbuseLimits, readSocketEventLimits, readTrustedProxy, resolveClientAddress, } from './serverConfig.js';
 import { createSocketAdmission, createSocketRateLimiter } from './socketRateLimiter.js';
 import { assertRateLimitConfig, createHttpRateLimiter, effectiveHttpLimit } from './httpRateLimiter.js';
-import { createHttpRouteBudgets } from './abuseBudgets.js';
+import { createHttpRouteBudgets, HTTP_ROUTE_BUDGET_FAMILIES } from './abuseBudgets.js';
+import { noteRateLimit } from '../opsTelemetry.js';
 import { createStaticAssets } from './staticAssets.js';
 import { attachSocketHttpHeaders, createSecurityMiddleware, createSocketHttpGuard, hardenHttpServer, parseAllowedHosts, } from './securityHeaders.js';
 const CRAWLER_TEXT_PATHS = new Set(['/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt', '/about.md', '/rules.md']);
@@ -49,19 +50,27 @@ export function createRuntimeTransport({ env, publicPath, createApp, staticMiddl
     }));
     const httpRateLimit = createHttpRateLimiter({
         max: effectiveHttpLimit(env), windowMs: env.POORUP_HTTP_RATE_WINDOW_MS, trustProxy: trustedProxy.enabled,
+        onReject: () => noteRateLimit('http_global', 'all_http'),
     });
     app.use((req, res, next) => {
         if (req.path === '/healthz' || req.path === '/readyz' || CRAWLER_TEXT_PATHS.has(req.path))
             return next();
         return httpRateLimit(req, res, next);
     });
-    app.use(createHttpRouteBudgets({ limits: readAbuseLimits(env), trustProxy: trustedProxy.enabled }));
-    const socketRateLimiter = createSocketRateLimiter(readSocketEventLimits(env));
+    app.use(createHttpRouteBudgets({
+        limits: readAbuseLimits(env), trustProxy: trustedProxy.enabled,
+        onReject: name => noteRateLimit('route_budget', HTTP_ROUTE_BUDGET_FAMILIES[name] || 'other'),
+    }));
+    const socketRateLimiter = createSocketRateLimiter({
+        ...readSocketEventLimits(env),
+        onReject: kind => noteRateLimit('socket_event', kind === 'blocked' ? 'peer_blocked' : 'per_socket_or_peer'),
+    });
     const socketAdmission = createSocketAdmission({
         maxConnections: env.POORUP_SOCKET_MAX_CONNECTIONS,
         maxPerPeer: env.POORUP_SOCKET_MAX_PER_PEER,
         maxHandshakes: env.POORUP_SOCKET_HANDSHAKE_RATE,
         windowMs: env.POORUP_SOCKET_HANDSHAKE_WINDOW_MS,
+        onReject: () => noteRateLimit('socket_handshake', 'admission'),
     });
     if (env.NODE_ENV === 'production' && !String(env.POORUP_ALLOWED_ORIGINS || '').trim()) {
         console.warn('POORUP_ALLOWED_ORIGINS is unset; browser-origin Socket.IO requests are blocked until an allow-list is configured.');

@@ -2,7 +2,7 @@ import { ipv6Words } from './ipAllowlist.js';
 
 export interface WindowBucket { startedAt: number; count: number; tokens?: number; lastRefill?: number }
 type BucketMap = Map<string, WindowBucket>;
-type BudgetConfig = { limit?: number | string; windowMs?: number | string; cap?: number; now?: () => number };
+type BudgetConfig = { limit?: number | string; windowMs?: number | string; cap?: number; now?: () => number; onReject?: (() => void) | null };
 
 // Bounded bucket maps shared by the ingress limiters. A Map keeps insertion order and a bucket is re-inserted when its window
 // restarts, so the front always holds the oldest window. Pruning stops at the first live bucket instead of rescanning every entry,
@@ -94,7 +94,7 @@ export function spendToken(bucket: WindowBucket, limit: number, now: number, win
 // A token-bucket budget for one identity (an account, a peer address or a socket). It shares the bounded bucket map, so rotating keys
 // can never grow it past MAX_TRACKED_BUCKETS. A limit of 0 disables the budget. take() returns null when the action is allowed, or
 // the milliseconds until the next token is free when it is not.
-export function createActionBudget({ limit, windowMs, cap = MAX_TRACKED_BUCKETS, now = () => Date.now() }: BudgetConfig = {}) {
+export function createActionBudget({ limit, windowMs, cap = MAX_TRACKED_BUCKETS, now = () => Date.now(), onReject = null }: BudgetConfig = {}) {
   const max = Math.max(0, Math.floor(Number(limit) || 0));
   const window = Math.max(1, Math.floor(Number(windowMs) || 60_000));
   const buckets: BucketMap = new Map();
@@ -107,6 +107,7 @@ export function createActionBudget({ limit, windowMs, cap = MAX_TRACKED_BUCKETS,
       const bucket = windowBucket(buckets, identity, at, window, cap);
       const wait = spendToken(bucket, max, at, window);
       if (wait === null) pruneWindowBuckets(buckets, at, window, cap);
+      else { try { if (typeof onReject === 'function') onReject(); } catch { /* telemetry is best effort */ } }
       return wait;
     },
     size: () => buckets.size,

@@ -42,7 +42,7 @@ test('the public model only projects the current ten public rows, with exact uni
   assert.equal(row.value,'90%');
   assert.deepEqual(row.trend,{direction:'up',label:'TREND UP',text:'TREND UP · +2'});
   assert.equal(result.valueTone,'g300');
-  assert.equal(result.metric.number,'02 / 14');
+  assert.equal('number' in result.metric, false, 'the retired metric pager is not projected');
   assert.deepEqual(result.metric.choices.map(({id})=>id),RANKING_ORDER);
   assert.doesNotMatch(JSON.stringify(result),/SENTINEL|acct_PRIVATE|player_20/);
   state.leaderboard.page=99;

@@ -132,7 +132,7 @@ export function createLobbyEntryController(bindings) {
             boardVariant: "standard-40"
         };
         state.pendingRoomSettings = { vacationPool: false, trading: true, auction: true };
-        parlorNotice("QUICK TABLE", "NO OPEN TABLES. HOSTING A NEW PUBLIC TABLE WITH CLASSIC RULES.");
+        parlorNotice("QUICK PLAY", "NO OPEN TABLES. HOSTING A NEW PUBLIC TABLE WITH CLASSIC RULES.");
         enterParlor(undefined, { viaQuickTable: true });
     }
     function quickTableDirectoryAck(response, requestId) {
@@ -145,7 +145,7 @@ export function createLobbyEntryController(bindings) {
         }
         const candidate = chooseQuickTableRoom(response?.rooms)[0];
         if (candidate) {
-            parlorNotice("QUICK TABLE", "OPEN TABLE FOUND. JOINING NOW.");
+            parlorNotice("QUICK PLAY", "OPEN TABLE FOUND. JOINING NOW.");
             enterParlor({ roomId: candidate.roomId }, { viaQuickTable: true });
             return;
         }
@@ -178,7 +178,7 @@ export function createLobbyEntryController(bindings) {
         clearQuickTableDirectoryTimer();
         getHost().showView("home");
         getHost().renderAll();
-        parlorNotice("QUICK TABLE", `${response.error} Looking for another open table…`, "warning");
+        parlorNotice("QUICK PLAY", `${response.error} Looking for another open table…`, "warning");
         requestQuickTableDirectory();
     }
     function parlorEntryPayload({ event, requestedCode, meta, requestedRoomId = "", requestId = "", }) {
@@ -552,12 +552,12 @@ export function createLobbyEntryController(bindings) {
         return bindings.hasSavedActiveDesign();
     }
     function bindTableEntryActions() {
-        // Quick Table prefers an existing open public room and hosts a new public
+        // Quick Play prefers an existing open public room and hosts a new public
         // Standard-40 room only when no compatible seat is available. The join is
         // checked by the authoritative server, with two bounded retries for rooms
         // that fill between list-rooms and join-room.
         $("#play-vs-computer-btn")?.addEventListener("click", playVsComputer);
-        $("#quick-table-btn")?.addEventListener("click", () => {
+        $("#quick-play-btn")?.addEventListener("click", () => {
             if (!requireGuestAlias())
                 return;
             if (quickTableFlow || state.roomEntryPending)

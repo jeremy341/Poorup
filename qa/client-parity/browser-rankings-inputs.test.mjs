@@ -73,7 +73,7 @@ test('verified ranking requests render before wiring, and only the latest can cl
   await openFixture(({ state, calls, pending, timers, page, requestLeaderboardSnapshot, getLeaderboardRequestTimer, setActive, runFrames }) => {
     requestLeaderboardSnapshot(screen);
     assert.deepEqual(calls.splice(0), [['clear', null], ['render', screen], ['arm', 1, 8000], wire('wins', 'all')]);
-    assert.match(page.innerHTML, /LOADING VERIFIED RANKINGS/);
+    assert.match(page.innerHTML, /SYNCING VERIFIED RECORDS/);
     const oldTimeout = timers.get(1);
     state.leaderboard.metric = 'rent';
     state.leaderboard.scope = 'month';

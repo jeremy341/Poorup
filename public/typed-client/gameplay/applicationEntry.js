@@ -32,7 +32,7 @@ function bindEntryControls(document, window, binding) {
     binding.bindProfileUi();
     binding.bindAccountRights();
     binding.bindAudioControls();
-    binding.bindShortcutToggles();
+    binding.retireShortcutPreference();
     window.addEventListener('pointerdown', binding.retryAudioAfterGesture, { passive: true });
     window.addEventListener('keydown', binding.retryAudioAfterGesture);
     binding.syncPatrolAvailability();
@@ -42,7 +42,7 @@ function bindEntryControls(document, window, binding) {
         click('#night-exit', binding.stopNightShift);
     }
     // Direct table operations belong to the negotiated renderer and must be
-    // installed after the setup surface, then before the desktop shortcuts.
+    // installed after the setup surface, then before global keyboard navigation.
     binding.bindLobbyUi();
     binding.bindGameActions();
     const chat = document.querySelector('#chat-form');

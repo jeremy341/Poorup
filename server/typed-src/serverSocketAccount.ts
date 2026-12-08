@@ -16,7 +16,8 @@ import {
 } from '../roomSetup.js';
 import { reply } from '../socketHandlerSupport.js';
 import { readAbuseLimits, readTrustedProxy, resolveClientAddress } from './serverConfig.js';
-import { createAbuseBudgets } from './abuseBudgets.js';
+import { createAbuseBudgets, SOCKET_BUDGET_FAMILIES } from './abuseBudgets.js';
+import { noteJoinRejection, noteJoinSuccess, noteRateLimit, noteRoomCreated, noteRoundStarted } from '../opsTelemetry.js';
 import { withAdminFlag } from '../analyticsApi.js';
 import { RATE_LIMITED_CODE, RATE_LIMITED_MESSAGE, peerBucketKey, pruneWindowBuckets, windowBucket, type WindowBucket } from './rateBuckets.js';
 
@@ -55,7 +56,8 @@ type Room = {
   isSeatBlocked(clientId: string, accountId?: string): boolean;
   addOrReconnectPlayer(participant: ReturnType<typeof toJoinPlayerInfo>): { success: true; player: Player } | { success: false; error?: string };
   setRoomSetting(key: unknown, value: unknown): { rejected?: boolean; reason?: unknown } | null | undefined;
-  startGame(): Ack;
+  setPlayerReady(socketId: string, ready: unknown): Ack & { ready?: boolean };
+  startGame(options?: { requireReady: boolean }): Ack;
 };
 type FailedExit = Ack & { success: false };
 type RoomMaybe = Room | null | undefined;
@@ -152,7 +154,11 @@ function limitsFor(runtime: Runtime) {
   return defaultAbuseLimits;
 }
 function budgetsFor(runtime: Runtime) {
-  if (!runtime.abuseBudgets) runtime.abuseBudgets = createAbuseBudgets(limitsFor(runtime));
+  if (!runtime.abuseBudgets) {
+    runtime.abuseBudgets = createAbuseBudgets(limitsFor(runtime), {
+      onReject: name => noteRateLimit('abuse_budget', SOCKET_BUDGET_FAMILIES[name as keyof typeof SOCKET_BUDGET_FAMILIES] || 'other'),
+    });
+  }
   return runtime.abuseBudgets;
 }
 // Stable refusals: `code` is the contract, `error` is text for people. Ack shapes of the existing handlers are unchanged.
@@ -244,7 +250,9 @@ function allowAuthAttempt(socket: SocketPeer, { limit, windowMs }: BudgetConfig)
   const bucket = windowBucket(authAttempts, authAttemptKey(socket), now, windowMs);
   bucket.count += 1;
   pruneWindowBuckets(authAttempts, now, windowMs);
-  return bucket.count <= limit;
+  const allowed = bucket.count <= limit;
+  if (!allowed) noteRateLimit('auth_attempt', 'account_auth');
+  return allowed;
 }
 
 // Username availability answers "is this name registered", so it is walked at
@@ -257,7 +265,9 @@ function allowUsernameCheck(socket: SocketPeer, { limit, windowMs }: BudgetConfi
   const bucket = windowBucket(usernameChecks, authAttemptKey(socket), now, windowMs);
   bucket.count += 1;
   pruneWindowBuckets(usernameChecks, now, windowMs);
-  return bucket.count <= limit;
+  const allowed = bucket.count <= limit;
+  if (!allowed) noteRateLimit('auth_attempt', 'username_check');
+  return allowed;
 }
 
 // Private invite codes are short enough to guess at socket speed, so each peer
@@ -269,7 +279,9 @@ function joinAttemptsExhausted(socket: SocketPeer, { limit, windowMs }: BudgetCo
   if (!limit) return false;
   const current = joinFailures.get(authAttemptKey(socket));
   if (!current || now - current.startedAt >= windowMs) return false;
-  return current.count >= limit;
+  const exhausted = current.count >= limit;
+  if (exhausted) noteRateLimit('abuse_budget', 'join_failure');
+  return exhausted;
 }
 
 function recordJoinFailure(socket: SocketPeer, { windowMs }: BudgetConfig, now = Date.now()) {
@@ -427,6 +439,7 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
   });
 
   on('set-setting', handleSetSetting);
+  on('set-ready', handleSetReady);
   on('start-game', handleStartGame);
 
   // register/login/restore share the exact same flow: run the store verb,
@@ -655,6 +668,7 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     runtime.releaseSocketSeats?.(socket);
     runtime.leaveAllGameRooms(socket);
     const room = roomManager.createRoom(toRoomCreationOptions(request, clientId, socket.id));
+    noteRoomCreated(room);
     socket.join(room.roomCode);
     runtime.emitRoomState(room);
     socket.emit('system-message', { text: 'Room created. Waiting for players...' });
@@ -831,11 +845,15 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
 
   function rejectJoin(callback: Callback, error: unknown) {
     recordJoinFailure(socket, joinBudget());
+    noteJoinRejection(error);
     return reply(callback, { success: false, error });
   }
 
   function handleJoinRoom(payload: Payload | undefined, callback: Callback) {
-    if (joinAttemptsExhausted(socket, joinBudget())) return reply(callback, { success: false, error: JOIN_THROTTLED_ERROR });
+    if (joinAttemptsExhausted(socket, joinBudget())) {
+      noteJoinRejection(JOIN_THROTTLED_ERROR, 'RATE_LIMITED');
+      return reply(callback, { success: false, error: JOIN_THROTTLED_ERROR });
+    }
     const roomCode = normalizeRoomCode(payload?.roomCode);
     const roomId = normalizeRoomId(payload?.roomId);
     const account = runtime.social.accountForSocket(socket, payload);
@@ -853,7 +871,11 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     if (typeof runtime.canJoinRoom === 'function') {
       const seatRoom = roomManager.getRoomByClient(clientId);
       const reconnecting = Boolean(seatRoom) && seatRoom === joinRoomTarget(roomManager, roomCode, roomId);
-      if (!runtime.canJoinRoom(socket, account, { reconnecting })) return reply(callback, maintenanceRefusal('New rooms are paused for maintenance.'));
+      if (!runtime.canJoinRoom(socket, account, { reconnecting })) {
+        const refusal = maintenanceRefusal('New rooms are paused for maintenance.');
+        noteJoinRejection('New rooms are paused for maintenance.', 'MAINTENANCE_PAUSED');
+        return reply(callback, refusal);
+      }
     }
     const room = joinRoomTarget(roomManager, roomCode, roomId);
     if (!room) {
@@ -872,6 +894,7 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
       return rejectJoin(callback, result.error);
     }
     runtime.clearDisconnectTimer(clientId, room);
+    if (!reconnectingSeat) noteJoinSuccess();
     // Do not abandon the current room until the target seat has passed all
     // capacity/state checks. A failed join must leave the player exactly where
     // they were, including their socket-room membership and seat mapping.
@@ -955,6 +978,19 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     }
   }
 
+  function handleSetReady(payload: Payload = {}, callback: Callback) {
+    const account = runtime.social.accountForSocket(socket, payload);
+    if (account?.accountDeactivated === true) return reply(callback, restrictedError);
+    const writeWait = budgets.accountWrite.take(accountBudgetKey(socket, account));
+    if (writeWait) return reply(callback, budgetRefusal(writeWait));
+    const room = runtime.getRoomForSocket(socket, callback);
+    if (!room) return;
+    const result = room.setPlayerReady(socket.id, payload?.ready);
+    if (!result.success) return reply(callback, result);
+    runtime.emitRoomState(room);
+    reply(callback, result);
+  }
+
   function handleStartGame(_: Payload | undefined, callback: Callback) {
     const room = runtime.getRoomForSocket(socket, callback);
     if (!room) return;
@@ -965,10 +1001,12 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     if (typeof runtime.canStartRound === 'function' && !runtime.canStartRound(socket)) {
       return reply(callback, maintenanceRefusal('New rounds are paused for maintenance.'));
     }
-    const result = room.startGame();
+    const result = room.startGame({ requireReady: true });
     if (!result.success) {
-      return reply(callback, { success: false, error: result.error });
+      const error = result.code ? { code: result.code, error: result.error } : { error: result.error };
+      return reply(callback, { success: false, ...error });
     }
+    noteRoundStarted(room);
     runtime.emitRoomState(room);
     reply(callback, { success: true });
     runtime.scheduleRoomsUpdated();

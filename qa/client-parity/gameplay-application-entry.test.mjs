@@ -14,7 +14,7 @@ const serviceSetup = [
 const ctrl = [
   'bindHomeNavigation','bindRulesPage','bindParlorSurfaces','configureComputerProfile','bindHomeEntry','bindRoomsUi',
   'bindPanelMenu','bindGameModalSurfaces','bindDealUi','bindWalletUi','bindFlightUi','bindMarketUi','bindCasinoUi',
-  'bindSponsorshipUi','bindDeedDetail','bindHomeMenu','bindProfileUi','bindAccountRights','bindAudioControls','bindShortcutToggles',
+  'bindSponsorshipUi','bindDeedDetail','bindHomeMenu','bindProfileUi','bindAccountRights','bindAudioControls','retireShortcutPreference',
   'syncPatrolAvailability','bindLobbyUi','bindGameActions','bindBoardLayout','bindRail','bindKeyboard',
 ];
 

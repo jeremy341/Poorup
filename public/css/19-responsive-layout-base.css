@@ -2,7 +2,6 @@
 
 /* responsive */
 @media (min-width: 640px) {
-  .ticker-right { display: flex; }
   .trade-cols { grid-template-columns: 1fr 1fr; }
   .hdr > .hdr-right .online { display: flex; }
 }
@@ -48,7 +47,7 @@
     min-height: 100%;
   }
   .title-screen-join { min-height: 60px; }
-  #quick-table-btn { min-height: 44px; }
+  #quick-play-btn { min-height: 44px; }
 
   #view-game { height: 100vh; overflow: hidden; }
   .game-main {

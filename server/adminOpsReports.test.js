@@ -149,7 +149,9 @@ check('lists rooms without room codes, names, nicknames or ids, using a short on
   assert.equal(result.rooms.length, 1);
   const row = result.rooms[0];
   assert.match(row.id, /^r-[0-9a-f]{6}$/);
-  assert.deepEqual(Object.keys(row).sort(), ['ageSeconds', 'bots', 'humans', 'id', 'idleSeconds', 'phase', 'round', 'stalled', 'visibility']);
+  // firstSeenAt is the additive alias of the same clock ageSeconds is built from.
+  assert.deepEqual(Object.keys(row).sort(), ['ageSeconds', 'bots', 'firstSeenAt', 'humans', 'id', 'idleSeconds', 'phase', 'round', 'stalled', 'visibility']);
+  assert.equal(row.firstSeenAt, new Date(NOW).toISOString());
   assert.equal(row.phase, 'playing');
   assert.equal(row.humans, 1);
   assert.equal(row.bots, 1);
@@ -245,6 +247,27 @@ check('bot usage reports only what the rollup recorded and leaves the rest null'
   assert.deepEqual(report.totals, { botMatches: 5, decisions: 40, fallbacks: 10, fallbackRate: 0.25, sampleSize: 40 });
   assert.deepEqual(report.provider, { state: 'cooldown', activeLabel: 'Primary', capPerBot: 30 });
   assert.equal(JSON.stringify(report).includes('sk-should'), false);
+});
+
+check('legacy rollups do not claim to measure actual provider calls or house decisions', () => {
+  const report = buildOpsBots({
+    rollup: rollupWith({ 'ai|ai': { botMode: 'ai', provider: 'ai', matches: 2, fallback: 4, decisions: 10 } }),
+    now: NOW,
+  });
+  // The unrecorded outcomes are absent, not null placeholders: the report carries only what the rollup can state.
+  assert.deepEqual(Object.keys(report.ai).sort(), ['durability', 'providerState']);
+  assert.equal(report.totals.decisions, 10);
+});
+
+check('a supplied latency summary withholds its P95 below the sample threshold', () => {
+  const summary = sample => buildOpsStatus({ metrics: { ...goodMetrics, recentActionLatency: { p95Ms: 180, sampleSize: sample, minimumSamples: 20, window: 'recent-actions-since-process-start', maxSamples: 512 } }, now: NOW }).recentActionLatency;
+  assert.equal(summary(19).p95Ms, null, 'one sample short of the threshold');
+  assert.equal(summary(19).sampleSize, 19);
+  assert.equal(summary(20).p95Ms, 180, 'at the threshold the P95 is shown');
+  assert.equal(summary(20).minimumSamples, 20);
+  assert.equal(summary(500).p95Ms, 180);
+  const missingValue = buildOpsStatus({ metrics: { ...goodMetrics, recentActionLatency: { p95Ms: Number.NaN, sampleSize: 500, minimumSamples: 20 } }, now: NOW }).recentActionLatency;
+  assert.equal(missingValue.p95Ms, null, 'a non-finite P95 is never shown');
 });
 
 check('an empty rollup yields null decision numbers instead of zeros', () => {

@@ -3,13 +3,6 @@ import type { RankingsPageModel } from './desktop/rankingModel.js';
 
 export type { RankingsPageModel } from './desktop/rankingModel.js';
 
-function MetricStep({direction}: {direction: -1 | 1}) {
-  const title = direction === -1 ? 'Previous ranking category' : 'Next ranking category';
-  return <button className="btn-dark ranking-step" type="button" data-ranking-step={direction} aria-label={title}>
-    <span aria-hidden="true">{direction === -1 ? '‹' : '›'}</span><span className="sr-only">{title}</span>
-  </button>;
-}
-
 function MetricControls({metric}: Pick<RankingsPageModel, 'metric'>) {
   return <div className="ranking-metric-navigation">
     <label className="ranking-metric-picker"><span className="t-micro ink-3">RANKING METRIC</span>
@@ -17,11 +10,6 @@ function MetricControls({metric}: Pick<RankingsPageModel, 'metric'>) {
         {metric.choices.map(({id,label}) => <option key={id} value={id}>{label}</option>)}
       </select>
     </label>
-    <div className="ranking-stage-controls" role="group" aria-label="Change ranking category">
-      <MetricStep direction={-1} />
-      <div className="ranking-position" aria-live="polite"><strong className="t-label f12 g100">{metric.number}</strong><span className="t-micro ink-3">METRIC</span></div>
-      <MetricStep direction={1} />
-    </div>
   </div>;
 }
 
@@ -65,18 +53,25 @@ function LedgerError({message}: {message: string}) {
   </div>;
 }
 
+const rankClasses: Readonly<Record<string, string>> = { '01': ' is-first-place', '02': ' is-second-place', '03': ' is-third-place' };
+
 function LedgerRows({ledger, valueTone}: Pick<RankingsPageModel, 'ledger' | 'valueTone'>) {
   switch(ledger.kind) {
-    case 'loading': return <p className="t-body ink-3 social-empty" aria-live="polite">LOADING VERIFIED RANKINGS…</p>;
+    case 'loading': return <div className="social-empty ranking-loading" role="status" aria-live="polite">
+      <p className="t-body ink-2">SYNCING VERIFIED RECORDS…</p>
+      <div className="ranking-loading-rows" aria-hidden="true">
+        {[0, 1, 2, 3].map(row => <span className="ranking-loading-row" key={row}><span /><span /><span /></span>)}
+      </div>
+    </div>;
     case 'error': return <LedgerError message={ledger.message} />;
-    case 'empty': return <div className="social-empty">
+    case 'empty': return <div className="social-empty ranking-empty-state">
       <p className="t-body ink-2">{ledger.title}</p><p className="t-body ink-3">{ledger.hint}</p>
       {ledger.showAll && <button className="btn-dark" type="button" data-ranking-scope="all"><span className="t-label f11">SHOW ALL-TIME RANKINGS</span></button>}
     </div>;
     case 'rows': return <>
       {ledger.refresh && <p className="t-micro ink-3" data-ranking-status="" aria-live="polite">REFRESHING… LAST VERIFIED SNAPSHOT SHOWN.</p>}
       {ledger.error && <LedgerError message={ledger.error} />}
-      {ledger.rows.map(row => <button key={row.id+':'+row.place} className="ranking-row" type="button" data-ranking-player={row.id}>
+      {ledger.rows.map(row => <button key={row.id+':'+row.place} className={'ranking-row' + (rankClasses[row.place] ?? '')} type="button" data-ranking-player={row.id}>
         <span className="ranking-place t-label f13">{row.place}</span>
         <span className="ranking-avatar"><PixelFace {...row.avatar} /></span>
         <span className="ranking-player">
@@ -90,11 +85,12 @@ function LedgerRows({ledger, valueTone}: Pick<RankingsPageModel, 'ledger' | 'val
 }
 
 function Pagination({page}: Pick<RankingsPageModel, 'page'>) {
+  if (page.count <= 1) return null;
   return <nav className="ranking-pagination" aria-label="Leaderboard pages">
     <button className="btn-dark" type="button" data-ranking-page="-1" aria-label="Previous leaderboard page" disabled={page.number===1}>
       <span className="t-label f11">PREVIOUS</span>
     </button>
-    <span className="t-micro ink-3" aria-live="polite">PAGE {page.number} OF {page.count} · {page.total} PLAYERS</span>
+    <span className="t-micro ink-3" aria-live="polite">PAGE {page.number} OF {page.count}</span>
     <button className="btn-dark" type="button" data-ranking-page="1" aria-label="Next leaderboard page" disabled={page.number>=page.count}>
       <span className="t-label f11">NEXT</span>
     </button>
@@ -107,16 +103,13 @@ export function RankingsPage({revision, self, syncLabel, scope, metric, valueTon
   return <div className="rankings-page-shell is-page" key={revision}>
     <section className="rankings-hero panel noise">
       <div className="rankings-hero-mark"><img src="/assets/rankings-podium.svg" alt="" width="32" height="32" /></div>
-      <div className="rankings-hero-copy"><span className="t-micro g400">PARLOR RECORDS · VERIFIED</span>
-        <h2 className="t-section g100" id="rankings-page-title">Global Rankings</h2>
+      <div className="rankings-hero-copy"><h2 className="t-section g100" id="rankings-page-title">Global Rankings</h2>
+        <span className="t-micro g400">PARLOR RECORDS · VERIFIED</span>
         <p className="t-body ink-2" id="rankings-page-description">One clear ledger for the people who keep finishing the table.</p>
       </div>
       <div className="rankings-hero-stats">
         <div className="rankings-hero-stat"><span className="t-micro ink-3">YOUR RANK</span>
           <strong className={'t-label f20 '+self.tone}>{self.rank}</strong><span className="t-micro ink-3">{self.stat}</span>
-        </div>
-        <div className="rankings-hero-stat"><span className="t-micro ink-3">PLAYERS</span>
-          <strong className="t-label f20 g100">{page.total}</strong><span className="t-micro ink-3">VERIFIED ROWS</span>
         </div>
         <div className="rankings-hero-stat"><span className="t-micro ink-3">DATA</span>
           <strong className="t-label f12 g300">{syncLabel}</strong><span className="t-micro ink-3">SERVER SNAPSHOT</span>
@@ -127,19 +120,18 @@ export function RankingsPage({revision, self, syncLabel, scope, metric, valueTon
     <div className="rankings-main-grid" data-ranking-layout="">
       <section className="rankings-stage panel noise" data-ranking-stage="" tabIndex={0} aria-labelledby="rankings-page-ledger-title">
         <div className="rankings-stage-head"><div className="rankings-stage-copy">
-          <span className="t-micro g400">PRIMARY LEDGER · {scope.label}</span>
           <h3 className="t-section g100" id="rankings-page-ledger-title">{metric.label} standings</h3>
           <p className="t-body ink-2" id="rankings-page-metric-description" aria-live="polite">{metric.description}</p>
         </div></div>
-        <MetricControls metric={metric} />
         <div className="rankings-stage-toolbar">
-          <div className="ranking-scopes" role="toolbar" aria-label="Ranking scope">
+          <MetricControls metric={metric} />
+          <div className="ranking-scopes" role="toolbar" aria-label="Time filter">
             {scope.choices.map(({id,label}) => <button key={id} className={'ranking-scope'+(scope.id===id?' is-active':'')}
               type="button" data-ranking-scope={id} aria-pressed={scope.id===id}><span className="t-label f11">{label}</span></button>)}
           </div>
-          <span className="t-micro ink-3 ranking-stage-count" aria-live="polite">{page.total} VERIFIED ROWS · PAGE {page.number} OF {page.count}</span>
+          <span className="ranking-stage-count" aria-live="polite">{page.total} {page.total === 1 ? "PLAYER" : "PLAYERS"}</span>
         </div>
-        <div className="ranking-list thin-scroll" aria-label={metric.label+' leaderboard'}><LedgerRows ledger={ledger} valueTone={valueTone} /></div>
+        <div className="ranking-list thin-scroll" role="region" aria-busy={ledger.kind === "loading" || (ledger.kind === "rows" && ledger.refresh)} aria-label={scope.label+' '+metric.label+' leaderboard'}><LedgerRows ledger={ledger} valueTone={valueTone} /></div>
         <Pagination page={page} />
       </section>
     </div>

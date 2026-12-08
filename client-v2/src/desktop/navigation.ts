@@ -1,3 +1,4 @@
+import { isAnalyticsPath } from "./analyticsViewModel.js";
 import { isHomeTab, isTopSurface, isViewName } from './pages.js';
 import type { HomeTab, TopSurface, ViewName } from './pages.js';
 
@@ -16,7 +17,8 @@ interface HomeNavigationHost {
   readonly collapseRulesIndex: () => void;
   readonly renderRulesSurface: (selector: '#rules-page-content') => void;
   readonly focusOnNextFrame: (element: () => HTMLElement | null) => void;
-  readonly openRoomsModal: (tab: 'browse') => void;
+  readonly openRoomsModal: (tab: 'browse' | 'join') => void;
+  readonly isHome: () => boolean;
   readonly renderHome: () => void;
   readonly requestRoomsDirectory: () => void;
   readonly setHomeTab: (tab: HomeTab) => void;
@@ -42,7 +44,7 @@ export function createHomeNavigation(host: HomeNavigationHost) {
   function onTopBackClick(button: HTMLElement): void {
     const target = button.dataset.topBack || 'home';
     if (target === 'home') {
-      if (host.navigation.pathname === '/admin/analytics') host.replaceHomeUrl();
+      if (isAnalyticsPath(host.navigation.pathname)) host.replaceHomeUrl();
       host.leaveRoomForHome();
     } else if (isViewName(target)) host.showView(target);
   }
@@ -59,6 +61,15 @@ export function createHomeNavigation(host: HomeNavigationHost) {
       host.setHomeTab('play');
       host.renderHome();
     }
+  }
+
+  // Showing the Join Room form never emits a room action.
+  function openPlayNow(): void {
+    host.leaveRoomForHome();
+    if (!host.isHome()) return;
+    host.setHomeTab('play');
+    host.renderHome();
+    host.openRoomsModal('join');
   }
 
   function onHomeNavClick(button: HTMLElement): void {
@@ -115,6 +126,7 @@ export function createHomeNavigation(host: HomeNavigationHost) {
     onTopSurfaceClick,
     onTopBackClick,
     onHomeTabClick,
+    openPlayNow,
     bindHomeNavigation() {
       if (homeBound) return;
       homeBound = true;
@@ -132,27 +144,49 @@ export function createHomeNavigation(host: HomeNavigationHost) {
 
 export function createHomeMenu(getDocument: () => Document) {
   let bound = false;
-  let activeButton: HTMLElement | null = null;
+  const toggleSelector = '[data-nav-toggle]';
 
-  function closeHeaderMenus({ restoreFocus = false } = {}): void {
-    const button = activeButton;
-    const document = getDocument();
-    document.querySelectorAll('[data-settings-menu]').forEach(menu => menu.classList.add('is-hidden'));
-    document.querySelectorAll('[data-settings-toggle]').forEach(toggle => toggle.setAttribute('aria-expanded', 'false'));
-    activeButton = null;
-    if (restoreFocus && button?.isConnected) button.focus({ preventScroll: true });
+  function navFor(toggle: HTMLElement): HTMLElement | null {
+    const id = toggle.getAttribute('aria-controls');
+    return id ? getDocument().getElementById(id) : null;
   }
 
-  function toggleMenu(button: HTMLElement): void {
-    const controls = button.getAttribute('aria-controls');
-    const menu = controls && getDocument().getElementById(controls);
-    if (!menu || !menu.matches('[data-settings-menu]')) return;
-    const open = button.getAttribute('aria-expanded') !== 'true';
-    closeHeaderMenus();
-    if (!open) return;
-    menu.classList.remove('is-hidden');
-    button.setAttribute('aria-expanded', 'true');
-    activeButton = button;
+  function setOpen(toggle: HTMLElement, open: boolean): void {
+    toggle.setAttribute('aria-expanded', String(open));
+    navFor(toggle)?.classList.toggle('is-open', open);
+  }
+
+  function openToggles(): HTMLElement[] {
+    return [...getDocument().querySelectorAll<HTMLElement>(`${toggleSelector}[aria-expanded="true"]`)];
+  }
+
+  function closeHeaderMenus({ restoreFocus = false } = {}): void {
+    const open = openToggles();
+    open.forEach(toggle => setOpen(toggle, false));
+    if (restoreFocus && open[0]?.getClientRects().length) open[0].focus({ preventScroll: true });
+  }
+
+  function onClick(event: Event): void {
+    const clicked = clickedElement(event);
+    const toggle = clicked?.closest<HTMLElement>(toggleSelector);
+    if (toggle) {
+      const wasOpen = toggle.getAttribute('aria-expanded') === 'true';
+      closeHeaderMenus();
+      if (wasOpen) return;
+      setOpen(toggle, true);
+      const nav = navFor(toggle);
+      const active = nav?.querySelector<HTMLElement>('[aria-current="page"]') ?? nav?.querySelector<HTMLElement>('.home-nav-tab');
+      active?.focus({ preventScroll: true });
+      return;
+    }
+    if (clicked?.closest('[data-global-nav] .home-nav-tab') || !clicked?.closest('[data-global-nav]')) closeHeaderMenus();
+  }
+
+  function onKeyDown(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !openToggles().length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeHeaderMenus({ restoreFocus: true });
   }
 
   return {
@@ -161,18 +195,9 @@ export function createHomeMenu(getDocument: () => Document) {
       if (bound) return;
       bound = true;
       const document = getDocument();
-      document.addEventListener('click', event => {
-        const clicked = clickedElement(event);
-        const button = clicked?.closest<HTMLElement>('[data-settings-toggle]');
-        if (button) toggleMenu(button);
-        else if (activeButton && !clicked?.closest('.home-menu-wrap')) closeHeaderMenus();
-      });
-      document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || !activeButton) return;
-        event.preventDefault();
-        event.stopPropagation();
-        closeHeaderMenus({ restoreFocus: true });
-      });
+      document.addEventListener('click', onClick);
+      document.addEventListener('keydown', onKeyDown);
+      document.defaultView?.matchMedia?.('(max-width: 960px)')?.addEventListener?.('change', () => closeHeaderMenus());
     },
   };
 }

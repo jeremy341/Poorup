@@ -1,6 +1,16 @@
 # Pinned by digest (the multi-arch index of node:22-bookworm-slim) so a re-pushed tag cannot change the base under a build. Bump the digest
 # deliberately when the Node patch or Debian security update is wanted.
-FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS admin-build
+
+# Build the isolated Admin Desk app with its own manifest and lockfile. Only the compiled dist is
+# copied into the runtime image; the UI toolchain never becomes part of the shipped server image.
+WORKDIR /admin
+COPY admin/package.json admin/package-lock.json ./
+RUN npm ci --no-audit --no-fund && npm cache clean --force
+COPY admin/ ./
+RUN npm run build
+
+FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS parity-build
 
 # Compile the TypeScript server and client in a build stage; the runtime image
 # needs neither the TypeScript compiler nor development dependencies.
@@ -21,11 +31,11 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy the complete built browser tree, including generated modules at their
-# stable public paths rather than only files matching one naming convention.
-COPY --from=0 /app/public ./public
+# The runtime needs both independently compiled browser trees.
+COPY --from=parity-build /app/public ./public
+COPY --from=admin-build /admin/dist ./admin/dist
 COPY server ./server
-COPY --from=0 /app/server/typed ./server/typed
+COPY --from=parity-build /app/server/typed ./server/typed
 # The ecosystem file reads the host env file through this helper.
 COPY scripts/loadEnvFile.cjs ./scripts/loadEnvFile.cjs
 COPY ecosystem.config.cjs ./

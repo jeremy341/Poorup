@@ -1,4 +1,4 @@
-// Minimum Express 4 surface shared by typed route registration modules.
+// Minimum Express surface shared by typed route registration modules.
 // Request bodies and parsed query values are untrusted at this boundary.
 export type RouteRequest = {
   path?: string;

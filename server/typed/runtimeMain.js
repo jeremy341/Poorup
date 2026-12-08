@@ -1,4 +1,7 @@
 import { fileURLToPath } from 'node:url';
+import { createOpsTelemetry, noteRateLimit, setOpsTelemetry } from '../opsTelemetry.js';
+import { createReadinessHistory, readReadinessSampleMs } from '../readinessHistory.js';
+import { collectReadiness, readinessSample } from './healthRoutes.js';
 import { bindRuntimeSockets, listenAndManageRuntime, mountStatefulRuntimeHttp } from './runtimeFinalBindings.js';
 import { createRuntimeTransport } from './runtimeTransport.js';
 import { createMetricsRegistry, instrumentHandler } from './metricsRegistry.js';
@@ -11,7 +14,7 @@ import { createRuntimeGameServices } from './runtimeGameServices.js';
 import { registerPublicPageRoutes } from './publicPageRoutes.js';
 import { resolveBackupDirectory, resolveDataDirectory } from './serverStorePaths.js';
 export function startProductionRuntime(legacy, env = process.env) {
-    const { createApp, staticMiddleware, assertPersistenceMode, metadataConfig, indexingWarning, errorPage, RoomManager, normalizeAdminIds, loadJson, writeJson, createAuthoritativeStore, createPubSubAdapter, createRoomPersistence, createPseudonymizer, createAnalyticsRollupStore, createAdminAuditLog, createRoomActivityTracker, registerMaintenanceAccessRoutes, gateIndexEnv, createMetadataRouter, registerSeoRoutes, AccountStore, SocialStore, MatchStore, AchievementStore, RetiredAccountStore, parseCookieHeader, sessionCookieName, createSessionStore, createRequestAccount, createMailAdapter, createAccountRecovery, isBackupStoreCandidate, isQuarantinedStore, backupJsonStores, createBotAdvisor, registerAiProviderRoutes, registerAdminOpsRoutes, createSocialApi, createRuntime, createBackupRetentionAdapter, createAccountDeletionCoordinator, createRetentionJob, buildAccountExport, registerAccountHttpRoutes, registerAnalyticsRoutes, registerInternalRoutes, eventCatalog, isDurable, createSafeOn, registerAccount, registerGame, registerSocial, } = legacy;
+    const { createApp, staticMiddleware, assertPersistenceMode, metadataConfig, indexingWarning, errorPage, RoomManager, normalizeAdminIds, loadJson, writeJson, createAuthoritativeStore, createPubSubAdapter, createRoomPersistence, createPseudonymizer, createAnalyticsRollupStore, createAdminAuditLog, createRoomActivityTracker, registerMaintenanceAccessRoutes, registerAdminAppRoutes, gateIndexEnv, createMetadataRouter, registerSeoRoutes, AccountStore, SocialStore, MatchStore, AchievementStore, RetiredAccountStore, parseCookieHeader, sessionCookieName, createSessionStore, createRequestAccount, createMailAdapter, createAccountRecovery, isBackupStoreCandidate, isQuarantinedStore, backupJsonStores, createBotAdvisor, registerAiProviderRoutes, registerAdminOpsRoutes, createSocialApi, createRuntime, createBackupRetentionAdapter, createAccountDeletionCoordinator, createRetentionJob, buildAccountExport, registerAccountHttpRoutes, registerAnalyticsRoutes, registerInternalRoutes, eventCatalog, isDurable, createSafeOn, registerAccount, registerGame, registerSocial, } = legacy;
     // ── 1–2. Production posture, HTTP middleware, and Socket.IO admission ──
     const publicPath = fileURLToPath(new URL('../../public', import.meta.url));
     const { app, server, io, trustedProxy, productionRuntime, httpsDeployment, configuredPublicOrigin, socketRateLimiter, peerSocketCounts, socketPeerKey } = createRuntimeTransport({
@@ -29,6 +32,10 @@ export function startProductionRuntime(legacy, env = process.env) {
     const roomManager = new RoomManager();
     const metrics = createMetricsRegistry();
     metrics.initializeCounter('restore-failures', { source: 'room-session' });
+    const opsTelemetry = createOpsTelemetry();
+    setOpsTelemetry(opsTelemetry);
+    const { processStartedAt } = opsTelemetry.processInfo();
+    const readinessHistory = createReadinessHistory({ intervalMs: readReadinessSampleMs(env) });
     const adminAccountIds = normalizeAdminIds(env.POORUP_ADMIN_ACCOUNT_IDS);
     const dataDirectory = resolveDataDirectory(env);
     const { maintenance, maintenanceAccess, setMaintenanceBroadcast, authoritativeStore, pubsubAdapter, roomPersistence, onLiveRoundFailure, commitLiveRound, roomPersistenceTimer, analyticsRollupStore, adminAuditLog, roomActivity, roomActivityTimer } = createRuntimeRoomServices({
@@ -48,6 +55,11 @@ export function startProductionRuntime(legacy, env = process.env) {
         forceSecure: httpsDeployment,
         trustProxy: trustedProxy.enabled
     });
+    registerAdminAppRoutes(app, {
+        publicPath,
+        adminDistPath: fileURLToPath(new URL('../../admin/dist', import.meta.url)),
+        mode: env.POORUP_ADMIN_UI || '',
+    });
     registerPublicPageRoutes(app, {
         env,
         publicPath,
@@ -59,6 +71,7 @@ export function startProductionRuntime(legacy, env = process.env) {
     // ── 5. Account/social stores, sessions, recovery mail, backups ──
     const { auxiliaryStorePaths, allStorePaths, accountStore, socialStore, matchStore, achievementStore, retiredAccountStore, telemetryStore } = openRuntimeCoreStores({
         env, dataDirectory, analyticsRollupStore,
+        noteLoginLockout: () => noteRateLimit('login_lockout', 'sign_in'),
         AccountStore, SocialStore, MatchStore, AchievementStore, RetiredAccountStore
     });
     const storesLoaded = true;
@@ -73,9 +86,12 @@ export function startProductionRuntime(legacy, env = process.env) {
         isBackupStoreCandidate, isQuarantinedStore, backupJsonStores,
         incrementMetric: (name, labels) => metrics.incrementMetric(name, labels)
     });
+    const healthInputs = { roomManager, maintenance, analyticsRollupStore, isStoresLoaded: () => storesLoaded, getBackupHealth, env };
+    readinessHistory.bindSampler(() => readinessSample(collectReadiness(healthInputs), { processStartedAt }));
     // ── 6. Provider and admin routes, social/game runtime, account rights ──
     const { runtime, social } = createRuntimeGameServices({
         app, env, productionRuntime, providerFilePath: auxiliaryStorePaths.aiProviders,
+        opsContext: { opsTelemetry, readinessHistory, processStartedAt },
         publicOrigin: configuredPublicOrigin, accountResolver: requestAccount, adminIds: adminAccountIds, sessionStore,
         auditLog: adminAuditLog, rollup: analyticsRollupStore, roomActivity, getBackupHealth, backupIntervalMs, storesLoaded, dataDirectory,
         io, roomManager, accountStore, socialStore, matchStore, achievementStore, telemetryStore,
@@ -101,7 +117,7 @@ export function startProductionRuntime(legacy, env = process.env) {
         account: target => registerAccountHttpRoutes(target, { requestAccount, accountStore, sessionStore, accountRecovery, accountRights, adminIds: adminAccountIds }),
         analytics: target => registerAnalyticsRoutes(target, { requestAccount, accountStore, metrics, analyticsRollupStore, adminIds: adminAccountIds }),
         internal: target => registerInternalRoutes(target, { maintenance, adminAuditLog, retentionJob })
-    }, { roomManager, maintenance, analyticsRollupStore, isStoresLoaded: () => storesLoaded, getBackupHealth }, metrics, errorPage);
+    }, healthInputs, metrics, errorPage);
     bindRuntimeSockets({
         onConnection: listener => io.on('connection', listener),
         socketPeerKey, peerSocketCounts, eventCatalog,
@@ -116,7 +132,8 @@ export function startProductionRuntime(legacy, env = process.env) {
     });
     listenAndManageRuntime({
         port: env.PORT || 8080,
-        listen: (port, ready) => server.listen(port, ready),
+        listen: (port, ready) => server.listen(port, () => { readinessHistory.start(); ready(); }),
+        stopReadinessHistory: () => { readinessHistory.stop(); setOpsTelemetry(null); },
         closeNetwork: done => io.close(() => server.close(done)),
         maintenance, roomManager, roomActivityTimer, roomPersistenceTimer, roomPersistence,
         social, retentionJob, runtime, pubsubAdapter, telemetryStore, analyticsRollupStore

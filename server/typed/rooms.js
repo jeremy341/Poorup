@@ -10,6 +10,7 @@ import { personaForSeat } from '../botPersonas.js';
 import { botPersonaStore } from '../botPersonaStore.js';
 import { GameState } from '../gameLogic.js';
 import { LOBBY_SNAPSHOT_SCHEMA, plainJson } from './lobbySnapshot.js';
+import { clearGuestReadiness, pendingReadyMessage, pendingReadySeats, seatReadiness } from './lobbyReadiness.js';
 import { ensureRoomHost, LOBBY_ABSENT_SEAT_MS, Player, safeNickname } from '../roomSeat.js';
 import { boardVariantMeta, KNOWN_OVERRIDE_KEYS, normalizeOverrides, OPTIONAL_SYSTEM_KEYS, resolveRuleset, safeBoardVariant } from './rulesetRegistry.js';
 function roomSettingChangeRejectionReason(room, key) {
@@ -375,6 +376,20 @@ class Room {
     getPlayerBySocket(socketId) {
         return this.game.getPlayerBySocket(socketId);
     }
+    // A seated human guest agrees to the current lobby rules; the host and bots do not toggle.
+    setPlayerReady(socketId, ready) {
+        const player = this.getPlayerBySocket(socketId);
+        if (!player || player.isBot)
+            return { success: false, error: 'You are not seated at this table.' };
+        if (this.game.started)
+            return { success: false, error: 'The round has already started.' };
+        if (this.matchFinished)
+            return { success: false, error: 'The host starts the rematch.' };
+        if (player.id === this.hostId)
+            return { success: false, error: 'The host starts the round.' };
+        player.ready = ready === true;
+        return { success: true, ready: player.ready };
+    }
     getPlayerById(id) {
         return this.game.getPlayerById(id);
     }
@@ -401,8 +416,10 @@ class Room {
             applyBoardVariantSetting(this);
         syncBotCapacity(this, key, nextValue);
         this.applyRoomSettingSideEffect(key, nextValue);
-        const changed = !Object.is(previousValue, this.settings[key])
-            || previousOverrides !== this.settings.rulesetOverrides;
+        const valueChanged = !Object.is(previousValue, this.settings[key]);
+        const changed = valueChanged || previousOverrides !== this.settings.rulesetOverrides;
+        if (valueChanged)
+            clearGuestReadiness(this.game);
         return this.roomSettingResult(key, changed, null);
     }
     roomSettingResult(key, changed, reason) {
@@ -443,8 +460,13 @@ class Room {
             return;
         }
     }
-    startGame() {
+    startGame({ requireReady = false } = {}) {
         this.pruneExpiredSeats();
+        if (requireReady) {
+            const pending = pendingReadySeats(this.game, { rematch: this.matchFinished });
+            if (pending.length)
+                return { success: false, code: 'players-not-ready', error: pendingReadyMessage(pending) };
+        }
         this.ensureBots();
         // Runtime analytics guards are keyed by the current round marker; a
         // rematch must be eligible for a fresh match-start event.
@@ -583,7 +605,7 @@ class Room {
             disconnected: player.disconnected,
             presence: player.isBot ? null : this.summarySeatPresence(player),
             isHost: player.isHost,
-            ready: player.ready,
+            ready: seatReadiness(this.game, player),
             isBot: player.isBot,
             botBrain: player.isBot ? this.settings.botBrain : null,
             botDifficulty: player.isBot ? this.settings.botDifficulty : null,

@@ -3,7 +3,7 @@ import type { ViewName } from "./pages.js";
 
 type AboutNavigation = ReturnType<typeof createAboutNavigation>;
 type AboutNavigationHost = Parameters<typeof createAboutNavigation>[0];
-type AboutHooks = Pick<AboutNavigationHost, "showView" | "openHomeTab" | "openTopSurface">;
+type AboutHooks = Pick<AboutNavigationHost, "showView" | "openPlayNow" | "openHomeTab" | "openTopSurface">;
 type AboutHost = Omit<AboutNavigationHost, keyof AboutHooks>;
 
 // Browser startup configures the same controller before binding or opening it.

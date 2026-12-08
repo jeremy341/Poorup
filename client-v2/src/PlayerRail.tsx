@@ -2,7 +2,7 @@ import { memo, useEffect, useReducer } from 'react';
 import { PixelFace } from './PixelFace';
 import type { PixelFace as PixelFaceModel } from './contracts';
 
-import type { PlayerRailSeat, PlayerRailView } from './gameplay/playerRail';
+import { PLAYER_RAIL_ROLE_LABEL, type PlayerRailSeat, type PlayerRailView } from './gameplay/playerRail';
 
 type Seat = PlayerRailSeat<PixelFaceModel>;
 export type PlayerRailModel = PlayerRailView<PixelFaceModel>;
@@ -29,7 +29,7 @@ const SeatRow = memo(function SeatRow({ seat, marks, remaining, time, urgent }: 
       <div className="player-row-nameline">
         {seat.active && <Mark rows={marks.crown} size={2} fill={marks.fill} />}
         <span className="t-label player-row-name" style={{ color: seat.nameColor }}>{seat.name}</span>
-        {seat.role && <span className={`player-row-tag player-row-tag-${seat.role} t-micro`}>{seat.role.toUpperCase()}</span>}
+        {seat.role && <span className={`player-row-tag player-row-tag-${seat.role} t-micro`}>{PLAYER_RAIL_ROLE_LABEL[seat.role]}</span>}
         {seat.timer && remaining !== null && <span className="player-row-timer" data-timer-player={seat.timer.playerId}
           data-urgent={String(urgent)} role="timer" title={`${seat.name} is inactive and will be removed when this reaches 0:00`}
           aria-label={`${seat.name} inactive, ${time} left`}>{time}</span>}

@@ -134,4 +134,4 @@ export function metricValue(value) {
     const entry = reportFields(value);
     return finite(entry.value ?? entry.last ?? entry.total, 0);
 }
-export function isAnalyticsPath(pathname) { return String(pathname || '').split('?')[0] === '/admin/analytics'; }
+export function isAnalyticsPath(pathname) { return /^\/admin\/(?:analytics|legacy)\/?$/.test(String(pathname || '').split('?')[0] ?? ''); }

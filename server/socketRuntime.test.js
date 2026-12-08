@@ -5,6 +5,7 @@ import { createSocialApi } from './socketSocialApi.js';
 import { createMetricsRegistry, summarizeRuntimeMetrics } from './metricsRegistry.js';
 import { RoomManager } from './gameLogic.js';
 import { TelemetryStore } from './telemetryModule.js';
+import { setOpsTelemetry } from './opsTelemetry.js';
 
 const delays = [];
 const bot = { id: 'bot-seat', isBot: true, bankrupt: false, disconnected: false };
@@ -590,18 +591,20 @@ function reconnectFixture() {
   const socket = id => ({ id, rooms: new Set(), data: {}, emit() {}, join() {}, leave() {}, use() {} });
   const sockets = new Map([['rc-a', socket('rc-a')], ['rc-b', socket('rc-b')]]);
   const registry = createMetricsRegistry();
+  let clock = 1_000_000;
+  const timers = [];
   const runtime = createRuntime({
     io: { emit() {}, on() {}, in() { return { emit() {} }; }, to() { return { emit() {} }; }, sockets: { sockets } },
     roomManager: manager,
-    accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: { record() {} },
+    accountStore: { recordGameResults() {} }, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: { record() {} },
     botAdvisor: {},
     social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
     maintenance: {}, metrics: registry, authoritativeStore: {}, pubsubAdapter: {},
-    now: () => 1_000_000,
-    setTimeout(callback, delay) { return { callback, delay }; },
+    now: () => clock,
+    setTimeout(callback, delay) { const timer = { callback, delay }; timers.push(timer); return timer; },
     clearTimeout() {}, setInterval() { return { unref() {} }; }, clearInterval() {}
   });
-  return { manager, room, guest, sockets, runtime, registry, socket };
+  return { manager, room, guest, sockets, runtime, registry, socket, timers, advance: ms => { clock += ms; } };
 }
 
 {
@@ -1172,4 +1175,35 @@ function achievementSettlementFixture(overrides = {}) {
   assert.equal(summarizeRuntimeMetrics(registry)?.activeRooms, 0, 'destroying the last room refreshes the room gauge');
   runtime.dispose();
   console.log('PASS socket runtime refreshes room gauges after destroyRoom');
+}
+
+// Admin Desk telemetry: each seat that comes back inside grace reports recovered_within_grace once, and a seat whose grace runs out reports
+// grace_expired. Neither label fires for a plain disconnect.
+{
+  const outcomes = [];
+  setOpsTelemetry({ recordReconnect: outcome => outcomes.push(outcome) });
+  try {
+    const { manager, room, sockets, runtime } = reconnectFixture();
+    runtime.handleSocketDisconnect(sockets.get('rc-b'));
+    assert.deepEqual(outcomes, [], 'a plain disconnect is not a reconnect or an expiry');
+    assert.equal(manager.restoreConnection('rc-client-b', 'rc-b2'), room);
+    runtime.clearDisconnectTimer('rc-client-b', room);
+    runtime.clearDisconnectTimer('rc-client-b', room);
+    assert.deepEqual(outcomes, ['recovered_within_grace'], 'one label for one seat that came back');
+  } finally {
+    setOpsTelemetry(null);
+  }
+  const expired = [];
+  setOpsTelemetry({ recordReconnect: outcome => expired.push(outcome) });
+  try {
+    const fixture = reconnectFixture();
+    fixture.runtime.handleSocketDisconnect(fixture.sockets.get('rc-b'));
+    const expiry = fixture.timers.at(-1);
+    fixture.advance(60 * 60_000);
+    expiry.callback();
+    assert.deepEqual(expired, ['grace_expired'], 'a seat whose grace ran out reports grace_expired');
+  } finally {
+    setOpsTelemetry(null);
+  }
+  console.log('PASS admin telemetry labels for reconnects inside grace and after expiry');
 }

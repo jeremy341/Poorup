@@ -1,14 +1,14 @@
 export const ADMIN_WRITE_WINDOW_MS = 60_000;
 export const ADMIN_WRITE_LIMIT = 12;
-// A production deployment rejects a cookie-authenticated request that carries no
-// Origin header at all: a browser always sends the header on a cross-site write,
-// so the absence means a non-browser client. Set POORUP_ALLOW_MISSING_ORIGIN=true
-// to restore the permissive behavior for Origin-less internal tooling.
+// In production, require Origin unless this is an explicitly same-origin browser read.
 function missingOriginRejected() {
     return productionRuntime() && String(process.env.POORUP_ALLOW_MISSING_ORIGIN || '').trim().toLowerCase() !== 'true';
 }
 function productionRuntime() {
     return String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+}
+function isSameOriginBrowserRead(req) {
+    return (req.method === 'GET' || req.method === 'HEAD') && req.get?.('sec-fetch-site') === 'same-origin';
 }
 export function sameOrigin(req, configuredOrigin = '', { rejectMissingOrigin = false } = {}) {
     const origin = String(req.get?.('origin') || '').trim();
@@ -70,7 +70,7 @@ export function createAdminGuard({ accountStore = null, accountResolver = null, 
     function accessRefusal(req, account) {
         if (!isAdminAccount(account?.id, adminIds))
             return { status: 403, error: 'Forbidden.' };
-        if (!sameOrigin(req, publicOrigin, { rejectMissingOrigin: true }))
+        if (!sameOrigin(req, publicOrigin, { rejectMissingOrigin: !isSameOriginBrowserRead(req) }))
             return { status: 403, error: 'Origin is not allowed.' };
         return null;
     }

@@ -1,9 +1,12 @@
+import type { OpsTelemetry } from '../opsTelemetry.js';
+import type { ReadinessHistory } from '../readinessHistory.js';
 import { allowPrivateEndpointsFromEnv } from './aiProviderModel.js';
 import { createAiProviderStore } from './aiProviderStore.js';
 import { createAiProviderManager } from './aiProviderManager.js';
 
 type ProviderManager = ReturnType<typeof createAiProviderManager>;
 type Advisor = NonNullable<Parameters<typeof createAiProviderManager>[0]>['advisor'];
+type OpsContext = { opsTelemetry: OpsTelemetry; readinessHistory: ReadinessHistory; processStartedAt: string };
 type RuntimeStatus = {
   uptimeSeconds: number;
   sockets: number;
@@ -53,6 +56,7 @@ type GameBootstrap<App, Io extends { sockets: { sockets: ReadonlyMap<string, unk
     app: App;
     env: NodeJS.ProcessEnv;
     productionRuntime: boolean;
+    opsContext: OpsContext;
     providerFilePath?: string;
     publicOrigin: string;
     accountResolver: AccountResolver;
@@ -76,7 +80,7 @@ type GameBootstrap<App, Io extends { sockets: { sockets: ReadonlyMap<string, unk
       roomActivity: RoomActivity;
       operatorPassword: boolean;
       readRuntime(): RuntimeStatus;
-    }): unknown;
+    } & OpsContext): unknown;
     createSocialApi(options: {
       io: Io; accountStore: Accounts; socialStore: SocialStore; matchStore: Matches; achievementStore: Achievements; sessionStore: Session;
     }): Social;
@@ -106,6 +110,7 @@ export function createRuntimeGameServices<App, Io extends { sockets: { sockets: 
   deps.registerAdminOpsRoutes(app, {
     ...accountRouteDependencies, maintenance, metrics, rollup, providerManager, roomManager, roomActivity,
     operatorPassword: maintenanceAccess.enabled,
+    ...deps.opsContext,
     readRuntime: () => ({
       uptimeSeconds: process.uptime(),
       sockets: io.sockets.sockets.size,
