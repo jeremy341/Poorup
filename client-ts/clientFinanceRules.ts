@@ -34,17 +34,25 @@ export function rentShareDisclosure() {
   return "Collected rent only. Deed sale/mortgage locked. No capital refund.";
 }
 
+const displayAmount = (value: FinanceNumber | undefined) => Math.max(0, Number(value) || 0);
+const isSettledAmount = (value: number | null | undefined): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+function collateralDebtCopy(contract: CollateralCreditTerms, quotedTotal: number) {
+  const { collateralCreditApplied: credited, residualDebt: remaining } = contract;
+  if (isSettledAmount(credited) && isSettledAmount(remaining)) {
+    return ` Applied: $${displayAmount(credited).toLocaleString()}. Residual debt: $${displayAmount(remaining).toLocaleString()}.`;
+  }
+  const balance = displayAmount(contract.remaining ?? contract.totalDue);
+  const residual = Math.max(0, balance - quotedTotal);
+  return ` Residual debt: $${residual.toLocaleString()}.`;
+}
+
 export function collateralCreditSummary(contract?: CollateralCreditTerms | null) {
-  if (Number(contract?.collateralCreditVersion) !== 1) return "";
-  const quotes: NonNullable<CollateralCreditTerms["collateralCreditQuotes"]> = Array.isArray(contract?.collateralCreditQuotes) ? contract.collateralCreditQuotes : [];
+  if (!contract || Number(contract.collateralCreditVersion) !== 1) return "";
+  const quotes: NonNullable<CollateralCreditTerms["collateralCreditQuotes"]> = Array.isArray(contract.collateralCreditQuotes) ? contract.collateralCreditQuotes : [];
   if (!quotes.length) return "";
-  const total = quotes.reduce((sum, quote) => sum + Math.max(0, Number(quote.value) || 0), 0);
-  const balance = Math.max(0, Number(contract?.remaining ?? contract?.totalDue) || 0);
-  const names = quotes.map(quote => `${quote.name || "Deed"} $${Math.max(0, Number(quote.value) || 0).toLocaleString()}`).join("; ");
-  const credited = contract?.collateralCreditApplied;
-  const remaining = contract?.residualDebt;
-  const settled = typeof credited === "number" && Number.isFinite(credited) && typeof remaining === "number" && Number.isFinite(remaining);
-  const residual = settled ? Math.max(0, remaining) : Math.max(0, balance - total);
-  const applied = settled ? ` Applied: $${Math.max(0, credited).toLocaleString()}.` : "";
-  return `Printed-price credit: ${names}. Capped at unpaid debt; no surplus cash.${applied} Residual debt: $${residual.toLocaleString()}.`;
+  const total = quotes.reduce((sum, quote) => sum + displayAmount(quote.value), 0);
+  const names = quotes.map(quote => `${quote.name || "Deed"} $${displayAmount(quote.value).toLocaleString()}`).join("; ");
+  return `Printed-price credit: ${names}. Capped at unpaid debt; no surplus cash.${collateralDebtCopy(contract, total)}`;
 }
