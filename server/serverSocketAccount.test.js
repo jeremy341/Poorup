@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
 import { registerAccountSocketHandlers } from './serverSocketAccount.js';
+import { reassignHostIfNeeded } from './socketRuntimeHelpers.js';
 import { setOpsTelemetry } from './opsTelemetry.js';
 
 const manager = new RoomManager();
@@ -194,6 +195,45 @@ assert.deepEqual(conflictAck, {
 });
 assert.equal(replayManager.rooms.size, 1, 'request-id payload conflicts must not mutate rooms');
 
+// The create response is lost, then the public table passes to a guest when
+// the creator's connection drops. A retry must not overwrite the new host.
+{
+  const roomManager = new RoomManager();
+  const creator = makeSocket('host-transfer-origin');
+  const payload = { ...createPayload, clientId: 'host-transfer-client', requestId: 'host-transfer-request' };
+  registerRoomHarness(roomManager, creator, []).get('create-room')(payload, () => {});
+  const committed = roomManager.getRoomBySocket(creator.id);
+  const creatorSeat = committed.game.getPlayerBySocket(creator.id);
+
+  const guest = makeSocket('host-transfer-guest');
+  registerRoomHarness(roomManager, guest, []).get('join-room')({
+    roomId: committed.publicId, clientId: 'host-transfer-guest-client', nickname: 'Guest',
+  }, response => assert.equal(response.success, true));
+  const guestSeat = committed.game.getPlayerBySocket(guest.id);
+  roomManager.disconnectPlayer(creator.id);
+  Object.assign(creatorSeat, { disconnected: true, ready: false, socketId: null });
+  reassignHostIfNeeded(committed, creatorSeat.id);
+  assert.equal(committed.hostId, guestSeat.id);
+
+  const replacement = makeSocket('host-transfer-replacement');
+  const retrySnapshots = [];
+  let result;
+  registerRoomHarness(roomManager, replacement, retrySnapshots).get('create-room')(payload, response => { result = response; });
+  assert.equal(roomManager.rooms.size, 1);
+  assert.equal(roomManager.getRoomBySocket(replacement.id), committed);
+  assert.equal(retrySnapshots.at(-1)?.hostId, guestSeat.id);
+  assert.deepEqual(result, {
+    success: true,
+    roomCode: null,
+    visibility: 'public',
+    created: true,
+    hostId: guestSeat.id,
+    playerId: creatorSeat.id,
+    bots: 0,
+    requestId: payload.requestId,
+  }, 'the retried acknowledgement must agree with the current host in the room snapshot');
+}
+
 {
   const logoutCalls = [];
   const logoutSocket = { id: 'logout-probe', data: {}, rooms: new Set(), join() {}, leave() {}, emit() {} };
@@ -211,7 +251,7 @@ assert.equal(replayManager.rooms.size, 1, 'request-id payload conflicts must not
   assert.deepEqual(logoutCalls, [['legacy', 'captured-legacy-token'], ['lineage', 'captured-legacy-token']], 'socket logout revokes only cookie sessions derived from the captured legacy token');
 }
 
-console.log('server socket account settings/replay: 19 scenarios passed, 0 failed');
+console.log('server socket account settings/replay: 20 scenarios passed, 0 failed');
 
 // Admin Desk telemetry labels: the room, join and round counters are fed by the real handlers, with the reason each one reports.
 {
