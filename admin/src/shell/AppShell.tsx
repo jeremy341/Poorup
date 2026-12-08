@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { ArrowLeft, LogOut, Monitor, Moon, PanelLeft, SquareArrowOutUpRight, Sun } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api } from '../lib/api';
-import { NAV_SECTIONS, titleForPath } from '../lib/navigation';
+import { NAV_SECTIONS, titleForPath, type NavDestination, type NavSection } from '../lib/navigation';
 import { useTheme } from '../lib/theme';
 import type { ThemePreference } from '../lib/theme';
 import { FreshnessStamp } from '../components/ui/FreshnessStamp';
@@ -39,27 +39,17 @@ const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: Lucide
   { value: 'system', label: 'System', icon: Monitor },
 ];
 
-export function AppShell() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const currentSection = location.pathname.replace(/\/$/, '') || '/overview';
-  const { preference, setPreference } = useTheme();
+const KNOWN_DESTINATIONS = new Set(NAV_SECTIONS.flatMap(section => section.items.map(item => item.to)));
+
+function sameStatus(previous: ShellStatus, next: ShellStatus): boolean {
+  return previous.iso === next.iso && previous.refreshing === next.refreshing
+    && previous.stale === next.stale && previous.refresh === next.refresh;
+}
+
+function useSidebar() {
   const [collapsed, setCollapsed] = useState(() => {
     try { return window.localStorage.getItem('poorup-admin-sidebar') === 'collapsed'; } catch { return false; }
   });
-  const [status, setStatusState] = useState<ShellStatus>(EMPTY_STATUS);
-  const [signOutError, setSignOutError] = useState('');
-  const mainId = useId();
-
-  const setStatus = useCallback((next: ShellStatus) => {
-    setStatusState(previous => (
-      previous.iso === next.iso && previous.refreshing === next.refreshing && previous.stale === next.stale && previous.refresh === next.refresh
-        ? previous
-        : next
-    ));
-  }, []);
-  const context = useMemo(() => ({ setStatus }), [setStatus]);
-
   const toggleSidebar = useCallback(() => {
     setCollapsed(previous => {
       const next = !previous;
@@ -78,6 +68,122 @@ export function AppShell() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [toggleSidebar]);
+
+  return { collapsed, toggleSidebar };
+}
+
+function SidebarLink({ item, currentSection }: { item: NavDestination; currentSection: string }) {
+  const currentOverview = item.to === '/overview' && currentSection === '/overview';
+  return (
+    <li>
+      <NavLink
+        to={item.to}
+        className={({ isActive }) => cn('nav-link', (isActive || currentOverview) && 'nav-link--active')}
+        aria-label={item.label}
+        title={item.label}
+        end={item.to === '/overview'}
+      >
+        <item.icon size={18} aria-hidden="true" className="nav-link-icon" />
+        <span className="nav-link-label">{item.label}</span>
+      </NavLink>
+    </li>
+  );
+}
+
+function SidebarSection({ section, currentSection }: { section: NavSection; currentSection: string }) {
+  return (
+    <div className="nav-section">
+      <p className="nav-section-label" aria-hidden="true">{section.label}</p>
+      <ul>
+        {section.items.map(item => (
+          <SidebarLink key={item.to} item={item} currentSection={currentSection} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Sidebar({ currentSection, collapsed, toggleSidebar, onNavigate }: {
+  currentSection: string; collapsed: boolean; toggleSidebar: () => void; onNavigate: (to: string) => void;
+}) {
+  return (
+    <aside className="sidebar" aria-label="Admin desk navigation">
+      <div className="sidebar-head">
+        <Link className="brand" to="/overview" aria-label="Poorup Admin Desk, overview">
+          <img className="brand-mark" src="/favicon.svg" alt="" width="30" height="30" />
+          <span className="brand-text"><span className="brand-name">Poorup Admin</span></span>
+        </Link>
+        <button className="icon-button sidebar-toggle" type="button" onClick={toggleSidebar} aria-expanded={!collapsed} title="Toggle sidebar (Alt+M)">
+          <PanelLeft size={18} aria-hidden="true" />
+          <span className="sr-only">{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
+        </button>
+      </div>
+      <nav className="sidebar-nav" aria-label="Desk sections">
+        {NAV_SECTIONS.map(section => (
+          <SidebarSection key={section.label} section={section} currentSection={currentSection} />
+        ))}
+      </nav>
+      <label className="mobile-nav">
+        <span className="sr-only">Desk section</span>
+        <select value={KNOWN_DESTINATIONS.has(currentSection) ? currentSection : ''}
+          onChange={event => onNavigate(event.target.value)}>
+          <option value="" disabled>Choose a section</option>
+          {NAV_SECTIONS.map(section => (
+            <optgroup key={section.label} label={section.label}>
+              {section.items.map(item => <option key={item.to} value={item.to}>{item.label}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <div className="sidebar-foot">
+        {/* Kept visible at every width: at narrow widths and when collapsed only the icon shows, and aria-label keeps its name. */}
+        <a className="nav-link nav-link--muted" href="/admin/legacy" aria-label="Legacy console" title="Legacy console">
+          <SquareArrowOutUpRight size={18} aria-hidden="true" className="nav-link-icon" />
+          <span className="nav-link-label">Legacy console</span>
+        </a>
+      </div>
+    </aside>
+  );
+}
+
+function ThemeSwitch({ preference, setPreference }: { preference: ThemePreference; setPreference: (preference: ThemePreference) => void }) {
+  return (
+    <div className="theme-switch" role="group" aria-label="Color theme">
+      {THEME_OPTIONS.map(option => (
+        <button
+          key={option.value}
+          type="button"
+          className={cn('theme-option', preference === option.value && 'theme-option--active')}
+          aria-pressed={preference === option.value}
+          onClick={() => setPreference(option.value)}
+          title={`${option.label} theme`}
+        >
+          <option.icon size={15} aria-hidden="true" />
+          <span className="sr-only">{option.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function AppShell() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const currentSection = location.pathname.replace(/\/$/, '') || '/overview';
+  const { preference, setPreference } = useTheme();
+  const { collapsed, toggleSidebar } = useSidebar();
+  const [status, setStatusState] = useState<ShellStatus>(EMPTY_STATUS);
+  const [signOutError, setSignOutError] = useState('');
+  const mainId = useId();
+
+  const setStatus = useCallback((next: ShellStatus) => {
+    setStatusState(previous => (
+      sameStatus(previous, next)
+        ? previous
+        : next
+    ));
+  }, []);
+  const context = useMemo(() => ({ setStatus }), [setStatus]);
 
   useEffect(() => {
     document.title = `${titleForPath(location.pathname)} · Poorup Admin`;
@@ -99,80 +205,14 @@ export function AppShell() {
     <ShellContext.Provider value={context}>
       <div className={cn('app-shell', collapsed && 'app-shell--collapsed')}>
         <a className="skip-link" href={`#${mainId}`}>Skip to content</a>
-        <aside className="sidebar" aria-label="Admin desk navigation">
-          <div className="sidebar-head">
-            <Link className="brand" to="/overview" aria-label="Poorup Admin Desk, overview">
-              <img className="brand-mark" src="/favicon.svg" alt="" width="30" height="30" />
-              <span className="brand-text"><span className="brand-name">Poorup Admin</span></span>
-            </Link>
-            <button className="icon-button sidebar-toggle" type="button" onClick={toggleSidebar} aria-expanded={!collapsed} title="Toggle sidebar (Alt+M)">
-              <PanelLeft size={18} aria-hidden="true" />
-              <span className="sr-only">{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
-            </button>
-          </div>
-          <nav className="sidebar-nav" aria-label="Desk sections">
-            {NAV_SECTIONS.map(section => (
-              <div className="nav-section" key={section.label}>
-                <p className="nav-section-label" aria-hidden="true">{section.label}</p>
-                <ul>
-                  {section.items.map(item => (
-                    <li key={item.to}>
-                      <NavLink
-                        to={item.to}
-                        className={({ isActive }) => cn('nav-link', (isActive || (item.to === '/overview' && currentSection === '/overview')) && 'nav-link--active')}
-                        aria-label={item.label}
-                        title={item.label}
-                        end={item.to === '/overview'}
-                      >
-                        <item.icon size={18} aria-hidden="true" className="nav-link-icon" />
-                        <span className="nav-link-label">{item.label}</span>
-                      </NavLink>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
-          <label className="mobile-nav">
-            <span className="sr-only">Desk section</span>
-            <select value={NAV_SECTIONS.some(section => section.items.some(item => item.to === currentSection)) ? currentSection : ''}
-              onChange={event => void navigate(event.target.value)}>
-              <option value="" disabled>Choose a section</option>
-              {NAV_SECTIONS.map(section => (
-                <optgroup key={section.label} label={section.label}>
-                  {section.items.map(item => <option key={item.to} value={item.to}>{item.label}</option>)}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          <div className="sidebar-foot">
-            {/* Kept visible at every width: at narrow widths and when collapsed only the icon shows, and aria-label keeps its name. */}
-            <a className="nav-link nav-link--muted" href="/admin/legacy" aria-label="Legacy console" title="Legacy console">
-              <SquareArrowOutUpRight size={18} aria-hidden="true" className="nav-link-icon" />
-              <span className="nav-link-label">Legacy console</span>
-            </a>
-          </div>
-        </aside>
+        <Sidebar currentSection={currentSection} collapsed={collapsed} toggleSidebar={toggleSidebar}
+          onNavigate={to => void navigate(to)} />
 
         <div className="workspace">
           <header className="topbar">
             <div className="topbar-tools">
               {status.refresh !== NOOP ? <FreshnessStamp iso={status.iso} refreshing={status.refreshing} stale={status.stale} onRefresh={status.refresh} /> : null}
-              <div className="theme-switch" role="group" aria-label="Color theme">
-                {THEME_OPTIONS.map(option => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className={cn('theme-option', preference === option.value && 'theme-option--active')}
-                    aria-pressed={preference === option.value}
-                    onClick={() => setPreference(option.value)}
-                    title={`${option.label} theme`}
-                  >
-                    <option.icon size={15} aria-hidden="true" />
-                    <span className="sr-only">{option.label}</span>
-                  </button>
-                ))}
-              </div>
+              <ThemeSwitch preference={preference} setPreference={setPreference} />
               <a className="button button--quiet button--small" href="/">
                 <ArrowLeft size={15} aria-hidden="true" /> <span className="topbar-label">Back to game</span>
               </a>

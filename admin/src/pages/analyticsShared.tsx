@@ -1,9 +1,68 @@
+import { useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router';
 import type { ReactNode } from 'react';
 import { Tab, Tabs } from '../components/ui/Tabs';
 import { StateDisplay } from '../components/ui/StateDisplay';
 import { Skeleton, SkeletonTiles } from '../components/ui/Skeleton';
-import { formatCount } from '../lib/format';
-import type { AnalyticsBalance, DataState, RangeKey } from '../lib/types';
+import { formatCount, formatUtc } from '../lib/format';
+import type { AnalyticsBalance, ApiFailure, DataState, RangeKey } from '../lib/types';
+
+import { api } from '../lib/api';
+import { readRange } from '../lib/ranges';
+import { useAdminResource } from '../lib/useAdminResource';
+import { useShellStatus } from '../shell/AppShell';
+
+function paramsWithRange(params: URLSearchParams, range: RangeKey): URLSearchParams {
+  const next = new URLSearchParams(params);
+  next.set('range', range);
+  return next;
+}
+
+export function useAnalyticsRollup(tab: 'match-health' | 'economy') {
+  const [params, setParams] = useSearchParams();
+  const rawRange = params.get('range');
+  const range = readRange(rawRange);
+  useEffect(() => {
+    // Keep a hand-edited or retired range from lingering in the URL.
+    if (rawRange !== null && rawRange !== range) {
+      setParams(previous => paramsWithRange(previous, range), { replace: true });
+    }
+  }, [rawRange, range, setParams]);
+
+  const select = (next: RangeKey) => setParams(previous => paramsWithRange(previous, next));
+  const load = useCallback((signal: AbortSignal) => api.balance(tab, range, signal), [tab, range]);
+  const balance = useAdminResource(load, 60_000);
+  const data = balance.result.data;
+  const failure = balance.result.status === 'failure' ? balance.result.error : null;
+  const stale = failure !== null || data?.dataQuality?.stale === true;
+  useShellStatus({ iso: balance.updatedAt, refreshing: balance.refreshing, stale, refresh: balance.refresh });
+
+  return { range, select, balance, data, failure, stale };
+}
+
+import { failureCopy } from '../lib/failure';
+import { failureState } from './tileValue';
+
+export function RollupTimestamp({ value }: { value: string | undefined }) {
+  return value ? <span className="verdict-meta">Rollup generated {formatUtc(value)}</span> : null;
+}
+
+export function RollupLoadState({ status, failure, hasSnapshot, label, groups }: {
+  status: 'loading' | 'success' | 'failure'; failure: ApiFailure | null; hasSnapshot: boolean; label: string; groups: number[];
+}) {
+  if (status === 'loading' && !hasSnapshot) {
+    return <><StateDisplay state="loading" /><AnalyticsFootprint groups={groups} /></>;
+  }
+  if (!failure) return null;
+  const copy = failureCopy(failure, label);
+  return (
+    <>
+      <StateDisplay state={failureState(failure.kind, hasSnapshot)} {...copy}
+        detail={hasSnapshot ? 'Showing the last good snapshot while the live refresh is failing.' : copy.detail} />
+      {hasSnapshot ? null : <AnalyticsFootprint groups={groups} />}
+    </>
+  );
+}
 
 // Match health and Economy read the same rollup envelope. Their shared pieces live here so the two pages
 // cannot drift apart on wording, suppression or the tab strip.
@@ -66,25 +125,35 @@ export function AnalyticsTabs({ range }: { range: RangeKey }) {
 
 // Rollup-level notices, one line each. A suppression count is shown here only when the page has no privacy
 // panel of its own; otherwise the count lives in that panel and is said once.
+function withheldCount(count: number | undefined, singular: string): string {
+  if (!count || count <= 0) return '';
+  return `${formatCount(count)} ${singular}${count === 1 ? '' : 's'}`;
+}
+
+function withholdCopy(data: AnalyticsBalance): string {
+  const minimum = asCount(data.suppression?.minimumCohort);
+  const withheld = [
+    withheldCount(asCount(data.dataQuality?.suppressionCount), 'low-count cohort'),
+    withheldCount(asCount(data.suppression?.suppressedPanels), 'panel'),
+  ].filter(Boolean);
+  if (!withheld.length) return '';
+  const cohort = minimum === undefined ? '' : ` (minimum cohort ${formatCount(minimum)})`;
+  return `${withheld.join(' and ')} withheld${cohort}.`;
+}
+
 export function RollupNotices({ data, suppressionInPanel = false }: { data: AnalyticsBalance; suppressionInPanel?: boolean }) {
   const quality = data.dataQuality;
-  const suppression = data.suppression;
-  const minimum = asCount(suppression?.minimumCohort);
-  // One suppression notice carries both counts, so a withheld cohort and a withheld panel are not said twice.
-  const suppressedPanels = asCount(suppression?.suppressedPanels) ?? 0;
-  const cohorts = asCount(quality?.suppressionCount) ?? 0;
-  const withheld: string[] = [];
-  if (cohorts > 0) withheld.push(`${formatCount(cohorts)} ${cohorts === 1 ? 'low-count cohort' : 'low-count cohorts'}`);
-  if (suppressedPanels > 0) withheld.push(`${formatCount(suppressedPanels)} ${suppressedPanels === 1 ? 'panel' : 'panels'}`);
+  const withheld = suppressionInPanel ? '' : withholdCopy(data);
+  const pendingWrites = asCount(quality?.pendingWrites);
   return (
     <>
       {quality?.empty ? <StateDisplay compact state="empty" detail="No matches recorded yet." /> : null}
       {quality?.stale ? <StateDisplay compact state="stale" detail="The last recorded window is quiet. Live counters outside analytics may still be current." /> : null}
-      {asCount(quality?.pendingWrites) ? (
-        <StateDisplay compact state="partial" detail={`${formatCount(quality?.pendingWrites)} rollup writes are pending, so these figures may be incomplete.`} />
+      {pendingWrites ? (
+        <StateDisplay compact state="partial" detail={`${formatCount(pendingWrites)} rollup writes are pending, so these figures may be incomplete.`} />
       ) : null}
-      {!suppressionInPanel && withheld.length > 0 ? (
-        <StateDisplay compact state="suppressed" detail={`${withheld.join(' and ')} withheld${minimum === undefined ? '' : ` (minimum cohort ${formatCount(minimum)})`}.`} />
+      {withheld ? (
+        <StateDisplay compact state="suppressed" detail={withheld} />
       ) : null}
     </>
   );

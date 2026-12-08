@@ -24,22 +24,26 @@ export function readinessView(players, { phase, hostId = null } = {}) {
   };
 }
 
+function hostReadinessCopy({ pendingNames, guestCount }) {
+  if (!pendingNames.length) {
+    return { note: guestCount ? "ALL PLAYERS READY." : "", startLabel: "Start Round", startBlocked: false };
+  }
+  return { note: `WAITING FOR READY: ${pendingNames.join(", ")}`, startLabel: "Waiting for Players", startBlocked: true };
+}
+
+function guestReadinessNote({ mine, pendingNames }) {
+  if (!mine) return "PRESS READY SO THE HOST CAN START.";
+  if (!pendingNames.length) return "YOU ARE READY. THE HOST STARTS THE ROUND.";
+  return `YOU ARE READY. WAITING FOR: ${pendingNames.join(", ")}`;
+}
+
 export function readinessCopy(view) {
-  const waiting = view.pendingNames.join(", ");
-  if (view.isHost) {
-    if (view.pendingNames.length) return { note: `WAITING FOR READY: ${waiting}`, startLabel: "Waiting for Players", startBlocked: true };
-    return { note: view.guestCount ? "ALL PLAYERS READY." : "", startLabel: "Start Round", startBlocked: false };
-  }
-  if (view.isGuest) {
-    const others = view.pendingNames.length - (view.mine ? 0 : 1);
-    let note = "PRESS READY SO THE HOST CAN START.";
-    if (view.mine) note = others > 0 ? `YOU ARE READY. WAITING FOR: ${waiting}` : "YOU ARE READY. THE HOST STARTS THE ROUND.";
-    return {
-      note,
-      readyLabel: view.mine ? "Ready · tap to cancel" : "I'm Ready",
-      startLabel: "Host Starts Round",
-      startBlocked: true,
-    };
-  }
-  return { note: "", startLabel: null, startBlocked: false };
+  if (view.isHost) return hostReadinessCopy(view);
+  if (!view.isGuest) return { note: "", startLabel: null, startBlocked: false };
+  return {
+    note: guestReadinessNote(view),
+    readyLabel: view.mine ? "Ready · tap to cancel" : "I'm Ready",
+    startLabel: "Host Starts Round",
+    startBlocked: true,
+  };
 }

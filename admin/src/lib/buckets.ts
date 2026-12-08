@@ -35,38 +35,39 @@ function bucketLabel(at: Date, daily: boolean): string {
 // Lays the server's points onto every slot of the window, ending at the rollup's own timestamp. Points outside
 // the window are dropped; duplicate labels are summed. With no points at all the result is empty, so the chart
 // can say nothing was recorded instead of drawing an axis of gaps.
+type SeriesUnit = SeriesPoint['unit'];
+
+function finiteCount(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function windowSlot(label: string, value: number | null, completed: number | null, unit: SeriesUnit): WindowSlot {
+  return { label, value, completed, ...(unit ? { unit } : {}) };
+}
+
+function countsByLabel(points: SeriesPoint[], readCount: (point: SeriesPoint) => number | null): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const point of points) {
+    const count = readCount(point);
+    if (count !== null) counts.set(point.label, (counts.get(point.label) ?? 0) + count);
+  }
+  return counts;
+}
+
 export function windowBuckets(range: RangeKey, points: SeriesPoint[], anchorIso: string | null | undefined): WindowSlot[] {
   if (points.length === 0) return [];
   const anchor = anchorIso ? Date.parse(anchorIso) : Number.NaN;
   const unit = points.find(point => point.unit)?.unit;
   if (!Number.isFinite(anchor)) {
-    return points.map(point => ({
-      label: point.label,
-      value: Number.isFinite(point.value) ? point.value : null,
-      completed: typeof point.completed === 'number' && Number.isFinite(point.completed) ? point.completed : null,
-      ...(unit ? { unit } : {}),
-    }));
+    return points.map(point => windowSlot(point.label, finiteCount(point.value), finiteCount(point.completed), unit));
   }
-  const spec = WINDOW[range];
-  const end = spec.daily ? Math.floor(anchor / DAY_MS) * DAY_MS : Math.floor(anchor / HOUR_MS) * HOUR_MS;
-  const started = new Map<string, number>();
-  const completed = new Map<string, number>();
-  for (const point of points) {
-    if (Number.isFinite(point.value)) started.set(point.label, (started.get(point.label) ?? 0) + point.value);
-    if (typeof point.completed === 'number' && Number.isFinite(point.completed)) {
-      completed.set(point.label, (completed.get(point.label) ?? 0) + point.completed);
-    }
-  }
-  const slots: WindowSlot[] = [];
-  for (let index = 0; index < spec.count; index += 1) {
-    const at = new Date(end - (spec.count - 1 - index) * spec.step);
-    const label = bucketLabel(at, spec.daily);
-    slots.push({
-      label,
-      value: started.get(label) ?? null,
-      completed: completed.get(label) ?? null,
-      ...(unit ? { unit } : {}),
-    });
-  }
-  return slots;
+  const { count, step, daily } = WINDOW[range];
+  const end = Math.floor(anchor / step) * step;
+  const started = countsByLabel(points, point => finiteCount(point.value));
+  const completed = countsByLabel(points, point => finiteCount(point.completed));
+  return Array.from({ length: count }, (_, index) => {
+    const at = new Date(end - (count - 1 - index) * step);
+    const label = bucketLabel(at, daily);
+    return windowSlot(label, started.get(label) ?? null, completed.get(label) ?? null, unit);
+  });
 }

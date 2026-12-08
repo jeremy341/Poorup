@@ -23,34 +23,48 @@ function isUnrecorded(value: ReactNode): boolean {
   return value === null || value === undefined || value === '—';
 }
 
+function comparisonCopy(comparison: NonNullable<StatTileProps['comparison']>): string {
+  const sign = comparison.delta >= 0 ? '+' : '';
+  return `${sign}${comparison.delta} vs ${comparison.period} (${comparison.value})`;
+}
+
+function StatFlags({ state, flag, sampleSize }: { state: DataState; flag: boolean; sampleSize?: number }) {
+  if (state === 'unobserved') return flag ? <span className="stat-flag">not recorded</span> : null;
+  if (state === 'stale') return <span className="stat-flag stat-flag--warn">stale</span>;
+  if (state === 'unavailable') return <span className="stat-flag stat-flag--bad">unavailable</span>;
+  return typeof sampleSize === 'number' ? <span className="stat-flag">{sampleSize} samples</span> : null;
+}
+
+function StatDetails({ comparison, definition, footnote }: Pick<StatTileProps, 'comparison' | 'definition' | 'footnote'>) {
+  const lines = [
+    comparison ? comparisonCopy(comparison) : null,
+    definition ?? null,
+    footnote ?? null,
+  ].filter((line): line is string => Boolean(line));
+  return (
+    <div className="stat-sub">
+      {lines.length ? lines.map(line => <span className="stat-line" key={line}>{line}</span>) : <span className="stat-line">&nbsp;</span>}
+    </div>
+  );
+}
+
 // Every tile has the same three rows: label, value and a sub-block that always renders, so tiles in a
 // row line up and an empty tile never collapses. The sample count sits at the top right.
 export function StatTile({
   id, label, value, unit, state, sampleSize, definition, footnote, comparison, className, flag = true,
 }: StatTileProps) {
   const resolved: DataState = state ?? (isUnrecorded(value) ? 'unobserved' : 'zero');
-  const lines = [
-    comparison ? `${comparison.delta >= 0 ? '+' : ''}${comparison.delta} vs ${comparison.period} (${comparison.value})` : null,
-    definition ?? null,
-    footnote ?? null,
-  ].filter((line): line is string => Boolean(line));
-  const showSample = typeof sampleSize === 'number' && resolved !== 'unobserved' && resolved !== 'stale' && resolved !== 'unavailable';
   return (
     <article className={cn('stat-tile', className)} data-testid="stat-tile" data-metric={id} data-state={resolved}>
       <div className="stat-top">
         <p className="stat-label">{label}</p>
-        {flag && resolved === 'unobserved' ? <span className="stat-flag">not recorded</span> : null}
-        {resolved === 'stale' ? <span className="stat-flag stat-flag--warn">stale</span> : null}
-        {resolved === 'unavailable' ? <span className="stat-flag stat-flag--bad">unavailable</span> : null}
-        {showSample ? <span className="stat-flag">{sampleSize} samples</span> : null}
+        <StatFlags state={resolved} flag={flag} sampleSize={sampleSize} />
       </div>
       <p className="stat-value">
         {value ?? '—'}
         {unit ? <span className="stat-unit">{unit}</span> : null}
       </p>
-      <div className="stat-sub">
-        {lines.length ? lines.map(line => <span className="stat-line" key={line}>{line}</span>) : <span className="stat-line">&nbsp;</span>}
-      </div>
+      <StatDetails comparison={comparison} definition={definition} footnote={footnote} />
     </article>
   );
 }
