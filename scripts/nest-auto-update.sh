@@ -80,10 +80,20 @@ echo "Update available: $current_sha -> $latest_sha"
 RELEASE_DIR="$APP_ROOT/releases/$latest_sha"
 ARCHIVE="/tmp/poorup-$latest_sha.tgz"
 
+# A previous attempt can leave the release unpacked while the archive ages out.
+# The deploy hand-off still requires the archive, even when it reuses the release.
+if [ ! -f "$ARCHIVE" ] || [ ! -f "$RELEASE_DIR/package.json" ]; then
+  (
+    archive_temp="$(mktemp "$ARCHIVE.XXXXXX")"
+    trap 'rm -f -- "$archive_temp"' EXIT
+    curl --fail --silent --show-error --max-time 120 -L \
+      -o "$archive_temp" "https://codeload.github.com/$REPO/tar.gz/$latest_sha"
+    tar -tzf "$archive_temp" >/dev/null
+    mv -fT -- "$archive_temp" "$ARCHIVE"
+  )
+fi
+
 if [ ! -f "$RELEASE_DIR/package.json" ]; then
-  curl --fail --silent --show-error --max-time 120 -L \
-    -o "$ARCHIVE" "https://codeload.github.com/$REPO/tar.gz/$latest_sha"
-  tar -tzf "$ARCHIVE" >/dev/null
   mkdir -p "$RELEASE_DIR"
   # Codeload tarballs nest everything under a top-level Poorup-<sha>/ dir;
   # strip it so the release layout matches the deploy contract.
