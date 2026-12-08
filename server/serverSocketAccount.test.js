@@ -254,6 +254,8 @@ console.log('server socket account settings/replay: 19 scenarios passed, 0 faile
 
     const hostRoom = new RoomManager().createRoom({ socketId: 'telemetry-host', clientId: 'telemetry-host-client', nickname: 'Host', visibility: 'private', roomCode: 'TEL002' });
     hostRoom.addOrReconnectPlayer({ socketId: 'telemetry-other', clientId: 'telemetry-other-client', nickname: 'Other' });
+    const other = freshSocket('telemetry-other', () => hostRoom);
+    assert.equal(run(other.handlers, 'set-ready', { ready: true })?.success, true, 'the second player readies up');
     const starter = freshSocket('telemetry-host', () => hostRoom);
     const started = run(starter.handlers, 'start-game', null);
     assert.equal(started?.success, true, 'the host starts the round');
