@@ -29,7 +29,7 @@ const HUB_COLOR = new THREE.Color('#191f1c');
 const clampInner = (x) => Math.max(-FLAT, Math.min(FLAT, x));
 const V2 = (x, y) => new THREE.Vector2(x, y);
 const mapAxes = (fn) => [fn(0), fn(1), fn(2)];
-export function makeDieGeometry() {
+function createMeshBuffers() {
     const xyz = [], normals = [], colors = [], indices = [];
     const vertex = (p, n, color) => {
         xyz.push(...p);
@@ -47,6 +47,9 @@ export function makeDieGeometry() {
         const dot = dx * (normals[ai] + normals[bi] + normals[ci]) + dy * (normals[ai + 1] + normals[bi + 1] + normals[ci + 1]) + dz * (normals[ai + 2] + normals[bi + 2] + normals[ci + 2]);
         indices.push(a, dot < 0 ? c : b, dot < 0 ? b : c);
     };
+    return { xyz, normals, colors, indices, vertex, tri };
+}
+function bevelCuts() {
     const cuts = [];
     // A single large center quad is cut out of each patch and replaced below.
     for (let k = 0; k <= BEVEL_SUBDIVISIONS; k++)
@@ -56,67 +59,82 @@ export function makeDieGeometry() {
     // Explicit equality guarantees that the center square and the bevel have identical seams.
     cuts[BEVEL_SUBDIVISIONS] = -FLAT;
     cuts[BEVEL_SUBDIVISIONS + 1] = FLAT;
-    for (const [N, U, V, face] of FRAMES) {
-        const basis = (u, v, w) => mapAxes(i => U[i] * u + V[i] * v + N[i] * w);
-        const edge = [];
-        for (const u of cuts) {
-            const column = [];
-            edge.push(column);
-            for (const v of cuts) {
-                const cube = basis(u, v, HALF), anchor = mapAxes(i => clampInner(cube[i]));
-                const d = mapAxes(i => cube[i] - anchor[i]), length = Math.hypot(...d), n = mapAxes(i => d[i] / length);
-                column.push(vertex(mapAxes(i => anchor[i] + DIE_RADIUS * n[i]), n, BONE));
-            }
-        }
-        for (let i = 0; i < cuts.length - 1; i++)
-            for (let j = 0; j < cuts.length - 1; j++) {
-                if (i === BEVEL_SUBDIVISIONS && j === BEVEL_SUBDIVISIONS)
-                    continue;
-                const a = edge[i][j], b = edge[i + 1][j], c = edge[i + 1][j + 1], d = edge[i][j + 1];
-                tri(a, b, c);
-                tri(a, c, d);
-            }
-        const contour = [V2(-FLAT, -FLAT), V2(FLAT, -FLAT), V2(FLAT, FLAT), V2(-FLAT, FLAT)];
-        const facetIds = contour.map(p => vertex(basis(p.x, p.y, HALF), N, BONE));
-        const holes = [];
-        for (const [x, y] of PIPS[face]) {
-            const hole = [];
-            holes.push(hole);
-            let previous = null;
-            for (const [radial, depth, slope, color] of WELL) {
-                const ring = [];
-                for (let i = 0; i < SEGMENTS; i++) {
-                    const angle = -i * Math.PI * 2 / SEGMENTS, co = Math.cos(angle), si = Math.sin(angle);
-                    const u = x + PIP_RADIUS * radial * co, v = y + PIP_RADIUS * radial * si, len = Math.hypot(1, slope);
-                    const id = vertex(basis(u, v, HALF - depth), basis(-slope * co / len, -slope * si / len, 1 / len), color);
-                    ring.push(id);
-                    if (previous === null) {
-                        hole.push(V2(u, v));
-                        facetIds.push(id);
-                    }
-                }
-                if (previous)
-                    for (let j = 0; j < SEGMENTS; j++) {
-                        const k = (j + 1) % SEGMENTS;
-                        tri(previous[j], previous[k], ring[j]);
-                        tri(previous[k], ring[k], ring[j]);
-                    }
-                previous = ring;
-            }
-            const hub = vertex(basis(x, y, HALF - .043), N, HUB_COLOR);
-            // WELL has at least one ring, each with SEGMENTS vertices.
-            for (let j = 0; j < SEGMENTS; j++)
-                tri(previous[j], previous[(j + 1) % SEGMENTS], hub);
-        }
-        for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(contour, holes))
-            tri(facetIds[a], facetIds[b], facetIds[c]);
+    return cuts;
+}
+function bevelVertex(mesh, basis, u, v) {
+    const cube = basis(u, v, HALF), anchor = mapAxes(i => clampInner(cube[i]));
+    const d = mapAxes(i => cube[i] - anchor[i]), length = Math.hypot(...d), n = mapAxes(i => d[i] / length);
+    return mesh.vertex(mapAxes(i => anchor[i] + DIE_RADIUS * n[i]), n, BONE);
+}
+function writeBevelStrip(mesh, edge, i) {
+    for (let j = 0; j < edge.length - 1; j++) {
+        if (i === BEVEL_SUBDIVISIONS && j === BEVEL_SUBDIVISIONS)
+            continue;
+        const a = edge[i][j], b = edge[i + 1][j], c = edge[i + 1][j + 1], d = edge[i][j + 1];
+        mesh.tri(a, b, c);
+        mesh.tri(a, c, d);
     }
+}
+function writeFaceBevel(mesh, basis, cuts) {
+    const edge = cuts.map(u => cuts.map(v => bevelVertex(mesh, basis, u, v)));
+    for (let i = 0; i < cuts.length - 1; i++)
+        writeBevelStrip(mesh, edge, i);
+}
+function writePipRing(mesh, basis, [x, y], [radial, depth, slope, color], hole) {
+    const ring = [];
+    for (let i = 0; i < SEGMENTS; i++) {
+        const angle = -i * Math.PI * 2 / SEGMENTS, co = Math.cos(angle), si = Math.sin(angle);
+        const u = x + PIP_RADIUS * radial * co, v = y + PIP_RADIUS * radial * si, len = Math.hypot(1, slope);
+        ring.push(mesh.vertex(basis(u, v, HALF - depth), basis(-slope * co / len, -slope * si / len, 1 / len), color));
+        hole?.push(V2(u, v));
+    }
+    return ring;
+}
+function joinPipRings(mesh, previous, ring) {
+    for (let j = 0; j < SEGMENTS; j++) {
+        const k = (j + 1) % SEGMENTS;
+        mesh.tri(previous[j], previous[k], ring[j]);
+        mesh.tri(previous[k], ring[k], ring[j]);
+    }
+}
+function writePip(mesh, basis, normal, center, facetIds) {
+    // The outer ring shares indices with the cutout in the flat facet.
+    const hole = [];
+    let previous = writePipRing(mesh, basis, center, WELL[0], hole);
+    facetIds.push(...previous);
+    for (const spec of WELL.slice(1)) {
+        const ring = writePipRing(mesh, basis, center, spec);
+        joinPipRings(mesh, previous, ring);
+        previous = ring;
+    }
+    const hub = mesh.vertex(basis(center[0], center[1], HALF - .043), normal, HUB_COLOR);
+    for (let j = 0; j < SEGMENTS; j++)
+        mesh.tri(previous[j], previous[(j + 1) % SEGMENTS], hub);
+    return hole;
+}
+function writeDieFacet(mesh, basis, normal, face) {
+    const contour = [V2(-FLAT, -FLAT), V2(FLAT, -FLAT), V2(FLAT, FLAT), V2(-FLAT, FLAT)];
+    const facetIds = contour.map(p => mesh.vertex(basis(p.x, p.y, HALF), normal, BONE));
+    const holes = PIPS[face].map(center => writePip(mesh, basis, normal, center, facetIds));
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(contour, holes))
+        mesh.tri(facetIds[a], facetIds[b], facetIds[c]);
+}
+function writeDieFace(mesh, cuts, [N, U, V, face]) {
+    const basis = (u, v, w) => mapAxes(i => U[i] * u + V[i] * v + N[i] * w);
+    writeFaceBevel(mesh, basis, cuts);
+    writeDieFacet(mesh, basis, N, face);
+}
+export function makeDieGeometry() {
+    const mesh = createMeshBuffers();
+    const cuts = bevelCuts();
+    for (const frame of FRAMES)
+        writeDieFace(mesh, cuts, frame);
     const geometry = new THREE.BufferGeometry();
     geometry.name = 'Rounded ivory die with recessed inked pips';
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geometry.setIndex(indices);
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(mesh.xyz, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(mesh.normals, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(mesh.colors, 3));
+    geometry.setIndex(mesh.indices);
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     return geometry;

@@ -403,6 +403,51 @@ if (PARLOR_PATROL_ENABLED) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// Inherited journal entries with no pending awards still complete independently,
+// in account/journal order, when the preceding journal write fails.
+{
+  const account = { id: 'journal-owner' };
+  const accounts = [account, { id: 'deactivated', accountDeactivated: true }, { id: 'pending-deletion', deletionRequestedAt: 'pending' }];
+  const pending = new Map(['retry', 'throw', 'finish'].map(id => [id, { id, score: 0, cleanRun: false, aceRuns: 0 }]));
+  const writes = [];
+  let writable = false;
+  const api = createSocialApi({
+    io: { sockets: { sockets: new Map() } },
+    accountStore: {
+      listAccounts: () => accounts,
+      getAccountById: id => accounts.find(item => item.id === id),
+      getPendingPatrolAchievementSettlements(id) {
+        assert.equal(id, account.id, 'inactive accounts are not reconciled');
+        return [...pending.values()];
+      },
+      completePatrolAchievementSettlement(id, settlementId) {
+        assert.equal(id, account.id);
+        writes.push(settlementId);
+        if (!writable && settlementId === 'retry') return { success: false };
+        if (!writable && settlementId === 'throw') throw new Error('fixture journal error');
+        return { success: true, completed: pending.delete(settlementId) };
+      }
+    },
+    achievementStore: { listForAccount() { throw new Error('no award lookups for an empty candidate list'); } }
+  });
+  const originalError = console.error;
+  const errors = [];
+  console.error = (...error) => { errors.push(error); };
+  try {
+    assert.deepEqual(api.reconcilePendingPatrolAchievementSettlements(), { scanned: 0, repaired: 1, failed: 2 });
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(errors, [['Patrol achievement journal cleanup failed:', 'fixture journal error']]);
+  assert.deepEqual(writes, ['retry', 'throw', 'finish']);
+  assert.deepEqual([...pending.keys()], ['retry', 'throw']);
+  writable = true;
+  assert.deepEqual(api.reconcilePendingPatrolAchievementSettlements(account.id), { scanned: 0, repaired: 2, failed: 0 });
+  assert.deepEqual(api.reconcilePendingPatrolAchievementSettlements(account.id), { scanned: 0, repaired: 0, failed: 0 });
+  assert.deepEqual(writes, ['retry', 'throw', 'finish', 'retry', 'throw']);
+  api.dispose();
+}
+
 // If the achievement-store write fails before any unlock is durable, the
 // account-store patrol journal still lets startup recreate the awards.
 if (PARLOR_PATROL_ENABLED) {

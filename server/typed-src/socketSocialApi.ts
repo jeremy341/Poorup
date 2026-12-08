@@ -54,6 +54,7 @@ type Candidate = {
 };
 type Award = ReturnType<AchievementStore['listForAccount']>[number];
 type ReconciliationCounts = { scanned: number; repaired: number; failed: number };
+type PendingPatrolSettlement = ReturnType<Accounts['getPendingPatrolAchievementSettlements']>[number];
 type Unlock = ReturnType<AchievementStore['unlock']>;
 type Retry = { timer: ReturnType<typeof setTimeout> | null; attempt: number } & (
   { candidate: Candidate; gameId: string | null | undefined } | { accountId: string; record: Award }
@@ -633,57 +634,69 @@ function createSocialApi(deps: SocialDependencies) {
   }
 
   function reconcilePendingPatrolAchievementSettlements(accountId: string | null = null) {
+    const counts = { scanned: 0, repaired: 0, failed: 0 };
     if (typeof accountStore.getPendingPatrolAchievementSettlements !== 'function'
       || typeof accountStore.completePatrolAchievementSettlement !== 'function'
       || typeof accountStore.getAccountById !== 'function'
       || typeof achievementStore.listForAccount !== 'function') {
-      return { scanned: 0, repaired: 0, failed: 0 };
+      return counts;
     }
     const accounts = accountId
       ? [accountStore.getAccountById(accountId)].filter(Boolean)
       : (typeof accountStore.listAccounts === 'function' ? accountStore.listAccounts() : []);
-    if (!Array.isArray(accounts)) return { scanned: 0, repaired: 0, failed: 0 };
-    let scanned = 0;
-    let repaired = 0;
-    let failed = 0;
-    accounts.forEach(account => {
-      if (!account?.id || account.accountDeactivated === true || account.deletionRequestedAt) return;
-      const settlements = accountStore.getPendingPatrolAchievementSettlements(account.id);
-      (Array.isArray(settlements) ? settlements : []).forEach(settlement => {
-        const candidates = patrolAchievementCandidates(account, settlement.score, {
-          aceRuns: settlement.aceRuns,
-          cleanRun: settlement.cleanRun
-        });
-        let synced = true;
-        candidates.forEach(candidate => {
-          scanned += 1;
-          try {
-            recordVerifiedAchievement(candidate, `patrol_${settlement.id}`);
-            const current = accountStore.getAccountById(account.id);
-            const mirrored = current?.achievements?.some(entry => entry?.id === candidate.achievementId) === true;
-            const unlocked = achievementStore.listForAccount(account.id).some(entry => entry?.achievementId === candidate.achievementId);
-            if (!mirrored || !unlocked) synced = false;
-          } catch (error) {
-            console.error('Patrol achievement reconciliation failed:', errorMessage(error));
-            synced = false;
-          }
-        });
-        if (!synced) return;
-        try {
-          const result = accountStore.completePatrolAchievementSettlement(account.id, settlement.id);
-          if (result?.success) repaired += 1;
-          else {
-            failed += 1;
-            if (candidates[0]) scheduleVerifiedAchievementRetry(candidates[0], `patrol_${settlement.id}`);
-          }
-        } catch (error) {
-          console.error('Patrol achievement journal cleanup failed:', errorMessage(error));
-          failed += 1;
-          if (candidates[0]) scheduleVerifiedAchievementRetry(candidates[0], `patrol_${settlement.id}`);
-        }
-      });
+    if (!Array.isArray(accounts)) return counts;
+    accounts.forEach(account => reconcilePatrolAccount(account, counts));
+    return counts;
+  }
+
+  function reconcilePatrolAccount(account: AccountRecord | null | undefined, counts: ReconciliationCounts) {
+    if (!account?.id || account.accountDeactivated === true || account.deletionRequestedAt) return;
+    const settlements = accountStore.getPendingPatrolAchievementSettlements(account.id);
+    if (!Array.isArray(settlements)) return;
+    settlements.forEach(settlement => reconcilePatrolSettlement(account, settlement, counts));
+  }
+
+  function reconcilePatrolSettlement(account: AccountRecord, settlement: PendingPatrolSettlement, counts: ReconciliationCounts) {
+    const candidates = patrolAchievementCandidates(account, settlement.score, {
+      aceRuns: settlement.aceRuns,
+      cleanRun: settlement.cleanRun
     });
-    return { scanned, repaired, failed };
+    let synced = true;
+    // A failed mirror leaves the journal pending but must not skip later candidates.
+    candidates.forEach(candidate => {
+      counts.scanned += 1;
+      if (!syncPatrolCandidate(account, settlement, candidate)) synced = false;
+    });
+    if (synced) completePatrolJournal(account, settlement, candidates[0], counts);
+  }
+
+  function syncPatrolCandidate(account: AccountRecord, settlement: PendingPatrolSettlement, candidate: Candidate) {
+    try {
+      recordVerifiedAchievement(candidate, `patrol_${settlement.id}`);
+      const current = accountStore.getAccountById(account.id);
+      const mirrored = current?.achievements?.some(entry => entry?.id === candidate.achievementId) === true;
+      const unlocked = achievementStore.listForAccount(account.id).some(entry => entry?.achievementId === candidate.achievementId);
+      return mirrored && unlocked;
+    } catch (error) {
+      console.error('Patrol achievement reconciliation failed:', errorMessage(error));
+      return false;
+    }
+  }
+
+  function completePatrolJournal(account: AccountRecord, settlement: PendingPatrolSettlement, firstCandidate: Candidate | undefined, counts: ReconciliationCounts) {
+    try {
+      const result = accountStore.completePatrolAchievementSettlement(account.id, settlement.id);
+      if (result?.success) {
+        counts.repaired += 1;
+        return;
+      }
+      counts.failed += 1;
+      if (firstCandidate) scheduleVerifiedAchievementRetry(firstCandidate, `patrol_${settlement.id}`);
+    } catch (error) {
+      console.error('Patrol achievement journal cleanup failed:', errorMessage(error));
+      counts.failed += 1;
+      if (firstCandidate) scheduleVerifiedAchievementRetry(firstCandidate, `patrol_${settlement.id}`);
+    }
   }
 
   function recordVerifiedAchievement(candidate: Candidate, gameId: string | null | undefined) {

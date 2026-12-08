@@ -63,6 +63,7 @@ type FailedExit = Ack & { success: false };
 type RoomMaybe = Room | null | undefined;
 type PlayerMaybe = Player | null | undefined;
 type AccountMaybe = AccountIdentity | null | undefined;
+type DepartureRooms = { targetRoom: RoomMaybe; currentRoom: RoomMaybe };
 type CreateRequest = ReturnType<typeof buildCreateRoomRequest>;
 type RoomParticipant = ReturnType<typeof buildRoomParticipant>;
 type RoomAccess = {
@@ -800,27 +801,41 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
       return reply(callback, { success: false, error: 'A client session is required to leave.' });
     }
     const account = runtime.social.accountForSocket(socket, payload);
+    const rooms = getRoomDeparture(clientId, account);
+    if (!rooms.success) return reply(callback, rooms);
+    return reply(callback, releaseRoomSeat(clientId, rooms));
+  }
+
+  function getRoomDeparture(clientId: string, account: AccountMaybe) {
     const targetRoom = roomForClient(clientId);
     const targetPlayer = targetRoom?.game.getPlayerByClient(clientId);
     if (targetPlayer && !canManageSeat(targetRoom, targetPlayer, account)) {
-      return reply(callback, { success: false, error: 'No active session found.' });
+      return { success: false, error: 'No active session found.' } as const;
     }
     const currentRoom = roomForClient(clientId);
     if (currentRoom?.recoveringUntil) {
-      return reply(callback, { success: false, code: 'ROUND_RECOVERING', error: 'Wait for the table to finish reconnecting before leaving.' });
+      return { success: false, code: 'ROUND_RECOVERING', error: 'Wait for the table to finish reconnecting before leaving.' } as const;
     }
+    return { success: true, targetRoom, currentRoom } as const;
+  }
+
+  function releaseRoomSeat(clientId: string, { targetRoom, currentRoom }: DepartureRooms) {
     const departing = currentRoom?.game.getPlayerByClient(clientId) || null;
     const wasStarted = Boolean(currentRoom?.game.started);
-    // A voluntary leave cancels and announces the same obligations an expiry does.
-    if (currentRoom && departing) {
-      const prepared = runtime.resolveSeatExitObligations?.(currentRoom, departing, 'leaving the table');
-      if (prepared?.success === false) return reply(callback, prepared);
-    }
+    const prepared = prepareVoluntaryDeparture(currentRoom, departing);
+    if (prepared?.success === false) return prepared;
+
     const oldRoom = roomManager.leaveRoomByClient(clientId, socket.id, currentRoom || undefined);
-    if (oldRoom?.success === false) return reply(callback, oldRoom);
+    if (oldRoom?.success === false) return oldRoom;
     runtime.clearDisconnectTimer(clientId, targetRoom);
     announceRoomDeparture(oldRoom, departing, currentRoom, wasStarted);
-    reply(callback, { success: true });
+    return { success: true };
+  }
+
+  // A voluntary leave cancels and announces the same obligations an expiry does.
+  function prepareVoluntaryDeparture(room: RoomMaybe, player: PlayerMaybe) {
+    if (!room || !player) return;
+    return runtime.resolveSeatExitObligations?.(room, player, 'leaving the table');
   }
 
   function announceRoomDeparture(oldRoom: RoomMaybe, departing: PlayerMaybe, currentRoom: RoomMaybe, wasStarted: boolean) {
