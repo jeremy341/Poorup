@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Bar } from 'react-chartjs-2';
-import type { ChartOptions, Plugin } from 'chart.js';
+import type { ChartOptions, Plugin, Scale } from 'chart.js';
 import './chart-setup';
 import { useChartPalette, type ChartPalette } from './chart-palette';
 import { seriesGapMarks } from './chart-data';
@@ -63,66 +63,89 @@ function baselinePlugin(palette: ChartPalette, horizontal: boolean): Plugin<'bar
   };
 }
 
+interface GapPainter {
+  ctx: CanvasRenderingContext2D;
+  category: Scale;
+  zero: number;
+  horizontal: boolean;
+}
+
+function pixelFor(category: Scale, index: number, offset = 0): number {
+  return Math.round(category.getPixelForValue(index) + offset) + 0.5;
+}
+
+function drawTick({ ctx }: GapPainter, start: [number, number], end: [number, number]): void {
+  ctx.beginPath();
+  ctx.moveTo(...start);
+  ctx.lineTo(...end);
+  ctx.stroke();
+}
+
+function drawSeriesMarks(painter: GapPainter, seriesMarks: SeriesGapMark[]): void {
+  const { ctx, category, zero, horizontal } = painter;
+  const step = GROUPED_THICKNESS[horizontal ? 'horizontal' : 'vertical'];
+  seriesMarks.forEach(({ colour, marks }, seriesIndex) => {
+    const offset = (seriesIndex - (seriesMarks.length - 1) / 2) * step;
+    ctx.strokeStyle = colour;
+    marks.forEach((isMark, index) => {
+      if (isMark) drawSeriesTick(painter, pixelFor(category, index, offset), zero);
+    });
+  });
+}
+
+function drawSeriesTick(painter: GapPainter, position: number, zero: number): void {
+  const from: [number, number] = painter.horizontal ? [zero - 5, position] : [position, zero - 5];
+  const to: [number, number] = painter.horizontal ? [zero + 5, position] : [position, zero + 5];
+  drawTick(painter, from, to);
+}
+
+function drawGapLabel({ ctx, zero, horizontal }: GapPainter, position: number): void {
+  if (horizontal) {
+    ctx.fillText('not recorded', zero + 6, position);
+    return;
+  }
+  ctx.save();
+  ctx.translate(position, zero - 6);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'left';
+  ctx.fillText('not recorded', 0, 0);
+  ctx.restore();
+}
+
+function drawMissingBucket(painter: GapPainter, index: number, label: boolean): void {
+  const { horizontal, category, zero } = painter;
+  const position = pixelFor(category, index);
+  const from: [number, number] = horizontal ? [zero, position - 6] : [position - 6, zero];
+  const to: [number, number] = horizontal ? [zero, position + 6] : [position + 6, zero];
+  drawTick(painter, from, to);
+  if (label) drawGapLabel(painter, position);
+}
+
+function drawMissingBuckets(painter: GapPainter, palette: ChartPalette, gaps: boolean[], wideEnough: boolean): void {
+  const { ctx } = painter;
+  ctx.strokeStyle = palette.gapLabel;
+  ctx.fillStyle = palette.gapLabel;
+  ctx.font = `10px ${palette.monoFont}`;
+  ctx.textBaseline = 'middle';
+  gaps.forEach((isGap, index) => {
+    if (isGap) drawMissingBucket(painter, index, wideEnough);
+  });
+}
+
 function gapPlugin(palette: ChartPalette, gaps: boolean[], seriesMarks: SeriesGapMark[], horizontal: boolean): Plugin<'bar'> {
   return {
     id: 'deskGaps',
-    afterDatasetsDraw(chart) {
-      const { ctx, chartArea } = chart;
-      const value = horizontal ? chart.scales.x : chart.scales.y;
-      const category = horizontal ? chart.scales.y : chart.scales.x;
+    afterDatasetsDraw({ ctx, chartArea, scales }) {
+      const value = scales[horizontal ? 'x' : 'y'];
+      const category = scales[horizontal ? 'y' : 'x'];
       if (!chartArea || !value || !category) return;
-      const zero = Math.round(value.getPixelForValue(0)) + 0.5;
-      const slot = gaps.length > 0 ? (horizontal ? chartArea.height : chartArea.width) / gaps.length : 0;
-      const wideEnough = slot >= 20;
+      const width = horizontal ? chartArea.height : chartArea.width;
+      const painter = { ctx, category, horizontal, zero: pixelFor(value, 0) };
       ctx.save();
       ctx.lineWidth = 1;
       ctx.setLineDash(GAP_DASH);
-      // Per-series ticks: each sits on the baseline at its own bar, in that series' colour.
-      const step = horizontal ? GROUPED_THICKNESS.horizontal : GROUPED_THICKNESS.vertical;
-      seriesMarks.forEach((mark, seriesIndex) => {
-        const offset = (seriesIndex - (seriesMarks.length - 1) / 2) * step;
-        ctx.strokeStyle = mark.colour;
-        mark.marks.forEach((isMark, index) => {
-          if (!isMark) return;
-          const position = Math.round(category.getPixelForValue(index) + offset) + 0.5;
-          ctx.beginPath();
-          if (horizontal) {
-            ctx.moveTo(zero - 5, position);
-            ctx.lineTo(zero + 5, position);
-          } else {
-            ctx.moveTo(position, zero - 5);
-            ctx.lineTo(position, zero + 5);
-          }
-          ctx.stroke();
-        });
-      });
-      ctx.strokeStyle = palette.gapLabel;
-      ctx.fillStyle = palette.gapLabel;
-      ctx.font = `10px ${palette.monoFont}`;
-      ctx.textBaseline = 'middle';
-      gaps.forEach((isGap, index) => {
-        if (!isGap) return;
-        const position = Math.round(category.getPixelForValue(index)) + 0.5;
-        ctx.beginPath();
-        if (horizontal) {
-          ctx.moveTo(zero, position - 6);
-          ctx.lineTo(zero, position + 6);
-          ctx.stroke();
-          if (wideEnough) ctx.fillText('not recorded', zero + 6, position);
-        } else {
-          ctx.moveTo(position - 6, zero);
-          ctx.lineTo(position + 6, zero);
-          ctx.stroke();
-          if (wideEnough) {
-            ctx.save();
-            ctx.translate(position, zero - 6);
-            ctx.rotate(-Math.PI / 2);
-            ctx.textAlign = 'left';
-            ctx.fillText('not recorded', 0, 0);
-            ctx.restore();
-          }
-        }
-      });
+      drawSeriesMarks(painter, seriesMarks);
+      drawMissingBuckets(painter, palette, gaps, width >= 20 * gaps.length);
       ctx.restore();
     },
   };

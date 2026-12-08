@@ -83,6 +83,43 @@ function actionOutcome(body: Record<string, unknown>): ActionOutcome | undefined
   };
 }
 
+async function parseBody(response: Response): Promise<Record<string, unknown>> {
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    throw new ApiError({ kind: 'malformed', message: 'The server answered with invalid JSON.', status: response.status, retryAfterSeconds: null });
+  }
+  if (!body || typeof body !== 'object') {
+    throw new ApiError({ kind: 'malformed', message: 'The server answered with an empty response.', status: response.status, retryAfterSeconds: null });
+  }
+  return body as Record<string, unknown>;
+}
+
+async function readResponse<T>(response: Response): Promise<T> {
+  const body = await parseBody(response);
+  if (response.ok && body.success !== false) return body as T;
+  const message = typeof body.error === 'string' && body.error ? body.error : `The server answered with ${response.status}.`;
+  throw new ApiError(
+    { kind: statusKind(response.status), message, status: response.status, retryAfterSeconds: retryAfter(response) },
+    actionOutcome(body),
+    body,
+  );
+}
+
+function requestInit(options: RequestOptions, signal: AbortSignal): RequestInit {
+  const payload = options.body;
+  return {
+    method: options.method ?? 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { Accept: 'application/json', ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+    body: payload ? JSON.stringify(payload) : undefined,
+    signal,
+  };
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -91,39 +128,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   external?.addEventListener('abort', onExternalAbort, { once: true });
 
   try {
-    const method = options.method ?? 'GET';
-    const response = await fetch(path, {
-      method,
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: {
-        Accept: 'application/json',
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
-      signal: timeout.signal,
-    });
-
-    const text = await response.text();
-    let payload: unknown;
-    try {
-      payload = text ? JSON.parse(text) : null;
-    } catch {
-      throw new ApiError({ kind: 'malformed', message: 'The server answered with invalid JSON.', status: response.status, retryAfterSeconds: null });
-    }
-    if (!payload || typeof payload !== 'object') {
-      throw new ApiError({ kind: 'malformed', message: 'The server answered with an empty response.', status: response.status, retryAfterSeconds: null });
-    }
-    const body = payload as Record<string, unknown>;
-    if (!response.ok || body.success === false) {
-      const message = typeof body.error === 'string' && body.error ? body.error : `The server answered with ${response.status}.`;
-      throw new ApiError(
-        { kind: statusKind(response.status), message, status: response.status, retryAfterSeconds: retryAfter(response) },
-        actionOutcome(body),
-        body,
-      );
-    }
-    return payload as T;
+    const response = await fetch(path, requestInit(options, timeout.signal));
+    return await readResponse<T>(response);
   } catch (error) {
     if (external?.aborted) throw new ApiError({ kind: 'cancelled', message: 'Cancelled.', status: null, retryAfterSeconds: null });
     if (error instanceof ApiError) throw error;

@@ -24,49 +24,76 @@ interface DataTableProps<T> {
 
 type SortState = { key: string; direction: 'asc' | 'desc' } | null;
 
-export function DataTable<T>({ caption, columns, rows, rowKey, emptyState, initialSort = null, className, dense = false }: DataTableProps<T>) {
-  const [sort, setSort] = useState<SortState>(initialSort);
+function useScrollableTable<T>(rows: T[], columns: Column<T>[]) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scrollable, setScrollable] = useState(false);
-
-  // A wrapper that can scroll sideways must be reachable by keyboard and named, or its hidden columns are lost.
+  // Keyboard focus names the wrapper only when hidden columns need horizontal scrolling.
   useLayoutEffect(() => {
     const element = wrapRef.current;
     if (!element) return undefined;
-    const measure = (): void => {
-      const next = element.scrollWidth > element.clientWidth;
-      setScrollable(previous => (previous === next ? previous : next));
-    };
+    const measure = (): void => setScrollable(element.scrollWidth > element.clientWidth);
     measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, [rows, columns]);
+  return { wrapRef, scrollable };
+}
 
-  const sorted = useMemo(() => {
-    if (!sort) return rows;
-    const column = columns.find(item => item.key === sort.key);
-    if (!column?.sortValue) return rows;
-    const factor = sort.direction === 'asc' ? 1 : -1;
-    return [...rows].sort((a, b) => {
-      const left = column.sortValue?.(a) ?? null;
-      const right = column.sortValue?.(b) ?? null;
-      if (left === null && right === null) return 0;
-      if (left === null) return 1;
-      if (right === null) return -1;
-      if (typeof left === 'number' && typeof right === 'number') return (left - right) * factor;
-      return String(left).localeCompare(String(right)) * factor;
-    });
-  }, [rows, columns, sort]);
+type CellValue = number | string | null;
+
+function compareValues(left: CellValue, right: CellValue, direction: number): number {
+  if (left === right) return 0;
+  // Missing values keep their position at the end in both directions.
+  if (left === null) return 1;
+  if (right === null) return -1;
+  if (typeof left === 'number' && typeof right === 'number') return (left - right) * direction;
+  return String(left).localeCompare(String(right)) * direction;
+}
+
+function sortRows<T>(rows: T[], columns: Column<T>[], sort: SortState): T[] {
+  if (!sort) return rows;
+  const column = columns.find(item => item.key === sort.key);
+  if (!column?.sortValue) return rows;
+  const read = column.sortValue.bind(column);
+  const direction = sort.direction === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => compareValues(read(a) ?? null, read(b) ?? null, direction));
+}
+
+function nextSort(sort: SortState, key: string): SortState {
+  if (sort?.key !== key) return { key, direction: 'asc' };
+  return sort.direction === 'asc' ? { key, direction: 'desc' } : null;
+}
+
+const SORT_LABELS = {
+  asc: { aria: 'ascending', icon: '↑' },
+  desc: { aria: 'descending', icon: '↓' },
+  none: { aria: 'none', icon: '↕' },
+} as const;
+
+function TableHeading<T>({ column, sort, toggle }: { column: Column<T>; sort: SortState; toggle: (column: Column<T>) => void }) {
+  const heading = SORT_LABELS[sort?.key === column.key ? sort.direction : 'none'];
+  return (
+    <th scope="col" aria-sort={column.sortValue ? heading.aria : undefined} className={column.align === 'right' ? 'align-right' : undefined}>
+      {column.sortValue ? (
+        <button className="sort-button" type="button" onClick={() => toggle(column)}>
+          {column.header}
+          <span className="sort-hint" aria-hidden="true">{heading.icon}</span>
+        </button>
+      ) : column.header}
+    </th>
+  );
+}
+
+export function DataTable<T>({ caption, columns, rows, rowKey, emptyState, initialSort = null, className, dense = false }: DataTableProps<T>) {
+  const [sort, setSort] = useState<SortState>(initialSort);
+  const { wrapRef, scrollable } = useScrollableTable(rows, columns);
+  const sorted = useMemo(() => sortRows(rows, columns, sort), [rows, columns, sort]);
 
   function toggle(column: Column<T>): void {
     if (!column.sortValue) return;
-    setSort(previous => {
-      if (previous?.key !== column.key) return { key: column.key, direction: 'asc' };
-      if (previous.direction === 'asc') return { key: column.key, direction: 'desc' };
-      return null;
-    });
+    setSort(previous => nextSort(previous, column.key));
   }
 
   return (
@@ -80,20 +107,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, emptyState, initi
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            {columns.map(column => {
-              const active = sort?.key === column.key;
-              const ariaSort = active ? (sort?.direction === 'asc' ? 'ascending' : 'descending') : (column.sortValue ? 'none' : undefined);
-              return (
-                <th key={column.key} scope="col" aria-sort={ariaSort} className={column.align === 'right' ? 'align-right' : undefined}>
-                  {column.sortValue ? (
-                    <button className="sort-button" type="button" onClick={() => toggle(column)}>
-                      {column.header}
-                      <span className="sort-hint" aria-hidden="true">{active ? (sort?.direction === 'asc' ? '↑' : '↓') : '↕'}</span>
-                    </button>
-                  ) : column.header}
-                </th>
-              );
-            })}
+            {columns.map(column => <TableHeading key={column.key} column={column} sort={sort} toggle={toggle} />)}
           </tr>
         </thead>
         <tbody>

@@ -113,18 +113,26 @@ function durationSummary(samples) {
   };
 }
 
+// Earlier rules take precedence when the code and message describe different reasons.
+const JOIN_REJECTION_RULES = [
+  { reason: 'maintenance', codePrefix: 'MAINTENANCE_', text: /maintenance|paused for/i },
+  { reason: 'rate_limited', code: 'RATE_LIMITED', text: /too many|rate limit/i },
+  { reason: 'blocked', code: 'ACCOUNT_DELETION_PENDING', text: /vote-kick|deletion is pending/i },
+  { reason: 'not_found', text: /room not found|no longer exists|invite is no longer valid/i },
+  { reason: 'wrong_code', text: /room code|private room code|code is already in use|invalid code|wrong code/i },
+  { reason: 'full', text: /\bfull\b/i },
+  { reason: 'started', text: /already in progress|already started|has already started/i },
+];
+
+function matchesRejectionRule(rule, text, kind) {
+  return kind === rule.code || (rule.codePrefix && kind.startsWith(rule.codePrefix)) || rule.text.test(text);
+}
+
 /** Maps a join refusal (its text and optional code) onto the closed reason set. */
 export function classifyJoinRejection({ error = '', code = '' } = {}) {
   const text = String(error || '');
   const kind = String(code || '');
-  if (/^MAINTENANCE_/.test(kind) || /maintenance|paused for/i.test(text)) return 'maintenance';
-  if (kind === 'RATE_LIMITED' || /too many|rate limit/i.test(text)) return 'rate_limited';
-  if (/vote-kick|deletion is pending/i.test(text) || kind === 'ACCOUNT_DELETION_PENDING') return 'blocked';
-  if (/room not found|no longer exists|invite is no longer valid/i.test(text)) return 'not_found';
-  if (/room code|private room code|code is already in use|invalid code|wrong code/i.test(text)) return 'wrong_code';
-  if (/\bfull\b/i.test(text)) return 'full';
-  if (/already in progress|already started|has already started/i.test(text)) return 'started';
-  return 'other';
+  return JOIN_REJECTION_RULES.find(rule => matchesRejectionRule(rule, text, kind))?.reason ?? 'other';
 }
 
 function safely(run) {

@@ -42,39 +42,31 @@ function sendHtml(file, res, next) {
   return res.sendFile(file, error => { if (error) next(error); });
 }
 
-/**
- * @param {import('express').Express} app
- * @param {{publicPath?: string, adminDistPath?: string, mode?: string}} options
- */
-export function registerAdminAppRoutes(app, { publicPath, adminDistPath, mode = process.env.POORUP_ADMIN_UI } = {}) {
-  const root = path.resolve(adminDistPath || path.join(moduleDir, '..', 'admin', 'dist'));
-  const legacyIndex = path.join(publicPath || path.join(moduleDir, '..', 'public'), 'index.html');
-  const deskIndex = path.join(root, 'index.html');
-  const enabled = String(mode || '').trim().toLowerCase() === 'desk';
-
-  // The desk shell only wins for pages it can actually serve. Without a build, every page keeps the
-  // legacy console, so a checkout that has not built admin/ still boots and serves the old UI.
-  // Checked once at registration: a per-request statSync blocked the event loop on every desk page and asset load.
-  const deskReady = enabled && isFile(deskIndex);
-  const pagePaths = deskReady ? ADMIN_DESK_PAGES : ADMIN_DESK_PAGES.filter(page => page !== '/admin/analytics');
-  app.get(pagePaths, (req, res, next) => {
-    const queryIndex = req.originalUrl.indexOf('?');
-    const query = queryIndex < 0 ? '' : req.originalUrl.slice(queryIndex);
-    if (deskReady) {
-      const destination = req.query.admin === 'provider' ? '/admin/providers' : req.query.tab === 'bots' ? '/admin/bots' : null;
-      if (!destination) return sendHtml(deskIndex, res, next);
-      noIndexHeaders(res);
-      return res.redirect(302, destination);
-    }
+function deskPage(deskIndex) {
+  return (req, res, next) => {
+    const destination = deskRedirect(req.query);
+    if (!destination) return sendHtml(deskIndex, res, next);
     noIndexHeaders(res);
-    if (!query && (req.path === '/admin/bots' || req.path === '/admin/providers')) return res.redirect(302, '/admin/legacy?tab=bots');
-    return res.redirect(302, `/admin/legacy${query}`);
-  });
+    return res.redirect(302, destination);
+  };
+}
 
-  // The legacy console stays reachable by URL in both modes. It uses the same session and API.
-  app.get('/admin/legacy', (_req, res, next) => sendHtml(legacyIndex, res, next));
+function deskRedirect(query) {
+  if (query.admin === 'provider') return '/admin/providers';
+  if (query.tab === 'bots') return '/admin/bots';
+  return null;
+}
 
-  const assetHandler = (req, res, next) => {
+function legacyPage(req, res) {
+  const queryIndex = req.originalUrl.indexOf('?');
+  const query = queryIndex < 0 ? '' : req.originalUrl.slice(queryIndex);
+  const botPage = req.path === '/admin/bots' || req.path === '/admin/providers';
+  noIndexHeaders(res);
+  return res.redirect(302, `/admin/legacy${!query && botPage ? '?tab=bots' : query}`);
+}
+
+function deskAsset(root, deskReady) {
+  return (req, res, next) => {
     if (!deskReady) return next();
     const relative = req.path.replace(/^\/admin\//, '');
     const file = insideDirectory(root, relative);
@@ -87,10 +79,28 @@ export function registerAdminAppRoutes(app, { publicPath, adminDistPath, mode = 
       return res.sendFile(file, sendError => { if (sendError) next(sendError); });
     });
   };
+}
+
+/**
+ * @param {import('express').Express} app
+ * @param {{publicPath?: string, adminDistPath?: string, mode?: string}} options
+ */
+export function registerAdminAppRoutes(app, { publicPath, adminDistPath, mode = process.env.POORUP_ADMIN_UI } = {}) {
+  const root = path.resolve(adminDistPath || path.join(moduleDir, '..', 'admin', 'dist'));
+  const legacyIndex = path.join(publicPath || path.join(moduleDir, '..', 'public'), 'index.html');
+  const deskIndex = path.join(root, 'index.html');
+  const enabled = String(mode || '').trim().toLowerCase() === 'desk';
+
+  // If the opt-in shell was not built, use legacy pages instead. Only the Desk intercepts /admin/analytics.
+  // Check once at registration; synchronous file checks per request previously blocked the event loop.
+  const deskReady = enabled && isFile(deskIndex);
+  if (deskReady) app.get(ADMIN_DESK_PAGES, deskPage(deskIndex));
+  else app.get(ADMIN_DESK_PAGES.filter(page => page !== '/admin/analytics'), legacyPage);
+
+  // The legacy console stays reachable by URL in both modes. It uses the same session and API.
+  app.get('/admin/legacy', (_req, res, next) => sendHtml(legacyIndex, res, next));
 
   // Two named root files (copied from admin/public by Vite) and Vite's hashed bundle directory.
-  app.get('/admin/theme-init.js', assetHandler);
-  app.get('/admin/favicon.svg', assetHandler);
-  app.get('/admin/assets/*assetPath', assetHandler);
-
+  const assetHandler = deskAsset(root, deskReady);
+  app.get(['/admin/theme-init.js', '/admin/favicon.svg', '/admin/assets/*assetPath'], assetHandler);
 }

@@ -21,14 +21,27 @@ beforeEach(() => {
   mocks.request.mockReset();
 });
 
+async function submitNewProfile() {
+  const user = userEvent.setup();
+  render(<ProvidersPage />);
+  await user.type(await screen.findByLabelText('Profile name'), 'Local');
+  await user.type(screen.getByLabelText('Base URL'), 'https://example.test');
+  await user.type(screen.getByLabelText('Model'), 'model');
+  await user.click(screen.getByRole('button', { name: 'Create profile' }));
+}
+
+async function testExistingProfile() {
+  render(<ProvidersPage />);
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Test' }));
+}
+
 describe('provider write results', () => {
   it('reports a passing connection test as passed', async () => {
     mocks.request.mockImplementation(async (path: string, options?: { method?: string }) => {
       if (options?.method === 'POST' && path.endsWith('/test')) return { success: true, test: { ok: true } };
       return { providers: [profile], active: null };
     });
-    render(<ProvidersPage />);
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Test' }));
+    await testExistingProfile();
     expect(await screen.findByRole('status')).toHaveTextContent('Test passed');
   });
 
@@ -43,8 +56,7 @@ describe('provider write results', () => {
       }
       return { providers: [profile], active: null };
     });
-    render(<ProvidersPage />);
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Test' }));
+    await testExistingProfile();
     const notice = await screen.findByRole('status');
     expect(notice).toHaveTextContent('Test failed: HTTP 401');
     expect(notice).not.toHaveTextContent('Test passed');
@@ -57,12 +69,7 @@ describe('provider write results', () => {
       }
       return { providers: [], active: null };
     });
-    const user = userEvent.setup();
-    render(<ProvidersPage />);
-    await user.type(await screen.findByLabelText('Profile name'), 'Local');
-    await user.type(screen.getByLabelText('Base URL'), 'https://example.test');
-    await user.type(screen.getByLabelText('Model'), 'model');
-    await user.click(screen.getByRole('button', { name: 'Create profile' }));
+    await submitNewProfile();
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Not applied: Label is already in use.'));
   });
 
@@ -78,12 +85,7 @@ describe('provider write results', () => {
       if (options?.method) return { success: true, audited: true };
       return { providers: [], active: null };
     });
-    const user = userEvent.setup();
-    render(<ProvidersPage />);
-    await user.type(await screen.findByLabelText('Profile name'), 'Local');
-    await user.type(screen.getByLabelText('Base URL'), 'https://example.test');
-    await user.type(screen.getByLabelText('Model'), 'model');
-    await user.click(screen.getByRole('button', { name: 'Create profile' }));
+    await submitNewProfile();
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Saved\.$/));
   });
 });

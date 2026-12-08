@@ -17,6 +17,19 @@ interface DialogProps {
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+function trapFocus(event: KeyboardEvent, dialog: HTMLDivElement | null): void {
+  if (!dialog) return;
+  const focusable = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(element => element.offsetParent !== null);
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const edge = event.shiftKey ? first : last;
+  const wrap = event.shiftKey ? last : first;
+  if (edge && document.activeElement === edge) {
+    event.preventDefault();
+    wrap?.focus();
+  }
+}
+
 export function Dialog({ open, title, description, children, actions, busy = false, initialFocus, onClose }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -39,18 +52,7 @@ export function Dialog({ open, title, description, children, actions, busy = fal
         closeRef.current();
         return;
       }
-      if (event.key !== 'Tab' || !dialogRef.current) return;
-      const elements = [...dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(element => element.offsetParent !== null);
-      if (!elements.length) return;
-      const firstElement = elements[0];
-      const lastElement = elements[elements.length - 1];
-      if (event.shiftKey && document.activeElement === firstElement) {
-        event.preventDefault();
-        lastElement?.focus();
-      } else if (!event.shiftKey && document.activeElement === lastElement) {
-        event.preventDefault();
-        firstElement?.focus();
-      }
+      if (event.key === 'Tab') trapFocus(event, dialogRef.current);
     }
     document.addEventListener('keydown', onKeyDown);
     return () => {
