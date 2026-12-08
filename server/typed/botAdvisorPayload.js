@@ -220,6 +220,79 @@ function presentationOrder(items, seed) {
 function presentationSeed(context) {
     return `${context.gameId || 'poorup'}:${context.decisionSequence || 0}:${context.phase || 'pre-roll'}:option-order`;
 }
+function annotateProviderCandidate(candidate, evaluation) {
+    if (!evaluation)
+        return candidate;
+    const projected = evaluation.projectionStatus === 'projected';
+    const details = {
+        ...candidate,
+        projectionStatus: evaluation.projectionStatus,
+        policyVersion: evaluation.policyVersion,
+        planningHorizon: evaluation.horizon
+    };
+    if (!projected)
+        return { ...details, rolloutBudget: evaluation.rolloutBudget };
+    return {
+        ...details,
+        futureScore: evaluation.score,
+        estimatedNetWorthDelta: evaluation.estimatedNetWorthDelta,
+        rolloutBudget: evaluation.rolloutBudget,
+        expectedRent: evaluation.expectedRent,
+        expectedRisk: evaluation.expectedRisk,
+        expectedCashFlow: evaluation.expectedCashFlow,
+        expectedMarketEdge: evaluation.expectedMarketEdge,
+        projectedLiquidity: evaluation.liquidity
+    };
+}
+function presentProviderOptions(candidates, evaluations, seed) {
+    const presented = presentationOrder(candidates, seed);
+    const tokenToCandidate = new Map();
+    const candidateDtos = presented.map((candidate, index) => {
+        const token = `act-${String(index + 1).padStart(2, '0')}`;
+        tokenToCandidate.set(token, candidate);
+        return providerCandidate(annotateProviderCandidate(candidate, candidateEvaluation(candidate, evaluations)), token);
+    });
+    return { presented, tokenToCandidate, candidateDtos };
+}
+function providerOpponentSummaries(context) {
+    if (Array.isArray(context.opponents))
+        return context.opponents.slice(0, 6);
+    if (Array.isArray(context.opponentSummaries))
+        return context.opponentSummaries.slice(0, 6);
+    return [];
+}
+function providerEvent(context) {
+    if (!context.event)
+        return null;
+    return { phase: context.event.phase, roundsRemaining: context.event.roundsRemaining, effects: context.event.effects };
+}
+function providerQuoteHistory(context) {
+    return (Array.isArray(context.marketQuoteHistory) ? context.marketQuoteHistory : []).slice(-12).map(point => ({
+        round: point.round,
+        quotes: point.quotes,
+        event: typeof point.eventId === 'string' ? point.eventId : null
+    }));
+}
+function providerTableState(context, phase, candidates) {
+    return {
+        board: phaseBoard(context, phase, candidates),
+        opponentSummaries: providerOpponentSummaries(context),
+        table: context.table && typeof context.table === 'object' ? context.table : null,
+        obligations: context.obligations || {},
+        rulesDigest: context.rulesDigest || {},
+        activeEvent: context.activeEvent || null,
+        event: providerEvent(context),
+        marketQuotes: context.marketQuotes || {},
+        marketQuoteHistory: providerQuoteHistory(context)
+    };
+}
+function providerStrategicSummary(evaluations, candidateCount) {
+    return {
+        expectedRentIncome: Math.max(0, ...[...evaluations.values()].map(value => Number(value.expectedRent) || 0)),
+        rentExposure: Math.max(0, ...[...evaluations.values()].map(value => Number(value.expectedRisk) || 0)),
+        candidateCount
+    };
+}
 export function createBotAdvisorPayload({ BOT_CONTEXT_VERSION, DIFFICULTY_CONFIG, normalizeDifficulty, rankCandidates, planningHorizon, normalizeRolloutBudget, }) {
     // The planner's evaluation of every candidate, computed once per candidate list and board.
     const plannerEvaluationCache = new WeakMap();
@@ -267,34 +340,7 @@ export function createBotAdvisorPayload({ BOT_CONTEXT_VERSION, DIFFICULTY_CONFIG
     function serializeAdvisorContext(context = {}) {
         const evaluations = plannerEvaluations(context, context.candidates || []) || new Map();
         const shortlist = shortlistAdvisorCandidates(context.candidates || [], evaluations, { phase: context.phase, maxCandidates: 32 });
-        const presented = presentationOrder(shortlist.candidates, presentationSeed(context));
-        const tokenToCandidate = new Map();
-        const candidateDtos = presented.map((candidate, index) => {
-            const token = `act-${String(index + 1).padStart(2, '0')}`;
-            tokenToCandidate.set(token, candidate);
-            const evaluation = candidateEvaluation(candidate, evaluations);
-            const annotated = evaluation?.projectionStatus !== 'projected' && evaluation ? {
-                ...candidate,
-                projectionStatus: evaluation.projectionStatus,
-                policyVersion: evaluation.policyVersion,
-                planningHorizon: evaluation.horizon,
-                rolloutBudget: evaluation.rolloutBudget
-            } : evaluation ? {
-                ...candidate,
-                projectionStatus: evaluation.projectionStatus,
-                policyVersion: evaluation.policyVersion,
-                planningHorizon: evaluation.horizon,
-                futureScore: evaluation.score,
-                estimatedNetWorthDelta: evaluation.estimatedNetWorthDelta,
-                rolloutBudget: evaluation.rolloutBudget,
-                expectedRent: evaluation.expectedRent,
-                expectedRisk: evaluation.expectedRisk,
-                expectedCashFlow: evaluation.expectedCashFlow,
-                expectedMarketEdge: evaluation.expectedMarketEdge,
-                projectedLiquidity: evaluation.liquidity
-            } : candidate;
-            return providerCandidate(annotated, token);
-        });
+        const { presented, tokenToCandidate, candidateDtos } = presentProviderOptions(shortlist.candidates, evaluations, presentationSeed(context));
         const summarizedHistory = scrubDecisionHistory(context);
         const phase = String(context.phase || 'pre-roll').slice(0, 24);
         const raw = {
@@ -307,26 +353,10 @@ export function createBotAdvisorPayload({ BOT_CONTEXT_VERSION, DIFFICULTY_CONFIG
             botState: context.botState || {},
             turn: context.turn || {},
             ...summarizedHistory,
-            board: phaseBoard(context, phase, shortlist.candidates),
-            opponentSummaries: Array.isArray(context.opponents) ? context.opponents.slice(0, 6) : Array.isArray(context.opponentSummaries) ? context.opponentSummaries.slice(0, 6) : [],
-            table: context.table && typeof context.table === 'object' ? context.table : null,
-            obligations: context.obligations || {},
-            rulesDigest: context.rulesDigest || {},
-            activeEvent: context.activeEvent || null,
-            event: context.event ? { phase: context.event.phase, roundsRemaining: context.event.roundsRemaining, effects: context.event.effects } : null,
-            marketQuotes: context.marketQuotes || {},
-            marketQuoteHistory: (Array.isArray(context.marketQuoteHistory) ? context.marketQuoteHistory : []).slice(-12).map(point => ({
-                round: point.round,
-                quotes: point.quotes,
-                event: typeof point.eventId === 'string' ? point.eventId : null
-            })),
+            ...providerTableState(context, phase, shortlist.candidates),
             candidates: candidateDtos,
             candidateCoverage: { totalCount: shortlist.totalCount, sentCount: shortlist.candidates.length, omittedCount: shortlist.omittedCount, omittedByKind: shortlist.omittedByKind, phase },
-            strategicSummary: {
-                expectedRentIncome: Math.max(0, ...[...evaluations.values()].map(value => Number(value.expectedRent) || 0)),
-                rentExposure: Math.max(0, ...[...evaluations.values()].map(value => Number(value.expectedRisk) || 0)),
-                candidateCount: shortlist.totalCount
-            }
+            strategicSummary: providerStrategicSummary(evaluations, shortlist.totalCount)
         };
         const safe = sanitizeProviderValue(raw);
         // The top-level allowlist retains candidates, and the recursive scrubber

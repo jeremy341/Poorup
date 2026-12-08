@@ -583,25 +583,31 @@ export function createBotAdvisorRuntime({ NO_AI_POLICY_VERSION, DIFFICULTY_CONFI
             }
         }
     }
-    function createBotAdvisor(env = process.env) {
-        const requested = String(env?.POORUP_BOT_BRAIN || env?.POORUP_BOT_ADVISOR || 'auto').trim().toLowerCase();
-        if (requested === 'no-ai' || requested === 'deterministic')
-            return new DeterministicAdvisor({ defaultMode: 'no-ai' });
-        // Seeded only from an environment profile that validated. A profile
-        // that fails validation leaves the advisor unconfigured; the provider manager
-        // then decides, and nothing is sent with the key through an unguarded path.
+    function advisorEnvironmentConnection(env) {
+        // A profile that fails validation leaves the advisor unconfigured. The
+        // provider manager then decides; no key goes through an unguarded path.
         const profile = environmentProviderProfile(env);
-        return new AiAdvisor({
+        return {
             apiKey: profile?.apiKey || '',
             endpoint: profile?.baseUrl || undefined,
             model: profile?.model || 'deepseek-v4-flash',
-            protocol: profile?.protocol || 'auto',
+            protocol: profile?.protocol || 'auto'
+        };
+    }
+    function advisorEnvironmentBudget(env) {
+        return {
             timeoutMs: env?.POORUP_AI_TIMEOUT_MS || env?.DEEPSEEK_TIMEOUT_MS || DEFAULT_TIMEOUT_MS,
             maxTokens: env?.POORUP_AI_MAX_TOKENS || env?.DEEPSEEK_MAX_TOKENS || 500,
             maxDecisionsPerGame: env?.POORUP_AI_DECISIONS || env?.POORUP_BOT_AI_DECISIONS || DEFAULT_MAX_DECISIONS_PER_GAME,
             maxCallsPerHour: env?.POORUP_AI_CALLS_PER_HOUR || DEFAULT_MAX_CALLS_PER_HOUR,
             shadow: ['true', '1', 'on'].includes(String(env?.POORUP_BOT_AI_SHADOW || '').trim().toLowerCase())
-        });
+        };
+    }
+    function createBotAdvisor(env = process.env) {
+        const requested = String(env?.POORUP_BOT_BRAIN || env?.POORUP_BOT_ADVISOR || 'auto').trim().toLowerCase();
+        if (requested === 'no-ai' || requested === 'deterministic')
+            return new DeterministicAdvisor({ defaultMode: 'no-ai' });
+        return new AiAdvisor({ ...advisorEnvironmentConnection(env), ...advisorEnvironmentBudget(env) });
     }
     return { AiAdvisor, DeterministicAdvisor, createBotAdvisor };
 }

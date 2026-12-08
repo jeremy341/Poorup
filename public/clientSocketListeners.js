@@ -145,29 +145,28 @@ function applySessionReadyStorage(newValue) {
     }
     catch { /* malformed cross-tab session readiness is ignored */ }
 }
-export function onStorage(event) {
-    if (event?.key === "poorup.account.lifecycle.v1" && event.newValue) {
-        applyLifecycleStorage(event.newValue);
-        return;
-    }
-    if (event?.key === ACCOUNT_SESSION_READY_KEY && event.newValue) {
-        applySessionReadyStorage(event.newValue);
-        return;
-    }
-    if (event?.key !== ACCOUNT_SESSION_KEY)
-        return;
-    if (event.newValue === null) {
-        pendingCrossTabAccountId = null;
-        if (state.account?.account?.id)
-            reconcileSignedOutState();
-        return;
-    }
+function reconcileStoredAccountChange() {
     const nextAccount = loadAccountSession()?.account;
     const currentAccountId = state.account?.account?.id || null;
     if (!nextAccount?.id || !currentAccountId || nextAccount.id === currentAccountId)
         return;
     pendingCrossTabAccountId = nextAccount.id;
     reconcileSignedOutState("Account changed in another tab.", { persistSession: false });
+}
+function applyAccountSessionStorage(newValue) {
+    if (newValue !== null)
+        return reconcileStoredAccountChange();
+    pendingCrossTabAccountId = null;
+    if (state.account?.account?.id)
+        reconcileSignedOutState();
+}
+export function onStorage(event) {
+    if (event?.key === "poorup.account.lifecycle.v1" && event.newValue)
+        return applyLifecycleStorage(event.newValue);
+    if (event?.key === ACCOUNT_SESSION_READY_KEY && event.newValue)
+        return applySessionReadyStorage(event.newValue);
+    if (event?.key === ACCOUNT_SESSION_KEY)
+        applyAccountSessionStorage(event.newValue);
 }
 export function isExplicitSessionInvalidation(response) {
     const code = String(response?.code || response?.errorCode || response?.reason || "").toLowerCase();

@@ -64,12 +64,31 @@ export function registerDiceCompletionSoundPolicy(shouldReplace) {
     return () => { if (diceCompletionSoundPolicy === shouldReplace)
         diceCompletionSoundPolicy = null; };
 }
+const DICE_CONTACT_NOTES = {
+    1: { freq: 108, dur: .048 },
+    2: { freq: 157, dur: .027 },
+    3: { freq: 188, dur: .027 },
+};
+function noteForDiceContact(contact) {
+    if (contact !== 1 && contact !== 2 && contact !== 3)
+        return null;
+    return DICE_CONTACT_NOTES[contact];
+}
+function volumeForDiceContact(gain) {
+    if (typeof gain !== "number" || !Number.isFinite(gain) || gain <= 0)
+        return null;
+    return Math.min(1, gain) * .039;
+}
 export function playDiceContact({ die, contact, gain } = {}) {
-    if ((die !== 0 && die !== 1) || (contact !== 1 && contact !== 2 && contact !== 3)
-        || typeof gain !== "number" || !Number.isFinite(gain) || gain <= 0)
+    if (die !== 0 && die !== 1)
         return false;
-    const pitch = (contact === 1 ? 108 : contact === 2 ? 157 : 188) + die * 13;
-    return tone(pitch, contact === 1 ? .048 : .027, Math.min(1, gain) * .039, 0, true);
+    const note = noteForDiceContact(contact);
+    if (!note)
+        return false;
+    const volume = volumeForDiceContact(gain);
+    if (volume === null)
+        return false;
+    return tone(note.freq + die * 13, note.dur, volume, 0, true);
 }
 export function playSound(name) {
     if (!state.sound)
