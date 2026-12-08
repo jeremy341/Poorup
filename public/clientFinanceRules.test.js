@@ -22,6 +22,19 @@ assert.doesNotMatch(rentShareDisclosure({ status: "pending", durationRounds: 3, 
 console.log("PASS Standard/Advanced finance, rent-share and collateral disclosure contracts");
 
 assert.match(collateralCreditSummary({ collateralCreditVersion: 1, collateralCreditQuotes: [{ name: "A", value: 200 }], collateralCreditApplied: 120, residualDebt: 80, remaining: 80 }), /Applied: \$120. Residual debt: \$80/);
+const creditTerms = {
+  collateralCreditVersion: "1",
+  collateralCreditQuotes: [{ value: "-10" }, { name: "Terminal", value: "30" }],
+  totalDue: "100",
+};
+const creditPrefix = "Printed-price credit: Deed $0; Terminal $30. Capped at unpaid debt; no surplus cash.";
+assert.equal(collateralCreditSummary(creditTerms), creditPrefix + " Residual debt: $70.");
+assert.equal(collateralCreditSummary({ ...creditTerms, remaining: 0 }), creditPrefix + " Residual debt: $0.");
+assert.equal(collateralCreditSummary({ ...creditTerms, collateralCreditApplied: 20, residualDebt: Infinity }), creditPrefix + " Residual debt: $70.");
+assert.equal(collateralCreditSummary({ ...creditTerms, collateralCreditApplied: -1, residualDebt: -2 }), creditPrefix + " Applied: $0. Residual debt: $0.");
+assert.equal(collateralCreditSummary({ ...creditTerms, collateralCreditQuotes: [] }), "");
+assert.equal(collateralCreditSummary(null), "");
+
 const controls = [];
 const settingsBody = {
   html: "",

@@ -18,6 +18,9 @@
     "clientDom.ts",
     "../client-ts/clientCloseButton.ts",
     "../client-ts/clientAnnouncer.ts",
-    "../client-ts/clientTileInteraction.ts"
+    "../client-ts/clientTileInteraction.ts",
+    "../client-ts/clientRequestController.ts",
+    "../client-ts/clientTradeOfferDismissal.ts",
+    "../client-ts/clientFinanceRules.ts"
   ]
 }

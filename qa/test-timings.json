@@ -59,6 +59,7 @@
     "public/clientQuickTable.test.js": 236,
     "public/clientRankingPicker.test.js": 170,
     "public/clientRecoveryUi.test.js": 364,
+    "public/clientRequestController.test.js": 100,
     "public/clientResponsiveA11y.test.js": 101,
     "public/clientSocialSurfaces.test.js": 172,
     "public/clientSocialTableLayout.test.js": 373,
