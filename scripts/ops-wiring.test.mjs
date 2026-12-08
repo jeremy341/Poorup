@@ -180,7 +180,8 @@ assert.match(dockerfile, /mkdir -p [^\n]*\/var\/lib\/poorup\/(?:data|backups)[^\
 assert.ok(dockerfile.indexOf('chown -R node:node') < dockerfile.indexOf('\nUSER node'), 'ownership is set before the USER switch');
 assert.match(dockerfile, /HEALTHCHECK[\s\S]*\/readyz/, 'the container health check uses readiness');
 const dockerignore = read('.dockerignore').split('\n').map(line => line.trim());
-for (const entry of ['server/data', 'server/backups', '.env*', '.git', 'node_modules', 'qa-artifacts']) {
+// `**/node_modules` (not a bare root entry) keeps admin/node_modules out of the image too.
+for (const entry of ['server/data', 'server/backups', '.env*', '.git', '**/node_modules', 'qa-artifacts']) {
   assert.ok(dockerignore.includes(entry), `.dockerignore excludes ${entry}`);
 }
 
@@ -189,7 +190,7 @@ const license = read('LICENSE');
 assert.match(license, /^MIT License/, 'the repository carries an MIT LICENSE file');
 assert.match(license, /Permission is hereby granted, free of charge/, 'the LICENSE file contains the MIT grant');
 const fontCredits = read('public/assets/fonts/README.md');
-for (const file of ['ibm-plex-mono-500.woff2', 'ibm-plex-mono-600.woff2', 'jersey15-regular.woff2', 'pixelify-sans-400.woff2', 'pixelify-sans-700.woff2', 'silkscreen-regular.ttf']) {
+for (const file of ['ibm-plex-mono-500.woff2', 'ibm-plex-mono-600.woff2', 'jersey15-regular.woff2', 'pixelify-sans-400.woff2', 'pixelify-sans-700.woff2', 'silkscreen-regular.ttf', 'dotgothic16-latin.woff']) {
   assert.ok(fontCredits.includes(file), `the font credits name ${file}`);
 }
 

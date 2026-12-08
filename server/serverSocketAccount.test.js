@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
 import { registerAccountSocketHandlers } from './serverSocketAccount.js';
+import { setOpsTelemetry } from './opsTelemetry.js';
 
 const manager = new RoomManager();
 const socket = {
@@ -131,6 +132,13 @@ console.log('PASS leaveRoomUsesFeedOnceInStartedGameAndNoticeInLobby');
 
 const gameStart = accountRoomScenario('START');
 const startHandlers = registerRoomHarness(gameStart.roomManager, gameStart.host, gameStart.snapshots, gameStart.delivered);
+startHandlers.get('start-game')({}, response => {
+  assert.equal(response.success, false, 'the host cannot start while a guest is not ready');
+  assert.equal(response.code, 'players-not-ready');
+});
+assert.equal(gameStart.room.game.started, false);
+const guestHandlers = registerRoomHarness(gameStart.roomManager, gameStart.guest, gameStart.snapshots, gameStart.delivered);
+guestHandlers.get('set-ready')({ ready: true }, response => assert.deepEqual({ success: response.success, ready: response.ready }, { success: true, ready: true }));
 startHandlers.get('start-game')({}, response => assert.equal(response.success, true));
 assert.ok(gameStart.room.game.feed.some(entry => entry.text === 'The game begins. Players take turns clockwise.'));
 assert.equal(gameStart.delivered.filter(entry => entry.event === 'system-message').length, 0, 'game start is represented once by the authoritative feed');
@@ -204,3 +212,56 @@ assert.equal(replayManager.rooms.size, 1, 'request-id payload conflicts must not
 }
 
 console.log('server socket account settings/replay: 19 scenarios passed, 0 failed');
+
+// Admin Desk telemetry labels: the room, join and round counters are fed by the real handlers, with the reason each one reports.
+{
+  const seen = [];
+  setOpsTelemetry({
+    recordRoomCreated: room => seen.push(['created', room && typeof room]),
+    recordJoinSuccess: () => seen.push(['joined']),
+    recordJoinRejection: reason => seen.push(['rejected', reason]),
+    recordRoundStarted: room => seen.push(['started', room && typeof room]),
+  });
+  try {
+    const freshSocket = (id, roomFor = () => null) => {
+      const handlers = new Map();
+      const stub = { id, data: {}, rooms: new Set(), join() {}, leave() {}, emit() {} };
+      const manager = new RoomManager();
+      registerAccountSocketHandlers((event, handler) => handlers.set(event, handler), stub, {
+        ...runtime, roomManager: manager, getRoomForSocket: roomFor,
+      });
+      return { handlers, manager };
+    };
+    const run = (handlers, event, payload) => {
+      let answer;
+      handlers.get(event)(payload, response => { answer = response; });
+      return answer;
+    };
+
+    const maker = freshSocket('telemetry-maker');
+    const created = run(maker.handlers, 'create-room', { nickname: 'Maker', clientId: 'telemetry-maker-client', visibility: 'private', roomCode: 'TELMK1' });
+    assert.equal(created?.success, true, 'the room is created');
+    assert.deepEqual(seen, [['created', 'object']], 'a created room is counted once, with the room object');
+
+    const guest = freshSocket('telemetry-guest');
+    const missing = run(guest.handlers, 'join-room', { roomCode: 'ZZZZZ1', nickname: 'Guest', clientId: 'telemetry-guest-client' });
+    assert.equal(missing?.error, 'Room not found.');
+    assert.deepEqual(seen.at(-1), ['rejected', 'not_found'], 'a refused join reports the closed reason, never the room code');
+
+    guest.manager.createRoom({ socketId: 'telemetry-host', clientId: 'telemetry-host-client', nickname: 'Host', visibility: 'private', roomCode: 'TEL001' });
+    assert.equal(run(guest.handlers, 'join-room', { roomCode: 'TEL001', nickname: 'Guest', clientId: 'telemetry-guest-client' })?.success, true);
+    assert.deepEqual(seen.at(-1), ['joined'], 'a seated join is a success, not a rejection');
+
+    const hostRoom = new RoomManager().createRoom({ socketId: 'telemetry-host', clientId: 'telemetry-host-client', nickname: 'Host', visibility: 'private', roomCode: 'TEL002' });
+    hostRoom.addOrReconnectPlayer({ socketId: 'telemetry-other', clientId: 'telemetry-other-client', nickname: 'Other' });
+    const other = freshSocket('telemetry-other', () => hostRoom);
+    assert.equal(run(other.handlers, 'set-ready', { ready: true })?.success, true, 'the second player readies up');
+    const starter = freshSocket('telemetry-host', () => hostRoom);
+    const started = run(starter.handlers, 'start-game', null);
+    assert.equal(started?.success, true, 'the host starts the round');
+    assert.deepEqual(seen.at(-1), ['started', 'object'], 'the first round start is counted with the room');
+  } finally {
+    setOpsTelemetry(null);
+  }
+  console.log('PASS admin telemetry labels for create, join and round start');
+}

@@ -114,3 +114,21 @@ assert.equal([...locked.values()].reduce((sum, bucket) => sum + bucket.count, 0)
 }
 
 console.log('http rate limiter: 18 passed, 0 failed');
+
+// Telemetry: onReject fires once per refusal, with no arguments, so no request detail can reach a counter.
+{
+  let rejections = 0;
+  let clock = 0;
+  const counted = createHttpRateLimiter({ max: 1, windowMs: 60_000, now: () => clock, onReject: (...args) => { rejections += 1; assert.equal(args.length, 0, 'the callback receives no request detail'); } });
+  let served = 0;
+  counted(make(), response(), () => { served += 1; });
+  counted(make(), response(), () => { served += 1; });
+  counted(make(), response(), () => { served += 1; });
+  assert.equal(served, 1, 'only the first request is served');
+  assert.equal(rejections, 2, 'each refused request is counted exactly once');
+  const throwing = createHttpRateLimiter({ max: 1, windowMs: 60_000, now: () => clock, onReject: () => { throw new Error('counter failed'); } });
+  throwing(make(), response(), () => {});
+  let refused = response();
+  throwing(make(), refused, () => assert.fail('a throwing counter never lets a refused request through'));
+  assert.equal(refused.statusCode, 429, 'the refusal stands when the counter throws');
+}

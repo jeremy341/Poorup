@@ -60,6 +60,9 @@ async function startServer(port, extraEnv = {}) {
       POORUP_MAINTENANCE_TOKEN: MAINTENANCE_TOKEN,
       POORUP_MAINTENANCE_PASSWORD: OPERATOR_PASSWORD,
       POORUP_ADMIN_ACCOUNT_IDS: '',
+      // These checks drive the legacy console's Release tab. A built admin/dist would otherwise
+      // turn /admin/analytics into the desk shell.
+      POORUP_ADMIN_UI: 'legacy',
       ...extraEnv,
     },
   });

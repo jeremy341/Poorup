@@ -4,6 +4,13 @@ import process from 'node:process';
 
 const ipadProject = (testInfo) => testInfo.project.name.startsWith('ipad-');
 
+// Narrow widths keep every destination behind the header's menu button; wide widths show the tabs inline.
+async function openNavTab(page, selector) {
+  const toggle = page.locator('#home-nav-toggle');
+  if (await toggle.isVisible()) await toggle.click();
+  await page.locator(selector).click();
+}
+
 async function captureIfRequested(page, testInfo, filename) {
   if (process.env.POORUP_CAPTURE_VISUALS !== '1') return;
   await page.screenshot({ path: testInfo.outputPath(filename), fullPage: false, scale: 'css' });
@@ -82,7 +89,7 @@ async function expectZoomContentReachable(page, viewport, route) {
 
 async function verifyShortViewportRoute(page, testInfo, viewport, route) {
   await page.goto('/');
-  await page.locator(route.button).click();
+  await openNavTab(page, route.button);
   const bounds = await page.locator(route.viewId).evaluate((element) => ({
     height: element.getBoundingClientRect().height,
     viewport: window.visualViewport?.height ?? window.innerHeight,
@@ -101,7 +108,7 @@ test.describe('iPad external pages', () => {
 
   test('rankings preserves metric arrows while progressively disclosing exact-player search', async ({ page }, testInfo) => {
     await page.goto('/');
-    await page.locator('#home-rankings-tab').click();
+    await openNavTab(page, '#home-rankings-tab');
 
     const toggle = page.locator('#rankings-page-content [data-ranking-search-toggle]');
     const input = page.locator('#rankings-page-content [data-ranking-search-input]');
@@ -114,14 +121,14 @@ test.describe('iPad external pages', () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(input).toBeVisible();
-    await expect(page.locator('#rankings-page-content [data-ranking-step="1"]')).toBeVisible();
+    await expect(page.locator('#rankings-page-content [data-ranking-metric]')).toBeVisible();
     await expectNoDocumentScroll(page);
     await captureIfRequested(page, testInfo, 'rankings-landscape-search-open.png');
   });
 
   test('populated rankings keep player rows inside the tablet standings panel', async ({ page }) => {
     await page.goto('/');
-    await page.locator('#home-rankings-tab').click();
+    await openNavTab(page, '#home-rankings-tab');
     await page.evaluate(async () => {
       const { state } = await import('/clientState.js');
       const { renderRankingsSurface } = await import('/clientSocialSurfaces.js');
@@ -145,17 +152,17 @@ test.describe('iPad external pages', () => {
   test('portrait rankings keep metric controls visible without the retired season pane', async ({ page }) => {
     await page.setViewportSize({ width: 820, height: 1180 });
     await page.goto('/');
-    await page.locator('#home-rankings-tab').click();
+    await openNavTab(page, '#home-rankings-tab');
 
     await expect(page.locator('#rankings-page-content .rankings-stage')).toBeVisible();
     await expect(page.locator('#rankings-page-content .rankings-context, #rankings-page-content [data-ranking-pane="season"]')).toHaveCount(0);
-    await expect(page.locator('#rankings-page-content [data-ranking-step="-1"]')).toBeVisible();
-    await expect(page.locator('#rankings-page-content [data-ranking-step="1"]')).toBeVisible();
+    const metricSelect = page.locator('#rankings-page-content [data-ranking-metric]');
+    await expect(metricSelect).toBeVisible();
     const metricHeading = page.locator('#rankings-page-content [data-ranking-stage] h3');
     await expect(metricHeading).toContainText('WINS');
-    await page.locator('#rankings-page-content [data-ranking-step="1"]').click();
+    await metricSelect.selectOption({ index: 1 });
     await expect(metricHeading).toContainText('WIN RATE');
-    await page.locator('#rankings-page-content [data-ranking-step="-1"]').click();
+    await metricSelect.selectOption({ index: 0 });
     await expect(metricHeading).toContainText('WINS');
     await expectNoDocumentScroll(page);
   });
@@ -163,7 +170,7 @@ test.describe('iPad external pages', () => {
   test('portrait rules keeps chapter navigation without a search feature', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 820, height: 1180 });
     await page.goto('/');
-    await page.locator('#home-rules-tab').click();
+    await openNavTab(page, '#home-rules-tab');
 
     const searchToggle = page.locator('#rules-page-content [data-rules-search-toggle]');
     const searchInput = page.locator('#rules-page-content #rules-search');
@@ -188,7 +195,7 @@ test.describe('iPad external pages', () => {
   test('landscape achievements exposes compact filters and at least two complete rows', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1180, height: 820 });
     await page.goto('/');
-    await page.locator('#home-profile-tab').click();
+    await openNavTab(page, '#home-profile-tab');
     await page.locator('#profile-tab-achievements').click();
 
     const toggle = page.locator('#profile-panel-achievements [data-achievement-filter-toggle]');
@@ -234,7 +241,7 @@ test.describe('iPad external pages', () => {
   test('portrait profile sections remain on one tab row and keep the selected tab reachable', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 820, height: 1180 });
     await page.goto('/');
-    await page.locator('#home-profile-tab').click();
+    await openNavTab(page, '#home-profile-tab');
 
     const tabs = page.locator('#profile-tabs');
     const rowGeometry = await tabs.locator('[data-profile-tab]').evaluateAll((buttons) => {
@@ -277,16 +284,16 @@ test.describe('iPad external pages', () => {
 test('desktop rankings keeps its inline lookup and metric arrows without the retired season ledger', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1920x1080', 'Desktop regression contract');
   await page.goto('/');
-  await page.locator('#home-rankings-tab').click();
+  await openNavTab(page, '#home-rankings-tab');
   await expect(page.locator('#rankings-page-content [data-ranking-search-toggle]')).toBeHidden();
   await expect(page.locator('#rankings-page-content [data-ranking-search-input]')).toBeVisible();
   await expect(page.locator('#rankings-page-content .rankings-stage')).toBeVisible();
   await expect(page.locator('#rankings-page-content .rankings-context')).toHaveCount(0);
-  await expect(page.locator('#rankings-page-content [data-ranking-step="1"]')).toBeVisible();
+  await expect(page.locator('#rankings-page-content [data-ranking-metric]')).toBeVisible();
   await captureIfRequested(page, testInfo, 'rankings-desktop-1920.png');
 
   await page.goto('/');
-  await page.locator('#home-profile-tab').click();
+  await openNavTab(page, '#home-profile-tab');
   await page.locator('#profile-tab-achievements').click();
   await expect(page.locator('#profile-panel-achievements [data-achievement-filter-toggle]')).toBeHidden();
   await expect(page.locator('#profile-panel-achievements #achievement-filter-controls')).toBeVisible();

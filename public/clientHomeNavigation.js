@@ -10,6 +10,7 @@ import {
   renderRulesSurface,
 } from "./clientSocialSurfaces.js";
 import { openProfileEditor } from "./clientProfileBindings.js";
+import { isAnalyticsPath } from "./clientAnalyticsViewModel.js";
 import {
   openRoomsModal,
   renderHome,
@@ -43,7 +44,7 @@ export function onTopSurfaceClick(button) {
 
 export function onTopBackClick(button) {
   const target = button.dataset.topBack || "home";
-  if (target === "home" && window.location.pathname === "/admin/analytics") {
+  if (target === "home" && isAnalyticsPath(window.location.pathname)) {
     window.history.replaceState(null, "", "/");
     leaveRoomForHome();
   }
@@ -64,6 +65,16 @@ export function onHomeTabClick(button) {
     setHomeTab("play");
     renderHome();
   }
+}
+
+// Play Now only opens the existing Join Room modal. It never joins, creates or reserves a seat;
+// those happen when the player submits a code (or uses Quick Play / Create Room explicitly).
+export function openPlayNow() {
+  leaveRoomForHome();
+  if (state.phase !== "home") return; // a leave-room confirmation owns the screen
+  setHomeTab("play");
+  renderHome();
+  openRoomsModal("join");
 }
 
 function onHomeSignalClick(event) {

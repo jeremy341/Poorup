@@ -6,6 +6,7 @@ const VIEWS = new Set(['home', 'game', 'profile', 'rankings', 'social', 'rules',
 let showView = () => {};
 let openHomeTab = () => {};
 let openTopSurface = () => {};
+let openPlayNow = () => {};
 let returnView = 'home';
 let returnUrl = '/';
 let returnFocus = null;
@@ -29,6 +30,7 @@ export function configureAboutUi(hooks) {
   showView = hooks.showView;
   openHomeTab = hooks.openHomeTab;
   openTopSurface = hooks.openTopSurface;
+  openPlayNow = hooks.openPlayNow;
   renderContent();
 }
 
@@ -126,6 +128,11 @@ function handleAboutClick(event) {
     openAboutSurface();
   } else if (event.target.closest('[data-about-back]')) returnToPreviousView();
   else if (plain && event.target.closest('#view-about a[href^="#about-"]')) scrollToAboutAnchor(event);
+  if (plain && event.target.closest('#about-page-content [data-play-now]')) {
+    event.preventDefault();
+    openPlayNow();
+    return;
+  }
   const entry = event.target.closest('#about-page-content [data-home-tab], #about-page-content [data-top-surface]');
   if (entry && plain) {
     event.preventDefault();

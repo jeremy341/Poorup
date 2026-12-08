@@ -90,3 +90,28 @@ try {
 } finally {
   fs.rmSync(file, { force: true });
 }
+
+// Telemetry: onLockout is a transition counter. It fires once when a lock is enforced and again only after that lock has cleared
+// and a new one starts. Refused checks while a lock holds do not fire it.
+{
+  let clock = 0;
+  let announced = 0;
+  const tracker = new LoginFailureTracker({ now: () => clock, sourceLimit: 3, accountLimit: 5, windowMs: 1000, onLockout: () => { announced += 1; } });
+  for (let index = 0; index < 3; index += 1) tracker.recordFailure('owner', 'attacker');
+  assert.equal(tracker.sourceLocked('owner', 'attacker'), true, 'the source is locked');
+  for (let index = 0; index < 4; index += 1) assert.equal(tracker.sourceLocked('owner', 'attacker'), true);
+  assert.equal(announced, 1, 'a lock held across many refused checks is announced once');
+  clock = 1500;
+  assert.equal(tracker.sourceLocked('owner', 'attacker'), false, 'the lock lapsed with its window');
+  for (let index = 0; index < 3; index += 1) tracker.recordFailure('owner', 'attacker');
+  assert.equal(tracker.sourceLocked('owner', 'attacker'), true);
+  assert.equal(announced, 2, 'a new lock after the old one cleared is announced again');
+  for (let index = 0; index < 2; index += 1) tracker.recordFailure('owner', 'other-address');
+  assert.equal(tracker.accountLocked('owner'), true, 'the account-wide cap locks too');
+  assert.equal(tracker.accountLocked('owner'), true);
+  assert.equal(announced, 3, 'the account-wide lock is its own transition');
+  const silent = new LoginFailureTracker({ now: () => 0, sourceLimit: 1, windowMs: 1000 });
+  silent.recordFailure('nobody', 'x');
+  assert.equal(silent.sourceLocked('nobody', 'x'), true, 'a tracker without a callback still locks');
+  console.log('PASS lockout telemetry fires once per lock, not once per refused check');
+}

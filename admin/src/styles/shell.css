@@ -1,0 +1,327 @@
+/* Shell: a tinted frame with a floating rounded sidebar, a 56px top bar and one scrolling content region.
+   The document never scrolls. Below 1100px the sidebar becomes an icon rail; below 720px it becomes a
+   compact strip with a section picker. */
+
+.app-shell {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: var(--desk-sidebar-width) minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px;
+  background: var(--desk-bg-app);
+  overflow: hidden;
+}
+
+.app-shell--collapsed {
+  grid-template-columns: var(--desk-rail-width) minmax(0, 1fr);
+}
+
+.skip-link {
+  position: fixed;
+  left: 12px;
+  top: -60px;
+  z-index: 50;
+  padding: 8px 12px;
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-bg-raised);
+  color: var(--desk-text);
+  box-shadow: var(--desk-shadow-pill);
+}
+.skip-link:focus { top: 8px; }
+
+/* Sidebar -------------------------------------------------------------------- */
+.sidebar {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: color-mix(in oklab, var(--desk-chrome) var(--desk-chrome-mix), transparent);
+  border-radius: var(--desk-radius-panel);
+  box-shadow: var(--desk-shadow-sidebar);
+  overflow: hidden;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 0 0 6px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--desk-text);
+  text-decoration: none;
+}
+.brand-mark { flex: none; width: 24px; height: 24px; display: block; }
+.brand-text { display: flex; flex-direction: column; min-width: 0; }
+.brand-name {
+  font-size: var(--desk-text-body);
+  font-weight: var(--desk-weight-semibold);
+  white-space: nowrap;
+}
+
+.icon-button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--desk-radius-control);
+  background: transparent;
+  color: var(--desk-text-muted);
+}
+.icon-button:hover { background: var(--desk-bg-hover); color: var(--desk-text); }
+.sidebar-toggle { margin-left: auto; }
+
+.mobile-nav { display: none; }
+
+.sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 0 8px;
+}
+.sidebar-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+
+/* Section labels: 12px, 650, faint. No hint lines under items. */
+.nav-section-label {
+  margin: 0;
+  padding: 14px 8px 4px;
+  color: var(--desk-text-faint);
+  font-size: var(--desk-text-caption);
+  line-height: var(--desk-leading-caption);
+  font-weight: var(--desk-weight-semibold);
+}
+.nav-section:first-child > .nav-section-label { padding-top: 4px; }
+
+/* Nav rows: one line, 36px high, 4px apart. The active row is a raised pill with a primary-text icon. */
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--desk-nav-row-height);
+  padding: 0 8px 0 6px;
+  border-radius: var(--desk-radius-control);
+  color: var(--desk-text);
+  font-size: var(--desk-text-body);
+  font-weight: var(--desk-weight-medium);
+  letter-spacing: -0.006em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: transform var(--desk-dur-fast) var(--desk-ease-out);
+}
+.nav-link:hover { background: var(--desk-bg-hover); }
+.nav-link:active { transform: scale(0.98); }
+.nav-link--active,
+.nav-link[aria-current='page'] {
+  background: var(--desk-nav-active);
+  box-shadow: var(--desk-shadow-pill);
+}
+.nav-link--active .nav-link-icon,
+.nav-link[aria-current='page'] .nav-link-icon { color: var(--desk-text); }
+
+.nav-link-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  box-sizing: border-box;
+  color: var(--desk-text-muted);
+}
+.nav-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.sidebar-foot {
+  padding-top: 8px;
+  border-top: 1px solid var(--desk-border);
+}
+.sidebar-foot .nav-link { color: var(--desk-text-muted); }
+
+/* Collapsed rail (user choice, or below 1100px): icons only, centred, 36px rows in a 52px column. */
+.app-shell--collapsed .brand-text,
+.app-shell--collapsed .nav-section-label,
+.app-shell--collapsed .nav-link-label { display: none; }
+.app-shell--collapsed .sidebar { padding: 8px; }
+.app-shell--collapsed .sidebar-head { flex-direction: column; gap: 6px; padding: 0; }
+.app-shell--collapsed .sidebar-toggle { margin-left: 0; }
+.app-shell--collapsed .nav-link { justify-content: center; padding: 0; }
+.app-shell--collapsed .nav-link-icon { color: var(--desk-text-muted); }
+.app-shell--collapsed .nav-link--active .nav-link-icon,
+.app-shell--collapsed .nav-link[aria-current='page'] .nav-link-icon { color: var(--desk-text); }
+
+/* Workspace: top bar and the scrolling content region ------------------------ */
+.workspace {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.topbar {
+  flex: none;
+  height: var(--desk-topbar-height);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 0 8px 0 16px;
+}
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  width: 100%;
+}
+.topbar-tools > .freshness { margin-inline-end: auto; }
+
+.topbar-error {
+  flex: none;
+  margin: 0 16px;
+  padding: 8px 12px;
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-error-bg);
+  color: var(--desk-error-text);
+  font-size: var(--desk-text-caption);
+  line-height: var(--desk-leading-caption);
+}
+
+.content {
+  position: relative; /* contains absolutely placed descendants such as the sr-only table caption */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--desk-space-8) var(--desk-space-8) var(--desk-space-16);
+}
+.content:focus { outline: none; }
+
+/* Theme switch: three icon options in one pill. The selected option is a raised tile, not a fill. */
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--desk-radius-pill);
+  background: var(--desk-bg-sunken);
+}
+.theme-option {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--desk-radius-pill);
+  background: transparent;
+  color: var(--desk-text-muted);
+}
+.theme-option:hover { color: var(--desk-text); }
+.theme-option--active {
+  background: var(--desk-bg-raised);
+  color: var(--desk-text);
+  box-shadow: var(--desk-shadow-pill);
+}
+
+/* Reflow ---------------------------------------------------------------------- */
+@media (max-width: 1100px) {
+  .app-shell,
+  .app-shell--collapsed { grid-template-columns: var(--desk-rail-width) minmax(0, 1fr); }
+  .brand-text,
+  .nav-section-label,
+  .nav-link-label { display: none; }
+  .sidebar-head { flex-direction: column; gap: 6px; padding: 0; }
+  .sidebar-toggle { display: none; }
+  .nav-link { justify-content: center; padding: 0; }
+  .topbar { height: auto; min-height: var(--desk-topbar-height); flex-wrap: wrap; padding-block: 8px; }
+}
+
+@media (max-width: 720px) {
+  .app-shell,
+  .app-shell--collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+  .sidebar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 8px;
+    overflow: visible;
+  }
+  .sidebar-head { min-height: 0; padding: 0; flex-direction: row; gap: 8px; }
+  .brand-mark { width: 22px; height: 22px; }
+  .sidebar-nav,
+  .sidebar-foot { display: none; }
+  .mobile-nav { display: block; min-width: 0; }
+  .mobile-nav select {
+    min-height: 36px;
+    max-width: 100%;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--desk-radius-control);
+    background: var(--desk-bg-surface);
+    color: var(--desk-text);
+    box-shadow: inset 0 0 0 1px var(--desk-control-edge);
+  }
+  .topbar { height: auto; min-height: 48px; padding: 6px 8px; gap: 6px; }
+  .topbar-tools { flex-wrap: nowrap; gap: 6px; }
+  .topbar-tools > .freshness { min-width: 0; overflow: hidden; }
+  .topbar-tools > .freshness .freshness-time { overflow: hidden; text-overflow: ellipsis; }
+  .topbar-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+    padding: 0;
+    margin: -1px;
+  }
+  .theme-option,
+  .icon-button { min-width: 36px; min-height: 36px; }
+  .content { padding: var(--desk-space-6) var(--desk-space-4) var(--desk-space-12); }
+}
+
+/* Short windows (a phone in landscape, 640x360): the sidebar row, the tools row and the page padding shrink so
+   the page content starts near the top. Added for the Release page; the tools stay one row at every width. */
+@media (max-height: 480px) {
+  .sidebar { padding: 4px 8px; }
+  .mobile-nav select { min-height: 30px; }
+  .topbar { min-height: 40px; padding: 4px 8px; }
+  .theme-option,
+  .icon-button,
+  .topbar .button { min-width: 30px; min-height: 30px; height: 30px; }
+  .content { padding: var(--desk-space-3) var(--desk-space-4) var(--desk-space-8); }
+  .page-heading > .eyebrow { display: none; }
+  .page-stack { gap: var(--desk-space-3); }
+}
+
+/* Landscape phones (height 480px or less, width 720px or less): the tools row moves onto the sidebar row, so the
+   page header starts directly under one compact bar. The sidebar keeps room on its right for the tools. */
+@media (max-height: 480px) and (max-width: 720px) {
+  .app-shell { position: relative; }
+  .sidebar { padding-right: 372px; }
+  .topbar {
+    position: absolute;
+    top: 4px;
+    right: 8px;
+    z-index: 5;
+    width: 364px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
+  }
+  .topbar-tools { gap: 4px; }
+  .topbar-tools > .freshness { flex: 1 1 auto; }
+}

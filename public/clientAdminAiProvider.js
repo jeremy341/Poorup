@@ -1,6 +1,7 @@
 import { state } from './clientState.js';
 import { openConfirmModal } from './clientSurfaces.js';
 import { setSectionState, setSectionFailure } from './clientAdminPanelState.js';
+import { isAnalyticsPath } from './clientAnalyticsViewModel.js';
 
 const API_ROOT = '/admin/ai';
 const PROTOCOL_LABELS = Object.freeze({ auto: 'AUTO · DETECT', chat: 'CHAT COMPLETIONS', responses: 'RESPONSES' });
@@ -191,7 +192,7 @@ function renderProfiles(model) {
 }
 
 export function initAdminAiProvider({ confirm = openConfirmModal } = {}) {
-  if (globalThis.window?.location?.pathname !== '/admin/analytics') return false;
+  if (!isAnalyticsPath(globalThis.window?.location?.pathname)) return false;
   const roster = query('[data-admin-provider-roster]');
   if (!roster || !query('[data-admin-provider-form]')) return false;
   const model = { profiles: [], active: null, provider: null, selectedId: '', loaded: false, loading: false, saving: false, testing: false, touched: false };

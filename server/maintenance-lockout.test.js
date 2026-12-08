@@ -100,6 +100,7 @@ const lobbyHost = connect('lobby-host');
 const created = create(host, 'host-client', { roomCode: 'RUN001' });
 assert.equal(created.success, true, JSON.stringify(created));
 assert.equal(guest.ask('join-room', { roomCode: 'RUN001', clientId: 'guest-client', nickname: 'Guest' }).success, true);
+assert.equal(guest.ask('set-ready', { ready: true }).success, true);
 assert.equal(host.ask('start-game').success, true);
 assert.equal(create(lobbyHost, 'lobby-client', { roomCode: 'LOB001' }).success, true);
 const running = roomManager.getRoom('RUN001');
@@ -162,6 +163,7 @@ check('a bypassed operator or admin can create, join and start during the lockou
   assert.equal(create(operator, 'operator-client', { roomCode: 'OPS001' }).success, true);
   const joined = admin.ask('join-room', { roomCode: 'OPS001', clientId: 'admin-client', nickname: 'Keeper' });
   assert.equal(joined.success, true, JSON.stringify(joined));
+  assert.equal(admin.ask('set-ready', { ready: true }).success, true);
   assert.equal(operator.ask('start-game').success, true);
   assert.equal(roomManager.getRoom('OPS001').game.started, true);
 });

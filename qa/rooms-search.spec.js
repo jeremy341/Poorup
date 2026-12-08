@@ -20,7 +20,7 @@ test('the rooms list narrows as you search by table name', async ({ browser }, t
 
   const viewer = await (await browser.newContext()).newPage();
   await viewer.goto('/');
-  await viewer.locator('#open-join-btn').click();
+  await viewer.locator('#play-now-btn').click();
   await viewer.locator('#rooms-tab-browse').click();
   const names = () => viewer.locator('#rooms-list .room-name').allInnerTexts();
   await expect.poll(async () => (await names()).filter(name => name.includes(tag)).length).toBe(2);

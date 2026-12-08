@@ -73,4 +73,4 @@ export function formatAdminNumber(value, maximumFractionDigits = 2) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits }).format(number);
 }
 export function metricValue(entry) { if (!entry || typeof entry !== 'object') return 0; const value = finite(entry.value ?? entry.last ?? entry.total, 0); return value === null ? 0 : value; }
-export function isAnalyticsPath(pathname) { return String(pathname || '').split('?')[0] === '/admin/analytics'; }
+export function isAnalyticsPath(pathname) { return /^\/admin\/(?:analytics|legacy)\/?$/.test(String(pathname || '').split('?')[0]); }

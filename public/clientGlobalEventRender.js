@@ -282,7 +282,7 @@ function updateCompactState(banner) {
 
   if (toggleBtn) {
     toggleBtn.setAttribute("aria-expanded", String(!isCompact));
-    toggleBtn.title = isCompact ? "Expand event details [H]" : "Hide event details [H]";
+    toggleBtn.title = isCompact ? "Expand event details" : "Hide event details";
   }
   const compactVote = $("#global-event-compact-vote");
   compactVote?.setAttribute("aria-expanded", String(!isCompact));
@@ -316,15 +316,6 @@ function bindGlobalEventControls() {
       $("#global-event-toggle")?.focus({ preventScroll: true });
     });
   }
-  window.addEventListener("keydown", (e) => {
-    if (e.key === "h" || e.key === "H") {
-      const tag = document.activeElement?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (state.globalEvent && eventVisible(state.globalEvent)) {
-        toggleCompactMode();
-      }
-    }
-  });
   listenerAttached = true;
 }
 

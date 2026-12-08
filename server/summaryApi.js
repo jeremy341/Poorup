@@ -6,6 +6,7 @@ import { MARKET_FEE_RATE, marketQuoteHistorySnapshot } from './marketLogic.js';
 import { computePlacementById } from './gamePlacement.js';
 import { stripRetiredRoomSettings } from './roomSettings.js';
 import { botPersonaStore } from './botPersonaStore.js';
+import { seatReadiness } from './lobbyReadiness.js';
 
 function isViewerSeat(player, viewerPlayerId) {
   return Boolean(viewerPlayerId && player.id === viewerPlayerId);
@@ -34,7 +35,7 @@ function playerSummaryFields(game, player, viewerPlayerId) {
     },
     isHost: player.isHost,
     properties: player.properties,
-    ready: player.ready,
+    ready: seatReadiness(game, player),
     isBot: player.isBot,
     finalNetWorth: !game.started && game.lastWinner?.id && Number.isFinite(game.finalNetWorthById?.[player.id])
       ? game.finalNetWorthById[player.id]

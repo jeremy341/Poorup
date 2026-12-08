@@ -123,7 +123,7 @@ Two cookies are set. Both are `HttpOnly` and `SameSite=Strict`, and `Secure` is 
 | `POORUP_TRUST_PROXY_HOPS` | Trusted proxy count; enables `X-Forwarded-Proto` for HSTS and the client address. |
 | `POORUP_TRUSTED_PROXY_ADDRESSES` | Plain-IP list of proxy peers; forwarding headers are believed only from those peers. Use it whenever the app port can be reached without the proxy. |
 | `POORUP_DIRECT_INTERNET` | Set to `true` when the app port is genuinely public with no proxy. In production one of the three proxy settings must be declared or boot fails. |
-| `POORUP_ALLOW_MISSING_ORIGIN` | Set to `true` to restore permissive Origin-less admin writes for internal tooling; by default production refuses a cookie-authenticated write with no Origin header. |
+| `POORUP_ALLOW_MISSING_ORIGIN` | Set to `true` only for Origin-less internal admin tooling. In production, writes require a matching `Origin`; an Origin-less `GET` or `HEAD` requires the browser's `Sec-Fetch-Site: same-origin` signal. The normal session and admin allow-list checks still apply. |
 | `POORUP_COOKIE_SECURE` | Forces `Secure` on the cookies. |
 
 ## Not done, and why

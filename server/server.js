@@ -25,7 +25,7 @@ import { TelemetryStore } from './telemetryModule.js';
 import { assertProductionCors, assertProxyPosture, assertTrustedProxyConfig, createCorsOrigin, expressTrustProxy, isAllowedSocketOrigin, parseAllowedOrigins, proxyTrustAdvisory, readAbuseLimits, readSocketEventLimits, readTrustedProxy, resolveClientAddress, resolveHandshakeSession } from './serverConfig.js';
 import { createSocketAdmission, createSocketRateLimiter } from './socketRateLimiter.js';
 import { assertRateLimitConfig, createHttpRateLimiter, effectiveHttpLimit } from './httpRateLimiter.js';
-import { createHttpRouteBudgets } from './abuseBudgets.js';
+import { createHttpRouteBudgets, HTTP_ROUTE_BUDGET_FAMILIES } from './abuseBudgets.js';
 import { backupJsonStores, isBackupStoreCandidate } from './backupStore.js';
 import { assertPersistenceMode } from './persistenceMode.js';
 import { bootMaintenanceMode, bootMaintenanceRecord, corruptMaintenanceMarker, createDrainController, SHUTDOWN_RELEASE_ID, shutdownDrainMessage } from './drainController.js';
@@ -33,6 +33,7 @@ import { createMaintenanceAccess, registerMaintenanceAccessRoutes } from './main
 import { createMetricsRegistry, instrumentHandler } from './metricsRegistry.js';
 import { createAdminAuditLog } from './adminAuditLog.js';
 import { registerAdminOpsRoutes } from './adminOpsRoutes.js';
+import { registerAdminAppRoutes } from './adminAppRoutes.js';
 import { createRoomActivityTracker } from './adminOpsReports.js';
 import { normalizeAdminIds } from './analyticsApi.js';
 import { createPseudonymizer } from './analyticsPrivacy.js';
@@ -45,7 +46,10 @@ import { registerSeoRoutes } from './seoRoutes.js';
 import { registerAccountHttpRoutes, createRequestAccount } from './accountHttpRoutes.js';
 import { registerAnalyticsRoutes } from './analyticsRoutes.js';
 import { registerInternalRoutes } from './internalRoutes.js';
-import { countWaitingRooms, registerHealthRoutes } from './healthRoutes.js';
+import { collectReadiness, countWaitingRooms, readinessSample, registerHealthRoutes } from './healthRoutes.js';
+// ── Admin Desk telemetry (backend block) ──
+import { createOpsTelemetry, noteRateLimit, setOpsTelemetry } from './opsTelemetry.js';
+import { createReadinessHistory, readReadinessSampleMs } from './readinessHistory.js';
 import { renderErrorPage as errorPage } from './errorPage.js';
 import { isQuarantinedStore, loadJson, writeJson } from './storeIO.js';
 import { createAuthoritativeStore } from './authoritativeStore.js';
@@ -116,7 +120,13 @@ app.use(express.static(publicPath, {
   index: false,
   setHeaders: (response, filePath, stat) => staticAssets.setStaticHeaders(response, filePath, stat)
 }));
-const httpRateLimit = createHttpRateLimiter({ max: effectiveHttpLimit(process.env), windowMs: process.env.POORUP_HTTP_RATE_WINDOW_MS, trustProxy: trustedProxy.enabled });
+const httpRateLimit = createHttpRateLimiter({
+  max: effectiveHttpLimit(process.env),
+  windowMs: process.env.POORUP_HTTP_RATE_WINDOW_MS,
+  trustProxy: trustedProxy.enabled,
+  // Telemetry only: a closed label pair, never a path or address.
+  onReject: () => noteRateLimit('http_global', 'all_http'),
+});
 // Crawler text files bypass the limiter: a 429 on robots.txt or sitemap.xml
 // makes a crawler back off, and these are small static responses. The pages they
 // describe (/about, /rules) still spend the budget like any other page.
@@ -129,14 +139,22 @@ app.use((req, res, next) => {
   return httpRateLimit(req, res, next);
 });
 // Route budgets for mail-sending, token-checking, export and admin-aggregation routes (see abuseBudgets.js). They sit behind the global IP budget.
-app.use(createHttpRouteBudgets({ limits: readAbuseLimits(process.env), trustProxy: trustedProxy.enabled }));
+app.use(createHttpRouteBudgets({
+  limits: readAbuseLimits(process.env),
+  trustProxy: trustedProxy.enabled,
+  onReject: name => noteRateLimit('route_budget', HTTP_ROUTE_BUDGET_FAMILIES[name] || 'other'),
+}));
 // ── 2. Socket.IO server and its handshake admission ──
-const socketRateLimiter = createSocketRateLimiter(readSocketEventLimits(process.env));
+const socketRateLimiter = createSocketRateLimiter({
+  ...readSocketEventLimits(process.env),
+  onReject: kind => noteRateLimit('socket_event', kind === 'blocked' ? 'peer_blocked' : 'per_socket_or_peer'),
+});
 const socketAdmission = createSocketAdmission({
   maxConnections: process.env.POORUP_SOCKET_MAX_CONNECTIONS,
   maxPerPeer: process.env.POORUP_SOCKET_MAX_PER_PEER,
   maxHandshakes: process.env.POORUP_SOCKET_HANDSHAKE_RATE,
-  windowMs: process.env.POORUP_SOCKET_HANDSHAKE_WINDOW_MS
+  windowMs: process.env.POORUP_SOCKET_HANDSHAKE_WINDOW_MS,
+  onReject: () => noteRateLimit('socket_handshake', 'admission'),
 });
 if (process.env.NODE_ENV === 'production' && !String(process.env.POORUP_ALLOWED_ORIGINS || '').trim()) {
   console.warn('POORUP_ALLOWED_ORIGINS is unset; browser-origin Socket.IO requests are blocked until an allow-list is configured.');
@@ -188,6 +206,12 @@ io.engine.use(createSocketHttpGuard({
 const roomManager = new RoomManager();
 const metrics = createMetricsRegistry();
 metrics.initializeCounter('restore-failures', { source: 'room-session' });
+// ── Admin Desk telemetry (backend block) ──
+// One process-local instance. The recorder helpers used by the limiters and socket handlers are
+// no-ops until this sink is set, so no game, auth or limit behaviour depends on telemetry wiring.
+const opsTelemetry = createOpsTelemetry();
+setOpsTelemetry(opsTelemetry);
+const processStartedAt = opsTelemetry.processInfo().processStartedAt;
 const adminAccountIds = normalizeAdminIds(process.env.POORUP_ADMIN_ACCOUNT_IDS);
 const dataDirectory = resolveDataDirectory(process.env);
 const maintenanceFile = dataDirectory ? path.join(dataDirectory, 'maintenance.json') : null;
@@ -286,6 +310,17 @@ const adminAuditLog = createAdminAuditLog({
 const roomActivity = createRoomActivityTracker();
 const roomActivityTimer = setInterval(() => roomActivity.observe(roomManager.rooms.values()), 5_000);
 roomActivityTimer.unref?.();
+// ── Admin Desk telemetry (backend block) ──
+// Bounded readiness ring. The sampler reads the same inputs as /readyz, but stores only closed states.
+// start() runs after the boot-time store/backup variables exist; until then a read can call ensureFresh().
+const readinessHistory = createReadinessHistory({ intervalMs: readReadinessSampleMs(process.env) });
+readinessHistory.bindSampler(() => readinessSample(collectReadiness({
+  roomManager,
+  maintenance,
+  analyticsRollupStore,
+  isStoresLoaded: () => storesLoaded,
+  getBackupHealth: () => backupHealth,
+}), processStartedAt));
 // ── 4. HTTP pages that need no stores: operator sign-in, page metadata, SEO files, the single-page-app fallback ──
 // GET/POST /maintenance/unlock and POST /maintenance/logout. Mounted before the
 // metadata router and static files so the 404 for an unset password is JSON.
@@ -295,6 +330,7 @@ registerMaintenanceAccessRoutes(app, {
   forceSecure: httpsDeployment,
   trustProxy: trustedProxy.enabled
 });
+registerAdminAppRoutes(app, { publicPath, adminDistPath: path.join(__dirname, '../admin/dist') });
 // Metadata is mounted before static serving so per-route tags cannot be
 // swallowed by express.static's index fallback.
 // Page tags follow the same two-key gate as robots.txt (see gateIndexEnv).
@@ -310,7 +346,7 @@ function isStaticRequest(requestPath) {
     || requestPath.startsWith('/css/')
     || requestPath === '/favicon.svg';
 }
-app.get('*', (req, res, next) => {
+app.get('/{*path}', (req, res, next) => {
   if (req.path.startsWith('/socket.io')) return next();
   if (!SPA_PATHS.has(req.path) || isStaticRequest(req.path)) return next();
   res.sendFile(path.join(publicPath, 'index.html'), err => {
@@ -334,7 +370,7 @@ const allStorePaths = {
   ...retiredStorePaths,
   ...(dataDirectory ? { adminAudit: path.join(dataDirectory, 'admin-audit.json') } : {}),
 };
-const accountStore = new AccountStore(storePaths.accounts);
+const accountStore = new AccountStore(storePaths.accounts, { onLockout: () => noteRateLimit('login_lockout', 'sign_in') });
 const socialStore = new SocialStore(storePaths.social);
 const matchStore = new MatchStore(storePaths.matches);
 const achievementStore = new AchievementStore(storePaths.achievements);
@@ -446,6 +482,10 @@ registerAdminOpsRoutes(app, {
   roomManager,
   roomActivity,
   operatorPassword: maintenanceAccess.enabled,
+  // ── Admin Desk telemetry (backend block) ──
+  opsTelemetry,
+  readinessHistory,
+  processStartedAt,
   readRuntime: () => ({
     uptimeSeconds: process.uptime(),
     sockets: io.sockets.sockets.size,
@@ -605,6 +645,9 @@ io.on('connection', (socket) => {
 // ── 8. Listen, graceful shutdown, crash guards ──
 const PORT = process.env.PORT || 8080;
 server.listen(PORT, () => {
+  // Admin Desk readiness timeline. Started here, not at import, so tests that import this module never run the sampler.
+  // The timer is unref'd inside createReadinessHistory and stopped on shutdown.
+  readinessHistory.start();
   console.log('Server is running!');
   console.log('Visit http://localhost:' + PORT);
 });
@@ -617,6 +660,8 @@ function shutdownDeadline() {
 
 function disposeRuntimeResources() {
   clearInterval(roomActivityTimer);
+  // ── Admin Desk telemetry (backend block) ──
+  readinessHistory.stop();
   clearInterval(roomPersistenceTimer);
   roomPersistence?.flush({ force: true });
   social.dispose?.();
