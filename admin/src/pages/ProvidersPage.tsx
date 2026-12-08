@@ -279,31 +279,14 @@ function ProviderConfirmation({ confirmation, busy, cancel, confirm }: {
   );
 }
 
-export function ProvidersPage() {
-  const providers = useAdminResource(loadProviders, POLL_MS);
-  const audit = useAdminResource(loadAudit, 60_000);
-  const data = providers.result.data;
-  const stale = isStaleSnapshot(providers.result) || isOlderThan(providers.updatedAt, POLL_MS * 2);
-  useShellStatus({ iso: providers.updatedAt, refreshing: providers.refreshing, stale, refresh: providers.refresh });
-  const [selected, setSelected] = useState<string | null>(null);
-  const [form, setForm] = useState<ProviderForm>(emptyProviderForm);
+function useProviderWriter(refreshProviders: () => void, refreshAudit: () => void) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const activeId = data?.active?.id ?? null;
-  const current = data?.providers.find(profile => profile.id === selected);
-
-  function edit(profile: ProviderProfile) {
-    setSelected(profile.id);
-    setForm({ label: profile.label, baseUrl: profile.baseUrl, model: profile.model, protocol: profile.protocol, timeoutMs: String(profile.timeoutMs), maxDecisionsPerGame: String(profile.maxDecisionsPerGame), apiKey: '' });
-    setNotice(null);
-  }
-  function reset() { setSelected(null); setForm(emptyProviderForm()); }
-  function update(field: keyof ProviderForm, value: string) { setForm(previous => ({ ...previous, [field]: value })); }
 
   // Returns true only when the write took effect and any test it ran passed.
   async function perform(path: string, method: 'POST' | 'PATCH' | 'DELETE', kind: WriteKind, body?: Record<string, unknown>): Promise<boolean> {
-    setBusy(true); setNotice(null);
+    setBusy(true);
+    setNotice(null);
     try {
       const result = await request<WriteResponse>(path, { method, ...(body ? { body } : {}), timeoutMs: 65_000 });
       const { notice, success } = writeNotice(result, kind);
@@ -314,24 +297,79 @@ export function ProvidersPage() {
       return false;
     } finally {
       setBusy(false);
-      providers.refresh();
-      audit.refresh();
+      refreshProviders();
+      refreshAudit();
     }
   }
+  return { busy, notice, perform, clearNotice: () => setNotice(null) };
+}
+
+function canRun(action: ProviderAction, profile: ProviderProfile, activeId: string | null): boolean {
+  if (profile.readOnly) return false;
+  return action === 'test' || !blockReason(action, profile, activeId);
+}
+
+function providerSaveTarget(selected: string | null, current: ProviderProfile | undefined) {
+  if (!selected) return { path: '/admin/ai/providers', method: 'POST' } as const;
+  if (!current || current.readOnly) return null;
+  return { path: `/admin/ai/providers/${encodeURIComponent(selected)}`, method: 'PATCH' } as const;
+}
+
+interface EditorOptions {
+  data: ProviderResponse | undefined;
+  writer: ReturnType<typeof useProviderWriter>;
+}
+
+function useProviderEditor({ data, writer }: EditorOptions) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [form, setForm] = useState<ProviderForm>(emptyProviderForm);
+  const activeId = data?.active?.id ?? null;
+  const current = data?.providers.find(profile => profile.id === selected);
+
+  function edit(profile: ProviderProfile) {
+    setSelected(profile.id);
+    setForm({ label: profile.label, baseUrl: profile.baseUrl, model: profile.model, protocol: profile.protocol, timeoutMs: String(profile.timeoutMs), maxDecisionsPerGame: String(profile.maxDecisionsPerGame), apiKey: '' });
+    writer.clearNotice();
+  }
+  function reset() { setSelected(null); setForm(emptyProviderForm()); }
+  function update(field: keyof ProviderForm, value: string) { setForm(previous => ({ ...previous, [field]: value })); }
+
   async function save() {
-    if (selected && (!current || current.readOnly)) return;
-    const success = await perform(selected ? `/admin/ai/providers/${encodeURIComponent(selected)}` : '/admin/ai/providers', selected ? 'PATCH' : 'POST', { label: 'Saved' }, profileBody(form));
+    const target = providerSaveTarget(selected, current);
+    if (!target) return;
+    const success = await writer.perform(target.path, target.method, { label: 'Saved' }, profileBody(form));
     setForm(previous => ({ ...previous, apiKey: '' }));
     if (success) reset();
   }
+  return { form, current, selected, activeId, edit, reset, update, save };
+}
+
+function useProviderActions(editor: ReturnType<typeof useProviderEditor>, perform: ReturnType<typeof useProviderWriter>['perform']) {
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
   async function run(action: ProviderAction, profile: ProviderProfile) {
-    if (profile.readOnly || (action !== 'test' && blockReason(action, profile, activeId))) return;
+    if (!canRun(action, profile, editor.activeId)) return;
     const { suffix, method, kind, body } = PROVIDER_ACTIONS[action];
     const path = `/admin/ai/providers/${encodeURIComponent(profile.id)}${suffix}`;
     const success = await perform(path, method, kind, body);
-    if (success && action === 'delete' && selected === profile.id) reset();
+    if (success && action === 'delete' && editor.selected === profile.id) editor.reset();
     setConfirmation(null);
   }
+
+  return { run, confirmation, setConfirmation };
+}
+
+export function ProvidersPage() {
+  const providers = useAdminResource(loadProviders, POLL_MS);
+  const audit = useAdminResource(loadAudit, 60_000);
+  const data = providers.result.data;
+  const stale = isStaleSnapshot(providers.result) || isOlderThan(providers.updatedAt, POLL_MS * 2);
+  useShellStatus({ iso: providers.updatedAt, refreshing: providers.refreshing, stale, refresh: providers.refresh });
+  const writer = useProviderWriter(providers.refresh, audit.refresh);
+  const { notice, busy } = writer;
+  const editor = useProviderEditor({ data, writer });
+  const { form, current, selected, activeId, edit, reset, update, save } = editor;
+  const { run, confirmation, setConfirmation } = useProviderActions(editor, writer.perform);
 
   if (isDenied(providers.result)) {
     return <div className="page-stack">
