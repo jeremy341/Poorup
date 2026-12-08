@@ -9,6 +9,8 @@ import type {
 export const BOT_CONTEXT_VERSION = 'bot-context-v6';
 export const BOT_RULE_VERSION = 'bot-policy-v3';
 
+type PublicMovement = Omit<PlannerMovementCard, 'count'>;
+
 // Canonical seat label: 'self' plus one 'opponent-N' per other seat, in seating order. The number counts opponents only,
 // so it never depends on where the bot sits. Every seat-keyed field resolves through this one function; a second numbering
 // scheme would make the planner's seat lookups (opponentIsJailed) miss every time.
@@ -220,24 +222,44 @@ export function createBotStrategicContext({
     return Math.round((total / deck.length) * 100) / 100;
   }
 
+  function publicCardMovement(card: ContextCard, game: ContextGame): PublicMovement | null {
+    const action = card.action;
+    switch (action) {
+      case 'moveTo':
+        return { action, tileIndex: card.tileIndex, tileId: card.tileId || game.getTile?.(card.tileIndex)?.tileId || null };
+      case 'collectStart':
+        return { action, tileIndex: START_TILE_INDEX };
+      case 'moveBack':
+        return { action, steps: nonNegative(card.steps) };
+      case 'nearestRailroad':
+      case 'nearestUtility':
+        return { action, multiplier: nonNegative(card.multiplier) };
+      case 'goToJail':
+        return { action, tileIndex: game.tiles?.find(tile => tile.type === 'jail')?.index ?? null };
+      default:
+        return null;
+    }
+  }
+
+  function movementSortValue(movement: PublicMovement) {
+    return Number(movement.tileIndex ?? movement.steps ?? movement.multiplier ?? 0);
+  }
+
+  function comparePublicMovement(a: PublicMovement, b: PublicMovement) {
+    return a.action.localeCompare(b.action) || movementSortValue(a) - movementSortValue(b);
+  }
+
   function publicMovementDistribution(deck: readonly ContextCard[] | null | undefined, game: ContextGame) {
-    type Movement = Omit<PlannerMovementCard, 'count'>;
-    const grouped = new Map<string, Movement & { count: number }>();
+    const grouped = new Map<string, PublicMovement & { count: number }>();
     (deck || []).forEach(card => {
-      let movement: Movement;
-      if (card.action === 'moveTo') movement = { action: card.action, tileIndex: card.tileIndex, tileId: card.tileId || game.getTile?.(card.tileIndex)?.tileId || null };
-      else if (card.action === 'collectStart') movement = { action: card.action, tileIndex: START_TILE_INDEX };
-      else if (card.action === 'moveBack') movement = { action: card.action, steps: nonNegative(card.steps) };
-      else if (card.action === 'nearestRailroad' || card.action === 'nearestUtility') movement = { action: card.action, multiplier: nonNegative(card.multiplier) };
-      else if (card.action === 'goToJail') movement = { action: card.action, tileIndex: game.tiles?.find(tile => tile.type === 'jail')?.index ?? null };
-      else return;
+      const movement = publicCardMovement(card, game);
+      if (!movement) return;
       const key = JSON.stringify(movement);
       const entry = grouped.get(key) || { ...movement, count: 0 };
       entry.count += 1;
       grouped.set(key, entry);
     });
-    return [...grouped.values()].sort((a, b) => a.action.localeCompare(b.action)
-      || Number(a.tileIndex ?? a.steps ?? a.multiplier ?? 0) - Number(b.tileIndex ?? b.steps ?? b.multiplier ?? 0));
+    return [...grouped.values()].sort(comparePublicMovement);
   }
 
   function opponentView(game: ContextGame, bot: ContextSeat, player: ContextSeat) {

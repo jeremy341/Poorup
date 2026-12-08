@@ -45,21 +45,31 @@ function displayScale(unit, rawSeries) {
     const shares = rawSeries.length && rawSeries.every(series => series.raw.every(value => value === null || Math.abs(value) <= 1));
     return unitKind(unit) === "percent" && shares ? 100 : 1;
 }
-function normalizeMarkers(input, labels, seriesCount) {
+function isInteger(value) {
+    return typeof value === "number" && Number.isInteger(value);
+}
+function normalizeMarker(value, labelCount, maxSeriesIndex) {
+    const marker = fields(value);
+    const index = marker.index;
+    if (!isInteger(index) || index < 0 || index >= labelCount)
+        return null;
+    return {
+        index,
+        kind: member(MARKER_KINDS, marker.kind) ? marker.kind : "note",
+        label: String(marker.label ?? "").slice(0, 60),
+        series: clamp(isInteger(marker.series) ? marker.series : 0, 0, maxSeriesIndex),
+    };
+}
+function normalizeMarkers(input, labelCount, seriesCount) {
     const markers = [];
     if (!Array.isArray(input.markers))
         return markers;
+    const maxSeriesIndex = Math.max(0, seriesCount - 1);
     for (const value of input.markers) {
-        const marker = fields(value);
-        const index = marker.index;
-        if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= labels.length)
+        const marker = normalizeMarker(value, labelCount, maxSeriesIndex);
+        if (!marker)
             continue;
-        markers.push({
-            index,
-            kind: member(MARKER_KINDS, marker.kind) ? marker.kind : "note",
-            label: String(marker.label ?? "").slice(0, 60),
-            series: clamp(typeof marker.series === "number" && Number.isInteger(marker.series) ? marker.series : 0, 0, Math.max(0, seriesCount - 1)),
-        });
+        markers.push(marker);
         if (markers.length >= 60)
             break;
     }
@@ -73,7 +83,7 @@ export function normalizeChartSpec(value = {}) {
     const rawSeries = normalizeSeriesList(input, labels);
     const scale = displayScale(unit, rawSeries);
     const series = rawSeries.map(entry => ({ ...entry, values: entry.raw.map(value => (value === null ? null : value * scale)) }));
-    const markers = normalizeMarkers(input, labels, series.length);
+    const markers = normalizeMarkers(input, labels.length, series.length);
     return {
         kind,
         title: String(input.title || "Chart").slice(0, 120),

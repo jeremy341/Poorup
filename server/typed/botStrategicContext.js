@@ -201,29 +201,42 @@ export function createBotStrategicContext({ playerFinanceEnabled, rentShareConst
         const total = deck.reduce((sum, card) => sum + (deltas[card.action]?.(Number(card.amount) || 0) || 0), 0);
         return Math.round((total / deck.length) * 100) / 100;
     }
+    function publicCardMovement(card, game) {
+        const action = card.action;
+        switch (action) {
+            case 'moveTo':
+                return { action, tileIndex: card.tileIndex, tileId: card.tileId || game.getTile?.(card.tileIndex)?.tileId || null };
+            case 'collectStart':
+                return { action, tileIndex: START_TILE_INDEX };
+            case 'moveBack':
+                return { action, steps: nonNegative(card.steps) };
+            case 'nearestRailroad':
+            case 'nearestUtility':
+                return { action, multiplier: nonNegative(card.multiplier) };
+            case 'goToJail':
+                return { action, tileIndex: game.tiles?.find(tile => tile.type === 'jail')?.index ?? null };
+            default:
+                return null;
+        }
+    }
+    function movementSortValue(movement) {
+        return Number(movement.tileIndex ?? movement.steps ?? movement.multiplier ?? 0);
+    }
+    function comparePublicMovement(a, b) {
+        return a.action.localeCompare(b.action) || movementSortValue(a) - movementSortValue(b);
+    }
     function publicMovementDistribution(deck, game) {
         const grouped = new Map();
         (deck || []).forEach(card => {
-            let movement;
-            if (card.action === 'moveTo')
-                movement = { action: card.action, tileIndex: card.tileIndex, tileId: card.tileId || game.getTile?.(card.tileIndex)?.tileId || null };
-            else if (card.action === 'collectStart')
-                movement = { action: card.action, tileIndex: START_TILE_INDEX };
-            else if (card.action === 'moveBack')
-                movement = { action: card.action, steps: nonNegative(card.steps) };
-            else if (card.action === 'nearestRailroad' || card.action === 'nearestUtility')
-                movement = { action: card.action, multiplier: nonNegative(card.multiplier) };
-            else if (card.action === 'goToJail')
-                movement = { action: card.action, tileIndex: game.tiles?.find(tile => tile.type === 'jail')?.index ?? null };
-            else
+            const movement = publicCardMovement(card, game);
+            if (!movement)
                 return;
             const key = JSON.stringify(movement);
             const entry = grouped.get(key) || { ...movement, count: 0 };
             entry.count += 1;
             grouped.set(key, entry);
         });
-        return [...grouped.values()].sort((a, b) => a.action.localeCompare(b.action)
-            || Number(a.tileIndex ?? a.steps ?? a.multiplier ?? 0) - Number(b.tileIndex ?? b.steps ?? b.multiplier ?? 0));
+        return [...grouped.values()].sort(comparePublicMovement);
     }
     function opponentView(game, bot, player) {
         const seatIndex = Array.isArray(game?.players) ? game.players.indexOf(player) : -1;

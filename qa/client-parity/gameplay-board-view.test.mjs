@@ -50,3 +50,49 @@ test('one board view retains original art and refreshes the accessible deed as s
   assert.equal(specialPlateName(METRO_TILES.find(tile=>tile.name==='WATERWORKS')), 'board-water');
   assert.equal(specialPlateName(STANDARD_TILES[5]), 'board-airport');
 });
+
+test('board view invalidates only the affected cached tile and uses the current owner seat for its avatar', () => {
+  const alice = { id: 'p1', color: '#112233', name: 'ALICE', avatarGrid: [['#112233']] };
+  const bob = { id: 'p2', color: '#445566', name: 'BOB' };
+  const state = { players: [alice, bob], owners: { 0: 'p1', 1: 'p1', 5: 'departed' }, houses: { 0: 5, 1: 4, 5: 5 }, mortgaged: {}, highlight: 1 };
+  const calls = [];
+  const view = createBoardTileView(state, {
+    groupColors: GROUP_COLOR, houseLimit: MAX_HOUSES, hotelLevel: HOTEL_LEVEL, house: 'house', hotel: 'hotel',
+    inspectable(tile) { calls.push(['inspect', tile.i]); return tileSupportsInspection(tile); },
+    label(tile, status) { calls.push(['label', tile.i, status.ownerName]); return tileAriaLabel(tile, status); },
+    avatar(player, size, index) { calls.push(['avatar', player.id, size, index]); return { index, color: player.avatarGrid[0][0] }; },
+  });
+  const [go, deed] = STANDARD_TILES;
+  const airport = STANDARD_TILES[5];
+  const goView = view(go);
+  const first = view(deed);
+  const airportView = view(airport);
+  assert.deepEqual(calls.splice(0), [
+    ['inspect', 0], ['label', 0, 'ALICE'],
+    ['inspect', 1], ['label', 1, 'ALICE'], ['avatar', 'p1', 1, 0],
+    ['inspect', 5], ['label', 5, undefined],
+  ]);
+  assert.equal(goView.owner, null);
+  assert.equal(goView.building, null);
+  assert.equal(airportView.owner, null);
+  assert.equal(airportView.level, 0);
+  assert.equal(airportView.plate, 'board-airport');
+  assert.equal(first.highlighted, true);
+  assert.deepEqual(first.building, { count: 4, face: 'house' });
+
+  state.players = [{ ...alice, avatarGrid: [['#112233']] }, bob];
+  assert.equal(view(deed), first, 'equivalent seat and avatar data retains the cached view');
+  assert.deepEqual(calls, []);
+
+  const activeAlice = state.players[0];
+  state.players = [bob, activeAlice];
+  const reordered = view(deed);
+  assert.notEqual(reordered, first);
+  assert.deepEqual(reordered.owner.avatar, { index: 1, color: '#112233' });
+  assert.equal(view(airport), airportView, 'a different owner seat does not affect the unowned airport');
+  assert.deepEqual(calls.splice(0), [['inspect', 1], ['label', 1, 'ALICE'], ['avatar', 'p1', 1, 1]]);
+
+  activeAlice.avatarGrid[0][0] = '#f0f0f0';
+  assert.deepEqual(view(deed).owner.avatar, { index: 1, color: '#f0f0f0' });
+  assert.equal(view({ ...deed }) === view(deed), false, 'tile identity is the cache boundary');
+});

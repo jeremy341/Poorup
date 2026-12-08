@@ -365,25 +365,36 @@ export function tradeSetChanges(game: MaybeGame, playerId: MaybeSeatId, outgoing
   return result;
 }
 
+function tradeFromResponder(trade: TradeTerms, responderId: SeatId) {
+  const { fromPlayerId, toPlayerId, givePropertyIndexes = [], requestPropertyIndexes = [] } = trade;
+  if (!fromPlayerId || !toPlayerId) return null;
+  // The recipient gives the request leg; the proposer gives the give leg.
+  if (responderId === toPlayerId) {
+    return {
+      outgoing: requestPropertyIndexes,
+      incoming: givePropertyIndexes,
+      counterpartyId: fromPlayerId,
+      cashIn: Number(trade.giveCash || 0) - Number(trade.requestCash || 0)
+    };
+  }
+  return {
+    outgoing: givePropertyIndexes,
+    incoming: requestPropertyIndexes,
+    counterpartyId: toPlayerId,
+    cashIn: Number(trade.requestCash || 0) - Number(trade.giveCash || 0)
+  };
+}
+
 // Should the responder veto this trade? Vetoes any trade that finishes the other seat's colour set (netting what the responder
 // receives back), unless the responder is paid the monopoly premium. The other seat's cash is irrelevant: the veto is on the set,
 // not on whether they can build this turn. Legacy shapes without player ids or grouped tiles never veto.
 export function vetoTrade(game: MaybeGame, trade: TradeTerms | null | undefined, responderId: MaybeSeatId): TradeVeto {
   const calm: TradeVeto = { vetoed: false, reasonCode: null, detail: null };
   if (!game || !trade || !responderId) return calm;
-  const { fromPlayerId, toPlayerId, givePropertyIndexes = [], requestPropertyIndexes = [] } = trade;
-  if (!fromPlayerId || !toPlayerId) return calm;
-  // Responder gives away the request leg when they are the recipient, or the
-  // give leg when they are the proposer (adjust/counter flows).
-  const responderIsRecipient = responderId === toPlayerId;
-  const responderGives = responderIsRecipient ? requestPropertyIndexes : givePropertyIndexes;
-  const responderGets = responderIsRecipient ? givePropertyIndexes : requestPropertyIndexes;
-  const proposerId = responderIsRecipient ? fromPlayerId : toPlayerId;
-  const cashIn = responderIsRecipient
-    ? Number(trade.giveCash || 0) - Number(trade.requestCash || 0)
-    : Number(trade.requestCash || 0) - Number(trade.giveCash || 0);
-  const requirement = monopolyRequirement(game, responderGives, responderGets, proposerId);
-  if (requirement.givesMonopoly && cashIn < requirement.needCash) {
+  const legs = tradeFromResponder(trade, responderId);
+  if (!legs) return calm;
+  const requirement = monopolyRequirement(game, legs.outgoing, legs.incoming, legs.counterpartyId);
+  if (requirement.givesMonopoly && legs.cashIn < requirement.needCash) {
     return {
       vetoed: true,
       reasonCode: 'veto-monopoly-build-ready',

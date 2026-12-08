@@ -38,32 +38,49 @@ export function propertyTileLevel(tile, houses) {
 export function tileLabelStatus(ownerName, level, mortgaged, houseLimit, hotelLevel) {
     return { ownerName, houses: level > 0 && level < hotelLevel ? Math.min(level, houseLimit) : 0, hotel: level === hotelLevel, mortgaged };
 }
+function readTileAppearance(tile, state) {
+    const owner = state.players.find(seat => seat.id === state.owners[tile.i]);
+    const ownerIndex = owner ? state.players.indexOf(owner) : -1;
+    const level = propertyTileLevel(tile, state.houses);
+    const mortgaged = Boolean(state.mortgaged[tile.i]);
+    const highlighted = state.highlight === tile.i;
+    // A matching seat can be a new object; only visible data and avatar position affect the view.
+    const ownerKey = owner ? JSON.stringify([owner.id, owner.name, owner.color, ownerIndex, owner.avatarGrid || null]) : '';
+    return { owner, ownerIndex, key: { ownerKey, level, mortgaged, highlighted } };
+}
+function sameTileAppearance(previous, current) {
+    return previous.ownerKey === current.ownerKey && previous.level === current.level
+        && previous.mortgaged === current.mortgaged && previous.highlighted === current.highlighted;
+}
+function tileBuildingView(level, isHotel, rules) {
+    if (level > 0)
+        return isHotel ? { count: 1, face: rules.hotel } : { count: Math.min(level, rules.houseLimit), face: rules.house };
+    return null;
+}
+function buildTileView(tile, corner, appearance, rules) {
+    const { owner, ownerIndex, key: { level, mortgaged, highlighted } } = appearance;
+    const isHotel = level === rules.hotelLevel;
+    return {
+        index: tile.i, name: tile.name, kind: tile.kind, side: tile.side, col: tile.col, row: tile.row,
+        group: tile.group || '', groupColor: rules.groupColors[tile.group ?? ''] || '', price: tile.price ?? null,
+        corner, plate: specialPlateName(tile) || '', className: tileClassName(tile),
+        inspectable: rules.inspectable(tile),
+        label: rules.label(tile, tileLabelStatus(owner?.name, level, mortgaged, rules.houseLimit, rules.hotelLevel)),
+        mortgaged, highlighted, level,
+        owner: !corner && owner ? { id: owner.id, color: owner.color, avatar: rules.avatar(owner, 1, ownerIndex) } : null,
+        building: tileBuildingView(level, isHotel, rules),
+    };
+}
 export function createBoardTileView(state, rules) {
     const cache = new WeakMap();
     return function boardTileView(tile) {
         const corner = tile.kind.startsWith('corner');
-        const owner = state.players.find(seat => seat.id === state.owners[tile.i]);
-        const ownerIndex = owner ? state.players.indexOf(owner) : -1;
-        const level = propertyTileLevel(tile, state.houses);
-        const mortgaged = Boolean(state.mortgaged[tile.i]);
-        const highlighted = state.highlight === tile.i;
-        const ownerKey = owner ? JSON.stringify([owner.id, owner.name, owner.color, ownerIndex, owner.avatarGrid || null]) : '';
+        const appearance = readTileAppearance(tile, state);
         const previous = cache.get(tile);
-        if (previous?.ownerKey === ownerKey && previous.level === level
-            && previous.mortgaged === mortgaged && previous.highlighted === highlighted)
+        if (previous && sameTileAppearance(previous.key, appearance.key))
             return previous.view;
-        const isHotel = level === rules.hotelLevel;
-        const view = {
-            index: tile.i, name: tile.name, kind: tile.kind, side: tile.side, col: tile.col, row: tile.row,
-            group: tile.group || '', groupColor: rules.groupColors[tile.group ?? ''] || '', price: tile.price ?? null,
-            corner, plate: specialPlateName(tile) || '', className: tileClassName(tile),
-            inspectable: rules.inspectable(tile),
-            label: rules.label(tile, tileLabelStatus(owner?.name, level, mortgaged, rules.houseLimit, rules.hotelLevel)),
-            mortgaged, highlighted, level,
-            owner: !corner && owner ? { id: owner.id, color: owner.color, avatar: rules.avatar(owner, 1, ownerIndex) } : null,
-            building: level > 0 ? { count: isHotel ? 1 : Math.min(level, rules.houseLimit), face: isHotel ? rules.hotel : rules.house } : null,
-        };
-        cache.set(tile, { view, ownerKey, level, mortgaged, highlighted });
+        const view = buildTileView(tile, corner, appearance, rules);
+        cache.set(tile, { key: appearance.key, view });
         return view;
     };
 }
