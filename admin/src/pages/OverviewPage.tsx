@@ -6,7 +6,7 @@ import { failureCopy } from '../lib/failure';
 import { windowBuckets } from '../lib/buckets';
 import { useAdminResource } from '../lib/useAdminResource';
 import { useShellStatus } from '../shell/AppShell';
-import type { AnalyticsBalance, ApiFailure, DataState, LoadResult, OpsStatus } from '../lib/types';
+import type { AnalyticsBalance, ApiFailure, DataState, Kpi, LoadResult, OpsStatus } from '../lib/types';
 import { Button, buttonClassName } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Panel } from '../components/ui/Panel';
@@ -245,36 +245,59 @@ function OverviewSnapshot({ statusData }: { statusData: OpsStatus }) {
   );
 }
 
-function RecentMatchActivity({ result }: { result: LoadResult<AnalyticsBalance> }) {
-  const balanceData = result.data;
-  const balanceStale = result.status === 'failure' || balanceData?.dataQuality?.stale === true;
-  const activitySlots = balanceData ? windowBuckets('day', balanceData.series ?? [], balanceData.generatedAt) : [];
+function ActivityResourceNotice({ result }: { result: LoadResult<AnalyticsBalance> }) {
+  if (result.status === 'success') return null;
+  const display = result.status === 'loading'
+    ? <StateDisplay state="loading" />
+    : <StateDisplay state={failureState(result.error.kind, false)} {...failureCopy(result.error, 'Analytics')} />;
+  return <>{display}<Skeleton className="skeleton--panel" /></>;
+}
 
+function ActivityQuality({ quality }: { quality: AnalyticsBalance['dataQuality'] }) {
+  if (!quality) return null;
+  return (
+    <>
+      {quality.empty ? <StateDisplay compact state="empty" detail="No matches recorded yet." /> : null}
+      {quality.stale ? <StateDisplay compact state="stale" /> : null}
+      {quality.suppressionCount ? (
+        <StateDisplay compact state="suppressed" detail={`${quality.suppressionCount} panels were suppressed for privacy.`} />
+      ) : null}
+    </>
+  );
+}
+
+function ActivityChart({ snapshot }: { snapshot: AnalyticsBalance }) {
+  const slots = windowBuckets('day', snapshot.series ?? [], snapshot.generatedAt);
+  if (slots.length === 0) return <p className="chart-empty">No series points recorded in this window.</p>;
+  return <Suspense fallback={<ChartSkeleton height={200} />}><MatchActivityChart range="day" slots={slots} /></Suspense>;
+}
+
+const ACTIVITY_KPIS = new Set(['started', 'completion-rate']);
+
+function ActivityKpis({ kpis = [] }: { kpis?: Kpi[] }) {
+  return (
+    <div className="kpi-strip">
+      {kpis.filter(kpi => ACTIVITY_KPIS.has(kpi.id)).map(kpi => (
+        <StatTile key={kpi.id} id={kpi.id} label={kpi.label} state={valueState(kpi.value)} flag={false}
+          value={tileValue(kpi.value, kpi.unit === 'percent' ? formatPercent(kpi.value) : formatCount(kpi.value))}
+          comparison={kpi.comparison} sampleSize={kpi.sampleSize} footnote={kpi.definition} />
+      ))}
+    </div>
+  );
+}
+
+function RecentMatchActivity({ result }: { result: LoadResult<AnalyticsBalance> }) {
+  const snapshot = result.data;
+  const stale = result.status === 'failure' || snapshot?.dataQuality?.stale === true;
   return (
     <Panel title="Recent match activity" description="Matches started per hour over the last 24 hours, from the analytics rollup."
       actions={<Link className="text-link" to="/analytics/match-health">All analytics →</Link>}>
-      {result.status === 'loading' ? <><StateDisplay state="loading" /><Skeleton className="skeleton--panel" /></> : null}
-      {result.status === 'failure' ? (
-        <>
-          <StateDisplay state={failureState(result.error.kind, false)} {...failureCopy(result.error, 'Analytics')} />
-          <Skeleton className="skeleton--panel" />
-        </>
-      ) : null}
-      {balanceData ? (
-        <div className={balanceStale ? 'is-stale' : undefined}>
-          {balanceData.dataQuality?.empty ? <StateDisplay compact state="empty" detail="No matches recorded yet." /> : null}
-          {balanceData.dataQuality?.stale ? <StateDisplay compact state="stale" /> : null}
-          {balanceData.dataQuality?.suppressionCount ? <StateDisplay compact state="suppressed" detail={`${balanceData.dataQuality.suppressionCount} panels were suppressed for privacy.`} /> : null}
-          {activitySlots.length > 0
-            ? <Suspense fallback={<ChartSkeleton height={200} />}><MatchActivityChart range="day" slots={activitySlots} /></Suspense>
-            : <p className="chart-empty">No series points recorded in this window.</p>}
-          <div className="kpi-strip">
-            {(balanceData.overview.kpis ?? []).filter(kpi => kpi.id === 'started' || kpi.id === 'completion-rate').map(kpi => (
-              <StatTile key={kpi.id} id={kpi.id} label={kpi.label} state={valueState(kpi.value)} flag={false}
-                value={tileValue(kpi.value, kpi.unit === 'percent' ? formatPercent(kpi.value) : formatCount(kpi.value))}
-                comparison={kpi.comparison} sampleSize={kpi.sampleSize} footnote={kpi.definition} />
-            ))}
-          </div>
+      <ActivityResourceNotice result={result} />
+      {snapshot ? (
+        <div className={stale ? 'is-stale' : undefined}>
+          <ActivityQuality quality={snapshot.dataQuality} />
+          <ActivityChart snapshot={snapshot} />
+          <ActivityKpis kpis={snapshot.overview.kpis ?? []} />
         </div>
       ) : null}
     </Panel>

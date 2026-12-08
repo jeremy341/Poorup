@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Bar } from 'react-chartjs-2';
-import type { ChartOptions, Plugin, Scale } from 'chart.js';
+import type { ChartOptions, Plugin, Scale, TooltipItem } from 'chart.js';
 import './chart-setup';
 import { useChartPalette, type ChartPalette } from './chart-palette';
 import { seriesGapMarks } from './chart-data';
@@ -151,58 +151,74 @@ function gapPlugin(palette: ChartPalette, gaps: boolean[], seriesMarks: SeriesGa
   };
 }
 
-function optionsFor(palette: ChartPalette, props: ChartCanvasProps): ChartOptions<'bar'> {
-  const horizontal = props.horizontal === true;
-  const valueAxis = horizontal ? 'x' : 'y';
-  const categoryAxis = horizontal ? 'y' : 'x';
+function tooltipLabel({ raw, dataset }: TooltipItem<'bar'>, props: ChartCanvasProps): string {
+  const label = dataset.label;
+  if (raw === null || raw === undefined) return `${label}: Not recorded`;
+  if (props.percent) return `${label}: ${formatPercent(Number(raw) / 100)}`;
+  return `${label}: ${formatCount(Number(raw))} ${props.unit}`;
+}
+
+function tooltipCopy(values: string[], items: TooltipItem<'bar'>[]): string {
+  return values[items[0]?.dataIndex ?? 0] ?? '';
+}
+
+function tooltipFor(palette: ChartPalette, props: ChartCanvasProps): NonNullable<ChartOptions<'bar'>['plugins']>['tooltip'] {
+  return {
+    backgroundColor: palette.tooltipBackground,
+    titleColor: palette.tooltipForeground,
+    bodyColor: palette.tooltipForeground,
+    footerColor: palette.tooltipMuted,
+    borderColor: palette.grid,
+    borderWidth: 1,
+    cornerRadius: 6,
+    padding: 8,
+    titleFont: { family: palette.sansFont, size: 12, weight: 600 },
+    bodyFont: { family: palette.sansFont, size: 12 },
+    footerFont: { family: palette.sansFont, size: 11, weight: 400 },
+    callbacks: {
+      title: items => tooltipCopy(props.titles, items),
+      label: item => tooltipLabel(item, props),
+      footer: items => {
+        const text = tooltipCopy(props.footers, items);
+        return text ? [text] : [];
+      },
+    },
+  };
+}
+
+function scalesFor(palette: ChartPalette, categoryAxis: 'x' | 'y', valueAxis: 'x' | 'y', percent: boolean) {
   const tick = { color: palette.label, font: { family: palette.monoFont, size: 11 } };
+  const percentTick = (value: string | number) => `${value}%`;
+  return {
+    [valueAxis]: {
+      beginAtZero: true,
+      ...(percent ? { max: 100 } : {}),
+      border: { display: false },
+      grid: { color: palette.grid, lineWidth: 1, drawTicks: false },
+      ticks: { ...tick, precision: 0, padding: 6, ...(percent ? { callback: percentTick } : {}) },
+    },
+    [categoryAxis]: {
+      border: { display: false },
+      grid: { display: false },
+      ticks: { ...tick, autoSkip: true, maxRotation: 0, padding: 6 },
+    },
+  };
+}
+
+const HORIZONTAL_AXES = { category: 'y', value: 'x' } as const;
+const VERTICAL_AXES = { category: 'x', value: 'y' } as const;
+
+function optionsFor(palette: ChartPalette, props: ChartCanvasProps): ChartOptions<'bar'> {
+  const { category, value } = props.horizontal === true ? HORIZONTAL_AXES : VERTICAL_AXES;
   return {
     responsive: true,
     maintainAspectRatio: false,
     layout: { padding: { top: 8, right: 8 } },
     animation: palette.reducedMotion ? false : { duration: 180 },
-    indexAxis: horizontal ? 'y' : 'x',
+    indexAxis: category,
     interaction: { mode: 'index', intersect: false },
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        backgroundColor: palette.tooltipBackground,
-        titleColor: palette.tooltipForeground,
-        bodyColor: palette.tooltipForeground,
-        footerColor: palette.tooltipMuted,
-        borderColor: palette.grid,
-        borderWidth: 1,
-        cornerRadius: 6,
-        padding: 8,
-        titleFont: { family: palette.sansFont, size: 12, weight: 600 },
-        bodyFont: { family: palette.sansFont, size: 12 },
-        footerFont: { family: palette.sansFont, size: 11, weight: 400 },
-        callbacks: {
-          title: items => props.titles[items[0]?.dataIndex ?? 0] ?? '',
-          label: context => {
-            const raw = context.raw;
-            if (raw === null || raw === undefined) return `${context.dataset.label}: Not recorded`;
-            if (props.percent) return `${context.dataset.label}: ${formatPercent(Number(raw) / 100)}`;
-            return `${context.dataset.label}: ${formatCount(Number(raw))} ${props.unit}`;
-          },
-          footer: items => (props.footers[items[0]?.dataIndex ?? 0] ? [props.footers[items[0]?.dataIndex ?? 0] ?? ''] : []),
-        },
-      },
-    },
-    scales: {
-      [valueAxis]: {
-        beginAtZero: true,
-        ...(props.percent ? { max: 100 } : {}),
-        border: { display: false },
-        grid: { color: palette.grid, lineWidth: 1, drawTicks: false },
-        ticks: { ...tick, precision: 0, padding: 6, ...(props.percent ? { callback: (tickValue: string | number) => `${tickValue}%` } : {}) },
-      },
-      [categoryAxis]: {
-        border: { display: false },
-        grid: { display: false },
-        ticks: { ...tick, autoSkip: true, maxRotation: 0, padding: 6 },
-      },
-    },
+    plugins: { legend: { display: false }, tooltip: tooltipFor(palette, props) },
+    scales: scalesFor(palette, category, value, Boolean(props.percent)),
   };
 }
 
