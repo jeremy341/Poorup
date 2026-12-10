@@ -291,35 +291,70 @@ const CREDENTIAL_KEYS = new Set([
 
 const RELATION_KEYS = ['requesterId', 'addresseeId', 'blockerId', 'blockedId', 'senderId', 'recipientId', 'reporterId', 'reportedId', 'fromId', 'toId'];
 
-function scrubAccount(value: unknown, accountId: string, inheritedOwnership = false): unknown {
-  // Only an element that scrubbed to null (the erased record) is dropped;
-  // genuine nulls keep their position.
-  if (Array.isArray(value)) return value.map(item => scrubAccount(item, accountId, inheritedOwnership)).filter((item, index) => !(item === null && value[index] !== null));
-  if (!value || typeof value !== 'object') return value;
-  const record = value as Record<string, unknown>;
-  if (record.id === accountId && typeof record.username === 'string') return null;
+const OMIT_ACCOUNT_FIELD = Symbol('omit-account-field');
+const KEEP_ACCOUNT_FIELD = Symbol('keep-account-field');
+
+function shouldRemoveAccountRecord(record: Record<string, unknown>, accountId: string) {
+  if (record.id === accountId && typeof record.username === 'string') return true;
   // A relationship row (friendship, block, invite, report, cooldown) that names the erased account on either
   // side is dropped, as socialStore.purgeAccount drops it from the live file. Without this the id survives
   // the scrub and the whole backup copy, with every other player's rows, is deleted instead.
-  if (RELATION_KEYS.some(key => record[key] === accountId)) return null;
+  return RELATION_KEYS.some(key => record[key] === accountId);
+}
+
+function belongsToErasedAccount(record: Record<string, unknown>, accountId: string, inheritedOwnership: boolean) {
+  const hasExplicitOwner = typeof record.accountId === 'string' && record.accountId.length > 0;
+  return record.accountId === accountId || (inheritedOwnership && !hasExplicitOwner);
+}
+
+function ownedFieldReplacement(key: string, child: unknown) {
+  if (key === 'accountId' || key === 'username') return null;
+  switch (key) {
+    case 'displayName':
+    case 'displayNameAtMatch':
+      return child ? 'ACCOUNT DEACTIVATED' : child;
+    case 'recoveryEmail':
+    case 'pendingRecoveryEmail':
+      return null;
+    default:
+      return KEEP_ACCOUNT_FIELD;
+  }
+}
+
+function isErasedAccountReference(key: string, child: unknown, accountId: string) {
+  return typeof child === 'string' && child === accountId && /account.?id|owner.?id|holder.?id|player.?id/i.test(key);
+}
+
+function scrubAccountField(key: string, child: unknown, accountId: string, owned: boolean): unknown | typeof OMIT_ACCOUNT_FIELD {
+  if (owned && CREDENTIAL_KEYS.has(key)) return OMIT_ACCOUNT_FIELD;
+  if (key === accountId) return OMIT_ACCOUNT_FIELD;
+  if (owned) {
+    const replacement = ownedFieldReplacement(key, child);
+    if (replacement !== KEEP_ACCOUNT_FIELD) return replacement;
+  }
+  if (isErasedAccountReference(key, child, accountId)) return null;
+  return scrubAccount(child, accountId, owned);
+}
+
+function scrubAccountArray(value: unknown[], accountId: string, inheritedOwnership: boolean): unknown[] {
+  // Only an element that scrubbed to null (the erased record) is dropped;
+  // genuine nulls keep their position.
+  return value.map(item => scrubAccount(item, accountId, inheritedOwnership)).filter((item, index) => !(item === null && value[index] !== null));
+}
+
+function scrubAccount(value: unknown, accountId: string, inheritedOwnership = false): unknown {
+  if (Array.isArray(value)) return scrubAccountArray(value, accountId, inheritedOwnership);
+  if (!value || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  if (shouldRemoveAccountRecord(record, accountId)) return null;
   // A record that belongs to the erased account keeps neither its id, nor its
   // name, nor its credentials. It is rebuilt field by field, so the same
   // credential rules apply to it as to any other record.
-  const hasExplicitOwner = typeof record.accountId === 'string' && record.accountId.length > 0;
-  const owned = record.accountId === accountId || (inheritedOwnership && !hasExplicitOwner);
+  const owned = belongsToErasedAccount(record, accountId, inheritedOwnership);
   const output: Record<string, unknown> = {};
   Object.entries(value).forEach(([key, child]) => {
-    if (owned && CREDENTIAL_KEYS.has(key)) return;
-    if (key === accountId) return;
-    if (owned && key === 'accountId') { output.accountId = null; return; }
-    if (owned && key === 'username') { output.username = null; return; }
-    if (owned && (key === 'displayName' || key === 'displayNameAtMatch')) { output[key] = child ? 'ACCOUNT DEACTIVATED' : child; return; }
-    if (owned && (key === 'recoveryEmail' || key === 'pendingRecoveryEmail')) { output[key] = null; return; }
-    if (typeof child === 'string' && child === accountId && /account.?id|owner.?id|holder.?id|player.?id/i.test(key)) {
-      output[key] = null;
-      return;
-    }
-    output[key] = scrubAccount(child, accountId, owned);
+    const scrubbed = scrubAccountField(key, child, accountId, owned);
+    if (scrubbed !== OMIT_ACCOUNT_FIELD) output[key] = scrubbed;
   });
   return output;
 }

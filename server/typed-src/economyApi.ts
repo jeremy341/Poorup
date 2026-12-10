@@ -11,6 +11,7 @@ import {
   applyMarketSell as marketSellLeg,
   marketQuoteHistorySnapshot,
   marketOrderRejection as rejectMarketOrder,
+  tableObligationPending as hasPendingTableObligation,
   type MarketGame,
   type MarketPlayer
 } from './marketLogic.js';
@@ -286,17 +287,9 @@ const economyApi = {
     return Boolean(player.disconnected);
   },
 
-  // A single "is the table busy" question: any of the five pending flows
-  // keeps players away from the casino wheel.
+  // The casino and both market gates share one table-obligation policy.
   tableObligationPending(this: EconomyGame): boolean {
-    return [
-      this.pendingPayment,
-      this.auction,
-      this.pendingPurchaseOffer,
-      this.pendingSponsoredPurchase,
-      this.pendingTrade,
-      this.pendingPlayerContract
-    ].some(Boolean);
+    return hasPendingTableObligation(this);
   },
 
   casinoWagerRejection(this: EconomyGame, player: EconomyPlayer, choice: string, amount: number): string | null {
