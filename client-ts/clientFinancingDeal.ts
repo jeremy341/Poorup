@@ -136,15 +136,27 @@ export function financingDealProgressHTML(contract: FinanceContract) {
   return `<div class="financing-repayment-progress"><div class="financing-repayment-labels"><span class="t-micro ink-3">REPAID</span><strong class="t-label f12 g100">$${progress.paid.toLocaleString()} <span class="ink-3">of $${progress.total.toLocaleString()}</span></strong></div>${financingDealProgressBarHTML(progress)}<p class="t-micro ink-3">${progress.pct}% paid</p></div>`;
 }
 
-export function financingDealTermRows(contract: FinanceContract): readonly Pair[] {
-  const principal = Number(contract.amount || contract.principal || 0);
+function financingDealEquityTermRows(contract: FinanceContract): readonly Pair[] {
+  const property = financingPropertyTile(contract.propertyIndex)?.name || "-";
+  const term = contract.expiresRound == null ? "Ongoing" : `Through round ${Number(contract.expiresRound)}`;
+  return [["Property", property], ["Term", term]];
+}
+
+function financingDealDebtTermRows(contract: FinanceContract, principal: number): readonly Pair[] {
   const total = Number(contract.totalDue || principal);
   const interest = Math.max(0, total - principal);
   const collateral = contractCollateralIndices(contract).map(index => financingPropertyTile(index)?.name).filter(Boolean);
-  const terms: readonly Pair[] = contract.kind === "equity"
-    ? [["Property", financingPropertyTile(contract.propertyIndex)?.name || "-"], ["Term", contract.expiresRound == null ? "Ongoing" : `Through round ${Number(contract.expiresRound)}`]]
-    : [["Advanced", `$${principal.toLocaleString()}`], ["Total interest", `$${interest.toLocaleString()} (${Number(contract.premiumRate || 0)}%)`], ["Agreed total", `$${total.toLocaleString()}`], ["Due", `Round ${Number(contract.dueRound || contract.durationRounds || 0)}`], [contract.kind === "hybrid" ? "Default conversion" : "Collateral", contract.kind === "hybrid" ? `${Number(contract.conversionShare || 0)}% · ${financingPropertyTile(contract.propertyIndex)?.name || "property not set"}` : collateral.length ? collateral.join(", ") : "None"]];
-  return terms;
+  const due = `Round ${Number(contract.dueRound || contract.durationRounds || 0)}`;
+  const finalTerm: Pair = contract.kind === "hybrid"
+    ? ["Default conversion", `${Number(contract.conversionShare || 0)}% · ${financingPropertyTile(contract.propertyIndex)?.name || "property not set"}`]
+    : ["Collateral", collateral.length ? collateral.join(", ") : "None"];
+  return [["Advanced", `$${principal.toLocaleString()}`], ["Total interest", `$${interest.toLocaleString()} (${Number(contract.premiumRate || 0)}%)`], ["Agreed total", `$${total.toLocaleString()}`], ["Due", due], finalTerm];
+}
+
+export function financingDealTermRows(contract: FinanceContract): readonly Pair[] {
+  const principal = Number(contract.amount || contract.principal || 0);
+  if (contract.kind === "equity") return financingDealEquityTermRows(contract);
+  return financingDealDebtTermRows(contract, principal);
 }
 export function financingDealTermsHTML(contract: FinanceContract) {
   return `<dl class="financing-contract-terms">${financingDealTermRows(contract).map(([label, value]) => `<div><dt class="t-micro ink-3">${esc(label)}</dt><dd class="t-label f12 g100">${esc(value)}</dd></div>`).join("")}</dl>`;
@@ -213,18 +225,34 @@ export function financingLedgerRowsHTML(rows: readonly Pair[]) {
   return `<dl class="financing-ledger-rows">${rows.map(([label, value]) => `<div><dt class="t-micro ink-3">${esc(label)}</dt><dd class="t-label f12 g100">${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
-export function financingActiveTermRows(contract: FinanceContract): readonly Pair[] {
-  const principal = Number(contract.amount || contract.principal || 0);
-  const property = financingPropertyTile(contract.propertyIndex)?.name || "Not recorded";
-  if (isRentShare(contract)) return [["Investment", `$${principal.toLocaleString()}`], ["Property", property], ["Collected rent", `${Number(contract.equityShare || 0)}%`], ["Expiry", `Start of round ${Number(contract.expiresRound)}`]];
-  if (contract.kind === "equity") {
-    return [["Investment", `$${principal.toLocaleString()}`], ["Property", property], ["Control", String(contract.equityControl || "passive").toUpperCase()], ["Term", contract.expiresRound == null ? "Permanent" : `Through round ${Number(contract.expiresRound)}`]];
-  }
+function financingActiveRentShareTermRows(contract: FinanceContract, principal: number, property: string): readonly Pair[] {
+  return [["Investment", `$${principal.toLocaleString()}`], ["Property", property], ["Collected rent", `${Number(contract.equityShare || 0)}%`], ["Expiry", `Start of round ${Number(contract.expiresRound)}`]];
+}
+
+function financingActiveEquityTermRows(contract: FinanceContract, principal: number, property: string): readonly Pair[] {
+  const term = contract.expiresRound == null ? "Permanent" : `Through round ${Number(contract.expiresRound)}`;
+  return [["Investment", `$${principal.toLocaleString()}`], ["Property", property], ["Control", String(contract.equityControl || "passive").toUpperCase()], ["Term", term]];
+}
+
+function financingActiveDebtFinalTerm(contract: FinanceContract, property: string, collateral: readonly (string | undefined)[]): Pair {
+  if (contract.kind === "hybrid") return ["Conversion property", property];
+  return ["Collateral", collateral.length ? collateral.join(", ") : "None · unsecured"];
+}
+
+function financingActiveDebtTermRows(contract: FinanceContract, principal: number, property: string): readonly Pair[] {
   const total = Number(contract.totalDue || principal);
   const collateral = contractCollateralIndices(contract).map(index => financingPropertyTile(index)?.name).filter(Boolean);
   const rows: Pair[] = [["Cash advanced", `$${principal.toLocaleString()}`], ["Total interest", `$${Math.max(0, total - principal).toLocaleString()} (${Number(contract.premiumRate || 0)}%)`], ["Agreed total", `$${total.toLocaleString()}`], ["Due round", `Round ${Number(contract.dueRound || 0)}`]];
-  rows.push(contract.kind === "hybrid" ? ["Conversion property", property] : ["Collateral", collateral.length ? collateral.join(", ") : "None · unsecured"]);
+  rows.push(financingActiveDebtFinalTerm(contract, property, collateral));
   return rows;
+}
+
+export function financingActiveTermRows(contract: FinanceContract): readonly Pair[] {
+  const principal = Number(contract.amount || contract.principal || 0);
+  const property = financingPropertyTile(contract.propertyIndex)?.name || "Not recorded";
+  if (isRentShare(contract)) return financingActiveRentShareTermRows(contract, principal, property);
+  if (contract.kind === "equity") return financingActiveEquityTermRows(contract, principal, property);
+  return financingActiveDebtTermRows(contract, principal, property);
 }
 
 export function financingActiveRights(contract: FinanceContract): Pair {
