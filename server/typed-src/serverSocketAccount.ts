@@ -173,6 +173,25 @@ function accountBudgetKey(socket: SocketPeer, account: AccountMaybe) {
   return account?.id ? `account:${account.id}` : `peer:${authAttemptKey(socket)}`;
 }
 
+function hostSettingRefusal(room: Room, socketId: string) {
+  const player = room.getPlayerBySocket(socketId);
+  if (!player || room.hostId !== player.id) return 'Only the host can change settings.';
+  if (room.game.started) return 'Game settings can only be changed before the game starts.';
+  return null;
+}
+
+function settingAvailabilityRefusal(runtime: Runtime, key: unknown, value: unknown): Ack | null {
+  if (['rulesetPreset', 'rulesetBase', 'rulesetOverrides'].some(name => name === key)) {
+    return { success: false, error: 'Ruleset presets and custom overrides are no longer supported.' };
+  }
+  const normalizedBrain = String(value ?? '').trim().toLowerCase().replace('_', '-');
+  if (key === 'botBrain' && normalizedBrain !== 'no-ai'
+    && runtime.botProviderStatus?.().state === 'quota-exhausted') {
+    return { success: false, code: 'AI_CREDITS_EXHAUSTED', error: 'AI credits are exhausted. Choose NO-AI COMPUTER.' };
+  }
+  return null;
+}
+
 const AUTH_ATTEMPT_LIMITED = 'Too many account attempts. Try again shortly.';
 const authAttempts = new Map<string, WindowBucket>();
 const CREATE_ROOM_REPLAY_TTL_MS = 2 * 60_000;
@@ -966,21 +985,10 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     if (writeWait) return reply(callback, budgetRefusal(writeWait));
     const room = runtime.getRoomForSocket(socket, callback);
     if (!room) return;
-    const player = room.getPlayerBySocket(socket.id);
-    if (!player || room.hostId !== player.id) {
-      return reply(callback, { success: false, error: 'Only the host can change settings.' });
-    }
-    if (room.game.started) {
-      return reply(callback, { success: false, error: 'Game settings can only be changed before the game starts.' });
-    }
-    if (['rulesetPreset', 'rulesetBase', 'rulesetOverrides'].some(name => name === key)) {
-      return reply(callback, { success: false, error: 'Ruleset presets and custom overrides are no longer supported.' });
-    }
-    const normalizedBrain = String(value ?? '').trim().toLowerCase().replace('_', '-');
-    if (key === 'botBrain' && normalizedBrain !== 'no-ai'
-      && runtime.botProviderStatus?.().state === 'quota-exhausted') {
-      return reply(callback, { success: false, code: 'AI_CREDITS_EXHAUSTED', error: 'AI credits are exhausted. Choose NO-AI COMPUTER.' });
-    }
+    const hostRefusal = hostSettingRefusal(room, socket.id);
+    if (hostRefusal) return reply(callback, { success: false, error: hostRefusal });
+    const availabilityRefusal = settingAvailabilityRefusal(runtime, key, value);
+    if (availabilityRefusal) return reply(callback, availabilityRefusal);
     const settingResult = room.setRoomSetting(key, value);
     if (settingResult?.rejected) {
       return reply(callback, { success: false, error: settingResult.reason });
