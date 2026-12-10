@@ -275,31 +275,39 @@ function isBlocked() {
   return Date.now() < operator.blockedUntil;
 }
 
+function renderOperatorDisclosure(show: boolean) {
+  const disclosure = query<HTMLDetailsElement>('[data-operator-disclosure]');
+  if (!disclosure) return;
+  setHidden(disclosure, !show);
+  if (!show) disclosure.open = false;
+}
+
+function renderOperatorSubmit() {
+  const submit = query<HTMLButtonElement>('[data-operator-submit]');
+  if (!submit) return;
+  submit.disabled = operator.busy || isBlocked();
+  setText(submit.querySelector('.t-label'), operator.busy ? 'SIGNING IN…' : 'SIGN IN');
+}
+
+function renderOperatorPassword() {
+  const input = query<HTMLInputElement>('[data-operator-password]');
+  if (input) input.type = operator.revealed ? 'text' : 'password';
+  const reveal = query('[data-operator-reveal]');
+  if (!reveal) return;
+  reveal.setAttribute('aria-pressed', String(operator.revealed));
+  setText(reveal.querySelector('.t-label'), operator.revealed ? 'HIDE' : 'SHOW');
+}
+
 function renderOperatorForm(snapshot: MaintenanceSnapshot) {
   const form = query('[data-operator-form]');
   if (!form) return;
   const show = snapshot.lockout && !snapshot.bypass && operator.availability !== 'unavailable';
-  const disclosure = query<HTMLDetailsElement>('[data-operator-disclosure]');
-  if (disclosure) {
-    disclosure.classList.toggle('is-hidden', !show);
-    disclosure.setAttribute('aria-hidden', String(!show));
-    if (!show) disclosure.open = false;
-  }
-  form.classList.toggle('is-hidden', !show);
-  form.setAttribute('aria-hidden', String(!show));
-  if (operator.busy) form.setAttribute('aria-busy', 'true'); else form.removeAttribute('aria-busy');
-  const submit = query<HTMLButtonElement>('[data-operator-submit]');
-  if (submit) {
-    submit.disabled = operator.busy || isBlocked();
-    setText(submit.querySelector('.t-label'), operator.busy ? 'SIGNING IN…' : 'SIGN IN');
-  }
-  const input = query<HTMLInputElement>('[data-operator-password]');
-  if (input) input.type = operator.revealed ? 'text' : 'password';
-  const reveal = query('[data-operator-reveal]');
-  if (reveal) {
-    reveal.setAttribute('aria-pressed', String(operator.revealed));
-    setText(reveal.querySelector('.t-label'), operator.revealed ? 'HIDE' : 'SHOW');
-  }
+  renderOperatorDisclosure(show);
+  setHidden(form, !show);
+  if (operator.busy) form.setAttribute('aria-busy', 'true');
+  else form.removeAttribute('aria-busy');
+  renderOperatorSubmit();
+  renderOperatorPassword();
 }
 
 function renderOperatorChip(snapshot: MaintenanceSnapshot) {
@@ -329,16 +337,24 @@ function updateHomePanel(panel: HTMLElement | null, snapshot: MaintenanceSnapsho
 
 // Open the panel with focus on its heading (the lobby behind it just became unreachable);
 // when an operator signs in, hand focus back to the site.
+function focusMaintenanceHeading(panel: HTMLElement) {
+  const home = query('#view-home');
+  if (!home || home.classList.contains('is-hidden')) return;
+  panel.querySelector<HTMLElement>('[data-maintenance-title]')?.focus?.({ preventScroll: true });
+}
+
+function restoreHomeFocus() {
+  if (!operator.focusHomeWhenOpen) return;
+  operator.focusHomeWhenOpen = false;
+  query('#home-main')?.focus?.({ preventScroll: true });
+}
+
 function manageFocus(panel: HTMLElement, visible: boolean) {
   const was = operator.panelWasVisible;
   operator.panelWasVisible = visible;
-  if (visible && !was) {
-    const home = query('#view-home');
-    if (home && !home.classList.contains('is-hidden')) panel.querySelector<HTMLElement>('[data-maintenance-title]')?.focus?.({ preventScroll: true });
-  } else if (!visible && was && operator.focusHomeWhenOpen) {
-    operator.focusHomeWhenOpen = false;
-    query('#home-main')?.focus?.({ preventScroll: true });
-  }
+  if (visible === was) return;
+  if (visible) focusMaintenanceHeading(panel);
+  else restoreHomeFocus();
 }
 
 function renderMaintenanceState() {
