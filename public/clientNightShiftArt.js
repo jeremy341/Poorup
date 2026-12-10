@@ -3,12 +3,25 @@
 // functions of their arguments, so the arcade loop in clientNightShift.js can
 // stay focused on timing and state. The art root keeps every sprite path grouped.
 export const PATROL_ART = "/assets/parlor-patrol/";
+const TARGET_ART = {
+    helicopter: {
+        src: `${PATROL_ART}helicopter-16-frames.svg`,
+        leftSrc: `${PATROL_ART}helicopter-left-16-frames.svg`,
+        size: [128, 64],
+    },
+    drone: { src: `${PATROL_ART}drone-8-frames.svg`, size: [96, 64] },
+    beacon: { src: `${PATROL_ART}beacon-6-frames.svg`, size: [48, 48] },
+    airplane: { src: `${PATROL_ART}airplane-10-frames.svg`, size: [112, 64] },
+};
+const AIRCRAFT_EFFECT_ART = new Map([
+    ["airplane", `${PATROL_ART}airplane-explosion-10-frames.svg`],
+    ["drone", `${PATROL_ART}drone-explosion-10-frames.svg`],
+]);
+export function isAircraftTargetKind(kind) {
+    return AIRCRAFT_EFFECT_ART.has(kind);
+}
 export function effectSrc(kind) {
-    if (kind === "airplane")
-        return `${PATROL_ART}airplane-explosion-10-frames.svg`;
-    if (kind === "drone")
-        return `${PATROL_ART}drone-explosion-10-frames.svg`;
-    return `${PATROL_ART}impact-8-frames.svg`;
+    return AIRCRAFT_EFFECT_ART.get(kind) ?? `${PATROL_ART}impact-8-frames.svg`;
 }
 export function effectDimensions(kind, aircraft) {
     if (kind === "airplane")
@@ -17,25 +30,8 @@ export function effectDimensions(kind, aircraft) {
         return [112, 112];
     return [64, 64];
 }
-function targetSrc(kind, direction) {
-    if (kind === "beacon")
-        return `${PATROL_ART}beacon-6-frames.svg`;
-    if (kind === "drone")
-        return `${PATROL_ART}drone-8-frames.svg`;
-    if (kind === "airplane")
-        return `${PATROL_ART}airplane-10-frames.svg`;
-    if (direction === "left")
-        return `${PATROL_ART}helicopter-left-16-frames.svg`;
-    return `${PATROL_ART}helicopter-16-frames.svg`;
-}
-function targetSize(kind) {
-    if (kind === "beacon")
-        return [48, 48];
-    if (kind === "drone")
-        return [96, 64];
-    if (kind === "airplane")
-        return [112, 64];
-    return [128, 64];
+function resolveTargetArt(kind) {
+    return Object.hasOwn(TARGET_ART, kind) ? TARGET_ART[kind] : TARGET_ART.helicopter;
 }
 export function configureTargetPlacement(target, kind, isDrop, lane) {
     if (kind === "airplane")
@@ -47,8 +43,9 @@ export function configureTargetPlacement(target, kind, isDrop, lane) {
     target.style.setProperty("--night-drop-left", `${[18, 32, 48, 64, 78][Math.floor(Math.random() * 5)]}%`);
 }
 export function paintTargetArt(target, kind, direction) {
-    const src = targetSrc(kind, direction);
-    const size = targetSize(kind);
+    const art = resolveTargetArt(kind);
+    const src = direction === "left" ? art.leftSrc ?? art.src : art.src;
+    const { size } = art;
     target.style.width = `${size[0]}px`;
     target.style.height = `${size[1]}px`;
     target.innerHTML = `<img src="${src}" alt="" width="${size[0]}" height="${size[1]}">`;

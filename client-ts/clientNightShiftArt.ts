@@ -5,10 +5,34 @@ import type { PatrolDirection, PatrolTargetKind } from "./clientNightShiftTypes.
 // stay focused on timing and state. The art root keeps every sprite path grouped.
 export const PATROL_ART = "/assets/parlor-patrol/";
 
+interface TargetArt {
+  readonly src: string;
+  readonly size: readonly [width: number, height: number];
+  readonly leftSrc?: string;
+}
+
+const TARGET_ART: Record<PatrolTargetKind, TargetArt> = {
+  helicopter: {
+    src: `${PATROL_ART}helicopter-16-frames.svg`,
+    leftSrc: `${PATROL_ART}helicopter-left-16-frames.svg`,
+    size: [128, 64],
+  },
+  drone: { src: `${PATROL_ART}drone-8-frames.svg`, size: [96, 64] },
+  beacon: { src: `${PATROL_ART}beacon-6-frames.svg`, size: [48, 48] },
+  airplane: { src: `${PATROL_ART}airplane-10-frames.svg`, size: [112, 64] },
+};
+
+const AIRCRAFT_EFFECT_ART: ReadonlyMap<string, string> = new Map([
+  ["airplane", `${PATROL_ART}airplane-explosion-10-frames.svg`],
+  ["drone", `${PATROL_ART}drone-explosion-10-frames.svg`],
+]);
+
+export function isAircraftTargetKind(kind: string) {
+  return AIRCRAFT_EFFECT_ART.has(kind);
+}
+
 export function effectSrc(kind: string) {
-  if (kind === "airplane") return `${PATROL_ART}airplane-explosion-10-frames.svg`;
-  if (kind === "drone") return `${PATROL_ART}drone-explosion-10-frames.svg`;
-  return `${PATROL_ART}impact-8-frames.svg`;
+  return AIRCRAFT_EFFECT_ART.get(kind) ?? `${PATROL_ART}impact-8-frames.svg`;
 }
 
 export function effectDimensions(kind: string, aircraft: boolean): readonly [width: number, height: number] {
@@ -17,19 +41,8 @@ export function effectDimensions(kind: string, aircraft: boolean): readonly [wid
   return [64, 64];
 }
 
-function targetSrc(kind: PatrolTargetKind, direction: PatrolDirection) {
-  if (kind === "beacon") return `${PATROL_ART}beacon-6-frames.svg`;
-  if (kind === "drone") return `${PATROL_ART}drone-8-frames.svg`;
-  if (kind === "airplane") return `${PATROL_ART}airplane-10-frames.svg`;
-  if (direction === "left") return `${PATROL_ART}helicopter-left-16-frames.svg`;
-  return `${PATROL_ART}helicopter-16-frames.svg`;
-}
-
-function targetSize(kind: PatrolTargetKind): readonly [width: number, height: number] {
-  if (kind === "beacon") return [48, 48];
-  if (kind === "drone") return [96, 64];
-  if (kind === "airplane") return [112, 64];
-  return [128, 64];
+function resolveTargetArt(kind: PatrolTargetKind): TargetArt {
+  return Object.hasOwn(TARGET_ART, kind) ? TARGET_ART[kind] : TARGET_ART.helicopter;
 }
 
 export function configureTargetPlacement(target: HTMLButtonElement, kind: PatrolTargetKind, isDrop: boolean, lane: number) {
@@ -42,8 +55,9 @@ export function configureTargetPlacement(target: HTMLButtonElement, kind: Patrol
 }
 
 export function paintTargetArt(target: HTMLButtonElement, kind: PatrolTargetKind, direction: PatrolDirection) {
-  const src = targetSrc(kind, direction);
-  const size = targetSize(kind);
+  const art = resolveTargetArt(kind);
+  const src = direction === "left" ? art.leftSrc ?? art.src : art.src;
+  const { size } = art;
   target.style.width = `${size[0]}px`;
   target.style.height = `${size[1]}px`;
   target.innerHTML = `<img src="${src}" alt="" width="${size[0]}" height="${size[1]}">`;
