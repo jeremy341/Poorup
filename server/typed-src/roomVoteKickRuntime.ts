@@ -18,6 +18,19 @@ type VotePayload = { requestId?: unknown; voteId?: unknown; targetPlayerId?: unk
 type VoteSnapshot = Pick<RoomVote, 'voteId' | 'targetPlayerId' | 'openedAt' | 'expiresAt' | 'eligibleCount' | 'requiredYes' | 'status'> & { yesCount: number; noCount: number };
 type VoteAck = { success: true; vote: VoteSnapshot } | { success: false; error: string; retryable?: true; vote?: VoteSnapshot | null };
 type Replay = { fingerprint: string; result: VoteAck };
+type CastContextCandidate<ManagedRoom extends Room> = {
+  room: ManagedRoom | null | undefined;
+  voter: Seat | null | undefined;
+  requestId: string;
+  vote: RoomVote | null | undefined;
+};
+type ReadyCastContext<ManagedRoom extends Room> = {
+  room: ManagedRoom;
+  voter: Seat;
+  requestId: string;
+  vote: RoomVote;
+};
+type CastContextResult<ManagedRoom extends Room> = { error: VoteAck } | ReadyCastContext<ManagedRoom>;
 type Room = {
   roomCode: string;
   game: Pick<RoomGame, 'players' | 'started' | 'getPlayerById'>;
@@ -245,10 +258,17 @@ export function createRoomVoteKickRuntime<Handle, ManagedRoom extends Room>({
     return payload.voteId !== vote.voteId;
   }
 
-  function castContext(socket: Socket, payload: VotePayload):
-    { error: VoteAck } | { room: ManagedRoom; voter: Seat; requestId: string; vote: RoomVote } {
+  function hasValidCastContext(context: CastContextCandidate<ManagedRoom>, payload: VotePayload): context is ReadyCastContext<ManagedRoom> {
+    if (!context.room) return false;
+    if (!context.voter) return false;
+    if (!context.requestId) return false;
+    if (!context.vote) return false;
+    return !hasVoteIdMismatch(context.vote, payload);
+  }
+
+  function castContext(socket: Socket, payload: VotePayload): CastContextResult<ManagedRoom> {
     const room = roomManager.getRoomBySocket(socket?.id);
-    if (room && matchHasEnded(room)) {
+    if (matchHasEnded(room)) {
       return { error: { success: false, error: 'The match is over.' } };
     }
     if (room) reconcileRoomVoteKick(room);
@@ -258,10 +278,11 @@ export function createRoomVoteKickRuntime<Handle, ManagedRoom extends Room>({
     if (isOversizedPayload(payload)) {
       return { error: { success: false, error: 'That vote request is too large.' } };
     }
-    if (!room || !voter || !requestId || !vote || hasVoteIdMismatch(vote, payload)) {
+    const context: CastContextCandidate<ManagedRoom> = { room, voter, requestId, vote };
+    if (!hasValidCastContext(context, payload)) {
       return { error: { success: false, error: 'That vote is no longer active.' } };
     }
-    return { room, voter, requestId, vote };
+    return context;
   }
 
   function rejectedBallot(room: ManagedRoom, result: Extract<BallotResult, { accepted: false }>): VoteAck {

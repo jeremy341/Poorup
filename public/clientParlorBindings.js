@@ -158,6 +158,34 @@ const PLAYER_ACTIONS = {
     block: onPlayerBlock,
     report: onPlayerReport,
 };
+function confirmComputerPlayerRemoval() {
+    closeSurface("#player-modal");
+    openConfirmModal({
+        title: "Remove computer player?",
+        message: "This takes the computer seat off the table. You can add one again from the player list.",
+        confirmLabel: "REMOVE",
+        confirmTone: "red",
+        onConfirm: () => host.removeComputerPlayer(),
+    });
+}
+function requestPlayerVoteKick(player) {
+    const targetId = player.serverId || player.roomPlayerId || player.id;
+    if (targetId && roomVoteKickUi)
+        roomVoteKickUi.requestStart(targetId, state.players);
+}
+function dispatchPlayerCardAction(action, player) {
+    if (action.dataset.playerAction === "remove-computer") {
+        confirmComputerPlayerRemoval();
+        return;
+    }
+    if (action.dataset.playerAction === "vote-kick") {
+        requestPlayerVoteKick(player);
+        return;
+    }
+    const handler = PLAYER_ACTIONS[action.dataset.playerAction];
+    if (handler && beginPendingAction(action))
+        handler(player.accountId, action);
+}
 function handlePlayerCardClick(event) {
     if (!(event.target instanceof Element) || playerModalGuards(event.target))
         return;
@@ -165,26 +193,7 @@ function handlePlayerCardClick(event) {
     if (!playerActionEnabled(action))
         return;
     const player = state.selectedPlayer;
-    const handler = PLAYER_ACTIONS[action.dataset.playerAction];
-    if (action.dataset.playerAction === "remove-computer") {
-        closeSurface("#player-modal");
-        openConfirmModal({
-            title: "Remove computer player?",
-            message: "This takes the computer seat off the table. You can add one again from the player list.",
-            confirmLabel: "REMOVE",
-            confirmTone: "red",
-            onConfirm: () => host.removeComputerPlayer(),
-        });
-        return;
-    }
-    if (action.dataset.playerAction === "vote-kick") {
-        const targetId = player.serverId || player.roomPlayerId || player.id;
-        if (targetId && roomVoteKickUi)
-            roomVoteKickUi.requestStart(targetId, state.players);
-        return;
-    }
-    if (handler && beginPendingAction(action))
-        handler(player.accountId, action);
+    dispatchPlayerCardAction(action, player);
 }
 function leaveRoomForHome() {
     host.leaveRoomForHome();

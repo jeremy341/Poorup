@@ -284,13 +284,15 @@ async function reachBoard(host, guest, server, roomCode) {
   await host.locator('#room-create-btn').click();
   await host.locator('#setup-start-btn').click();
   await visit(guest, 'UXGUEST');
-  await guest.locator('#open-join-btn').click();
+  await guest.locator('#play-now-btn').click();
   await guest.locator('#room-join').fill(roomCode);
   await guest.locator('#join-nickname').fill('UXGUEST');
   await guest.locator('#join-room-submit').click();
   await guest.locator('#setup-grid [data-app="1"]').click();
   await guest.locator('#setup-start-btn').click();
   await expect(host.locator('#player-list')).toContainText('UXGUEST');
+  await guest.locator('#lobby-ready-btn').click();
+  await expect(host.locator('#lobby-start-btn')).toBeEnabled();
   await host.locator('#lobby-start-btn').click();
   await expect(host.locator('#roll-btn')).toContainText(/roll dice/i);
   const fixtureUrl = new URL('/qa/economy-desktop-fixture.js', host.url()).href;
@@ -299,6 +301,91 @@ async function reachBoard(host, guest, server, roomCode) {
   await host.evaluate(async () => {
     await window.__installIpadModalCapture();
   });
+}
+
+async function openCaptureScenario(host, group, label, open) {
+  if (group === 'casino') {
+    await host.emulateMedia({ reducedMotion: label === 'casino-reel-presenting' ? 'no-preference' : 'reduce' });
+    await host.evaluate(captureCasinoInPage, label);
+    // Keep the already-paused Web Animation, but suppress unrelated
+    // motion that only exists in the non-reduced page background.
+    if (label === 'casino-reel-presenting') await host.emulateMedia({ reducedMotion: 'reduce' });
+    return;
+  }
+  if (group === 'flight') {
+    await host.evaluate(captureFlightInPage, label);
+    return;
+  }
+  await host.evaluate(`(${open})(window.__ipadModalCapture)`);
+}
+
+async function verifyFlightCapture(host, label) {
+  const labels = { 'flight-quoted-destinations': 'FLY · FREE', 'flight-paid-selection': 'FLY · $35',
+    'flight-no-affordable-destination': 'PICK AN AIRPORT', 'flight-booking': 'BOOKING…' };
+  await expect(host.locator('#flight-go')).toHaveText(labels[label]);
+  await expect(host.locator('[role="radio"]')).toHaveCount(3);
+  if (label === 'flight-no-affordable-destination' || label === 'flight-booking')
+    await expect(host.locator('#flight-go')).toBeDisabled();
+}
+
+async function verifyCasinoCapture(host, label) {
+  const submit = host.locator('[data-casino-desk-form] button[type=submit]');
+  if (label === 'casino-desk-pending') await expect(submit).toHaveText('PROCESSING…');
+  if (label === 'casino-reel-presenting' || label === 'casino-reel-reduced-motion') {
+    const reel = host.locator('[data-casino-reel]');
+    await expect(reel).toHaveAttribute('data-reel-state', label === 'casino-reel-presenting' ? 'presenting' : 'skipped');
+    await expect(reel.locator('.casino-reel-card.is-target')).toHaveAttribute('data-pocket', '20');
+  }
+}
+
+async function verifyDeedCapture(host, label) {
+  await expect(host.locator('#deed-card-title')).toBeVisible();
+  await expect(host.locator('[aria-label="Rent schedule"] .deed-detail-row').first()).toBeVisible();
+  if (label === 'deed-airport-fees') await expect(host.getByRole('group', {name: 'DEPARTURE fee'})).toBeVisible();
+  if (label === 'deed-mortgaged') await expect(host.locator('.deed-detail-mortgage-status')).toContainText('RENT PAUSED');
+}
+
+async function verifyCapture(host, group, label, selector) {
+  await expect(host.locator(selector)).toBeVisible();
+  if (group === 'flight') await verifyFlightCapture(host, label);
+  if (group === 'casino') await verifyCasinoCapture(host, label);
+  if (group === 'deed') await verifyDeedCapture(host, label);
+  if (label === 'bank-loan-stale-terms')
+    await expect(host.locator('[data-bank-offer-status]')).toHaveText('The offer changed; refresh the table.');
+}
+
+async function captureScreenshot(host, selector, label, directory) {
+  await mkdir(directory, { recursive: true });
+  const filename = path.join(directory, label + '.png');
+  const pausedReel = label === 'casino-reel-presenting';
+  const image = await host.screenshot({ path: filename, animations: pausedReel ? 'allow' : 'disabled', caret: 'hide' });
+  // Playwright's animations:disabled would finish this particular reel.
+  if (pausedReel) await expect(host.locator('[data-casino-reel]')).toHaveAttribute('data-reel-state', 'presenting');
+  const semantic = await host.locator(selector).evaluate(node => ({
+    visible: node.getBoundingClientRect().width > 0,
+    content: node.innerText.trim(),
+    activeId: document.activeElement?.id,
+    controls: Array.from(node.querySelectorAll('button,input,select'), el => [el.getAttribute('aria-label') || el.textContent.trim(), el.disabled]),
+  }));
+  return { file: path.relative(output, filename), sha256: createHash('sha256').update(image).digest('hex'), semantic };
+}
+
+async function captureScenario(host, width, height, scenario, captures) {
+  const [group, label, selector, open, close] = scenario;
+  if (!groups.has(group)) return;
+  await openCaptureScenario(host, group, label, open);
+  await verifyCapture(host, group, label, selector);
+  const directory = path.join(output, mode, width + 'x' + height);
+  const screenshot = await captureScreenshot(host, selector, label, directory);
+  captures.push({ group, label, ...screenshot });
+  await host.evaluate(`(${close})(window.__ipadModalCapture)`);
+  await expect(host.locator(selector)).not.toBeVisible();
+}
+
+async function captureScenarios(host, width, height) {
+  const captures = [];
+  for (const scenario of scenarios) await captureScenario(host, width, height, scenario, captures);
+  return captures;
 }
 
 async function capture(browser, width, height, index) {
@@ -311,59 +398,7 @@ async function capture(browser, width, height, index) {
   try {
     await reachBoard(host, guest, server, 'ECOFIX' + index);
     await host.mouse.move(0, 0);
-    const captures = [];
-    for (const [group, label, selector, open, close] of scenarios) {
-      if (!groups.has(group)) continue;
-      if (group === 'casino') {
-        await host.emulateMedia({ reducedMotion: label === 'casino-reel-presenting' ? 'no-preference' : 'reduce' });
-        await host.evaluate(captureCasinoInPage, label);
-        // Keep the already-paused Web Animation, but suppress unrelated
-        // motion that only exists in the non-reduced page background.
-        if (label === 'casino-reel-presenting') await host.emulateMedia({ reducedMotion: 'reduce' });
-      } else if (group === 'flight') await host.evaluate(captureFlightInPage, label);
-      else await host.evaluate(`(${open})(window.__ipadModalCapture)`);
-      await expect(host.locator(selector)).toBeVisible();
-      if (group === 'flight') {
-        const labels = { 'flight-quoted-destinations': 'FLY · FREE', 'flight-paid-selection': 'FLY · $35',
-          'flight-no-affordable-destination': 'PICK AN AIRPORT', 'flight-booking': 'BOOKING…' };
-        await expect(host.locator('#flight-go')).toHaveText(labels[label]);
-        await expect(host.locator('[role="radio"]')).toHaveCount(3);
-        if (label === 'flight-no-affordable-destination' || label === 'flight-booking')
-          await expect(host.locator('#flight-go')).toBeDisabled();
-      }
-      if (group === 'casino') {
-        const submit = host.locator('[data-casino-desk-form] button[type=submit]');
-        if (label === 'casino-desk-pending') await expect(submit).toHaveText('PROCESSING…');
-        if (label === 'casino-reel-presenting' || label === 'casino-reel-reduced-motion') {
-          const reel = host.locator('[data-casino-reel]');
-          await expect(reel).toHaveAttribute('data-reel-state', label === 'casino-reel-presenting' ? 'presenting' : 'skipped');
-          await expect(reel.locator('.casino-reel-card.is-target')).toHaveAttribute('data-pocket', '20');
-        }
-      }
-      if (group === 'deed') {
-        await expect(host.locator('#deed-card-title')).toBeVisible();
-        await expect(host.locator('[aria-label="Rent schedule"] .deed-detail-row').first()).toBeVisible();
-        if (label === 'deed-airport-fees') await expect(host.getByRole('group', {name: 'DEPARTURE fee'})).toBeVisible();
-        if (label === 'deed-mortgaged') await expect(host.locator('.deed-detail-mortgage-status')).toContainText('RENT PAUSED');
-      }
-      if (label === 'bank-loan-stale-terms') await expect(host.locator('[data-bank-offer-status]')).toHaveText('The offer changed; refresh the table.');
-      const directory = path.join(output, mode, width + 'x' + height);
-      await mkdir(directory, { recursive: true });
-      const filename = path.join(directory, label + '.png');
-      const pausedReel = label === 'casino-reel-presenting';
-      const image = await host.screenshot({ path: filename, animations: pausedReel ? 'allow' : 'disabled', caret: 'hide' });
-      // Playwright's animations:disabled would finish this particular reel.
-      if (pausedReel) await expect(host.locator('[data-casino-reel]')).toHaveAttribute('data-reel-state', 'presenting');
-      const semantic = await host.locator(selector).evaluate(node => ({
-        visible: node.getBoundingClientRect().width > 0,
-        content: node.innerText.trim(),
-        activeId: document.activeElement?.id,
-        controls: Array.from(node.querySelectorAll('button,input,select'), el => [el.getAttribute('aria-label') || el.textContent.trim(), el.disabled]),
-      }));
-      captures.push({ group, label, file: path.relative(output, filename), sha256: createHash('sha256').update(image).digest('hex'), semantic });
-      await host.evaluate(`(${close})(window.__ipadModalCapture)`);
-      await expect(host.locator(selector)).not.toBeVisible();
-    }
+    const captures = await captureScenarios(host, width, height);
     assert.deepEqual(errors, [], 'no desktop page errors');
     return { viewport, captures };
   } finally { await host.close(); await guest.close(); await server.close(); }
