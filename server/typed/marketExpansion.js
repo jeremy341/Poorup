@@ -2,7 +2,7 @@
 // Each action is deterministic and fully collateralized (cash is reserved up front), so there is no naked exposure.
 // This file holds the rules and the cash/collateral arithmetic; marketLogic.js is the basic buy/sell book, and
 // economyApi.js is the GameState layer that validates socket requests and calls in here.
-import { MARKET_FEE_RATE } from './marketLogic.js';
+import { MARKET_FEE_RATE, tableObligationPending } from './marketLogic.js';
 const COMPLEXITY_RANK = Object.freeze({ basic: 0, margin: 1, shorting: 2, derivatives: 3 });
 const MARGIN_MAINTENANCE_RATE = 0.25;
 // Initial margin is the same disclosed cash percentage as the maintenance requirement. It is held apart from free cash until the
@@ -78,14 +78,6 @@ function marginEquity(game, player) {
     return marginMarketValue(game, player)
         + nonNegativeNumber(player.marginCollateral)
         - nonNegativeNumber(player.marginBalance);
-}
-function tableObligationPending(game) {
-    return Boolean(game.pendingPayment
-        || game.auction
-        || game.pendingPurchaseOffer
-        || game.pendingSponsoredPurchase
-        || game.pendingTrade
-        || game.pendingPlayerContract);
 }
 function unavailableMarketSeat(game, player) {
     return !game.started || !player || player.bankrupt || player.disconnected;

@@ -2,7 +2,7 @@
 // Each action is deterministic and fully collateralized (cash is reserved up front), so there is no naked exposure.
 // This file holds the rules and the cash/collateral arithmetic; marketLogic.js is the basic buy/sell book, and
 // economyApi.js is the GameState layer that validates socket requests and calls in here.
-import { MARKET_FEE_RATE, type MarketPlayer } from './marketLogic.js';
+import { MARKET_FEE_RATE, tableObligationPending, type MarketPlayer } from './marketLogic.js';
 
 type Instrument = { id: string; name: string; price: number };
 type Complexity = keyof typeof COMPLEXITY_RANK;
@@ -174,17 +174,6 @@ function marginEquity(game: ExpansionGame, player: MarginReader): number {
   return marginMarketValue(game, player)
     + nonNegativeNumber(player.marginCollateral)
     - nonNegativeNumber(player.marginBalance);
-}
-
-function tableObligationPending(game: ExpansionGame): boolean {
-  return Boolean(
-    game.pendingPayment
-      || game.auction
-      || game.pendingPurchaseOffer
-      || game.pendingSponsoredPurchase
-      || game.pendingTrade
-      || game.pendingPlayerContract
-  );
 }
 
 function unavailableMarketSeat(game: ExpansionGame, player: NullablePlayer) {

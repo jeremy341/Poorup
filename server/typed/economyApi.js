@@ -3,7 +3,7 @@
 // casino-bankruptcy and contracts-market tests pin every guard string, fee rounding and ledger shape.
 import crypto from 'crypto';
 import { randomInt } from './random.js';
-import { MARKET_FEE_RATE, MARKET_INSTRUMENTS, advanceMarket as stepMarketQuotes, applyMarketBuy as marketBuyLeg, applyMarketSell as marketSellLeg, marketQuoteHistorySnapshot, marketOrderRejection as rejectMarketOrder } from './marketLogic.js';
+import { MARKET_FEE_RATE, MARKET_INSTRUMENTS, advanceMarket as stepMarketQuotes, applyMarketBuy as marketBuyLeg, applyMarketSell as marketSellLeg, marketQuoteHistorySnapshot, marketOrderRejection as rejectMarketOrder, tableObligationPending as hasPendingTableObligation } from './marketLogic.js';
 import { hasLoanBackedCash as cashIsLoanBacked } from './loanLogic.js';
 import { normalizeRequestId } from '../requestId.js';
 import { coverShort, complexityAllows, expansionCandidates, expansionGuard, exerciseOption, closeOption, forceLiquidate, integerAmount, maintenanceDue, marketInstrument, openMargin, openOption, openShort, reduceMargin, settleShortDefault } from './marketExpansion.js';
@@ -157,17 +157,9 @@ const economyApi = {
             return true;
         return Boolean(player.disconnected);
     },
-    // A single "is the table busy" question: any of the five pending flows
-    // keeps players away from the casino wheel.
+    // The casino and both market gates share one table-obligation policy.
     tableObligationPending() {
-        return [
-            this.pendingPayment,
-            this.auction,
-            this.pendingPurchaseOffer,
-            this.pendingSponsoredPurchase,
-            this.pendingTrade,
-            this.pendingPlayerContract
-        ].some(Boolean);
+        return hasPendingTableObligation(this);
     },
     casinoWagerRejection(player, choice, amount) {
         if (!CASINO_BET_COLORS.includes(choice))

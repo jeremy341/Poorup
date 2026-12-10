@@ -1,3 +1,7 @@
+// Every discretionary economy action is paused while one of these table flows is unresolved.
+export function tableObligationPending(game) {
+    return Boolean(game.pendingPayment || game.auction || game.pendingPurchaseOffer || game.pendingSponsoredPurchase || game.pendingTrade || game.pendingPlayerContract);
+}
 // Index market: the quote drift ladder (advanceMarket), the order-validation gate chain, and the buy and sell legs that move cash.
 // Pure: the order legs receive a context object and mutate only the GameState and player they are handed.
 import { randomFloat } from './random.js';
@@ -22,7 +26,7 @@ export const MARKET_ORDER_GUARDS = [
     { test: (game, player) => !game.started || !player || player.bankrupt || player.disconnected, error: 'Market access is unavailable right now.' },
     { test: (game, player) => player.id !== game.currentPlayerId, error: 'Market orders are available during your turn.' },
     { test: (game, player) => (player.marketActionsThisTurn || 0) >= 1, error: 'You have already placed a market order this turn.' },
-    { test: game => game.pendingPayment || game.auction || game.pendingPurchaseOffer || game.pendingSponsoredPurchase || game.pendingTrade || game.pendingPlayerContract, error: 'Resolve the table obligation before trading.' },
+    { test: game => tableObligationPending(game), error: 'Resolve the table obligation before trading.' },
     // A sell raises cash and lowers exposure: it is how a seat funds the
     // repayment it is being asked for, so the maintenance gate may only stop
     // orders that add risk. The side travels in the order context.
