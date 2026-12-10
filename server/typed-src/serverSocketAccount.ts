@@ -502,9 +502,17 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     const room = roomManager.getRoomBySocket(socket.id);
     const player = room?.getPlayerBySocket(socket.id);
     if (!room || !player || room.game.started) return;
-    if (player.accountId && player.accountId !== account.id) return;
-    if (accountHasLobbySeatElsewhere(room, account.id)) return;
-    if (accountHasDuplicateLobbySeat(room, player.id, account.id)) return;
+    if (lobbyAccountBindingConflicts(room, player, account.id)) return;
+    commitLobbyAccountBinding(room, player, account);
+  }
+
+  function lobbyAccountBindingConflicts(room: Room, player: Player, accountId: string) {
+    if (player.accountId && player.accountId !== accountId) return true;
+    if (accountHasLobbySeatElsewhere(room, accountId)) return true;
+    return accountHasDuplicateLobbySeat(room, player.id, accountId);
+  }
+
+  function commitLobbyAccountBinding(room: Room, player: Player, account: OwnerAccount) {
     player.accountId = account.id;
     room.game.setPlayerAppearance?.(socket.id, {
       nickname: account.displayName,

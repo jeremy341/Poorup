@@ -84,9 +84,12 @@ async function eventFixture(page, mode, width) {
     (await import('/clientGlobalEventRender.js')).renderGlobalEvent();
   });
   assert.equal(await choice.isDisabled(), true);
-  await page.keyboard.press('h');
-  assert.equal(await page.locator('#global-event-toggle').getAttribute('aria-expanded'), 'false');
-  await page.keyboard.press('h');
+  const toggle = page.locator('#global-event-toggle');
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  await page.keyboard.press('Space');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   await page.evaluate(async () => {
     const state = (await import('/clientState.js')).state;
     state.globalEvent = { ...state.globalEvent, phase: 'recovery' };
@@ -99,7 +102,7 @@ async function eventFixture(page, mode, width) {
 
 async function join(page, name, code) {
   await page.locator('#home-alias').fill(name);
-  await page.locator('#open-join-btn').click();
+  await page.locator('#play-now-btn').click();
   await page.locator('#room-join').fill(code);
   await page.locator('#join-nickname').fill(name);
   await page.locator('#join-room-submit').click();
@@ -138,85 +141,111 @@ async function captureBallot(viewport, seats, status) {
   }
 }
 
+async function setUpVoteRoom([host, guest, target], code) {
+  const seats = [host, guest, target];
+  for (const page of seats) await page.evaluate(async () => {
+    window.__qaVoteNotices = [];
+    (await import('/clientSocketAdapter.js')).socket.on('room-votekick-update', ({vote}) => window.__qaVoteNotices.push(vote.status));
+  });
+  await host.locator('#home-alias').fill('MARLOW');
+  await host.locator('#open-create-btn').click();
+  await host.locator('#room-create-name').fill('QA event ballot');
+  await host.locator('#room-create-visibility-selector [data-vis="private"]').click();
+  await host.locator('#room-create-code').fill(code);
+  await host.locator('#room-create-btn').click();
+  await host.locator('#setup-start-btn').click();
+  await join(guest, 'JUNO', code);
+  await join(target, 'PIP', code);
+  if (passingBallot) {
+    await host.locator('#player-list [data-player-id]').filter({ hasText:'PIP' }).waitFor();
+    await guest.locator('#lobby-ready-btn').click();
+    await target.locator('#lobby-ready-btn').click();
+    await host.locator('#lobby-start-btn:not([disabled])').click();
+    await host.locator('#view-game').waitFor();
+    await host.locator('#roll-btn:not([disabled])').waitFor();
+  }
+}
+
+async function openVoteConfirmation(host) {
+  await host.locator('#player-list [data-player-id]').filter({ hasText: 'PIP' }).click();
+  await host.locator('[data-player-action="vote-kick"]').click();
+  // Close the invoking profile sheet before operating the board rail.
+  const close = host.locator('#player-modal-close');
+  if (await close.isVisible()) await close.click();
+}
+
+async function startConfirmedBallot(host, viewport) {
+  await openVoteConfirmation(host);
+  const panel = host.locator('#room-votekick-host');
+  assert.match(await panel.innerText(), /Remove PIP\?/i);
+  if (passingBallot) await captureBallot(viewport,[host],'confirm');
+  await panel.locator('[data-votekick-action="cancel"]').click();
+  assert.equal(await panel.isHidden(), true);
+  await openVoteConfirmation(host);
+  await panel.locator('[data-votekick-action="start"]').click();
+  return panel;
+}
+
+async function castGuestBallot(viewport, [host, guest, target], panel) {
+  const seats = [host, guest, target];
+  const openAtNotice = await awaitBallot(seats, 'open');
+  if (!passingBallot) await captureBallot(viewport, seats, 'open');
+  assert.equal(await panel.locator('[data-votekick-yes]').innerText(), '1');
+  assert.equal(await panel.locator('[data-votekick-needed]').innerText(), '2');
+  assert.equal(await target.locator('[data-votekick-choice]').count(), 0);
+  assert.match(await target.locator('[data-votekick-note]').innerText(), /about you/);
+  const ballot = guest.locator(passingBallot ? '[data-votekick-choice="yes"]' : '[data-votekick-choice="no"]');
+  await ballot.focus();
+  await ballot.click();
+  return openAtNotice;
+}
+
+async function verifyPassedBallot(viewport, [host, guest, target], openAtNotice) {
+  const passedAtNotice = await awaitBallot([host,guest], 'passed');
+  await captureBallot(viewport,[host,guest],'passed');
+  for (const page of [host,guest]) {
+    assert.equal(await page.locator('[data-votekick-yes]').innerText(),'2');
+    assert.match(await page.locator('[data-votekick-consequence]').innerText(),/settling this seat/);
+    await page.locator('[data-votekick-action="dismiss"]').click();
+    assert.equal(await page.locator('#room-votekick-host').isHidden(),true);
+  }
+  const targetRestored = await target.evaluate(async () => {
+    const { emitServer } = await import('/clientSocketAdapter.js');
+    return new Promise(resolve => emitServer('restore-session',{},resolve));
+  });
+  assert.notEqual(targetRestored.success,true,'the removed seat does not restore');
+  await host.locator('#roll-btn:not([disabled])').click();
+  await host.locator('#hud-choice-buy:visible,#choice-buy:visible').first().waitFor();
+  rows.push({width:viewport.width,openAtNotice,passedAtNotice,
+    realRoom:'Three live seats; cancellation, confirmation, two-thirds vote, target seat removed; next roll and buy window still work.'});
+}
+
+async function verifyFailedBallot(viewport, seats, openAtNotice) {
+  const failedAtNotice = await awaitBallot(seats, 'failed');
+  await captureBallot(viewport, seats, 'failed');
+  for (const p of seats) {
+    assert.equal(await p.locator('[data-votekick-no]').innerText(), '1');
+    assert.match(await p.locator('[data-votekick-consequence]').innerText(), /without removing/);
+    await p.locator('[data-votekick-action="dismiss"]').click();
+    assert.equal(await p.locator('#room-votekick-host').isHidden(), true);
+  }
+  rows.push({ width: viewport.width, openAtNotice, failedAtNotice, realRoom: 'Three seats; cancelled, started, target excluded, 1 yes + 1 no; failed and dismissed by all three' });
+}
+
 async function roomJourney(viewport) {
   const modes = passingBallot ? ['react', 'legacy', 'legacy'] : ['react', 'react', 'legacy'];
-  const [host, guest, target] = await Promise.all(modes.map(mode => seat(viewport, mode)));
+  const seats = await Promise.all(modes.map(mode => seat(viewport, mode)));
+  const [host] = seats;
   const code = (passingBallot ? 'PV' : 'EV') + viewport.width;
   try {
-    const seats = [host, guest, target];
-    for (const page of seats) await page.evaluate(async () => {
-      window.__qaVoteNotices = [];
-      (await import('/clientSocketAdapter.js')).socket.on('room-votekick-update', ({vote}) => window.__qaVoteNotices.push(vote.status));
-    });
-    await host.locator('#home-alias').fill('MARLOW');
-    await host.locator('#open-create-btn').click();
-    await host.locator('#room-create-name').fill('QA event ballot');
-    await host.locator('#room-create-visibility-selector [data-vis="private"]').click();
-    await host.locator('#room-create-code').fill(code);
-    await host.locator('#room-create-btn').click();
-    await host.locator('#setup-start-btn').click();
-    await join(guest, 'JUNO', code);
-    await join(target, 'PIP', code);
-    if (passingBallot) {
-      await host.locator('#player-list [data-player-id]').filter({ hasText:'PIP' }).waitFor();
-      await host.locator('#lobby-start-btn').click();
-      await host.locator('#view-game').waitFor();
-      await host.locator('#roll-btn:not([disabled])').waitFor();
-    }
-    await host.locator('#player-list [data-player-id]').filter({ hasText: 'PIP' }).click();
-    const initiate = host.locator('[data-player-action="vote-kick"]');
-    await initiate.click();
-    // The confirmation lives in the board rail. Close the invoking profile
-    // sheet before operating the rail, just as a player would.
-    if (await host.locator('#player-modal-close').isVisible()) await host.locator('#player-modal-close').click();
-    const panel = host.locator('#room-votekick-host');
-    assert.match(await panel.innerText(), /Remove PIP\?/i);
-    if (passingBallot) await captureBallot(viewport,[host],'confirm');
-    await panel.locator('[data-votekick-action="cancel"]').click();
-    assert.equal(await panel.isHidden(), true);
-    await host.locator('#player-list [data-player-id]').filter({ hasText: 'PIP' }).click();
-    await initiate.click();
-    if (await host.locator('#player-modal-close').isVisible()) await host.locator('#player-modal-close').click();
-    await panel.locator('[data-votekick-action="start"]').click();
-    const openAtNotice = await awaitBallot(seats, 'open');
-    if (!passingBallot) await captureBallot(viewport, seats, 'open');
-    assert.equal(await panel.locator('[data-votekick-yes]').innerText(), '1');
-    assert.equal(await panel.locator('[data-votekick-needed]').innerText(), '2');
-    assert.equal(await target.locator('[data-votekick-choice]').count(), 0);
-    assert.match(await target.locator('[data-votekick-note]').innerText(), /about you/);
-    const ballot = guest.locator(passingBallot ? '[data-votekick-choice="yes"]' : '[data-votekick-choice="no"]');
-    await ballot.focus();
-    await ballot.click();
-    if (passingBallot) {
-      const passedAtNotice = await awaitBallot([host,guest], 'passed');
-      await captureBallot(viewport,[host,guest],'passed');
-      for (const page of [host,guest]) {
-        assert.equal(await page.locator('[data-votekick-yes]').innerText(),'2');
-        assert.match(await page.locator('[data-votekick-consequence]').innerText(),/settling this seat/);
-        await page.locator('[data-votekick-action="dismiss"]').click();
-        assert.equal(await page.locator('#room-votekick-host').isHidden(),true);
-      }
-      const targetRestored = await target.evaluate(async () => {
-        const { emitServer } = await import('/clientSocketAdapter.js');
-        return new Promise(resolve => emitServer('restore-session',{},resolve));
-      });
-      assert.notEqual(targetRestored.success,true,'the removed seat does not restore');
-      await host.locator('#roll-btn:not([disabled])').click();
-      await host.locator('#hud-choice-buy:visible,#choice-buy:visible').first().waitFor();
-      rows.push({width:viewport.width,openAtNotice,passedAtNotice,
-        realRoom:'Three live seats; cancellation, confirmation, two-thirds vote, target seat removed; next roll and buy window still work.'});
-      return;
-    }
-    const failedAtNotice = await awaitBallot(seats, 'failed');
-    await captureBallot(viewport, seats, 'failed');
-    for (const p of seats) {
-      assert.equal(await p.locator('[data-votekick-no]').innerText(), '1');
-      assert.match(await p.locator('[data-votekick-consequence]').innerText(), /without removing/);
-      await p.locator('[data-votekick-action="dismiss"]').click();
-      assert.equal(await p.locator('#room-votekick-host').isHidden(), true);
-    }
-    rows.push({ width: viewport.width, openAtNotice, failedAtNotice, realRoom: 'Three seats; cancelled, started, target excluded, 1 yes + 1 no; failed and dismissed by all three' });
-  } finally { await Promise.all([host, guest, target].map(p => p.close())); }
+    await setUpVoteRoom(seats, code);
+    const panel = await startConfirmedBallot(host, viewport);
+    const openAtNotice = await castGuestBallot(viewport, seats, panel);
+    if (passingBallot) await verifyPassedBallot(viewport, seats, openAtNotice);
+    else await verifyFailedBallot(viewport, seats, openAtNotice);
+  } finally {
+    await Promise.all(seats.map(page => page.close()));
+  }
 }
 
 try {
