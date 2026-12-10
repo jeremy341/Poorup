@@ -2069,13 +2069,25 @@ button[id$="-close"],
   color: var(--gold-300);
   font-variant-numeric: tabular-nums;
 }
-.tile-icon { margin-top: 2px; display: flex; align-items: center; justify-content: center; }
+.tile-icon { margin-top: 2px; display: flex; align-items: center; justify-content: center; min-width: 0; max-width: 100%; }
 .airport-mark {
   display: block;
   width: clamp(16px, 4cqw, 36px);
+  max-width: 100%;
   height: auto;
   image-rendering: pixelated;
 }
+.tile-icon-large { min-width: 0; max-width: 100%; }
+.tile-icon-large > svg { width: 32px; height: 32px; }
+.jail-bars { width: 52%; }
+.passing-by-bars-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  image-rendering: pixelated;
+}
+.tile-artwork-fragment { display: contents; }
 .airport-mark-card { width: 26px; }
 .airport-mark-popup { width: 52px; }
 .tile-owner {
@@ -2110,12 +2122,15 @@ button[id$="-close"],
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.tile-meta { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; }
+.tile-meta { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; max-width: 100%; }
 .tile-face-tax .tile-price { flex: 0 1 auto; }
-.board-icon-mark { display: block; height: auto; image-rendering: pixelated; }
+.board-icon-mark { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
 .board-icon-chest { width: clamp(26px, 7cqw, 84px); }
 .board-icon-surprise { width: clamp(26px, 7cqw, 84px); }
 .tile-icon-large .board-icon-mark { width: clamp(26px, 7cqw, 84px); }
+@container (max-width: 1050px) {
+  #view-game .tile:is(.side-left, .side-right) .tile-face-chest .board-icon-chest { width: clamp(26px, 4.8cqw, 47px); }
+}
 .tile.is-corner:has(.go-big) { justify-content: flex-end; padding-block-end: clamp(2px, .8cqw, 8px); }
 .go-big {
   position: absolute; top: 3px; left: 3px;
@@ -8044,7 +8059,9 @@ button.table-return-btn { display: inline-flex; flex-shrink: 0; align-items: cen
 }
 
 #view-game .tile :is(.tile-name, .tile-price) { font-size: 12px; }
-#view-game .tile .tile-name { font-family: var(--font-display); }
+/* The original table uses Pixelify copy with the existing Silkscreen digit subset, not the later Jersey board-caption override. */
+#view-game { --font-body: var(--font-ui); }
+#view-game .tile .tile-name { font-family: var(--font-ui); }
 #view-game .tile-plate.airport-mark { width: auto; }
 
 @media (min-width: 1800px) {
@@ -8058,7 +8075,7 @@ button.table-return-btn { display: inline-flex; flex-shrink: 0; align-items: cen
   #view-game .tile-face { padding: 0 1px; gap: 1px; }
   #view-game .tile :is(.tile-name, .tile-price) { line-height: .875; }
   #view-game .tile .tile-name { letter-spacing: -.25px; }
-  #view-game .tile .tile-price { font-family: var(--font-display); white-space: nowrap; }
+  #view-game .tile .tile-price { font-family: var(--font-numeric); white-space: nowrap; }
   #view-game .tile-meta { gap: 2px; }
   #view-game .tile-face-tax .tile-meta { width: 100%; }
   #view-game .tile-face-tax .tile-plate { position: absolute; inset-inline-start: 1px; bottom: calc(50% - 2px); padding: 0; }

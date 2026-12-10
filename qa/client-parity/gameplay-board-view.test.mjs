@@ -19,6 +19,9 @@ test('same keyboard grid travel on both board sizes', () => {
   }
 });
 
+const AIRPORT_ART = '<img class="airport-mark" src="/assets/airport-plane.svg" alt="Airport">';
+const artwork = tile => tile.kind === 'railroad' ? AIRPORT_ART : '';
+
 test('one board view retains original art and refreshes the accessible deed as state changes', () => {
   const avatarGrid = [['#010203']];
   const seat = { id:'p1',color:'#010203',name:'ALICE',avatarGrid };
@@ -26,7 +29,7 @@ test('one board view retains original art and refreshes the accessible deed as s
   const tile = STANDARD_TILES[1];
   const view = createBoardTileView(state, {
     groupColors:GROUP_COLOR, houseLimit:MAX_HOUSES,hotelLevel:HOTEL_LEVEL, house:'house',hotel:'hotel',
-    avatar:(player,size,index)=>[player.avatarGrid,size,index], inspectable:tileSupportsInspection, label:tileAriaLabel,
+    avatar:(player,size,index)=>[player.avatarGrid,size,index], inspectable:tileSupportsInspection, label:tileAriaLabel, artwork,
   });
   const first = view(tile);
   assert.equal(first.group, 'brown');
@@ -61,6 +64,7 @@ test('board view invalidates only the affected cached tile and uses the current 
     inspectable(tile) { calls.push(['inspect', tile.i]); return tileSupportsInspection(tile); },
     label(tile, status) { calls.push(['label', tile.i, status.ownerName]); return tileAriaLabel(tile, status); },
     avatar(player, size, index) { calls.push(['avatar', player.id, size, index]); return { index, color: player.avatarGrid[0][0] }; },
+    artwork,
   });
   const [go, deed] = STANDARD_TILES;
   const airport = STANDARD_TILES[5];
@@ -77,6 +81,7 @@ test('board view invalidates only the affected cached tile and uses the current 
   assert.equal(airportView.owner, null);
   assert.equal(airportView.level, 0);
   assert.equal(airportView.plate, 'board-airport');
+  assert.equal(airportView.artwork, AIRPORT_ART, 'the restored artwork reaches the shared tile model');
   assert.equal(first.highlighted, true);
   assert.deepEqual(first.building, { count: 4, face: 'house' });
 

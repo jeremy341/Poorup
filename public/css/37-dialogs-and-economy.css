@@ -854,7 +854,9 @@ button.table-return-btn { display: inline-flex; flex-shrink: 0; align-items: cen
 }
 
 #view-game .tile :is(.tile-name, .tile-price) { font-size: 12px; }
-#view-game .tile .tile-name { font-family: var(--font-display); }
+/* The original table uses Pixelify copy with the existing Silkscreen digit subset, not the later Jersey board-caption override. */
+#view-game { --font-body: var(--font-ui); }
+#view-game .tile .tile-name { font-family: var(--font-ui); }
 #view-game .tile-plate.airport-mark { width: auto; }
 
 @media (min-width: 1800px) {
@@ -868,7 +870,7 @@ button.table-return-btn { display: inline-flex; flex-shrink: 0; align-items: cen
   #view-game .tile-face { padding: 0 1px; gap: 1px; }
   #view-game .tile :is(.tile-name, .tile-price) { line-height: .875; }
   #view-game .tile .tile-name { letter-spacing: -.25px; }
-  #view-game .tile .tile-price { font-family: var(--font-display); white-space: nowrap; }
+  #view-game .tile .tile-price { font-family: var(--font-numeric); white-space: nowrap; }
   #view-game .tile-meta { gap: 2px; }
   #view-game .tile-face-tax .tile-meta { width: 100%; }
   #view-game .tile-face-tax .tile-plate { position: absolute; inset-inline-start: 1px; bottom: calc(50% - 2px); padding: 0; }

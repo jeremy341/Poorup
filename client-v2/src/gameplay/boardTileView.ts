@@ -34,6 +34,7 @@ interface TileStyles<Face, Seat extends BoardSeat> {
   readonly hotelLevel: number;
   readonly house: Face;
   readonly hotel: Face;
+  artwork(tile: BoardTile): string;
   avatar(seat: Seat, size: number, seatIndex: number): Face;
   inspectable(tile: BoardTile): boolean;
   label(tile: BoardTile, status: TileStatus): string;
@@ -93,6 +94,7 @@ export interface BoardSpaceView<Face> {
   readonly price: number | null;
   readonly corner: boolean;
   readonly plate: string;
+  readonly artwork: string;
   readonly className: string;
   readonly inspectable: boolean;
   readonly label: string;
@@ -137,7 +139,7 @@ function buildTileView<Face, Seat extends BoardSeat>(tile: BoardTile, corner: bo
   return {
     index:tile.i, name:tile.name, kind:tile.kind, side:tile.side, col:tile.col, row:tile.row,
     group:tile.group || '', groupColor:rules.groupColors[tile.group ?? ''] || '', price:tile.price ?? null,
-    corner, plate:specialPlateName(tile) || '', className:tileClassName(tile),
+    corner, plate:specialPlateName(tile) || '', artwork:rules.artwork(tile), className:tileClassName(tile),
     inspectable:rules.inspectable(tile),
     label:rules.label(tile,tileLabelStatus(owner?.name,level,mortgaged,rules.houseLimit,rules.hotelLevel)),
     mortgaged, highlighted, level,

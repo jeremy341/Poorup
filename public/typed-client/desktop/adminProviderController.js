@@ -12,6 +12,31 @@ function setDone(payload, message) {
     else
         setStatus(message, 'green');
 }
+function isStaleProfileTest(status, payload, test) {
+    if (status === 409)
+        return true;
+    if (payload.code === 'PROFILE_CHANGED')
+        return true;
+    return test.reason === 'stale';
+}
+function profileTestFailure(status, payload, test) {
+    if (isStaleProfileTest(status, payload, test))
+        return String(payload.error || STALE_TEST);
+    if (test.reason)
+        return `CONNECTION TEST FAILED · ${String(test.reason).toUpperCase()}`;
+    return String(payload.error || 'Connection test failed.');
+}
+function profileTestProtocol(value) {
+    return isProviderProtocol(value) ? PROTOCOL_LABELS[value] : 'FORMAT DETECTED';
+}
+function updateTestedProfile(model, value) {
+    const testedProfile = normalizeProviderProfile(value);
+    if (!testedProfile)
+        return;
+    model.profiles = model.profiles.map(profile => profile.id === testedProfile.id ? testedProfile : profile);
+    if (model.active?.id === testedProfile.id)
+        model.active = testedProfile;
+}
 export function mountAdminAiProvider({ request, confirm, expose }) {
     if (!isAnalyticsPath(globalThis.window?.location?.pathname))
         return false;
@@ -101,18 +126,11 @@ export function mountAdminAiProvider({ request, confirm, expose }) {
             const { ok, status, payload: reply } = await request(`${API_ROOT}/providers/${encodeURIComponent(id)}/test`, { method: 'POST', body: {} });
             const payload = providerFields(reply);
             const test = providerFields(payload.test);
-            // The profile changed under the test: show the server's own words, and never read it as a verdict on the provider.
-            if (!ok && (status === 409 || payload.code === 'PROFILE_CHANGED' || test.reason === 'stale'))
-                throw new Error(String(payload.error || STALE_TEST));
+            // A stale result is not a verdict on the provider; keep the server's own wording when available.
             if (!ok)
-                throw new Error(test.reason ? `CONNECTION TEST FAILED · ${String(test.reason).toUpperCase()}` : String(payload.error || 'Connection test failed.'));
-            const protocol = isProviderProtocol(test.protocol) ? PROTOCOL_LABELS[test.protocol] : 'FORMAT DETECTED';
-            const testedProfile = normalizeProviderProfile(payload.profile);
-            if (testedProfile) {
-                model.profiles = model.profiles.map(profile => profile.id === testedProfile.id ? testedProfile : profile);
-                if (model.active?.id === testedProfile.id)
-                    model.active = testedProfile;
-            }
+                throw new Error(profileTestFailure(status, payload, test));
+            const protocol = profileTestProtocol(test.protocol);
+            updateTestedProfile(model, payload.profile);
             setDone(payload, `${protocol} READY · ${Number(test.latencyMs) || 0}MS`);
             announce(`Provider connection tested successfully. ${protocol}.`);
             render();

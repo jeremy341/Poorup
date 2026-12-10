@@ -68,6 +68,15 @@ check("board tile labels grow at >= 1800px wide", () => {
   assert.match(block, /\.tile-price\s*\{[^}]*font-size:\s*clamp\(10px, 1\.35cqw, 15px\)/);
 });
 
+check("game-board captions retain Pixelify labels and historical digit subset", () => {
+  assert.ok(/#view-game\s*\{[^}]*--font-body:\s*var\(--font-ui\)/.test(css), "game view uses the original Pixelify/Silkscreen body stack");
+  assert.match(rule("#view-game .tile .tile-name"), /font-family:\s*var\(--font-ui\)/);
+  assert.match(rule("#view-game .tile-price"), /font-family:\s*var\(--font-numeric\)/);
+  assert.match(rule("#view-game .tile .tile-price"), /font-family:\s*var\(--font-numeric\)/);
+  assert.match(css, /--font-ui:\s*"PoorupDigits",\s*"Pixelify Sans"/);
+  assert.match(css, /--font-numeric:\s*"PoorupDigits",\s*"Silkscreen"/);
+});
+
 check("tile accessible names carry owner, buildings and mortgage state", () => {
   const rio = { name: "RIO", price: 60 };
   assert.equal(tileAriaLabel(rio), "RIO, price $60");

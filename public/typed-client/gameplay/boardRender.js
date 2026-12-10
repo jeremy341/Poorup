@@ -33,30 +33,38 @@ const STRIP_EDGES = {
     left: "top:0;bottom:0;right:0;width:var(--tile-strip-size);border-left:1px solid var(--edge-0)",
     right: "top:0;bottom:0;left:0;width:var(--tile-strip-size);border-right:1px solid var(--edge-0)",
 };
-function boardPlateHTML(spriteName, classes) {
-    return `<span class="tile-plate ${classes}" data-sprite="${spriteName}" data-size="2" aria-hidden="true"></span>`;
-}
-const GO_CORNER_HTML = `<span class="go-big">${boardPlateHTML("board-start", "tile-plate-start")}GO</span>
+const GO_CORNER_HTML = `<span class="go-big">GO</span>
           <span class="t-tile tile-name" style="color:#a79d7d">COLLECT</span>
           <span class="t-tile tile-price" style="color:#cfa75f">$200</span>`;
+const PASSING_BY_ART = '<img class="passing-by-bars-art" src="/design-v2/board-art/passing-by-bars.svg" alt="">';
 const PASSING_CORNER_HTML = `<span class="passing-by-corner-layout">
           <span class="t-tile tile-name passing-by-corner-label">PASSING BY</span>
           <span class="passing-by-prison-zone" aria-hidden="true">
-            ${boardPlateHTML("board-passing", "passing-by-bars-art tile-plate-corner")}
+            ${PASSING_BY_ART}
           </span>
           <span class="passing-by-token-anchor passing-by-token-anchor-pass" data-tile-anchor="passing" aria-hidden="true"></span>
           <span class="passing-by-token-anchor passing-by-token-anchor-prison" data-tile-anchor="prison" aria-hidden="true"></span>
         </span>`;
-const PRISON_BARS_HTML = `${boardPlateHTML("board-prison", "jail-bars tile-plate-corner")}
+const PRISON_BARS_ART = `<svg class="jail-bars" viewBox="0 0 16 10" shape-rendering="crispEdges" aria-hidden="true">
+            ${[1, 4, 7, 10, 13].map((x) => `<rect x="${x}" y="0" width="1.4" height="10" fill="#d74438"/>`).join("")}
+            <rect x="0" y="4" width="16" height="1.2" fill="#d74438"/></svg>`;
+const PRISON_BARS_HTML = `${PRISON_BARS_ART}
           <span class="t-tile tile-name" style="color:var(--red-bright)">PRISON</span>`;
-function cornerFaceHTML(tile) {
+function boardArtworkHTML(tile, sprite) {
+    if (tile.kind === "corner-jail")
+        return PASSING_BY_ART;
+    if (tile.kind === "corner-go-jail")
+        return PRISON_BARS_ART;
+    return tileIconHTML(tile, sprite);
+}
+function cornerFaceHTML(tile, sprite) {
     if (tile.kind === "corner-go")
         return GO_CORNER_HTML;
     if (tile.kind === "corner-jail")
         return PASSING_CORNER_HTML;
     if (tile.kind === "corner-go-jail")
         return PRISON_BARS_HTML;
-    return `${boardPlateHTML("board-vacation", "tile-plate-corner")}<span class="t-tile tile-name">${tile.name}</span>`;
+    return `<span class="t-tile tile-name">${tile.name}</span>${boardArtworkHTML(tile, sprite)}`;
 }
 function priceLineHTML(tile) {
     if (tile.price == null)
@@ -64,19 +72,22 @@ function priceLineHTML(tile) {
     const paidLabel = tile.kind === "tax" ? `PAY $${tile.price}` : `$${tile.price}`;
     return `<span class="t-tile tile-price">${paidLabel}</span>`;
 }
-function tileFaceHTML(tile) {
+function tileFaceHTML(tile, sprite) {
     const name = `<span class="t-tile tile-name">${tile.name}</span>`;
     const price = priceLineHTML(tile);
     if (tile.kind === "property")
         return `<span class="tile-face">${name}${price}</span>`;
-    const plateName = specialPlateName(tile);
     if (tile.kind === "chance") {
-        return `<span class="tile-face tile-face-special">${boardPlateHTML(plateName, "tile-icon tile-icon-large")}</span>`;
+        return `<span class="tile-face tile-face-special"><span class="tile-icon tile-icon-large">${tileIconHTML(tile, sprite)}</span></span>`;
     }
-    if (tile.kind === "chest")
-        return `<span class="tile-face tile-face-special">${boardPlateHTML(plateName, "tile-icon tile-icon-large")}${name}</span>`;
-    const icon = boardPlateHTML(plateName, tile.kind === "railroad" ? "tile-icon airport-mark" : "tile-icon");
-    const faceClass = tile.kind === "tax" ? "tile-face-special tile-face-tax" : "tile-face-special";
+    if (tile.kind === "chest") {
+        const icon = `<span class="tile-icon tile-icon-large">${tileIconHTML(tile, sprite)}</span>`;
+        return `<span class="tile-face tile-face-special tile-face-chest">${name}${icon}</span>`;
+    }
+    if (tile.kind === "tax")
+        return `<span class="tile-face tile-face-special tile-face-tax">${name}<span class="tile-meta">${price}</span></span>`;
+    const icon = `<span class="tile-icon">${tileIconHTML(tile, sprite)}</span>`;
+    const faceClass = "tile-face-special";
     return `<span class="tile-face ${faceClass}">${name}<span class="tile-meta">${icon}${price}</span></span>`;
 }
 export function createBoardRenderer(env) {
@@ -94,13 +105,11 @@ export function createBoardRenderer(env) {
     function applyTileFace(el, tile) {
         if (tile.kind.startsWith("corner")) {
             el.classList.add("is-corner");
-            el.innerHTML = cornerFaceHTML(tile);
+            el.innerHTML = cornerFaceHTML(tile, spriteHTML);
             return;
         }
-        const strip = tile.group
-            ? `<span class="tile-strip" style="${stripStyle(tile)}">${boardPlateHTML(`district-${tile.group.replaceAll(" ", "-")}`, "tile-district-plate")}</span>`
-            : "";
-        el.innerHTML = strip + `<span class="tile-owner" style="display:none"></span>` + tileFaceHTML(tile);
+        const strip = tile.group ? `<span class="tile-strip" style="${stripStyle(tile)}"></span>` : "";
+        el.innerHTML = strip + `<span class="tile-owner" style="display:none"></span>` + tileFaceHTML(tile, spriteHTML);
     }
     function buildTile(grid, tile, onTileClick) {
         if (!document)
@@ -172,6 +181,7 @@ export function createBoardRenderer(env) {
         hotelLevel,
         house: env.house,
         hotel: env.hotel,
+        artwork: tile => boardArtworkHTML(tile, spriteHTML),
         avatar: env.avatarFaceView,
         inspectable: tileSupportsInspection,
         label: tileAriaLabel,
