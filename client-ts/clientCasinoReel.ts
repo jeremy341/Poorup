@@ -110,13 +110,19 @@ export function stopCasinoReel(root?: HTMLElement | null) {
   active?.finish(true);
 }
 
-function reelParts(root: HTMLElement): ReelParts | null {
+function reelFrame(root: HTMLElement) {
   const track = root.querySelector<HTMLElement>(".casino-reel-track");
   const viewport = root.querySelector<HTMLElement>(".casino-reel-viewport");
+  return track && viewport ? { track, viewport } : null;
+}
+
+function reelParts(root: HTMLElement): ReelParts | null {
+  const frame = reelFrame(root);
+  if (!frame) return null;
   const [first, ...rest] = root.querySelectorAll<HTMLElement>(".casino-reel-card");
   const status = root.querySelector<HTMLElement>("[data-casino-reel-result]");
-  if (!track || !viewport || !first || !status) return null;
-  return { track, viewport, cards: [first, ...rest], status };
+  if (!first || !status) return null;
+  return { ...frame, cards: [first, ...rest], status };
 }
 
 function clearReelTimer(context: ReelContext) {

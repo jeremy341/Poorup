@@ -134,6 +134,17 @@ assert.match(card.innerHTML, /data-finance-collateral value="5"/);
 assert.doesNotMatch(card.innerHTML, /data-finance-collateral value="(?:1|12)"/);
 console.log("PASS new offers include airports and exclude mortgaged or already shared deeds");
 
+state.owners = { 15: "p2", 12: "p2", 5: "p2", 1: "p2" };
+state.mortgaged = { 12: true };
+state.houses = {};
+state.serverTiles = [{ index: 5, propertyActions: { tradeDeed: { enabled: false, reason: "Resolve the open auction before proposing a trade." } } }];
+state.players[1].bankLoan = null;
+state.playerContracts = { active: [] };
+openFinancingModal("loan");
+const collateralOptionsInBoardOrder = [...card.innerHTML.matchAll(/data-finance-collateral value="(\d+)"/g)].map(([, index]) => Number(index));
+assert.deepEqual(collateralOptionsInBoardOrder, [1, 5, 15], "eligibility removes a mortgaged deed, honors trade-only locks, and preserves board order rather than owner insertion order");
+console.log("PASS eligible collateral filters preserve board order across property and railroad deeds");
+
 state.owners = { 1: "p2", 3: "p2" };
 state.mortgaged = {};
 state.houses = {};

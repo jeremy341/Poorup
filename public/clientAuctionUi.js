@@ -89,24 +89,29 @@ function auctionRoster(a) {
         return { id: p.id, name: p.name, color: p.textColor, leading: p.id === a.leaderId, status, tone: cls, avatar: avatarFaceView(p, 2, index) };
     });
 }
+function auctionSlotIsCurrent(auction) {
+    return shown?.auction === auction && shown.people === state.players && shown.pending === auctionActionPending;
+}
+function auctionSlotModel(a, tile, leader, announcement) {
+    const cash = state.players[0]?.cash ?? 0;
+    return {
+        name: tile.name, kind: kindLabel(tile), accent: accentOf(tile), paintDeedIcon: fixedDeedArt(tile),
+        bid: a.bid, clock, leader: leader ? { name: leader.name, color: leader.textColor } : null, announcement,
+        raises: auctionRaises(a, cash), people: auctionRoster(a),
+        onRaise: humanBid, onClose: () => closeSurface("#auction-modal"),
+    };
+}
 function showReactAuction(card, a, tile) {
     const id = a.id ?? String(a.tileIndex);
     publishClock(a.deadline);
-    if (shown?.auction === a && shown.people === state.players && shown.pending === auctionActionPending)
+    if (auctionSlotIsCurrent(a))
         return;
     const leader = findAuctionLeader(a);
     const key = String(a.bid) + ":" + (a.leaderId || "");
     const previous = shown?.id === id ? shown : null;
     const announcement = auctionAnnouncement(a, leader, previous, key);
     shown = { id, key, announcement, auction: a, people: state.players, pending: auctionActionPending };
-    const cash = state.players[0]?.cash ?? 0;
-    const model = {
-        name: tile.name, kind: kindLabel(tile), accent: accentOf(tile), paintDeedIcon: fixedDeedArt(tile),
-        bid: a.bid, clock, leader: leader ? { name: leader.name, color: leader.textColor } : null, announcement,
-        raises: auctionRaises(a, cash), people: auctionRoster(a),
-        onRaise: humanBid, onClose: () => closeSurface("#auction-modal"),
-    };
-    renderClientSlot("liveAuction", card, model);
+    renderClientSlot("liveAuction", card, auctionSlotModel(a, tile, leader, announcement));
     card.dataset.auctionTile = String(a.tileIndex);
 }
 function clearAuctionActionTimer() {
