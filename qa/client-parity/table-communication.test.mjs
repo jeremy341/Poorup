@@ -212,6 +212,12 @@ test('checked snapshot effects preserve real surface order, update focus target,
   assert(host.bankruptcyHidden());
   host.openAuctionSurface();
   host.closeAuctionSurface();
+  const bankruptcyCard = { getAttribute: name => name === 'data-bankruptcy-mode' ? mode : null };
+  let mode = 'retirement';
+  selectors.set('#bankruptcy-card', bankruptcyCard);
+  host.hideBankruptcyModal();
+  assert.equal(calls.some(([step]) => step === 'resolve'), false, 'debt-free snapshots leave retirement open');
+  mode = 'payment';
   host.hideBankruptcyModal();
   host.refreshDebtDecision();
   host.syncOfferSurface();

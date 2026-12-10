@@ -773,6 +773,7 @@ function openBankruptcyModal(idx, amount, creditorId, label) {
     const card = $("#bankruptcy-card");
     if (!card)
         return;
+    card.dataset.bankruptcyMode = "payment";
     prepareBankruptcyCard(card);
     if (openPendingDebtDecision())
         return;
@@ -868,6 +869,7 @@ export function openVoluntaryExitModal() {
     if (!me || !card)
         return;
     clearActiveDebtDecision(card);
+    card.dataset.bankruptcyMode = "retirement";
     const heldDeeds = TILES.filter((tile) => (state.owners || {})[tile.i] === me.id).length;
     const deedLabel = `${heldDeeds} deed${heldDeeds === 1 ? "" : "s"}`;
     if (hasClientRenderer("voluntaryExit")) {

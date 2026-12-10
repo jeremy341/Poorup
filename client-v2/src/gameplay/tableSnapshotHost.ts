@@ -42,7 +42,11 @@ export function createTableSnapshotHost(ports: SnapshotHostPorts): GameplayHost 
     },
     retireButton: () => document.querySelector<HTMLButtonElement>("#game-retire-btn"),
     bankruptcyHidden: () => Boolean(document.querySelector("#bankruptcy-modal")?.classList.contains("is-hidden")),
-    hideBankruptcyModal: () => ports.hideSurfaceResolved("#bankruptcy-modal"),
+    hideBankruptcyModal: () => {
+      // The same card also hosts voluntary retirement, which debt-free snapshots must not dismiss.
+      const card = document.querySelector("#bankruptcy-card");
+      if (card?.getAttribute("data-bankruptcy-mode") === "payment") ports.hideSurfaceResolved("#bankruptcy-modal");
+    },
     refreshDebtDecision: ports.refreshDebtDecision,
     syncOfferSurface: ports.closeOfferIfWithdrawn,
     placePiecesSoon: () => ports.nextFrame(() => ports.placePieces()),
