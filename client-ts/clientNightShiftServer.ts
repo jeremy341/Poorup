@@ -286,19 +286,38 @@ function syncServerTargetList(response: PatrolSnapshot, serverNow: number) {
   for (const target of targets) syncOneServerTarget(layer, target, serverNow, response.paused);
 }
 
-export function applyPatrolState(value: unknown) {
+function isCurrentPatrolRun(reply: PatrolReply | null) {
+  return nightShiftState.active && nightRun.nightShiftServerRun && reply?.runToken === nightShiftState.serverRunToken;
+}
+
+function hasNewPatrolRevision(revision: unknown): revision is number {
+  return typeof revision === "number" && Number.isFinite(revision)
+    && !(revision <= nightRun.nightShiftServerRevision);
+}
+
+function patrolSnapshotForApply(value: unknown) {
   const reply = readPatrolReply(value);
-  if (!nightShiftState.active || !nightRun.nightShiftServerRun || reply?.runToken !== nightShiftState.serverRunToken) return;
+  if (!isCurrentPatrolRun(reply)) return null;
   const revision = reply?.revision;
-  if (typeof revision !== "number" || !Number.isFinite(revision) || revision <= nightRun.nightShiftServerRevision) return;
+  if (!hasNewPatrolRevision(revision)) return null;
+  return { response: reply as PatrolSnapshot, revision };
+}
+
+function patrolEndMessage(response: PatrolSnapshot) {
+  return response.endReason === "delivery-timeout" ? "NETWORK INTERRUPTION · SAVING SCORE" : "SHIFT LOST · NO HEARTS LEFT";
+}
+
+export function applyPatrolState(value: unknown) {
+  const snapshot = patrolSnapshotForApply(value);
+  if (!snapshot) return;
   // The trusted room adapter supplies the rest of the snapshot projection.
-  const response = reply as PatrolSnapshot;
+  const { response, revision } = snapshot;
   nightRun.nightShiftServerRevision = revision;
   const serverNow = estimatedPatrolTime(response);
   applyServerRunCounters(response, serverNow);
   syncServerTargetList(response, serverNow);
   renderNightShiftHud(response.paused ? "NIGHT SHIFT PAUSED" : "TAG THE FLY-BYS BEFORE THEY REACH THE BORDER");
-  if (response.ended) endNightShift(response.endReason === "delivery-timeout" ? "NETWORK INTERRUPTION · SAVING SCORE" : "SHIFT LOST · NO HEARTS LEFT");
+  if (response.ended) endNightShift(patrolEndMessage(response));
 }
 
 // The server's pause flag and the tab's visibility must agree once the run starts.

@@ -355,9 +355,10 @@ test.describe('admin analytics visual contract', () => {
   test('keeps the SVG chart engine visible and keyboard readable', async ({ page }) => {
     await openFixture(page);
     const engine = page.locator('.analytics-chart-engine').first();
-    const chart = await engine.evaluate(element => { const rect = element.getBoundingClientRect(); return { engine: element.dataset.chartEngine, role: element.getAttribute('role'), width: rect.width, height: rect.height }; });
-    expect(chart.engine).toBe('svg');
-    expect(chart.role).toBe('group');
+    // The placeholder is inserted before the SVG renderer finishes mounting.
+    await expect(engine).toHaveAttribute('data-chart-engine', 'svg');
+    await expect(engine).toHaveAttribute('role', 'group');
+    const chart = await engine.evaluate(element => { const { width, height } = element.getBoundingClientRect(); return { width, height }; });
     expect(chart.width).toBeGreaterThan(0);
     expect(chart.height).toBeGreaterThan(0);
     await engine.focus();

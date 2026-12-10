@@ -1,9 +1,12 @@
 import path from 'node:path';
 import { resolveHandshakeSession } from './serverConfig.js';
+function runtimeDataFilePath(dataDirectory, filename) {
+    return dataDirectory ? path.join(dataDirectory, filename) : '';
+}
 export function createRuntimeAccountServices(deps) {
     const { env, dataDirectory, publicOrigin, httpsDeployment, accountStore } = deps;
     const sessionStore = deps.createSessionStore({
-        filePath: dataDirectory ? path.join(dataDirectory, 'sessions.json') : '',
+        filePath: runtimeDataFilePath(dataDirectory, 'sessions.json'),
         secure: httpsDeployment,
     });
     const requestAccount = deps.createRequestAccount({ accountStore, sessionStore });
@@ -28,7 +31,7 @@ export function createRuntimeAccountServices(deps) {
         mailAdapter,
         sessionStore,
         publicOrigin: publicOrigin || '',
-        filePath: dataDirectory ? path.join(dataDirectory, 'recovery-tokens.json') : '',
+        filePath: runtimeDataFilePath(dataDirectory, 'recovery-tokens.json'),
     });
     return { sessionStore, requestAccount, mailAdapter, accountRecovery };
 }

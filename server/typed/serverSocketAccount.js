@@ -765,6 +765,18 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
         noteJoinRejection(error);
         return reply(callback, { success: false, error });
     }
+    function joinMaintenanceBlocked(clientId, account, roomCode, roomId) {
+        if (typeof runtime.canJoinRoom !== 'function')
+            return false;
+        const seatRoom = roomManager.getRoomByClient(clientId);
+        const reconnecting = Boolean(seatRoom) && seatRoom === joinRoomTarget(roomManager, roomCode, roomId);
+        return !runtime.canJoinRoom(socket, account, { reconnecting });
+    }
+    function joinSeatRefusal(room, clientId, accountId) {
+        if (seatUnavailable(room, clientId, socket.id))
+            return 'That seat is already in use.';
+        return roomManager.identitySeatElsewhere(room, { clientId, accountId, socketId: socket.id });
+    }
     function handleJoinRoom(payload, callback) {
         if (joinAttemptsExhausted(socket, joinBudget())) {
             noteJoinRejection(JOIN_THROTTLED_ERROR, 'RATE_LIMITED');
@@ -786,27 +798,20 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
         // The lockout refuses a new seat before the room is looked up, so the
         // answer is the same whether or not the code exists. Only a client that
         // already holds a seat in that room may come back to it.
-        if (typeof runtime.canJoinRoom === 'function') {
-            const seatRoom = roomManager.getRoomByClient(clientId);
-            const reconnecting = Boolean(seatRoom) && seatRoom === joinRoomTarget(roomManager, roomCode, roomId);
-            if (!runtime.canJoinRoom(socket, account, { reconnecting })) {
-                const refusal = maintenanceRefusal('New rooms are paused for maintenance.');
-                noteJoinRejection('New rooms are paused for maintenance.', 'MAINTENANCE_PAUSED');
-                return reply(callback, refusal);
-            }
+        if (joinMaintenanceBlocked(clientId, account, roomCode, roomId)) {
+            const refusal = maintenanceRefusal('New rooms are paused for maintenance.');
+            noteJoinRejection('New rooms are paused for maintenance.', 'MAINTENANCE_PAUSED');
+            return reply(callback, refusal);
         }
         const room = joinRoomTarget(roomManager, roomCode, roomId);
         if (!room) {
             return rejectJoin(callback, 'Room not found.');
         }
-        if (seatUnavailable(room, clientId, socket.id)) {
-            return rejectJoin(callback, 'That seat is already in use.');
-        }
         // One seat per clientId and per account across rooms: a seat held elsewhere
         // is never moved, duplicated, or left with a timer nobody owns.
-        const seatConflict = roomManager.identitySeatElsewhere(room, { clientId, accountId: participant.accountId, socketId: socket.id });
-        if (seatConflict)
-            return rejectJoin(callback, seatConflict);
+        const seatRefusal = joinSeatRefusal(room, clientId, participant.accountId);
+        if (seatRefusal)
+            return rejectJoin(callback, seatRefusal);
         const reconnectingSeat = Boolean(room.game.getPlayerByClient(clientId));
         const result = room.addOrReconnectPlayer(toJoinPlayerInfo(participant, clientId, socket.id));
         if (!result.success) {
