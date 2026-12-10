@@ -195,8 +195,12 @@ function isCurrentContract(contract: ContractDeal) {
   return contract.kind !== "equity" || isRentShare(contract);
 }
 
+function isLegacyLoan(contract: ContractDeal) {
+  return contract.kind === "loan" && Number(contract.rulesVersion) !== 2;
+}
+
 function canUpdateLegacyLoan(contract: ContractDeal, depth: number) {
-  return contract.kind === "loan" && Number(contract.rulesVersion) !== 2 && depth < 2;
+  return isLegacyLoan(contract) && depth < 2;
 }
 
 function contractAvailability(contract: ContractDeal, financeOn: boolean): ContractAvailability {
@@ -209,7 +213,7 @@ function contractAvailability(contract: ContractDeal, financeOn: boolean): Contr
 
 function unavailableContractNotice(contract: ContractDeal, financeOn: boolean) {
   if (!financeOn) return "Player Finance is off. Decline or cancel this offer.";
-  if (contract.kind === "loan" && Number(contract.rulesVersion) !== 2 && Number(contract.counterDepth || 0) >= 2) {
+  if (isLegacyLoan(contract) && contractDepth(contract) >= 2) {
     return "This earlier-rules offer has reached the negotiation limit. Decline or cancel it.";
   }
   return "This offer uses earlier rules or an unsupported type. Decline or cancel it, then create a new offer.";

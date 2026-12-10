@@ -255,6 +255,16 @@ function completedWalletAction(action, item, payoutAmount) {
         return `Sold${payout}.`;
     return item.catalogId === "parlor-bond" ? `Redeemed${payout}.` : "Prison Key used.";
 }
+// Keep the receipt on a timed-out intent so the same click can be safely retried.
+function requestIdForWalletIntent(key) {
+    const prior = itemRequestIds.get(key);
+    if (prior)
+        return prior;
+    const fromHost = host.createRequestId?.("item");
+    const requestId = fromHost || `item-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    itemRequestIds.set(key, requestId);
+    return requestId;
+}
 export function submitWalletItemAction(action, itemId) {
     const context = syncItemContext();
     if (!isWalletItemAction(action))
@@ -263,8 +273,7 @@ export function submitWalletItemAction(action, itemId) {
     if (!item)
         return false;
     const key = `${action}:${itemId}`;
-    const requestId = itemRequestIds.get(key) || host.createRequestId?.("item") || `item-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    itemRequestIds.set(key, requestId);
+    const requestId = requestIdForWalletIntent(key);
     pendingItems.add(String(itemId));
     itemStatus = "PROCESSING…";
     renderWalletModal();

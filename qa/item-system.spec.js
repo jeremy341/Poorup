@@ -104,6 +104,47 @@ for (const renderer of ['legacy', 'react']) {
   });
 }
 
+test('a timed-out item sale shares its receipt with retry and retires it after acknowledgment', async ({ page }) => {
+  await page.clock.install();
+  await fixture(page, 'react');
+  await page.evaluate(() => {
+    const { state, wallet, openWallet } = window.__ipadModalCapture;
+    const item = { itemId: 'retry-item', catalogId: 'silver-keepsake', name: 'Silver Keepsake',
+      description: 'A collectible.', quantity: 2, sellValue: 600, canUse: false, canSell: true };
+    state.players[0].items = [item];
+    const receipts = [];
+    let serial = 0;
+    window.__walletRetryReceipts = receipts;
+    wallet.configureWalletUi({
+      createRequestId: () => `wallet-receipt-${++serial}`,
+      emitServer(event, payload, acknowledge) {
+        receipts.push([event, payload.itemId, payload.requestId]);
+        if (receipts.length > 1) {
+          item.quantity--;
+          acknowledge({ success: true, cashReceived: 600 });
+        }
+      },
+      renderRightRail() {}, renderHud() {}, refreshWalletSnapshot() {},
+    });
+    openWallet('items');
+  });
+  const card = page.locator('#wallet-card');
+  const sell = card.locator('[data-wallet-item-action="sell"][data-wallet-item-id="retry-item"]');
+  await sell.click();
+  await expect(card.getByRole('status')).toHaveText('PROCESSING…');
+  await page.clock.fastForward(8_100);
+  await expect(card.getByRole('status')).toContainText('Retry to check the same request.');
+  await sell.click();
+  await expect(card.getByRole('status')).toHaveText('Sold for $600.');
+  await sell.click();
+  const receipts = await page.evaluate(() => window.__walletRetryReceipts);
+  expect(receipts).toEqual([
+    ['sell-item', 'retry-item', 'wallet-receipt-1'],
+    ['sell-item', 'retry-item', 'wallet-receipt-1'],
+    ['sell-item', 'retry-item', 'wallet-receipt-2'],
+  ]);
+});
+
 test('real catalog items show their value and exercise server-owned effects', async ({ page }, info) => {
   const { game, owner } = startedItemRoom({ host: 'ui-host', guest: 'ui-guest' });
   game.currentPlayerId = owner.id; game.roundNumber = 5; owner.inJail = true;
@@ -214,6 +255,25 @@ test('an older loan can be negotiated into a current offer without moving cash b
   expect(game.respondPlayerContract('borrower', true, 'self-accept', revised.id).success).toBe(false);
   expect(game.respondPlayerContract('lender', true, 'other-accept', revised.id).success).toBe(true);
   expect([borrower.cash, lender.cash]).toEqual([before[0] + 120, before[1] - 120]); await noPageOverflow(page);
+});
+
+test('an older loan at its counter limit remains dismissible but cannot be updated', async ({ page }) => {
+  await fixture(page, 'react');
+  await page.evaluate(() => {
+    const { state, deal } = window.__ipadModalCapture;
+    state.players[0].clientId = state.clientId;
+    state.settings.playerFinance = true;
+    state.playerContractOffer = {
+      id: 'legacy-capped', kind: 'loan', counterDepth: '2', lastProposerId: 'visual-guest',
+      fromPlayerId: 'visual-guest', toPlayerId: 'visual-host',
+      fromPlayerName: 'GUEST', toPlayerName: 'HOST', amount: 100, durationRounds: 3,
+    };
+    deal.openDealDetails('contract', 'legacy-capped');
+  });
+  const card = page.locator('#deal-detail-card');
+  await expect(card).toContainText('This earlier-rules offer has reached the negotiation limit.');
+  await expect(card.locator('[data-deal-action=accept], [data-deal-action=negotiate]')).toHaveCount(0);
+  await expect(card.locator('[data-deal-action=decline]')).toBeEnabled();
 });
 
 test('an offer with Player Finance disabled explains unavailable actions and keeps a red Decline', async ({ page }, info) => {
