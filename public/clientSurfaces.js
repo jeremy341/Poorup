@@ -247,6 +247,17 @@ function focusPreferred(surface, focusSelector) {
     const target = preferredFocusable(surface, preferred);
     target?.focus({ preventScroll: true });
 }
+function rememberSurfaceTrigger(surface, trigger) {
+    if (!trigger)
+        return;
+    if (typeof HTMLElement === "undefined")
+        return;
+    if (!(trigger instanceof HTMLElement))
+        return;
+    if (surface.contains(trigger))
+        return;
+    setSurfaceReturnFocus(trigger);
+}
 export function openSurface(selector, focusSelector, options = {}) {
     if (!options.allowHome && blockedAsGamePopup(selector))
         return;
@@ -255,10 +266,7 @@ export function openSurface(selector, focusSelector, options = {}) {
         return;
     const wasVisible = surfaceVisible(surface);
     rememberReturnFocus();
-    const trigger = options.trigger;
-    if (trigger && typeof HTMLElement !== "undefined" && trigger instanceof HTMLElement && !surface.contains(trigger)) {
-        setSurfaceReturnFocus(trigger);
-    }
+    rememberSurfaceTrigger(surface, options.trigger);
     if (!wasVisible) {
         surfaceStack = surfaceStack.filter(entry => entry !== selector);
         surfaceStack.push(selector);
@@ -281,15 +289,18 @@ function restoreReturnFocus() {
     }
     focusHudPrimaryAction();
 }
-export function closeSurface(selector, options = {}) {
-    const surface = $(selector);
-    if (!surface)
-        return;
-    if (!options.force && shouldConfirmSurfaceClose(selector) && surfaceVisible(surface)) {
-        const copy = closeConfirmationCopy(selector);
-        openConfirmModal({ ...copy, confirmLabel: "CLOSE WITHOUT ACTION", confirmTone: "neutral", onConfirm: () => closeSurface(selector, { force: true }) });
+function requestCloseConfirmation(selector, surface, options) {
+    if (options.force)
         return false;
-    }
+    if (!shouldConfirmSurfaceClose(selector))
+        return false;
+    if (!surfaceVisible(surface))
+        return false;
+    const copy = closeConfirmationCopy(selector);
+    openConfirmModal({ ...copy, confirmLabel: "CLOSE WITHOUT ACTION", confirmTone: "neutral", onConfirm: () => closeSurface(selector, { force: true }) });
+    return true;
+}
+function prepareSurfaceClose(selector, options) {
     const returnFocus = surfaceReturns.get(selector) || null;
     if (selector === "#bankruptcy-modal" && !options.resolved)
         state.debtRescueDismissed = true;
@@ -299,19 +310,28 @@ export function closeSurface(selector, options = {}) {
         snoozeAuctionSurface();
     surfaceReturns.delete(selector);
     surfaceStack = surfaceStack.filter(entry => entry !== selector);
-    const wasOpen = surfaceVisible(surface);
-    setSurfaceHidden(surface, true);
-    const active = syncSurfaceA11y();
+    return returnFocus;
+}
+function shouldPreserveReactControlFocus(active, wasOpen) {
     if (wasOpen)
-        beginSurfaceExit(surface);
+        return false;
+    const focused = document.activeElement;
+    if (!focused)
+        return false;
+    if (!focused.closest?.('[data-client-renderer="react"]'))
+        return false;
+    return active.contains(focused);
+}
+function focusActiveSurface(active, wasOpen) {
+    // Resolving a snapshot may hide an already-dismissed dialog. Keep a focused
+    // React control in the new active card instead of moving it to the first button.
+    if (shouldPreserveReactControlFocus(active, wasOpen))
+        return;
+    surfaceFocusable(active)[0]?.focus({ preventScroll: true });
+}
+function restoreSurfaceFocus(active, returnFocus, wasOpen) {
     if (active) {
-        // A snapshot can resolve an auction or debt dialog that wasn't open.
-        // Do not move a preserved React control to the active card's first
-        // button. A real close or detached focus still uses the normal fallback.
-        const focused = document.activeElement;
-        if (!wasOpen && focused?.closest?.('[data-client-renderer="react"]') && active.contains(focused))
-            return;
-        surfaceFocusable(active)[0]?.focus({ preventScroll: true });
+        focusActiveSurface(active, wasOpen);
         return;
     }
     if (usableFocusTarget(returnFocus)) {
@@ -319,6 +339,20 @@ export function closeSurface(selector, options = {}) {
         return;
     }
     restoreReturnFocus();
+}
+export function closeSurface(selector, options = {}) {
+    const surface = $(selector);
+    if (!surface)
+        return;
+    if (requestCloseConfirmation(selector, surface, options))
+        return false;
+    const returnFocus = prepareSurfaceClose(selector, options);
+    const wasOpen = surfaceVisible(surface);
+    setSurfaceHidden(surface, true);
+    const active = syncSurfaceA11y();
+    if (wasOpen)
+        beginSurfaceExit(surface);
+    restoreSurfaceFocus(active, returnFocus, wasOpen);
 }
 /** The server cleared the reason this surface existed (e.g. a paid-off debt):
  *  hide it through the shared controller so inert, aria and the surface stack
