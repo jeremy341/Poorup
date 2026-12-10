@@ -18,6 +18,12 @@ interface DiceContact {
   readonly gain?: unknown;
 }
 
+interface DiceContactCue {
+  readonly freq: number;
+  readonly dur: number;
+  readonly vol: number;
+}
+
 let audioCtx: AudioContext | null = null;
 let diceCompletionSoundPolicy: DiceCompletionSoundPolicy | null = null;
 
@@ -92,13 +98,21 @@ function volumeForDiceContact(gain: unknown) {
   return Math.min(1, gain) * .039;
 }
 
-export function playDiceContact({ die, contact, gain }: DiceContact = {}) {
-  if (die !== 0 && die !== 1) return false;
+// Convert a physics contact into a sound cue before touching Web Audio. Keeping this
+// mapping pure means malformed contacts cannot create/resume an audio context.
+function resolveDiceContactCue({ die, contact, gain }: DiceContact): DiceContactCue | null {
+  if (die !== 0 && die !== 1) return null;
   const note = noteForDiceContact(contact);
-  if (!note) return false;
+  if (!note) return null;
   const volume = volumeForDiceContact(gain);
-  if (volume === null) return false;
-  return tone(note.freq + die * 13, note.dur, volume, 0, true);
+  if (volume === null) return null;
+  return { freq: note.freq + die * 13, dur: note.dur, vol: volume };
+}
+
+export function playDiceContact(contact: DiceContact = {}) {
+  const cue = resolveDiceContactCue(contact);
+  if (!cue) return false;
+  return tone(cue.freq, cue.dur, cue.vol, 0, true);
 }
 
 export function playSound(name: SoundCue) {

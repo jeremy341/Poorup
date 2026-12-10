@@ -430,6 +430,23 @@ function reviewSides(offer: OfferReview, sender: ModalPlayer, recipient: ModalPl
 
 type OfferReviewSides = ReturnType<typeof reviewSides>;
 
+interface OfferModalContext {
+  readonly card: HTMLElement;
+  readonly sender: ModalPlayer;
+  readonly sides: OfferReviewSides;
+}
+
+function offerModalContext(offer: OfferReview): OfferModalContext | null {
+  const sender = offerPlayer(offer.from);
+  if (!sender) return null;
+  const recipient = offerPlayer(offer.to || offer.toPlayerId) || state.players[0];
+  if (!recipient) return null;
+  const sides = reviewSides(offer, sender, recipient);
+  const card = $("#offer-card");
+  if (!card) return null;
+  return { card, sender, sides };
+}
+
 function renderLegacyOfferReview(card: HTMLElement, sender: string, { receive, give }: OfferReviewSides) {
   card.innerHTML = `
     <div class="trade-body offer-review">
@@ -489,14 +506,9 @@ function bindOfferReview(offer: OfferReview) {
 function openOfferModal(offer?: OfferReview | null) {
   if (!offer?.id || isTradeOfferDismissed(state.roomCode, offer.id)) return;
   activeOffer = offer;
-  const sender = offerPlayer(offer.from);
-  if (!sender) return;
-  const recipient = offerPlayer(offer.to || offer.toPlayerId) || state.players[0];
-  if (!recipient) return;
-  const sides = reviewSides(offer, sender, recipient);
-  const card = $("#offer-card");
-  if (!card) return;
-  renderOfferReview(card, sender.name, sides);
+  const context = offerModalContext(offer);
+  if (!context) return;
+  renderOfferReview(context.card, context.sender.name, context.sides);
   openSurface("#offer-modal", "#offer-close");
   bindOfferReview(offer);
 }

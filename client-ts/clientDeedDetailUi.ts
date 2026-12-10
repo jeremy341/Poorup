@@ -245,6 +245,12 @@ function deedDetailProjection(tile: DeedTile) {
 
 type DeedDetailProjection = ReturnType<typeof deedDetailProjection>;
 
+interface DeedDetailRenderContext {
+  readonly card: HTMLElement;
+  readonly tile: DeedTile;
+  readonly view: DeedDetailProjection;
+}
+
 function deedHeading(tile: DeedTile) {
   if (tile.kind === "property") return `${tile.group?.toUpperCase() ?? ""} SET`;
   return tile.kind === "utility" ? "UTILITY DEED" : kindLabel(tile);
@@ -327,13 +333,23 @@ function renderLegacyDeed(card: HTMLElement, tile: DeedTile, view: DeedDetailPro
   }
 }
 
-function renderDeedDetail() {
-  if (state.deedDetail == null) return;
-  const tile: DeedTile | undefined = TILES[state.deedDetail];
-  if (!tile) return;
+function resolveDeedDetailRenderContext(): DeedDetailRenderContext | null {
+  if (state.deedDetail == null) return null;
+  const tile = TILES[state.deedDetail];
+  if (!tile) return null;
   const view = deedDetailProjection(tile);
   const card = $("#deed-card-detail");
-  if (!card) return;
+  if (!card) return null;
+  return { card, tile, view };
+}
+
+function releasePropertyDeedRenderer(card: HTMLElement) {
+  if (card.dataset.clientRenderer !== "react") return;
+  renderClientSlot("propertyDeed", card, null);
+  delete card.dataset.clientRenderer;
+}
+
+function renderDeedCard({ card, tile, view }: DeedDetailRenderContext) {
   if (!hasClientRenderer("propertyDeed")) return renderLegacyDeed(card, tile, view);
   if (tile.kind === "property") {
     renderClientSlot("propertyDeed", card, propertyDeedModel(tile, view));
@@ -341,11 +357,14 @@ function renderDeedDetail() {
   }
   // A railroad or utility reuses the same physical card. Give its existing
   // renderer exclusive ownership before it writes into that node.
-  if (card.dataset.clientRenderer === "react") {
-    renderClientSlot("propertyDeed", card, null);
-    delete card.dataset.clientRenderer;
-  }
+  releasePropertyDeedRenderer(card);
   renderLegacyDeed(card, tile, view);
+}
+
+function renderDeedDetail() {
+  const context = resolveDeedDetailRenderContext();
+  if (!context) return;
+  renderDeedCard(context);
 }
 
 /** Monopoly rule: you can only add a house to a property if doing so keeps

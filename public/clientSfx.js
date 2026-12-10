@@ -79,16 +79,24 @@ function volumeForDiceContact(gain) {
         return null;
     return Math.min(1, gain) * .039;
 }
-export function playDiceContact({ die, contact, gain } = {}) {
+// Convert a physics contact into a sound cue before touching Web Audio. Keeping this
+// mapping pure means malformed contacts cannot create/resume an audio context.
+function resolveDiceContactCue({ die, contact, gain }) {
     if (die !== 0 && die !== 1)
-        return false;
+        return null;
     const note = noteForDiceContact(contact);
     if (!note)
-        return false;
+        return null;
     const volume = volumeForDiceContact(gain);
     if (volume === null)
+        return null;
+    return { freq: note.freq + die * 13, dur: note.dur, vol: volume };
+}
+export function playDiceContact(contact = {}) {
+    const cue = resolveDiceContactCue(contact);
+    if (!cue)
         return false;
-    return tone(note.freq + die * 13, note.dur, volume, 0, true);
+    return tone(cue.freq, cue.dur, cue.vol, 0, true);
 }
 export function playSound(name) {
     if (!state.sound)

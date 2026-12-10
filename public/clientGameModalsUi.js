@@ -365,6 +365,19 @@ function reviewSides(offer, sender, recipient) {
     };
     return { receive, give };
 }
+function offerModalContext(offer) {
+    const sender = offerPlayer(offer.from);
+    if (!sender)
+        return null;
+    const recipient = offerPlayer(offer.to || offer.toPlayerId) || state.players[0];
+    if (!recipient)
+        return null;
+    const sides = reviewSides(offer, sender, recipient);
+    const card = $("#offer-card");
+    if (!card)
+        return null;
+    return { card, sender, sides };
+}
 function renderLegacyOfferReview(card, sender, { receive, give }) {
     card.innerHTML = `
     <div class="trade-body offer-review">
@@ -422,17 +435,10 @@ function openOfferModal(offer) {
     if (!offer?.id || isTradeOfferDismissed(state.roomCode, offer.id))
         return;
     activeOffer = offer;
-    const sender = offerPlayer(offer.from);
-    if (!sender)
+    const context = offerModalContext(offer);
+    if (!context)
         return;
-    const recipient = offerPlayer(offer.to || offer.toPlayerId) || state.players[0];
-    if (!recipient)
-        return;
-    const sides = reviewSides(offer, sender, recipient);
-    const card = $("#offer-card");
-    if (!card)
-        return;
-    renderOfferReview(card, sender.name, sides);
+    renderOfferReview(context.card, context.sender.name, context.sides);
     openSurface("#offer-modal", "#offer-close");
     bindOfferReview(offer);
 }

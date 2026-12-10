@@ -293,16 +293,25 @@ function renderLegacyDeed(card, tile, view) {
         $(`#${id}`)?.addEventListener("click", event => onDeedAction(tile, action, event.currentTarget));
     }
 }
-function renderDeedDetail() {
+function resolveDeedDetailRenderContext() {
     if (state.deedDetail == null)
-        return;
+        return null;
     const tile = TILES[state.deedDetail];
     if (!tile)
-        return;
+        return null;
     const view = deedDetailProjection(tile);
     const card = $("#deed-card-detail");
     if (!card)
+        return null;
+    return { card, tile, view };
+}
+function releasePropertyDeedRenderer(card) {
+    if (card.dataset.clientRenderer !== "react")
         return;
+    renderClientSlot("propertyDeed", card, null);
+    delete card.dataset.clientRenderer;
+}
+function renderDeedCard({ card, tile, view }) {
     if (!hasClientRenderer("propertyDeed"))
         return renderLegacyDeed(card, tile, view);
     if (tile.kind === "property") {
@@ -311,11 +320,14 @@ function renderDeedDetail() {
     }
     // A railroad or utility reuses the same physical card. Give its existing
     // renderer exclusive ownership before it writes into that node.
-    if (card.dataset.clientRenderer === "react") {
-        renderClientSlot("propertyDeed", card, null);
-        delete card.dataset.clientRenderer;
-    }
+    releasePropertyDeedRenderer(card);
     renderLegacyDeed(card, tile, view);
+}
+function renderDeedDetail() {
+    const context = resolveDeedDetailRenderContext();
+    if (!context)
+        return;
+    renderDeedCard(context);
 }
 /** Monopoly rule: you can only add a house to a property if doing so keeps
  *  the +1 step in step with every other deed in the group. */

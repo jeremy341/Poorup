@@ -201,8 +201,42 @@ function applyAccountAchievements(account: ClientAccount): void {
   });
 }
 
-export function updateAccountFromResponse(response?: IdentityReply | null): void {
-  if (!response?.account) return;
+interface AccountResponseContext {
+  readonly account: ClientAccount;
+  readonly previousAccountId: string | null;
+  readonly nextAccountId: string | null;
+  readonly accountChanged: boolean;
+  readonly token: string;
+  readonly logoutToken: string;
+  readonly previousProof: string;
+  readonly transitionLogout: Promise<boolean> | null;
+}
+
+function accountSessionTokenForResponse(
+  response: IdentityReply, accountChanged: boolean, previousSession: ClientState["account"],
+): string {
+  if (typeof response.sessionToken === "string") return response.sessionToken;
+  if (accountChanged) return "";
+  return previousSession?.sessionToken || "";
+}
+
+function accountLogoutTokenForResponse(
+  response: IdentityReply, accountChanged: boolean, token: string, previousSession: ClientState["account"],
+): string {
+  if (typeof response.logoutToken === "string") return response.logoutToken;
+  if (accountChanged) return token;
+  if (token && token !== previousSession?.sessionToken) return token;
+  return previousSession?.logoutToken || token;
+}
+
+function queuePreviousAccountLogout(
+  accountChanged: boolean, previousSession: ClientState["account"], token: string, previousProof: string,
+): Promise<boolean> | null {
+  if (!accountChanged || !previousSession || !token) return null;
+  return getAccountSessionCoordinator().queueAccountLogout(previousProof);
+}
+
+function prepareAccountResponse(response: IdentityReply): AccountResponseContext {
   // Retain the exact view from the existing dialog reply or cookie snapshot.
   const account = response.account as ClientAccount;
   const previousSession = state.account;
@@ -210,36 +244,44 @@ export function updateAccountFromResponse(response?: IdentityReply | null): void
   const nextAccountId = account.id || null;
   const accountChanged = previousAccountId !== nextAccountId;
   if (accountChanged) resetAccountScopedClientState();
-  const hasResponseToken = typeof response.sessionToken === "string";
-  const token = hasResponseToken
-    ? response.sessionToken
-    : accountChanged ? "" : previousSession?.sessionToken || "";
+  const token = accountSessionTokenForResponse(response, accountChanged, previousSession);
   const previousProof = previousSession?.logoutToken || previousSession?.sessionToken || "";
-  const logoutToken = typeof response.logoutToken === "string"
-    ? response.logoutToken
-    : accountChanged
-      ? token
-      : token && token !== previousSession?.sessionToken
-        ? token
-        : previousSession?.logoutToken || token;
-  const transitionLogout = accountChanged && previousSession && token
-    ? getAccountSessionCoordinator().queueAccountLogout(previousProof)
-    : null;
-  saveAccountSession({ sessionToken: token, logoutToken, account });
-  if (token) getAccountSessionCoordinator().startCookieSessionExchange(token, nextAccountId, getAccountAuthGeneration(), transitionLogout, previousAccountId, previousProof);
-  state.alias = account.displayName;
-  adoptAccountAppearance(account);
+  const logoutToken = accountLogoutTokenForResponse(response, accountChanged, token, previousSession);
+  const transitionLogout = queuePreviousAccountLogout(accountChanged, previousSession, token, previousProof);
+  return { account, previousAccountId, nextAccountId, accountChanged, token, logoutToken, previousProof, transitionLogout };
+}
+
+function persistAccountResponse(context: AccountResponseContext): void {
+  saveAccountSession({ sessionToken: context.token, logoutToken: context.logoutToken, account: context.account });
+  if (context.token) {
+    getAccountSessionCoordinator().startCookieSessionExchange(
+      context.token, context.nextAccountId, getAccountAuthGeneration(), context.transitionLogout,
+      context.previousAccountId, context.previousProof,
+    );
+  }
+}
+
+function applyAccountResponse(context: AccountResponseContext): void {
+  state.alias = context.account.displayName;
+  adoptAccountAppearance(context.account);
   state.unlockedAchievements = new Set();
   state.achievementRecords = new Map();
-  applyAccountAchievements(account);
+  applyAccountAchievements(context.account);
   saveUnlockedAchievements();
   renderAccountPanel();
   renderAchievements();
   applyProfileToHomeUI();
-  if (accountChanged) {
+  if (context.accountChanged) {
     host.renderSocialSurfaces?.();
     host.closePlayerSurface?.();
   }
+}
+
+export function updateAccountFromResponse(response?: IdentityReply | null): void {
+  if (!response?.account) return;
+  const context = prepareAccountResponse(response);
+  persistAccountResponse(context);
+  applyAccountResponse(context);
 }
 
 // Keep the public functions available to the original client entry and
