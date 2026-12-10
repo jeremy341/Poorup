@@ -200,7 +200,10 @@ export function mountDicePresentation({
     stage.removeAttribute('data-phase');
     if (!preserveAnnouncement) releaseDecoration();
   }
-  function clearAtDeadline() { stop({ preserveAnnouncement: true }); }
+  function clearAtDeadline() {
+    // Hide the backup badge only if the overlay already showed the result.
+    stop({ preserveAnnouncement: active?.settled === true });
+  }
   function loseRenderer() {
     const current = renderer;
     const gl = context;
@@ -297,7 +300,8 @@ export function mountDicePresentation({
     const current = active;
     if (!current || current.settled) return;
     const elapsed = elapsedOf(current);
-    if (!isVisible() || elapsed >= current.event.endMs) { stop(); return; }
+    if (!isVisible()) { stop(); return; }
+    if (elapsed >= current.event.endMs) { clearAtDeadline(); return; }
     try { draw(current, Math.max(DICE_ROLL_MS, elapsed), true); } catch { loseRenderer(); showInstant(current); }
   }
 
