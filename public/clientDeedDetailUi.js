@@ -20,30 +20,41 @@ const $ = (selector) => document.querySelector(selector);
 let host = { emitServer: noop, say: noop, renderAll: noop, captureActionStatusNode: () => null, announceActionStatus: noop };
 let deedNotice = null;
 function noop() { }
+function announceManagePropertyResult({ tileIndex, projected, statusNode }, response) {
+    if (response?.success === false) {
+        const message = response.error || "Property action could not be completed.";
+        if (projected && state.deedDetail === tileIndex)
+            deedNotice = { tileIndex, text: friendlyActionError(message) };
+        host.announceActionStatus(message, statusNode);
+    }
+    else if (projected && deedNotice?.tileIndex === tileIndex)
+        deedNotice = null;
+}
+function restoreManagePropertyFocus({ tileIndex, action, triggerId }) {
+    if (state.deedDetail !== tileIndex || $("#deed-modal")?.classList.contains("is-hidden"))
+        return;
+    const target = triggerId && document.getElementById(triggerId);
+    const nextSell = action === "sell-house" ? $("#deed-detail-trade-deed") : null;
+    const focusTarget = target && !target.disabled ? target : nextSell && !nextSell.disabled ? nextSell : $("#deed-detail-close");
+    focusTarget?.focus();
+}
+function completeManageProperty(context, response) {
+    announceManagePropertyResult(context, response);
+    const shouldRestoreFocus = document.activeElement === context.trigger || document.activeElement === document.body;
+    host.renderAll();
+    if (shouldRestoreFocus)
+        restoreManagePropertyFocus(context);
+}
 function manageProperty(tileIndex, action, trigger = document.activeElement) {
     const triggerId = trigger?.id;
     // Do not append a legacy status node inside a React root. This renderer
     // presents the same refusal inline, while the shared announcer speaks it.
     const projected = hasClientRenderer("propertyDeed") && TILES[tileIndex]?.kind === "property";
     const statusNode = projected ? null : host.captureActionStatusNode(trigger);
+    const context = { tileIndex, action, trigger, triggerId, projected, statusNode };
     const payload = { tileIndex, action };
-    host.emitServer("manage-property", payload, (response) => {
-        if (response?.success === false) {
-            const message = response.error || "Property action could not be completed.";
-            if (projected && state.deedDetail === tileIndex)
-                deedNotice = { tileIndex, text: friendlyActionError(message) };
-            host.announceActionStatus(message, statusNode);
-        }
-        else if (projected && deedNotice?.tileIndex === tileIndex)
-            deedNotice = null;
-        const restoreFocus = document.activeElement === trigger || document.activeElement === document.body;
-        host.renderAll();
-        if (restoreFocus && state.deedDetail === tileIndex && !$("#deed-modal")?.classList.contains("is-hidden")) {
-            const target = triggerId && document.getElementById(triggerId);
-            const nextSell = action === "sell-house" ? $("#deed-detail-trade-deed") : null;
-            const focusTarget = target && !target.disabled ? target : nextSell && !nextSell.disabled ? nextSell : $("#deed-detail-close");
-            focusTarget?.focus();
-        }
+    host.emitServer("manage-property", payload, response => {
+        completeManageProperty(context, response);
     });
 }
 export function configureDeedDetail(hooks) {
