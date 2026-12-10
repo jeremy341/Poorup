@@ -36,12 +36,11 @@ test('the public model only projects the current ten public rows, with exact uni
   assert.equal(result.ledger.kind,'rows');
   assert.equal(result.ledger.rows.length,10);
   assert.deepEqual(result.page,{number:2,total:25,count:3});
-  const row = result.ledger.rows[0];
-  assert.equal(row.id,'player_10');
-  assert.equal(row.place,'11');
-  assert.equal(row.byline,'@player_10 · 17 GAMES · 4 WINS');
-  assert.equal(row.value,'90%');
-  assert.deepEqual(row.trend,{direction:'up',label:'TREND UP',text:'TREND UP · +2'});
+  const { id, place, byline, value, trend } = result.ledger.rows[0];
+  assert.deepEqual({ id, place, byline, value, trend }, {
+    id: 'player_10', place: '11', byline: '@player_10 · 17 GAMES · 4 WINS', value: '90%',
+    trend: { direction: 'up', label: 'TREND UP', text: 'TREND UP · +2' },
+  });
   assert.equal(result.valueTone,'g300');
   assert.equal('number' in result.metric, false, 'the retired metric pager is not projected');
   assert.deepEqual(result.metric.choices.map(({id})=>id),RANKING_ORDER);
@@ -62,7 +61,7 @@ test('same snapshot/row formatter produces guest, ranked viewer and absent-viewe
   assert.deepEqual(draw().self,{rank:'-',tone:'g-muted',stat:'NOT RANKED YET'});
 });
 
-test('request and search status keep the original loading, stale, not found and retry precedence',()=>{
+test('the rankings ledger distinguishes loading, empty, stale and refreshing states',()=>{
   scenario({rows:[],snapshots:{},loading:true,error:'hidden'});
   assert.deepEqual(draw().ledger,{kind:'loading'});
   state.leaderboard.loading=false;
@@ -80,13 +79,24 @@ test('request and search status keep the original loading, stale, not found and 
   assert.equal(refreshing.ledger.refresh,true);
   assert.equal(refreshing.ledger.error,null);
   assert.equal(refreshing.syncLabel,'REFRESHING…');
-  state.rankingSearchExpanded=true;state.rankingSearchQuery='one';
-  assert.equal(draw().search.lookup.kind,'empty');
-  state.rankingSearchError='Lookup failed.';
-  assert.equal(draw().search.lookup.kind,'error');
-  state.rankingSearchLoading=true;
-  assert.equal(draw().search.lookup.kind,'loading');
-  state.rankingSearchLoading=false;state.rankingSearchError='';
+});
+
+test('ranking searches prefer loading over an error, and project only public result fields', () => {
+  scenario();
+  state.rankingSearchExpanded = true;
+  state.rankingSearchQuery = 'one';
+  const transitions = [
+    { loading: false, error: '', kind: 'empty' },
+    { loading: false, error: 'Lookup failed.', kind: 'error' },
+    { loading: true, error: 'Lookup failed.', kind: 'loading' },
+  ];
+  for (const { loading, error, kind } of transitions) {
+    state.rankingSearchLoading = loading;
+    state.rankingSearchError = error;
+    assert.equal(draw().search.lookup.kind, kind);
+  }
+  state.rankingSearchLoading = false;
+  state.rankingSearchError = '';
   state.rankingSearchResults=[{id:'one',displayName:'One',username:'one',history:[{}], email:'DO-NOT-render'}];
   assert.deepEqual(draw().search,{expanded:true,query:'one',lookup:{kind:'results',players:[{id:'one',displayName:'One',username:'one'}]}});
 });
