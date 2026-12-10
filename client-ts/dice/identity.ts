@@ -36,6 +36,15 @@ interface ObservedRoll {
   startedAt?: unknown;
   readyAt?: unknown;
 }
+interface SnapshotWatermark { match: number; id: number }
+interface TrackerContext {
+  room: string;
+  game: SnapshotGame;
+  match: number;
+  known: SnapshotWatermark | undefined;
+}
+type SnapshotContextFailure = { reason: 'invalid' | 'old-match' | 'not-playing'; clear?: boolean };
+type SnapshotContextResult = TrackerContext | SnapshotContextFailure;
 const positiveInteger = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 const validFaces = (dice: unknown): dice is [number, number] => Array.isArray(dice) && dice.length === 2
   && dice.every(face => Number.isInteger(face) && face >= 1 && face <= 6);
@@ -52,10 +61,22 @@ function readEvent(game: SnapshotGame, match: number): ObservedRoll {
   const record = game.presentation;
   if (!record) return { id: sequence, faces: game.lastDice, actorId: game.currentPlayerId, canonical: false };
   const id = positiveInteger(record.id) ? record.id : 0;
-  if (!id || (sequence && sequence !== id) || (record.gameStartedAt != null && record.gameStartedAt !== match)) {
-    return { id: Math.max(sequence, id) }; // Do not turn contradictory canonical data into a synthetic throw.
-  }
+  if (!id) return contradictoryEvent(sequence, id);
+  if (!sequenceMatchesEvent(sequence, id)) return contradictoryEvent(sequence, id);
+  if (!eventMatchesGame(record, match)) return contradictoryEvent(sequence, id);
   return { id, faces: record.dice, actorId: record.actorId, canonical: true, startedAt: record.startedAt, readyAt: record.readyAt };
+}
+
+function contradictoryEvent(sequence: number, id: number): ObservedRoll {
+  return { id: Math.max(sequence, id) }; // Do not turn contradictory canonical data into a synthetic throw.
+}
+
+function sequenceMatchesEvent(sequence: number, id: number): boolean {
+  return sequence === 0 || sequence === id;
+}
+
+function eventMatchesGame(record: SnapshotRecord, match: number): boolean {
+  return record.gameStartedAt == null || record.gameStartedAt === match;
 }
 
 interface RollPresentation {
@@ -94,14 +115,48 @@ function presentRoll({ room, match, previous, event, faces, turnOrder, now }: Ro
   return { event: { ...result, mode: elapsedMs <= FRESH_DICE_MAX_MS ? 'animated' : 'instant', elapsedMs, endMs: ROLL_LEAD_MS } };
 }
 
+function isOlderMatch(known: SnapshotWatermark | undefined, match: unknown): boolean {
+  if (!known) return false;
+  if (!positiveInteger(match)) return false;
+  return match < known.match;
+}
+
+function isPlaying(game: SnapshotGame, match: unknown): match is number {
+  return game.started === true && positiveInteger(match);
+}
+
+function readSnapshotContext(snapshot: Snapshot | null | undefined, watermarks: Map<string, SnapshotWatermark>): SnapshotContextResult {
+  const room = snapshot?.room?.roomCode;
+  const game = snapshot?.game;
+  if (typeof room !== 'string') return { reason: 'invalid' };
+  if (!room) return { reason: 'invalid' };
+  if (!game) return { reason: 'invalid' };
+
+  const match = game.startedAt ?? game.presentation?.gameStartedAt;
+  const known = watermarks.get(room);
+  if (isOlderMatch(known, match)) return { reason: 'old-match' };
+  if (!isPlaying(game, match)) return { reason: 'not-playing', clear: true };
+  return { room, game, match, known };
+}
+
+function presentNewEvent(
+  { room, match, previous, event, game }: TrackerContext & { previous: number; event: ObservedRoll },
+  now: number | undefined,
+  canPresent: boolean,
+) {
+  if (!canPresent) return { reason: 'not-visible', clear: true };
+  if (!validFaces(event.faces)) return { reason: 'invalid-roll', clear: true };
+  return presentRoll({ room, match, previous, event, faces: event.faces, turnOrder: game.turnOrder, now });
+}
+
 // Pure, bounded presentation observer. It consumes only accepted room snapshots and has
 // no effect on the socket, pending actions, movement, or the authoritative timeline.
 export function createDiceSnapshotTracker() {
-  const watermarks = new Map<string, { match: number; id: number }>();
+  const watermarks = new Map<string, SnapshotWatermark>();
   let scope: string | null = null;
   let baseline = true;
 
-  function remember(room: string, current: { match: number; id: number }) {
+  function remember(room: string, current: SnapshotWatermark) {
     watermarks.delete(room);
     watermarks.set(room, current);
     if (watermarks.size > MAX_SCOPES) watermarks.delete(watermarks.keys().next().value!);
@@ -112,18 +167,13 @@ export function createDiceSnapshotTracker() {
     baseline = true;
   }
 
-  function receive(snapshot: Snapshot | null | undefined, { now = snapshot?.serverTime, canPresent = true }: { now?: number; canPresent?: boolean } = {}): ReturnType<typeof presentRoll> | { reason: string; event?: undefined; clear?: boolean } {
-    const room = snapshot?.room?.roomCode;
-    const game = snapshot?.game;
-    const match = game?.startedAt ?? game?.presentation?.gameStartedAt;
-    if (typeof room !== 'string' || !room || !game) return { reason: 'invalid' };
-    const known = watermarks.get(room);
-    if (known && positiveInteger(match) && match < known.match) return { reason: 'old-match' };
-    if (game.started !== true || !positiveInteger(match)) {
-      reset();
-      return { reason: 'not-playing', clear: true };
-    }
+  function rejectSnapshot(result: SnapshotContextFailure) {
+    if (result.reason === 'not-playing') reset();
+    return result;
+  }
 
+  function receiveInScope(context: TrackerContext, now: number | undefined, canPresent: boolean) {
+    const { room, game, match, known } = context;
     const event = readEvent(game, match);
     const nextScope = JSON.stringify([room, match]);
     const previous = known?.match === match ? known.id : 0;
@@ -135,10 +185,15 @@ export function createDiceSnapshotTracker() {
       return { reason: 'baseline', clear: true };
     }
     if (event.id <= previous) return { reason: 'seen' };
+    // Consume every new event before visibility/face validation so it cannot replay later.
     remember(room, { match, id: event.id });
-    if (!canPresent) return { reason: 'not-visible', clear: true };
-    if (!validFaces(event.faces)) return { reason: 'invalid-roll', clear: true };
-    return presentRoll({ room, match, previous, event, faces: event.faces, turnOrder: game.turnOrder, now });
+    return presentNewEvent({ ...context, previous, event }, now, canPresent);
+  }
+
+  function receive(snapshot: Snapshot | null | undefined, { now = snapshot?.serverTime, canPresent = true }: { now?: number; canPresent?: boolean } = {}): ReturnType<typeof presentRoll> | { reason: string; event?: undefined; clear?: boolean } {
+    const context = readSnapshotContext(snapshot, watermarks);
+    if ('reason' in context) return rejectSnapshot(context);
+    return receiveInScope(context, now, canPresent);
   }
 
   return { receive, reset };
