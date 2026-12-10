@@ -79,11 +79,19 @@ function observeTileInsertions(grid: HTMLElement) {
   observer.observe(grid, { childList: true, subtree: true });
 }
 
-export function installParlorBoardArt(grid: HTMLElement | null | undefined) {
-  if (!grid || grid.hasAttribute('data-parlor-board-art')) return;
+function canInstallParlorBoardArt(grid: HTMLElement | null | undefined): grid is HTMLElement {
+  return Boolean(grid && !grid.hasAttribute('data-parlor-board-art'));
+}
+
+function installParlorBoardArtOnGrid(grid: HTMLElement) {
   decorateBoardArt(grid);
   grid.setAttribute('data-parlor-board-art', '');
   configureLocalStartTilePlacement((count: number) => startPlacement(grid, count));
   placePieces();
   observeTileInsertions(grid);
+}
+
+export function installParlorBoardArt(grid: HTMLElement | null | undefined) {
+  if (!canInstallParlorBoardArt(grid)) return;
+  installParlorBoardArtOnGrid(grid);
 }

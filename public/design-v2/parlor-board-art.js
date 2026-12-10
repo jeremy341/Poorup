@@ -85,12 +85,18 @@ function observeTileInsertions(grid) {
     });
     observer.observe(grid, { childList: true, subtree: true });
 }
-export function installParlorBoardArt(grid) {
-    if (!grid || grid.hasAttribute('data-parlor-board-art'))
-        return;
+function canInstallParlorBoardArt(grid) {
+    return Boolean(grid && !grid.hasAttribute('data-parlor-board-art'));
+}
+function installParlorBoardArtOnGrid(grid) {
     decorateBoardArt(grid);
     grid.setAttribute('data-parlor-board-art', '');
     configureLocalStartTilePlacement((count) => startPlacement(grid, count));
     placePieces();
     observeTileInsertions(grid);
+}
+export function installParlorBoardArt(grid) {
+    if (!canInstallParlorBoardArt(grid))
+        return;
+    installParlorBoardArtOnGrid(grid);
 }

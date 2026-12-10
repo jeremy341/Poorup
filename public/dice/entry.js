@@ -155,36 +155,56 @@ export function mountDicePresentation({ mount, enabled = false, placement = 'upp
             showInstant(active);
     }
     canvas.addEventListener('webglcontextlost', handleContextLost);
+    function canPrepareRenderer(stylesReady) {
+        if (!stylesReady)
+            return false;
+        if (disposed)
+            return false;
+        if (!isVisible())
+            return false;
+        if (media?.matches)
+            return false;
+        return status === 'deferred';
+    }
+    function createRendererContext() {
+        try {
+            context = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'default' });
+        }
+        catch { /* the static paired result does not need a context */ }
+        if (!context) {
+            status = 'unavailable';
+            return false;
+        }
+        status = 'loading';
+        return true;
+    }
+    async function loadRenderer() {
+        try {
+            const { createDiceRenderer } = await import('./renderer.js');
+            // Context loss may happen while the lazy import is awaiting resolution.
+            if (disposed || status === 'unavailable')
+                return;
+            renderer = createDiceRenderer(canvas, context);
+            status = 'ready';
+        }
+        catch {
+            loseRenderer();
+        }
+    }
+    async function prepareAfterStyles(stylesReady) {
+        styleReady = stylesReady;
+        if (!canPrepareRenderer(stylesReady))
+            return status;
+        if (!createRendererContext())
+            return status;
+        await loadRenderer();
+        return status;
+    }
     function prepare() {
         if (!isVisible())
             return Promise.resolve(status);
         if (!preparation)
-            preparation = loadStyles(doc).then(async (ready) => {
-                styleReady = ready;
-                if (!ready || disposed || !isVisible() || media?.matches || status !== 'deferred')
-                    return status;
-                try {
-                    context = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'default' });
-                }
-                catch { /* the static paired result does not need a context */ }
-                if (!context) {
-                    status = 'unavailable';
-                    return status;
-                }
-                status = 'loading';
-                try {
-                    const { createDiceRenderer } = await import('./renderer.js');
-                    // Context loss may happen while the lazy import is awaiting resolution.
-                    if (disposed || status === 'unavailable')
-                        return status;
-                    renderer = createDiceRenderer(canvas, context);
-                    status = 'ready';
-                }
-                catch {
-                    loseRenderer();
-                }
-                return status;
-            }).finally(() => { preparation = null; });
+            preparation = loadStyles(doc).then(prepareAfterStyles).finally(() => { preparation = null; });
         return preparation;
     }
     function elapsedOf(current) { return current.event.elapsedMs + win.performance.now() - current.receivedAt; }
