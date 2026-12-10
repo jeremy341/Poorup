@@ -282,22 +282,38 @@ function syncServerTargetList(response, serverNow) {
     for (const target of targets)
         syncOneServerTarget(layer, target, serverNow, response.paused);
 }
-export function applyPatrolState(value) {
+function isCurrentPatrolRun(reply) {
+    return nightShiftState.active && nightRun.nightShiftServerRun && reply?.runToken === nightShiftState.serverRunToken;
+}
+function hasNewPatrolRevision(revision) {
+    return typeof revision === "number" && Number.isFinite(revision)
+        && !(revision <= nightRun.nightShiftServerRevision);
+}
+function patrolSnapshotForApply(value) {
     const reply = readPatrolReply(value);
-    if (!nightShiftState.active || !nightRun.nightShiftServerRun || reply?.runToken !== nightShiftState.serverRunToken)
-        return;
+    if (!isCurrentPatrolRun(reply))
+        return null;
     const revision = reply?.revision;
-    if (typeof revision !== "number" || !Number.isFinite(revision) || revision <= nightRun.nightShiftServerRevision)
+    if (!hasNewPatrolRevision(revision))
+        return null;
+    return { response: reply, revision };
+}
+function patrolEndMessage(response) {
+    return response.endReason === "delivery-timeout" ? "NETWORK INTERRUPTION · SAVING SCORE" : "SHIFT LOST · NO HEARTS LEFT";
+}
+export function applyPatrolState(value) {
+    const snapshot = patrolSnapshotForApply(value);
+    if (!snapshot)
         return;
     // The trusted room adapter supplies the rest of the snapshot projection.
-    const response = reply;
+    const { response, revision } = snapshot;
     nightRun.nightShiftServerRevision = revision;
     const serverNow = estimatedPatrolTime(response);
     applyServerRunCounters(response, serverNow);
     syncServerTargetList(response, serverNow);
     renderNightShiftHud(response.paused ? "NIGHT SHIFT PAUSED" : "TAG THE FLY-BYS BEFORE THEY REACH THE BORDER");
     if (response.ended)
-        endNightShift(response.endReason === "delivery-timeout" ? "NETWORK INTERRUPTION · SAVING SCORE" : "SHIFT LOST · NO HEARTS LEFT");
+        endNightShift(patrolEndMessage(response));
 }
 // The server's pause flag and the tab's visibility must agree once the run starts.
 function reconcilePausedRunWithVisibility(response) {
