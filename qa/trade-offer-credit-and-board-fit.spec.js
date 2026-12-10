@@ -143,8 +143,12 @@ async function createRound(page, browser, boardVariant) {
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('LAYOUT GUEST');
   await guest.locator('#join-room-submit').click();
-  await guest.waitForFunction(() => [...document.querySelectorAll('#setup-wrap, #lobby-start-btn')].some(el => el.getClientRects().length > 0));
-  if (await guest.locator('#setup-start-btn').isVisible()) await guest.locator('#setup-start-btn').click();
+  // The setup panel can appear before the join acknowledgement. Wait for a
+  // usable setup action or the lobby itself, not just the transient panel.
+  const enterParlor = guest.locator('#setup-start-btn:enabled');
+  const ready = guest.locator('#lobby-ready-btn');
+  await expect(enterParlor.or(ready).filter({ visible: true })).toBeVisible();
+  if (await enterParlor.isVisible()) await enterParlor.click();
   await expect(page.locator('#player-list .player-row')).toHaveCount(2);
   await guest.locator('#lobby-ready-btn').click();
   await page.locator('#lobby-start-btn').click();
