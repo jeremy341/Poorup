@@ -298,9 +298,9 @@ export function injectMetadata(html: string, options: MetadataOptions = {}) {
   const tags = renderMetadata(options);
   const meta = metadataConfig(options);
   let source = renderPageHeaders(html || "").replace(/\s*<meta\s+name=["']robots["'][^>]*data-metadata-robots[^>]*>/i, "");
-  // An operator opts in on the server, not through an arbitrary public query.
+  // An operator can opt out on the server, not through an arbitrary public query.
   // Only the real app shell receives the marker, never maintenance pages.
-  if (String(options.env?.POORUP_CLIENT_RENDERER || '').trim().toLowerCase() === 'react'
+  if (String(options.env?.POORUP_CLIENT_RENDERER || '').trim().toLowerCase() !== 'legacy'
       && source.includes('/client-v2-loader.js')) {
     source = source.replace(/<html(?=\s|>)/i, '<html data-poorup-client-default="react"');
   }

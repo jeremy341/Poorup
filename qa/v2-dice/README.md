@@ -1,16 +1,14 @@
-# Optional Three.js board roll
+# Three.js board roll
 
-This is a presentation-only preview of the 3D throw. It reads Poorup's existing server-authoritative results and neither emits rolls nor delays movement, turns, or decisions. It uses the one React room receiver, after a snapshot has been validated and applied. There is no new runtime service, socket, package dependency, or CDN.
+The normal desktop client uses the 3D roll. It reads Poorup's existing server-authoritative results and neither emits rolls nor delays movement, turns, or decisions. It uses the same room receiver after a snapshot has been validated and applied. There is no new runtime service, socket, package dependency, or CDN.
 
 ## Run locally
 
-Use Node 22, run `npm ci`, `npm run build:client`, and `npm run dev`. On loopback:
+Use Node 22, run `npm ci`, then `npm start` and open the local address with no query parameters. Three.js is only loaded when needed in a game; the original Roll button, accessibility announcement, and legal action controls remain.
 
-- `/?client=react&dice=three` enables the board roll without changing the layout.
-- `/?client=react&design=parlor` enables the redesigned board with the roll.
-- Add `&dice=legacy` to a Parlor URL to keep the current flat dice.
-
-Without either opt-in, the client uses the existing dice and requests none of the new files. Even on the opted-in landing screen, the browser does not download Three.js. Once a game starts, the board roll replaces the stationary dice cell. The original Roll button, accessibility announcement and legal action controls remain.
+- `/?design=parlor` enables the optional redesigned board on loopback.
+- `/?dice=legacy` keeps the flat dice on loopback for comparison.
+- Set `POORUP_CLIENT_RENDERER=legacy` on the server for a full desktop renderer rollback.
 
 ## Check the desktop preview
 
