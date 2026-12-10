@@ -329,14 +329,14 @@ function blockTrade(message, control = document.activeElement) {
     const host = tradeHost();
     host.announceActionStatus(message, host.captureActionStatusNode(control));
 }
-function tradeIsBlank(myCash, theirCash) {
+function tradeIsBlank({ giveCash, requestCash }) {
     if (state.tradeMyDeeds.size > 0)
         return false;
     if (state.tradeTheirDeeds.size > 0)
         return false;
-    if (myCash > 0)
+    if (giveCash > 0)
         return false;
-    return theirCash === 0;
+    return requestCash === 0;
 }
 function tradeMyDeedBlocked(i) {
     const tile = TILES[i];
@@ -408,7 +408,7 @@ function tradeEventName() {
         return "adjust-trade";
     return "propose-trade";
 }
-function emitTradeOffer(other, myCash, theirCash, statusNode) {
+function emitTradeOffer(other, cash, statusNode) {
     const host = tradeHost();
     const tradeId = state.tradeCounterId || state.tradeAdjustId;
     const giveDeeds = [...state.tradeMyDeeds];
@@ -420,8 +420,7 @@ function emitTradeOffer(other, myCash, theirCash, statusNode) {
         toPlayerId: other.serverId || other.id,
         givePropertyIndexes: giveDeeds,
         requestPropertyIndexes: wantDeeds,
-        giveCash: myCash,
-        requestCash: theirCash,
+        ...cash,
     };
     const complete = (response) => {
         if (tradeRejected(response)) {
@@ -455,13 +454,15 @@ function sendTrade(event) {
         return;
     const host = tradeHost();
     const statusNode = host.captureActionStatusNode(event?.currentTarget || document.activeElement);
-    const myCash = clamp(state.tradeMyCash, 0, me.cash);
-    const theirCash = clamp(state.tradeTheirCash, 0, other.cash);
-    if (tradeIsBlank(myCash, theirCash)) {
+    const cash = {
+        giveCash: clamp(state.tradeMyCash, 0, me.cash),
+        requestCash: clamp(state.tradeTheirCash, 0, other.cash),
+    };
+    if (tradeIsBlank(cash)) {
         host.announceActionStatus("Add at least one deed or cash amount before sending a trade.", statusNode);
         return;
     }
     if (tradeValidationBlocked())
         return;
-    emitTradeOffer(other, myCash, theirCash, statusNode);
+    emitTradeOffer(other, cash, statusNode);
 }
