@@ -67,14 +67,20 @@ export function stopCasinoReel(root) {
     const active = root && activeReels.get(root);
     active?.finish(true);
 }
-function reelParts(root) {
+function reelFrame(root) {
     const track = root.querySelector(".casino-reel-track");
     const viewport = root.querySelector(".casino-reel-viewport");
+    return track && viewport ? { track, viewport } : null;
+}
+function reelParts(root) {
+    const frame = reelFrame(root);
+    if (!frame)
+        return null;
     const [first, ...rest] = root.querySelectorAll(".casino-reel-card");
     const status = root.querySelector("[data-casino-reel-result]");
-    if (!track || !viewport || !first || !status)
+    if (!first || !status)
         return null;
-    return { track, viewport, cards: [first, ...rest], status };
+    return { ...frame, cards: [first, ...rest], status };
 }
 function clearReelTimer(context) {
     if (context.tickTimer)

@@ -132,23 +132,30 @@ function auctionRoster(a: AuctionSnapshot): LiveAuctionModel["people"] {
   });
 }
 
-function showReactAuction(card: HTMLElement, a: AuctionSnapshot, tile: Tile) {
-  const id = a.id ?? String(a.tileIndex);
-  publishClock(a.deadline);
-  if (shown?.auction === a && shown.people === state.players && shown.pending === auctionActionPending) return;
-  const leader = findAuctionLeader(a);
-  const key = String(a.bid) + ":" + (a.leaderId || "");
-  const previous = shown?.id === id ? shown : null;
-  const announcement = auctionAnnouncement(a, leader, previous, key);
-  shown = { id, key, announcement, auction: a, people: state.players, pending: auctionActionPending };
+function auctionSlotIsCurrent(auction: AuctionSnapshot) {
+  return shown?.auction === auction && shown.people === state.players && shown.pending === auctionActionPending;
+}
+
+function auctionSlotModel(a: AuctionSnapshot, tile: Tile, leader: ReturnType<typeof findAuctionLeader>, announcement: string): LiveAuctionModel {
   const cash = state.players[0]?.cash ?? 0;
-  const model: LiveAuctionModel = {
+  return {
     name: tile.name, kind: kindLabel(tile), accent: accentOf(tile), paintDeedIcon: fixedDeedArt(tile),
     bid: a.bid, clock, leader: leader ? { name: leader.name, color: leader.textColor } : null, announcement,
     raises: auctionRaises(a, cash), people: auctionRoster(a),
     onRaise: humanBid, onClose: () => closeSurface("#auction-modal"),
   };
-  renderClientSlot("liveAuction", card, model);
+}
+
+function showReactAuction(card: HTMLElement, a: AuctionSnapshot, tile: Tile) {
+  const id = a.id ?? String(a.tileIndex);
+  publishClock(a.deadline);
+  if (auctionSlotIsCurrent(a)) return;
+  const leader = findAuctionLeader(a);
+  const key = String(a.bid) + ":" + (a.leaderId || "");
+  const previous = shown?.id === id ? shown : null;
+  const announcement = auctionAnnouncement(a, leader, previous, key);
+  shown = { id, key, announcement, auction: a, people: state.players, pending: auctionActionPending };
+  renderClientSlot("liveAuction", card, auctionSlotModel(a, tile, leader, announcement));
   card.dataset.auctionTile = String(a.tileIndex);
 }
 function clearAuctionActionTimer() {

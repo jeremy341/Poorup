@@ -81,17 +81,54 @@ export const COLLATERAL_TRADE_ONLY_REASONS = new Set([
   "Resolve the pending player contract before proposing a trade.",
 ]);
 
-export function financingCollateralDeedEligible(tile: Pick<FinanceTile, "i" | "group">) {
-  if (tradeBuildingLevel(tile.i) > 0 || tradeBuildingBlockReason(tile)) return false;
+type CollateralDeed = Pick<FinanceTile, "i" | "group">;
+
+function collateralHasBuildings(tile: CollateralDeed) {
+  return tradeBuildingLevel(tile.i) > 0 || Boolean(tradeBuildingBlockReason(tile));
+}
+
+function collateralTradeAuthorityAllows(tile: CollateralDeed) {
   const serverTile = state.serverTiles.find(entry => Number(entry.index) === Number(tile.i));
   const authority = serverTile?.propertyActions?.tradeDeed;
-  if (authority?.enabled === false && !COLLATERAL_TRADE_ONLY_REASONS.has(authority.reason ?? "")) return false;
-  const owner = state.players.find(player => player.id === state.owners[tile.i]);
+  if (authority?.enabled !== false) return true;
+  return COLLATERAL_TRADE_ONLY_REASONS.has(authority.reason ?? "");
+}
+
+function collateralOwner(tile: CollateralDeed) {
+  return state.players.find(player => player.id === state.owners[tile.i]);
+}
+
+function bankLoanClaimsCollateral(owner: FinanceSeat | undefined, tileIndex: number) {
   const bankLoan = owner?.bankLoan;
-  if (["active", "due"].includes(bankLoan?.status ?? "") && contractCollateralIndices(bankLoan).map(Number).includes(tile.i)) return false;
-  return !financingActiveContracts().some(contract => ["active", "due"].includes(contract.status ?? "")
-    && [owner?.id, owner?.serverId].includes(contract.toPlayerId)
-    && (contractCollateralIndices(contract).map(Number).includes(tile.i) || (contract.kind === "equity" && Number(contract.propertyIndex) === tile.i)));
+  if (!["active", "due"].includes(bankLoan?.status ?? "")) return false;
+  return contractCollateralIndices(bankLoan).map(Number).includes(tileIndex);
+}
+
+function contractClaimsCollateralIndex(contract: FinanceContract, tileIndex: number) {
+  return contractCollateralIndices(contract).map(Number).includes(tileIndex);
+}
+
+function contractClaimsEquityProperty(contract: FinanceContract, tileIndex: number) {
+  return contract.kind === "equity" && Number(contract.propertyIndex) === tileIndex;
+}
+
+function activeContractClaimsCollateral(contract: FinanceContract, owner: FinanceSeat | undefined, tileIndex: number) {
+  if (!["active", "due"].includes(contract.status ?? "")) return false;
+  if (![owner?.id, owner?.serverId].includes(contract.toPlayerId)) return false;
+  if (contractClaimsCollateralIndex(contract, tileIndex)) return true;
+  return contractClaimsEquityProperty(contract, tileIndex);
+}
+
+function playerContractClaimsCollateral(owner: FinanceSeat | undefined, tileIndex: number) {
+  return financingActiveContracts().some(contract => activeContractClaimsCollateral(contract, owner, tileIndex));
+}
+
+export function financingCollateralDeedEligible(tile: Pick<FinanceTile, "i" | "group">) {
+  if (collateralHasBuildings(tile)) return false;
+  if (!collateralTradeAuthorityAllows(tile)) return false;
+  const owner = collateralOwner(tile);
+  if (bankLoanClaimsCollateral(owner, tile.i)) return false;
+  return !playerContractClaimsCollateral(owner, tile.i);
 }
 
 export function financingRecipientCollateralDeeds() {
