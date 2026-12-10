@@ -148,36 +148,59 @@ function selectFlight(card: HTMLElement, tileIndex: number) {
   selected?.scrollIntoView({ block: "nearest" });
 }
 
-function renderFlightDesk() {
-  const card = $("#flight-card");
-  if (!card) return;
+function flightDeskPriceLabel(chosen: QuotedFlight | null) {
+  if (!chosen) return "PICK AN AIRPORT";
+  return chosen.fare === 0 ? "FLY · FREE" : `FLY · ${money(chosen.fare)}`;
+}
+
+function flightDeskModel(card: HTMLElement): FlightDeskModel {
   const { options } = flights();
   selectedTile = defaultSelection(options);
   const chosen = options.find(option => option.tileIndex === selectedTile) || null;
-  const origin = originTile()?.name || "this airport";
-  const label = chosen ? (chosen.fare === 0 ? "FLY · FREE" : `FLY · ${money(chosen.fare)}`) : "PICK AN AIRPORT";
-  const model: FlightDeskModel = {
-    origin, options: options.map(flightOptionProjection), label: booking ? "BOOKING…" : label,
+  return {
+    origin: originTile()?.name || "this airport",
+    options: options.map(flightOptionProjection),
+    label: booking ? "BOOKING…" : flightDeskPriceLabel(chosen),
     canBook: Boolean(chosen && !booking), onBook: bookSelectedFlight, onClose: closeFlightDesk,
     onSelect: tileIndex => selectFlight(card, tileIndex),
   };
-  if (renderClientSlot("flightDesk", card, model)) return;
-  const body = model.options.length
-    ? `<div class="flight-list" role="radiogroup" aria-label="Destination airport">${model.options.map(optionRowHTML).join("")}</div>`
-    : `<p class="t-body ink-2 flight-empty">No flights are available right now.</p>`;
-  card.innerHTML = `<div class="flight-body">
-      <div class="flight-head">
-        <div><span class="t-micro g400">FLIGHT DESK</span><h2 class="t-section g100" id="flight-card-title">Fly from ${esc(origin)}</h2></div>
-        ${closeButtonHTML({ id: "flight-close", label: "Close flight desk" })}
-      </div>
-      ${body}
-      <button class="cta-red flight-go" id="flight-go" type="button" ${model.canBook ? "" : "disabled"}><span class="cta-text cta-text-sm">${model.label}</span></button>
-    </div>`;
+}
+
+function flightDeskBodyHTML(model: FlightDeskModel) {
+  if (!model.options.length) return `<p class="t-body ink-2 flight-empty">No flights are available right now.</p>`;
+  return `<div class="flight-list" role="radiogroup" aria-label="Destination airport">${model.options.map(optionRowHTML).join("")}</div>`;
+}
+
+function bindFlightOption(card: HTMLElement, button: HTMLButtonElement) {
+  button.addEventListener("click", () => {
+    selectFlight(card, Number(button.dataset.flightTile));
+  });
+}
+
+function bindFlightDeskActions(card: HTMLElement) {
   card.querySelector("#flight-close")?.addEventListener("click", closeFlightDesk);
   card.querySelector("#flight-go")?.addEventListener("click", bookSelectedFlight);
-  card.querySelectorAll<HTMLButtonElement>("[data-flight-tile]").forEach(button => button.addEventListener("click", () => {
-    selectFlight(card, Number(button.dataset.flightTile));
-  }));
+  card.querySelectorAll<HTMLButtonElement>("[data-flight-tile]").forEach(button => bindFlightOption(card, button));
+}
+
+function renderFlightDeskFallback(card: HTMLElement, model: FlightDeskModel) {
+  card.innerHTML = `<div class="flight-body">
+      <div class="flight-head">
+        <div><span class="t-micro g400">FLIGHT DESK</span><h2 class="t-section g100" id="flight-card-title">Fly from ${esc(model.origin)}</h2></div>
+        ${closeButtonHTML({ id: "flight-close", label: "Close flight desk" })}
+      </div>
+      ${flightDeskBodyHTML(model)}
+      <button class="cta-red flight-go" id="flight-go" type="button" ${model.canBook ? "" : "disabled"}><span class="cta-text cta-text-sm">${model.label}</span></button>
+    </div>`;
+  bindFlightDeskActions(card);
+}
+
+function renderFlightDesk() {
+  const card = $("#flight-card");
+  if (!card) return;
+  const model = flightDeskModel(card);
+  if (renderClientSlot("flightDesk", card, model)) return;
+  renderFlightDeskFallback(card, model);
 }
 
 function bookSelectedFlight() {
