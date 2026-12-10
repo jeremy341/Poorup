@@ -14,14 +14,12 @@ const LADDER_PADS = {
     railroad: { label: " ".repeat(8), pips: " ".repeat(10), close: " ".repeat(6) },
     utility: { label: " ".repeat(6), pips: " ".repeat(8), close: " ".repeat(4) },
 };
-function ladderLabelHTML(pips, label, isCurrent, pad) {
-    const tone = isCurrent ? "g100" : "g-muted";
-    return `<span class="deed-detail-row-pips">${pips}</span>
+function ladderRowHTML({ pips, label, rent, current }, pad) {
+    const tone = current ? "g100" : "g-muted";
+    const labelInner = `<span class="deed-detail-row-pips">${pips}</span>
 ${pad.pips}<span class="t-label f11 ${tone}">${label}</span>`;
-}
-function ladderRowHTML(labelInner, rent, isCurrent, pad) {
-    const rowClass = isCurrent ? "deed-detail-row is-current" : "deed-detail-row";
-    const now = isCurrent ? `<span class="t-micro deed-detail-now">NOW</span>` : "";
+    const rowClass = current ? "deed-detail-row is-current" : "deed-detail-row";
+    const now = current ? `<span class="t-micro deed-detail-now">NOW</span>` : "";
     const rentLabel = typeof rent === "number" ? `$${rent}` : rent;
     return `<div class="${rowClass}">
 ${pad.label}<span class="deed-detail-row-label">
@@ -50,7 +48,7 @@ export function propertyRentSteps(table, level) {
 function propertyLadderHTML(table, level) {
     const pad = LADDER_PADS.property;
     return propertyRentSteps(table, level)
-        .map(({ index, label, rent, current }) => ladderRowHTML(ladderLabelHTML(propertyLadderPips(index), label, current, pad), rent, current, pad))
+        .map(({ index, ...step }) => ladderRowHTML({ ...step, pips: propertyLadderPips(index) }, pad))
         .join("");
 }
 function countOwnedGroup(tile, kind) {
@@ -77,7 +75,7 @@ function groupLadderHTML(cfg, current, rents, tile) {
         const isCurrent = n === current;
         const icon = tile.kind === "utility" ? bulbOrFaucetHTML(tile) : airportOrTrainHTML(tile);
         const rent = cfg.rentFor ? cfg.rentFor(n, rents[n - 1]) : rents[n - 1];
-        return ladderRowHTML(ladderLabelHTML(icon, cfg.labelFor(n, tile), isCurrent, pad), rent, isCurrent, pad);
+        return ladderRowHTML({ pips: icon, label: cfg.labelFor(n, tile), rent, current: isCurrent }, pad);
     })
         .join("");
 }
