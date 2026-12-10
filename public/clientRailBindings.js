@@ -61,21 +61,45 @@ function onRailTabKeyDown(event) {
     next.focus({ preventScroll: true });
     next.click();
 }
-export function bindRail() {
+function bindRailTabs() {
     const tabs = $("#tabs");
-    tabs?.addEventListener("click", onRailTabClick);
-    tabs?.addEventListener("keydown", onRailTabKeyDown);
+    if (!tabs)
+        return;
+    tabs.addEventListener("click", onRailTabClick);
+    tabs.addEventListener("keydown", onRailTabKeyDown);
+}
+function onFinanceBankToggle(event) {
+    const details = event.target;
+    if (!(details instanceof HTMLDetailsElement))
+        return;
+    if (!details.matches("details.finance-bank"))
+        return;
+    state.financeBankOpen = details.open;
+}
+function bindRailBody() {
     // Holdings, Deals, and Activity actions are delegated from the rail body.
     const body = $("#right-rail-body");
-    body?.addEventListener("click", onRailClick);
-    body?.addEventListener("keydown", onRailTabKeyDown);
-    body?.addEventListener("submit", onRailSubmit);
-    body?.addEventListener("toggle", (event) => {
-        const details = event.target;
-        if (details instanceof HTMLDetailsElement && details.matches("details.finance-bank"))
-            state.financeBankOpen = details.open;
-    }, true);
-    $("#popup-scrim")?.addEventListener("click", closePopup);
-    $("#trade-scrim")?.addEventListener("click", closeTradeModal);
-    $("#financing-scrim")?.addEventListener("click", closeFinancingModal);
+    if (!body)
+        return;
+    body.addEventListener("click", onRailClick);
+    body.addEventListener("keydown", onRailTabKeyDown);
+    body.addEventListener("submit", onRailSubmit);
+    // `toggle` does not bubble, so keep this delegated listener in capture phase.
+    body.addEventListener("toggle", onFinanceBankToggle, true);
+}
+function bindSurfaceScrim(selector, close) {
+    const scrim = $(selector);
+    if (!scrim)
+        return;
+    scrim.addEventListener("click", close);
+}
+function bindRailScrims() {
+    bindSurfaceScrim("#popup-scrim", closePopup);
+    bindSurfaceScrim("#trade-scrim", closeTradeModal);
+    bindSurfaceScrim("#financing-scrim", closeFinancingModal);
+}
+export function bindRail() {
+    bindRailTabs();
+    bindRailBody();
+    bindRailScrims();
 }

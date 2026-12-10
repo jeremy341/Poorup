@@ -46,6 +46,46 @@ function isFacePair(value) {
     return Array.isArray(value) && value.length === 2
         && value.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 6);
 }
+function createFlightSchedule(index, jitter) {
+    const side = index ? 1 : -1, delay = index ? .036 + jitter(.008) : 0;
+    const first = delay + (index ? .473 : .441) + jitter(.018);
+    const second = first + (index ? .205 : .220) + jitter(.011);
+    const third = second + .135 + jitter(.009);
+    const boundaries = [delay, first, second, third, third + .106 + jitter(.007)];
+    return { side, delay, boundaries };
+}
+function createStartPosition(side, edge, lane, jitter) {
+    const xStart = side * (.70 + jitter(.10)) + jitter(.13) + lane;
+    const zStart = (edge === 'north' ? -1 : 1) * (7.87 + jitter(.19));
+    if (edge === 'south' || edge === 'north')
+        return [xStart, zStart];
+    return [(edge === 'west' ? -1 : 1) * (6.91 + jitter(.16)), side * (.60 + jitter(.10)) + lane];
+}
+function createLandingPosition(side, index, landingZ, jitter) {
+    return [side * (1.02 + jitter(.11)) + jitter(.09), (index ? -.20 : .29) + jitter(.16) + landingZ];
+}
+function createRotationAxes(start, end, side, jitter) {
+    const displacement = new Vector3(end[0] - start[0], 0, end[1] - start[1]).normalize();
+    const axis1 = new Vector3(-displacement.z + jitter(.22), jitter(.38), displacement.x + jitter(.28)).normalize();
+    const axis2 = new Vector3(jitter(.25), side * (.90 + jitter(.11)), jitter(.32)).normalize();
+    return { axis1, axis2 };
+}
+function createMotionProfile(index, side, jitter) {
+    const bend = side * (.48 + jitter(.15));
+    const lift = [(index ? 1.79 : 1.55) + jitter(.14), .33 + jitter(.055), .073 + jitter(.014)];
+    const spin = [(index ? 2.45 : 2.79) * Math.PI + jitter(.46), .59 * Math.PI + jitter(.25), .095 * Math.PI + jitter(.06), -.033 * Math.PI + jitter(.02), 0];
+    const twist = [(index ? 1.49 : 1.17) * Math.PI + jitter(.51), .21 * Math.PI + jitter(.14), -.035 * Math.PI + jitter(.08), .018 * Math.PI + jitter(.015), 0];
+    return { bend, lift, spin, twist };
+}
+function createNativeDie(face, index, edge, landingZ, lane, jitter) {
+    const { side, delay, boundaries } = createFlightSchedule(index, jitter);
+    const start = createStartPosition(side, edge, lane, jitter);
+    const end = createLandingPosition(side, index, landingZ, jitter);
+    const { axis1, axis2 } = createRotationAxes(start, end, side, jitter);
+    const target = targetFor(face, side * (.31 + jitter(.09)) + jitter(.06));
+    const profile = createMotionProfile(index, side, jitter);
+    return { face, target, start, end, delay, boundaries, axis1, axis2, ...profile };
+}
 // Authoritative values enter here. The seeded generator never picks or changes either face.
 export function makeRoll(faces, seed = 37, edge = 'south', { landingZ = 0, lane = 0 } = {}) {
     if (!isFacePair(faces)) {
@@ -53,31 +93,9 @@ export function makeRoll(faces, seed = 37, edge = 'south', { landingZ = 0, lane 
     }
     if (!EDGES.includes(edge))
         throw new TypeError('edge must be north, south, east or west.');
-    const r = stream(seed), j = (a) => (r() * 2 - 1) * a;
+    const r = stream(seed), jitter = (a) => (r() * 2 - 1) * a;
     // map preserves the original two entries and the PRNG draw order.
-    const dice = faces.map((face, i) => {
-        const side = i ? 1 : -1, delay = i ? .036 + j(.008) : 0;
-        const first = delay + (i ? .473 : .441) + j(.018);
-        const second = first + (i ? .205 : .220) + j(.011);
-        const third = second + .135 + j(.009);
-        const boundaries = [delay, first, second, third, third + .106 + j(.007)];
-        const xStart = side * (.70 + j(.10)) + j(.13) + lane;
-        const zStart = (edge === 'north' ? -1 : 1) * (7.87 + j(.19));
-        const start = (edge === 'south' || edge === 'north')
-            ? [xStart, zStart]
-            : [(edge === 'west' ? -1 : 1) * (6.91 + j(.16)), side * (.60 + j(.10)) + lane];
-        const end = [side * (1.02 + j(.11)) + j(.09), (i ? -.20 : .29) + j(.16) + landingZ];
-        const displacement = new Vector3(end[0] - start[0], 0, end[1] - start[1]).normalize();
-        const axis1 = new Vector3(-displacement.z + j(.22), j(.38), displacement.x + j(.28)).normalize();
-        const axis2 = new Vector3(j(.25), side * (.90 + j(.11)), j(.32)).normalize();
-        const target = targetFor(face, side * (.31 + j(.09)) + j(.06));
-        return {
-            face, target, start, end, delay, boundaries, axis1, axis2, bend: side * (.48 + j(.15)),
-            lift: [(i ? 1.79 : 1.55) + j(.14), .33 + j(.055), .073 + j(.014)],
-            spin: [(i ? 2.45 : 2.79) * Math.PI + j(.46), .59 * Math.PI + j(.25), .095 * Math.PI + j(.06), -.033 * Math.PI + j(.02), 0],
-            twist: [(i ? 1.49 : 1.17) * Math.PI + j(.51), .21 * Math.PI + j(.14), -.035 * Math.PI + j(.08), .018 * Math.PI + j(.015), 0],
-        };
-    });
+    const dice = faces.map((face, index) => createNativeDie(face, index, edge, landingZ, lane, jitter));
     const contacts = dice.flatMap((d, i) => {
         const gains = [i ? .74 : .93, .38, .16];
         // Exactly the three interior bounce boundaries, in the same order as the gains.
