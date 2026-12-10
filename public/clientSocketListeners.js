@@ -174,22 +174,34 @@ export function isExplicitSessionInvalidation(response) {
     return /expired|invalid|revoked|sign in again|not found/.test(`${code} ${message}`);
 }
 function onConnectedAccount() {
-    if (state.account) {
-        const generation = getAccountAuthGeneration();
-        const accountId = state.account.account?.id || null;
-        Promise.resolve(bootstrapAccountCookieSession()).then((ready) => {
-            if (!ready || !isAccountAuthGenerationCurrent(generation) || state.account?.account?.id !== accountId)
-                return;
-            cookieSessionReady = { accountId, generation };
-            if (!pendingAccountSync)
-                return;
-            const buffered = pendingAccountSync;
-            pendingAccountSync = null;
-            if (buffered.generation === generation && buffered.account?.id === accountId) {
-                updateAccountFromResponse({ account: buffered.account, sessionToken: state.account?.sessionToken || "", logoutToken: state.account?.logoutToken || "" });
-            }
-        }).catch(() => { });
-    }
+    if (!state.account)
+        return;
+    const generation = getAccountAuthGeneration();
+    const accountId = state.account.account?.id || null;
+    Promise.resolve(bootstrapAccountCookieSession()).then((ready) => {
+        if (!isCurrentCookieSession(ready, generation, accountId))
+            return;
+        cookieSessionReady = { accountId, generation };
+        applyPendingAccountSync(generation, accountId);
+    }).catch(() => { });
+}
+function isCurrentCookieSession(ready, generation, accountId) {
+    if (!ready)
+        return false;
+    if (!isAccountAuthGenerationCurrent(generation))
+        return false;
+    return state.account?.account?.id === accountId;
+}
+function applyPendingAccountSync(generation, accountId) {
+    if (!pendingAccountSync)
+        return;
+    const buffered = pendingAccountSync;
+    pendingAccountSync = null;
+    if (buffered.generation !== generation)
+        return;
+    if (buffered.account?.id !== accountId)
+        return;
+    updateAccountFromResponse({ account: buffered.account, sessionToken: state.account?.sessionToken || "", logoutToken: state.account?.logoutToken || "" });
 }
 function onSocialNotification(notification) {
     const list = state.social.notifications || [];
@@ -248,24 +260,32 @@ function onAchievementUnlocked(raw) {
     mergeAchievementIntoAccount(notification);
     announceAchievementUnlocked(notification);
 }
-function onAccountSync(snapshot = {}) {
-    const { account } = snapshot;
-    const session = state.account;
+function resolveAccountSyncTarget(account, session) {
     const accountId = session?.account?.id;
     if (!account || !accountId || account.id !== accountId)
+        return null;
+    return { account, accountId, session: session };
+}
+function hasAccountSyncSession(target, generation) {
+    const hasActiveBearer = Boolean(target.session.sessionToken);
+    const hasVerifiedCookieSession = cookieSessionReady?.accountId === target.accountId && cookieSessionReady.generation === generation;
+    return hasActiveBearer || hasVerifiedCookieSession;
+}
+function onAccountSync(snapshot = {}) {
+    const { account } = snapshot;
+    const target = resolveAccountSyncTarget(account, state.account);
+    if (!target)
         return;
     const generation = getAccountAuthGeneration();
-    const hasActiveBearer = Boolean(session.sessionToken);
-    const hasVerifiedCookieSession = cookieSessionReady?.accountId === accountId && cookieSessionReady.generation === generation;
-    if (!hasActiveBearer && !hasVerifiedCookieSession) {
-        pendingAccountSync = { account, generation };
+    if (!hasAccountSyncSession(target, generation)) {
+        pendingAccountSync = { account: target.account, generation };
         return;
     }
     pendingAccountSync = null;
     updateAccountFromResponse({
-        account,
-        sessionToken: session.sessionToken || "",
-        logoutToken: session.logoutToken || "",
+        account: target.account,
+        sessionToken: target.session.sessionToken || "",
+        logoutToken: target.session.logoutToken || "",
     });
 }
 function onAccountLifecycle(event) {

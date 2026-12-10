@@ -44,34 +44,76 @@ function negotiation(c: PendingFinanceContract): NegotiationModel {
     slip:{kicker:'COUNTER PREVIEW · TO '+((adjusting?c.toPlayerName:c.fromPlayerName)||'PLAYER'),title:preview.title,focal:preview.focal,
       metrics:preview.rows,copy:(preview.risk?preview.risk+' ':'')+'No cash moves until they accept.',note:'Negotiation is capped at two counters.'}};
 }
+function ownershipHolders(shares: ReturnType<typeof financingDealCapShares>): Ownership['holders'] {
+  return shares.map(e=>{
+    const h=financingHolderMeta(e.holderId);
+    return {id:String(e.holderId),name:h.name,pct:Number(e.share||0),color:h.color,right:String(e.control||'passive').toUpperCase()+' · RENT + SALE SHARE'};
+  });
+}
+function ownershipTransfersForShare(
+  e: ReturnType<typeof financingDealCapShares>[number], tile: FinanceDeed, self: string,
+  buyers: Transfer['buyers'], activeContracts: ReturnType<typeof financingActiveContracts>,
+): Transfer[] {
+  if (!e.contractId) return [];
+  if (String(self)!==String(e.holderId)) return [];
+  if (Number(e.rentShareVersion)===1) return [];
+  if (isRentShare(activeContracts.find(c=>c.id===e.contractId))) return [];
+  const available=Math.floor(Number(e.share)||0);
+  if (available<5) return [];
+  return [{id:e.contractId,available,name:tile.name,tile:tile.i,buyers}];
+}
+function ownershipTransfers(tile: FinanceDeed, shares: ReturnType<typeof financingDealCapShares>): readonly Transfer[] {
+  const buyers=otherPlayers().map(p=>({value:p.serverId||p.id,label:p.name}));
+  const self=financingMyServerId();
+  const activeContracts=financingActiveContracts();
+  if(!self)return [];
+  if(!buyers.length)return [];
+  if(!playerFinanceEnabled(state.settings))return [];
+  return shares.flatMap(e=>ownershipTransfersForShare(e,tile,self,buyers,activeContracts));
+}
 function ownership(tile: FinanceDeed | null): Ownership | null {
   const shares=financingDealCapShares(tile);
   if(!tile || !shares.length)return null;
   const own=financingOwnerMeta(tile),pct=Math.max(0,100-shares.reduce((sum,e)=>sum+Number(e.share||0),0));
-  const holders=shares.map(e=>{const h=financingHolderMeta(e.holderId);return {id:String(e.holderId),name:h.name,pct:Number(e.share||0),color:h.color,right:String(e.control||'passive').toUpperCase()+' · RENT + SALE SHARE'};});
+  const holders=ownershipHolders(shares);
   const owner={id:'owner',name:own.name,pct,color:own.color,right:'CONTROL + RENT'};
-  const buyers=otherPlayers().map(p=>({value:p.serverId||p.id,label:p.name})),self=financingMyServerId();
-  const activeContracts=financingActiveContracts();
-  const transfers: readonly Transfer[]=!self||!buyers.length||!playerFinanceEnabled(state.settings)?[]:shares.flatMap(e => {
-    if (!e.contractId || String(self)!==String(e.holderId) || Number(e.rentShareVersion)===1 || isRentShare(activeContracts.find(c=>c.id===e.contractId))) return [];
-    const available=Math.floor(Number(e.share)||0);
-    return available>=5 ? [{id:e.contractId,available,name:tile.name,tile:tile.i,buyers}] : [];
-  });
+  const transfers=ownershipTransfers(tile,shares);
   return {owner,holders,transfers,rent:baseRentOf(tile),control:financingOwnershipBuildingRights(shares),
     split:[owner,...holders].map(s=>s.pct+'%').join(' / '),duration:financingOwnershipDurations(shares),
     deeds:financingSharedDeeds().map(d=>({value:d.i,label:d.name}))};
+}
+function ledgerFigure(c: FinanceContract, equity: boolean) {
+  return equity?Number(c.equityShare||0)+'%':'$'+Number(c.remaining||0).toLocaleString();
+}
+function ledgerFigureLabel(active: boolean, equity: boolean, rent: boolean) {
+  if(active){
+    if(!equity)return 'Balance remaining';
+    return rent?'Rent share':'Legacy economic share';
+  }
+  if(!equity)return 'BALANCE LEFT';
+  return rent?'RENT SHARE':'LEGACY EQUITY SHARE';
+}
+function ledgerTerms(c: FinanceContract, active: boolean): readonly Pair[] {
+  return active?financingActiveTermRows(c):financingDealTermRows(c);
+}
+function ledgerRights(c: FinanceContract, active: boolean): Pair {
+  return active?financingActiveRights(c):['',financingContractCopy(c)];
+}
+function ledgerOwnership(c: FinanceContract, active: boolean, equity: boolean, rent: boolean): Ownership | null {
+  if(!active)return ownership(financingOwnershipDeed());
+  if(equity&&!rent)return ownership(financingContractDeed(c));
+  return null;
 }
 function ledger(c: FinanceContract): LedgerModel {
   const active=c.status==='active',equity=c.kind==='equity',rent=isRentShare(c);
   const names: Pair=[financingContractPartyName(c,'from'),financingContractPartyName(c,'to')];
   return {id:c.id,kind:c.kind||'loan',status:c.status||'active',enabled:playerFinanceEnabled(state.settings),title:financingContractTitle(c),
-    cure:financingCureLine(c),parties:names, figure:equity?Number(c.equityShare||0)+'%':'$'+Number(c.remaining||0).toLocaleString(),
-    figLabel:active?(equity?(rent?'Rent share':'Legacy economic share'):'Balance remaining'):(equity?(rent?'RENT SHARE':'LEGACY EQUITY SHARE'):'BALANCE LEFT'),
-    terms:active?financingActiveTermRows(c):financingDealTermRows(c),rights:active?financingActiveRights(c):['',financingContractCopy(c)],
+    cure:financingCureLine(c),parties:names,figure:ledgerFigure(c,equity),figLabel:ledgerFigureLabel(active,equity,rent),
+    terms:ledgerTerms(c,active),rights:ledgerRights(c,active),
     canPay:(!active||!equity)&&financingRepayableContract(c), max:Math.max(1,Math.floor(Number(c.remaining)||1)),
     paymentStatus:session.repayStatus?.contractId===c.id?session.repayStatus.text:'',
     progress:financingDealShowsProgress(c)?financingRepayProgress(c):null,
-    ownership:active?equity&&!rent?ownership(financingContractDeed(c)):null:ownership(financingOwnershipDeed())};
+    ownership:ledgerOwnership(c,active,equity,rent)};
 }
 function missing(): MissingModel {
   const active=financingActiveContracts();

@@ -57,7 +57,30 @@ function openChoiceModal(tile) {
     const price = tile.price ?? 0;
     const canAfford = me.cash >= price;
     const auctionMode = state.settings.auction;
-    card.innerHTML = `
+    card.innerHTML = choiceModalHTML(tile, me, price, canAfford, auctionMode);
+    openSurface("#choice-modal", "#choice-buy");
+    bindChoiceModal(tile, auctionMode);
+}
+function choiceModalHTML(tile, me, price, canAfford, auctionMode) {
+    const sponsorship = !auctionMode && tile.canSeekSponsorship && playerFinanceEnabled(state.settings);
+    const decisionButtons = auctionMode
+        ? `<button class="btn-dark choice-btn" id="choice-auction">
+        <span class="t-label">AUCTION</span>
+        <span class="t-micro">OPEN BIDDING</span>
+      </button>`
+        : `<button class="btn-dark choice-btn" id="choice-pass">
+        <span class="t-label">PASS</span>
+        <span class="t-micro">DECLINE</span>
+      </button>${sponsorship ? '<button class="btn-dark choice-btn" id="choice-sponsor"><span class="t-label">PURCHASE FUNDING</span><span class="t-micro">GIFT OR RENT SHARE</span></button>' : ""}`;
+    const copy = auctionMode
+        ? "You landed on an unowned lot. Buy it at the listed price, or send it to auction."
+        : "You landed on an unowned lot. Buy it or pass.";
+    const cashColor = canAfford ? "green" : "red";
+    const buyLabel = auctionMode ? "BUY DEED" : `$${price}`;
+    const note = auctionMode
+        ? canAfford ? "YOU MUST CHOOSE ONE TO CONTINUE" : "TOO POOR TO BUY · MUST AUCTION"
+        : "Close this card to revisit the choice; PASS is the explicit decline.";
+    return `
     <div class="pop-rail" style="background:${accentOf(tile)}"></div>
     <div class="choice-body">
       <div class="choice-head">
@@ -68,29 +91,22 @@ function openChoiceModal(tile) {
         </div>
         <button class="btn-dark choice-dismiss" id="choice-dismiss" type="button" aria-label="Close choice; the decision stays pending"><span class="t-label f11">X</span></button>
       </div>
-      <p class="t-body ink-2 choice-copy">${auctionMode ? "You landed on an unowned lot. Buy it at the listed price, or send it to auction." : "You landed on an unowned lot. Buy it or pass."}</p>
+      <p class="t-body ink-2 choice-copy">${copy}</p>
       <div class="choice-rows">
         ${popRow("PRICE", `$${price}`, "g300")}
-        ${popRow("YOUR CASH", `$${me.cash.toLocaleString()}`, canAfford ? "green" : "red")}
+        ${popRow("YOUR CASH", `$${me.cash.toLocaleString()}`, cashColor)}
       </div>
       <div class="choice-actions">
-        ${auctionMode
-        ? `<button class="btn-dark choice-btn" id="choice-auction">
-              <span class="t-label">AUCTION</span>
-              <span class="t-micro">OPEN BIDDING</span>
-            </button>`
-        : `<button class="btn-dark choice-btn" id="choice-pass">
-              <span class="t-label">PASS</span>
-              <span class="t-micro">DECLINE</span>
-            </button>${tile.canSeekSponsorship && playerFinanceEnabled(state.settings) ? `<button class="btn-dark choice-btn" id="choice-sponsor"><span class="t-label">PURCHASE FUNDING</span><span class="t-micro">GIFT OR RENT SHARE</span></button>` : ""}`}
+        ${decisionButtons}
         <button class="cta-red choice-btn choice-buy" id="choice-buy" ${canAfford ? "" : "disabled"}>
           <span class="t-label">BUY</span>
-          <span class="t-micro">${auctionMode ? "BUY DEED" : `$${price}`}</span>
+          <span class="t-micro">${buyLabel}</span>
         </button>
       </div>
-      <p class="t-micro ink-3 choice-note">${auctionMode ? (canAfford ? "YOU MUST CHOOSE ONE TO CONTINUE" : "TOO POOR TO BUY · MUST AUCTION") : "Close this card to revisit the choice; PASS is the explicit decline."}</p>
+      <p class="t-micro ink-3 choice-note">${note}</p>
     </div>`;
-    openSurface("#choice-modal", "#choice-buy");
+}
+function bindChoiceModal(tile, auctionMode) {
     const scrim = $("#choice-scrim");
     if (scrim) {
         scrim.classList.toggle("popup-scrim-locked", auctionMode);
@@ -99,6 +115,13 @@ function openChoiceModal(tile) {
         scrim.onclick = closeChoiceModalWithoutAction;
     }
     $("#choice-dismiss")?.addEventListener("click", closeChoiceModalWithoutAction);
+    bindChoiceBuy(tile);
+    if (auctionMode)
+        bindChoiceAuction(tile);
+    else
+        bindChoicePassAndSponsor();
+}
+function bindChoiceBuy(tile) {
     const buyBtn = $("#choice-buy");
     if (buyBtn)
         buyBtn.addEventListener("click", event => {
@@ -109,25 +132,25 @@ function openChoiceModal(tile) {
                 afterLandingResolved();
             });
         });
-    if (auctionMode) {
-        $("#choice-auction")?.addEventListener("click", event => {
-            state.pendingBuyTile = null;
-            closeSurface("#choice-modal");
-            startAuction(tile, event.currentTarget, () => {
-                state.pendingBuyTile = tile.i;
-                openChoiceModal(tile);
-                return host.captureActionStatusNode($("#choice-buy"));
-            });
+}
+function bindChoiceAuction(tile) {
+    $("#choice-auction")?.addEventListener("click", event => {
+        state.pendingBuyTile = null;
+        closeSurface("#choice-modal");
+        startAuction(tile, event.currentTarget, () => {
+            state.pendingBuyTile = tile.i;
+            openChoiceModal(tile);
+            return host.captureActionStatusNode($("#choice-buy"));
         });
-    }
-    else {
-        $("#choice-pass")?.addEventListener("click", closeChoiceModalAsPass);
-        $("#choice-sponsor")?.addEventListener("click", () => {
-            const tileIndex = state.pendingBuyTile;
-            closeSurface("#choice-modal");
-            host.openSponsorshipRequest(tileIndex);
-        });
-    }
+    });
+}
+function bindChoicePassAndSponsor() {
+    $("#choice-pass")?.addEventListener("click", closeChoiceModalAsPass);
+    $("#choice-sponsor")?.addEventListener("click", () => {
+        const tileIndex = state.pendingBuyTile;
+        closeSurface("#choice-modal");
+        host.openSponsorshipRequest(tileIndex);
+    });
 }
 /* ---- inline purchase choice -------------------------------------------
    Live play resolves a vacant-lot landing from a button row in the board
@@ -214,19 +237,31 @@ export function renderInlineChoice() {
         return;
     const tile = pendingChoiceTile();
     const show = Boolean(tile) && state.phase === "playing" && !state.auction && !state.sponsorship;
+    syncInlineChoiceVisibility(row, roll, show);
+    bindInlineChoiceRow(row);
+    if (!show || !tile) {
+        clearInlineChoice(row);
+        return;
+    }
+    renderChoiceRow(row, tile);
+}
+function syncInlineChoiceVisibility(row, roll, show) {
     row.hidden = !show;
     if (roll)
         roll.hidden = show;
-    if (!choiceRowBound && !hasClientRenderer("purchaseChoice")) {
-        choiceRowBound = true;
-        row.addEventListener("click", onInlineChoiceClick);
-    }
-    if (!show || !tile) {
-        if (renderedChoiceSignature)
-            renderClientSlot("purchaseChoice", row, null);
-        renderedChoiceSignature = "";
+}
+function bindInlineChoiceRow(row) {
+    if (choiceRowBound || hasClientRenderer("purchaseChoice"))
         return;
-    }
+    choiceRowBound = true;
+    row.addEventListener("click", onInlineChoiceClick);
+}
+function clearInlineChoice(row) {
+    if (renderedChoiceSignature)
+        renderClientSlot("purchaseChoice", row, null);
+    renderedChoiceSignature = "";
+}
+function renderChoiceRow(row, tile) {
     const view = purchaseChoiceView(tile);
     const signature = [tile.i, view.title, view.price, view.canAfford, view.auction, view.funding].join("|");
     if (signature === renderedChoiceSignature)
@@ -275,11 +310,7 @@ function closeChoiceModalWithoutAction() {
     // the explicit PASS control can decline the deed.
     closeSurface("#choice-modal");
 }
-function acceptTradeOffer(offer) {
-    const button = $("#offer-accept");
-    if (!button)
-        return;
-    const statusNode = host.captureActionStatusNode(button);
+function setOfferAcceptPending(button) {
     button.disabled = true;
     button.querySelector(".cta-text")?.replaceChildren(document.createTextNode("PROCESSING…"));
     const counter = $("#offer-counter");
@@ -288,23 +319,30 @@ function acceptTradeOffer(offer) {
         counter.disabled = true;
     if (decline)
         decline.disabled = true;
+}
+function restoreOfferAfterAcceptFailure(offer, message, statusNode) {
+    state.offers = [offer, ...(state.offers || []).filter((x) => x?.id !== offer.id)];
+    openOfferModal(offer);
+    showOfferFailure(message, statusNode);
+}
+function finishAcceptOffer(response, offer, statusNode) {
+    if (response?.success === false) {
+        restoreOfferAfterAcceptFailure(offer, response.error || "Trade could not be accepted.", statusNode);
+        return;
+    }
+    activeOffer = null;
+    closeSurface("#offer-modal");
+}
+function acceptTradeOffer(offer) {
+    const button = $("#offer-accept");
+    if (!button)
+        return;
+    const statusNode = host.captureActionStatusNode(button);
+    setOfferAcceptPending(button);
     state.offers = (state.offers || []).filter((x) => x?.id !== offer.id);
     sendIntent(host.emitServer, `respond-trade:${offer.id}`, "respond-trade", { tradeId: offer.id, accept: true }, {
-        onResponse: (response) => {
-            if (response?.success === false) {
-                state.offers = [offer, ...(state.offers || []).filter((x) => x?.id !== offer.id)];
-                openOfferModal(offer);
-                showOfferFailure(response.error || "Trade could not be accepted.", statusNode);
-                return;
-            }
-            activeOffer = null;
-            closeSurface("#offer-modal");
-        },
-        onTimeout: () => {
-            state.offers = [offer, ...(state.offers || []).filter((x) => x?.id !== offer.id)];
-            openOfferModal(offer);
-            showOfferFailure("The trade could not be confirmed. Try again.", statusNode);
-        },
+        onResponse: response => finishAcceptOffer(response, offer, statusNode),
+        onTimeout: () => restoreOfferAfterAcceptFailure(offer, "The trade could not be confirmed. Try again.", statusNode),
     });
 }
 function showOfferFailure(message, fallbackStatusNode) {
@@ -401,14 +439,15 @@ function openOfferModal(offer) {
 /** Close the offer card once the offer is gone (proposer cancelled, expired,
  *  or answered elsewhere); otherwise Accept/Decline are dead and just error. */
 const OFFER_WITHDRAWAL_GRACE_MS = 2000;
+function offerRemainsActionable(offer) {
+    const listed = (state.offers || []).some((candidate) => candidate?.id === offer.id);
+    const withinGrace = Date.now() - (Number(offer.receivedAt) || 0) <= OFFER_WITHDRAWAL_GRACE_MS;
+    const stillPending = state.pendingTrade?.id === offer.id;
+    return listed && (stillPending || withinGrace);
+}
 export function closeOfferIfWithdrawn() {
-    if (!activeOffer?.id || $("#offer-modal")?.classList.contains("is-hidden"))
-        return;
-    const activeOfferId = activeOffer.id;
-    const listed = (state.offers || []).some((offer) => offer?.id === activeOfferId);
-    const stale = Date.now() - (Number(activeOffer.receivedAt) || 0) > OFFER_WITHDRAWAL_GRACE_MS;
-    const stillPending = state.pendingTrade?.id === activeOffer.id;
-    if (listed && (stillPending || !stale))
+    const offer = activeOffer;
+    if (!offer?.id || $("#offer-modal")?.classList.contains("is-hidden") || offerRemainsActionable(offer))
         return;
     activeOffer = null;
     closeSurface("#offer-modal");
@@ -640,18 +679,19 @@ function openReactDebtDecision(debt) {
     showDebtDecision(decision, debtDecisionFor(debt));
     openSurface("#bankruptcy-modal", "#bank-liquidate");
 }
-function openBankruptcyModal(idx, amount, creditorId, label) {
-    const card = $("#bankruptcy-card");
-    if (!card)
-        return;
+function prepareBankruptcyCard(card) {
     if (card.dataset.clientRenderer === "react" && !activeDebtDecision) {
         renderClientSlot("voluntaryExit", card, null);
     }
     state.debtRescueDismissed = false;
-    if (hasClientRenderer("debtDecision") && isMyOwnDebt(state.pendingDebt)) {
-        openReactDebtDecision(state.pendingDebt);
-        return;
-    }
+}
+function openPendingDebtDecision() {
+    if (!hasClientRenderer("debtDecision") || !isMyOwnDebt(state.pendingDebt))
+        return false;
+    openReactDebtDecision(state.pendingDebt);
+    return true;
+}
+function bankruptcyPaymentCopy(idx, amount, creditorId, label) {
     const p = state.players[idx];
     const creditor = creditorId ? state.players.find((x) => x.id === creditorId) : null;
     // "Can't cover it" is only true when cash really falls short of the bill.
@@ -660,6 +700,10 @@ function openBankruptcyModal(idx, amount, creditorId, label) {
     const bankCopy = shortfall > 0
         ? `${esc(label)}. You’re $<span class="numeric">${shortfall.toLocaleString()}</span> short. Review your holdings, trades, and financing before deciding whether to leave the table. Creditor: ${creditorName}.`
         : `${esc(label)}. Your cash covers this payment. Creditor: ${creditorName}.`;
+    return { shortfall, bankCopy };
+}
+function renderBankruptcyPayment(card, idx, amount, creditorId, label) {
+    const { shortfall, bankCopy } = bankruptcyPaymentCopy(idx, amount, creditorId, label);
     card.innerHTML = `
     <div class="bank-body">
       <div class="bank-head">
@@ -678,42 +722,57 @@ function openBankruptcyModal(idx, amount, creditorId, label) {
         <button class="cta-red bank-btn" id="bank-declare" type="button"><span class="t-label f12">Declare Bankruptcy</span></button>
       </div>
     </div>`;
-    openSurface("#bankruptcy-modal", "#bank-liquidate");
-    $("#bank-dismiss")?.addEventListener("click", dismissBankruptcyModal);
-    $("#bank-liquidate")?.addEventListener("click", () => {
+}
+function bindBankruptcyNavigationAction(selector, action) {
+    $(selector)?.addEventListener("click", () => {
         dismissBankruptcyModal();
+        action();
+    });
+}
+function armBankruptcyConfirmation(idx, creditorId) {
+    const actions = $("#bankruptcy-modal .bank-actions");
+    if (!actions || actions.dataset.armed)
+        return false;
+    actions.dataset.armed = "1";
+    // Name the consequence before the irreversible confirm (sweepCashToCreditor, forfeitOrReleaseProperties, clearQuitObligations).
+    const copy = $("#bankruptcy-modal .bank-copy");
+    if (copy)
+        copy.textContent = "Declaring ends your round now. Your cash and properties pass to the creditor or the bank, your items are sold, and open trades and contracts are cancelled. This cannot be undone.";
+    actions.innerHTML = `<button class="cta-red bank-btn" id="bank-declare-confirm"><span class="cta-text cta-text-sm">Confirm Bankruptcy</span></button>
+    <button class="btn-dark bank-btn" id="bank-declare-cancel"><span class="t-label f12">Keep Playing</span></button>`;
+    // The focused Declare button was just replaced: move focus to the safe
+    // default so an irreversible decision never drops focus to <body>.
+    focusSurface("#bankruptcy-modal", "#bank-declare-cancel");
+    $("#bank-declare-cancel")?.addEventListener("click", () => closeSurface("#bankruptcy-modal", { force: true }));
+    $("#bank-declare-confirm")?.addEventListener("click", event => bankruptPlayer(idx, creditorId, host.captureActionStatusNode(event.currentTarget)));
+    return true;
+}
+function bindBankruptcyPaymentActions(idx, creditorId) {
+    $("#bank-dismiss")?.addEventListener("click", dismissBankruptcyModal);
+    bindBankruptcyNavigationAction("#bank-liquidate", () => {
         host.openHoldings();
         host.recordActivity("Holdings is open. Sell houses or mortgage deeds, then return here to settle the debt.");
     });
-    $("#bank-trade")?.addEventListener("click", () => {
-        dismissBankruptcyModal();
-        host.openTradeForDebt();
-    });
-    $("#bank-financing")?.addEventListener("click", () => {
-        dismissBankruptcyModal();
-        host.openFinancingForDebt();
-    });
+    bindBankruptcyNavigationAction("#bank-trade", () => host.openTradeForDebt());
+    bindBankruptcyNavigationAction("#bank-financing", () => host.openFinancingForDebt());
     $("#bank-declare")?.addEventListener("click", event => {
         // Debt bankruptcy is irreversible: require an explicit second tap,
         // mirroring the voluntary-exit confirm. No accidental eliminations.
-        const actions = $("#bankruptcy-modal .bank-actions");
-        if (actions && !actions.dataset.armed) {
-            actions.dataset.armed = "1";
-            // Name the consequence before the irreversible confirm (sweepCashToCreditor, forfeitOrReleaseProperties, clearQuitObligations).
-            const copy = $("#bankruptcy-modal .bank-copy");
-            if (copy)
-                copy.textContent = "Declaring ends your round now. Your cash and properties pass to the creditor or the bank, your items are sold, and open trades and contracts are cancelled. This cannot be undone.";
-            actions.innerHTML = `<button class="cta-red bank-btn" id="bank-declare-confirm"><span class="cta-text cta-text-sm">Confirm Bankruptcy</span></button>
-        <button class="btn-dark bank-btn" id="bank-declare-cancel"><span class="t-label f12">Keep Playing</span></button>`;
-            // The focused Declare button was just replaced: move focus to the safe
-            // default so an irreversible decision never drops focus to <body>.
-            focusSurface("#bankruptcy-modal", "#bank-declare-cancel");
-            $("#bank-declare-cancel")?.addEventListener("click", () => closeSurface("#bankruptcy-modal", { force: true }));
-            $("#bank-declare-confirm")?.addEventListener("click", event => bankruptPlayer(idx, creditorId, host.captureActionStatusNode(event.currentTarget)));
+        if (armBankruptcyConfirmation(idx, creditorId))
             return;
-        }
         bankruptPlayer(idx, creditorId, host.captureActionStatusNode(event.currentTarget));
     });
+}
+function openBankruptcyModal(idx, amount, creditorId, label) {
+    const card = $("#bankruptcy-card");
+    if (!card)
+        return;
+    prepareBankruptcyCard(card);
+    if (openPendingDebtDecision())
+        return;
+    renderBankruptcyPayment(card, idx, amount, creditorId, label);
+    openSurface("#bankruptcy-modal", "#bank-liquidate");
+    bindBankruptcyPaymentActions(idx, creditorId);
 }
 export function dismissBankruptcyModal() {
     state.debtRescueDismissed = true;
@@ -722,43 +781,57 @@ export function dismissBankruptcyModal() {
         delete actions.dataset.armed;
     closeSurface("#bankruptcy-modal", { force: true });
 }
-export function openVoluntaryExitModal() {
-    const me = state.players[0];
-    const card = $("#bankruptcy-card");
-    if (!me || !card)
+function clearActiveDebtDecision(card) {
+    if (!activeDebtDecision)
         return;
-    if (activeDebtDecision) {
-        activeDebtDecision = null;
-        renderClientSlot("debtDecision", card, null);
-    }
-    const heldDeeds = TILES.filter((tile) => (state.owners || {})[tile.i] === me.id).length;
-    const deedLabel = `${heldDeeds} deed${heldDeeds === 1 ? "" : "s"}`;
-    if (hasClientRenderer("voluntaryExit")) {
-        const node = card;
-        const modal = "#bankruptcy-modal";
-        const copy = `You hold ${deedLabel} and $${me.cash.toLocaleString()}. Retiring hands everything back to the market unencumbered and ends your round. It cannot be undone. You can still raise funds instead by selling, mortgaging, trading, or taking a loan.`;
-        let armed = false;
-        let sent = false;
-        const onCancel = () => closeSurface(modal, { force: true });
-        const onConfirm = button => {
-            if (sent)
-                return;
-            if (!armed) {
-                armed = true;
-                paint();
-                focusSurface(modal, "#bank-retire-cancel");
-                return;
-            }
-            sent = true;
-            const status = host.captureActionStatusNode(button);
-            onCancel();
-            bankruptPlayer(0, null, status);
-        };
-        const paint = () => renderClientSlot("voluntaryExit", node, { copy, armed, onCancel, onConfirm });
-        paint();
-        openSurface(modal, "#bank-retire-cancel");
-        return;
-    }
+    activeDebtDecision = null;
+    renderClientSlot("debtDecision", card, null);
+}
+function voluntaryExitCopy(me, deedLabel) {
+    return `You hold ${deedLabel} and $${me.cash.toLocaleString()}. Retiring hands everything back to the market unencumbered and ends your round. It cannot be undone. You can still raise funds instead by selling, mortgaging, trading, or taking a loan.`;
+}
+function openReactVoluntaryExit(card, me, deedLabel) {
+    const modal = "#bankruptcy-modal";
+    const copy = voluntaryExitCopy(me, deedLabel);
+    let armed = false;
+    let sent = false;
+    const onCancel = () => closeSurface(modal, { force: true });
+    const onConfirm = button => {
+        if (sent)
+            return;
+        if (!armed) {
+            armed = true;
+            paint();
+            focusSurface(modal, "#bank-retire-cancel");
+            return;
+        }
+        sent = true;
+        const status = host.captureActionStatusNode(button);
+        onCancel();
+        bankruptPlayer(0, null, status);
+    };
+    const paint = () => renderClientSlot("voluntaryExit", card, { copy, armed, onCancel, onConfirm });
+    paint();
+    openSurface(modal, "#bank-retire-cancel");
+}
+function confirmLegacyVoluntaryExit(event) {
+    const statusNode = host.captureActionStatusNode(event.currentTarget);
+    closeSurface("#bankruptcy-modal", { force: true });
+    bankruptPlayer(0, null, statusNode);
+}
+function armLegacyVoluntaryExit() {
+    const actions = $("#bankruptcy-modal .bank-actions");
+    if (!actions || actions.dataset.armed)
+        return false;
+    actions.dataset.armed = "1";
+    actions.innerHTML = `<button class="cta-red bank-btn" id="bank-retire-confirm"><span class="cta-text cta-text-sm">Confirm Retire</span></button>
+    <button class="btn-dark bank-btn" id="bank-retire-cancel"><span class="t-label f12">Keep Playing</span></button>`;
+    focusSurface("#bankruptcy-modal", "#bank-retire-cancel");
+    $("#bank-retire-cancel")?.addEventListener("click", () => closeSurface("#bankruptcy-modal", { force: true }));
+    $("#bank-retire-confirm")?.addEventListener("click", confirmLegacyVoluntaryExit);
+    return true;
+}
+function renderLegacyVoluntaryExit(card, me, deedLabel) {
     card.innerHTML = `
     <div class="bank-body">
       <div class="bank-head">
@@ -768,7 +841,7 @@ export function openVoluntaryExitModal() {
           <h3 class="t-section bank-title" id="bankruptcy-card-title">Leave the table?</h3>
         </div>
       </div>
-      <p class="t-body ink-2 bank-copy">You hold ${deedLabel} and $${me.cash.toLocaleString()}. Retiring hands everything back to the market unencumbered and ends your round. It cannot be undone. You can still raise funds instead by selling, mortgaging, trading, or taking a loan.</p>
+      <p class="t-body ink-2 bank-copy">${voluntaryExitCopy(me, deedLabel)}</p>
       <div class="bank-actions">
         <button class="cta-red bank-btn" id="bank-retire-confirm"><span class="cta-text cta-text-sm">Retire / Hand Over Assets</span></button>
         <button class="btn-dark bank-btn" id="bank-retire-cancel"><span class="t-label f12">Keep Playing</span></button>
@@ -776,25 +849,26 @@ export function openVoluntaryExitModal() {
     </div>`;
     openSurface("#bankruptcy-modal", "#bank-retire-cancel");
     $("#bank-retire-cancel")?.addEventListener("click", () => closeSurface("#bankruptcy-modal", { force: true }));
-    const confirmRetire = (event) => {
-        const statusNode = host.captureActionStatusNode(event.currentTarget);
-        closeSurface("#bankruptcy-modal", { force: true });
-        bankruptPlayer(0, null, statusNode);
-    };
     $("#bank-retire-confirm")?.addEventListener("click", event => {
         // Retiring is irreversible: the first tap arms it, the second confirms, as with bankruptcy.
-        const actions = $("#bankruptcy-modal .bank-actions");
-        if (actions && !actions.dataset.armed) {
-            actions.dataset.armed = "1";
-            actions.innerHTML = `<button class="cta-red bank-btn" id="bank-retire-confirm"><span class="cta-text cta-text-sm">Confirm Retire</span></button>
-        <button class="btn-dark bank-btn" id="bank-retire-cancel"><span class="t-label f12">Keep Playing</span></button>`;
-            focusSurface("#bankruptcy-modal", "#bank-retire-cancel");
-            $("#bank-retire-cancel")?.addEventListener("click", () => closeSurface("#bankruptcy-modal", { force: true }));
-            $("#bank-retire-confirm")?.addEventListener("click", confirmRetire);
+        if (armLegacyVoluntaryExit())
             return;
-        }
-        confirmRetire(event);
+        confirmLegacyVoluntaryExit(event);
     });
+}
+export function openVoluntaryExitModal() {
+    const me = state.players[0];
+    const card = $("#bankruptcy-card");
+    if (!me || !card)
+        return;
+    clearActiveDebtDecision(card);
+    const heldDeeds = TILES.filter((tile) => (state.owners || {})[tile.i] === me.id).length;
+    const deedLabel = `${heldDeeds} deed${heldDeeds === 1 ? "" : "s"}`;
+    if (hasClientRenderer("voluntaryExit")) {
+        openReactVoluntaryExit(card, me, deedLabel);
+        return;
+    }
+    renderLegacyVoluntaryExit(card, me, deedLabel);
 }
 function openCardReveal(tile, ev, options = {}) {
     const reveal = $("#card-reveal");

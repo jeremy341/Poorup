@@ -71,6 +71,12 @@ type Notification = SocialSnapshot["notifications"][number] & {
 interface AccountSyncPacket { readonly account?: AccountView | null }
 interface AccountStamp { readonly accountId: string | null; readonly generation: number }
 interface StorageChange { readonly key: string | null; readonly newValue: string | null }
+interface PendingAccountSync { readonly account: AccountView; readonly generation: number }
+interface AccountSyncTarget {
+  readonly account: AccountView;
+  readonly accountId: string;
+  readonly session: NonNullable<ClientState["account"]>;
+}
 
 let host: ListenerHost = {
   setConnectionStatus: noop,
@@ -95,7 +101,7 @@ let host: ListenerHost = {
   serverSyncHost: {},
 };
 let storageListenerInstalled = false;
-let pendingAccountSync: { account: AccountView; generation: number } | null = null;
+let pendingAccountSync: PendingAccountSync | null = null;
 let cookieSessionReady: AccountStamp | null = null;
 let pendingCrossTabAccountId: string | null = null;
 
@@ -226,20 +232,29 @@ export function isExplicitSessionInvalidation(response?: SessionInvalidation | n
 }
 
 function onConnectedAccount(): void {
-  if (state.account) {
-    const generation = getAccountAuthGeneration();
-    const accountId = state.account.account?.id || null;
-    Promise.resolve(bootstrapAccountCookieSession()).then((ready: unknown) => {
-      if (!ready || !isAccountAuthGenerationCurrent(generation) || state.account?.account?.id !== accountId) return;
-      cookieSessionReady = { accountId, generation };
-      if (!pendingAccountSync) return;
-      const buffered = pendingAccountSync;
-      pendingAccountSync = null;
-      if (buffered.generation === generation && buffered.account?.id === accountId) {
-        updateAccountFromResponse({ account: buffered.account, sessionToken: state.account?.sessionToken || "", logoutToken: state.account?.logoutToken || "" });
-      }
-    }).catch(() => {});
-  }
+  if (!state.account) return;
+  const generation = getAccountAuthGeneration();
+  const accountId = state.account.account?.id || null;
+  Promise.resolve(bootstrapAccountCookieSession()).then((ready: unknown) => {
+    if (!isCurrentCookieSession(ready, generation, accountId)) return;
+    cookieSessionReady = { accountId, generation };
+    applyPendingAccountSync(generation, accountId);
+  }).catch(() => {});
+}
+
+function isCurrentCookieSession(ready: unknown, generation: number, accountId: string | null): boolean {
+  if (!ready) return false;
+  if (!isAccountAuthGenerationCurrent(generation)) return false;
+  return state.account?.account?.id === accountId;
+}
+
+function applyPendingAccountSync(generation: number, accountId: string | null): void {
+  if (!pendingAccountSync) return;
+  const buffered = pendingAccountSync;
+  pendingAccountSync = null;
+  if (buffered.generation !== generation) return;
+  if (buffered.account?.id !== accountId) return;
+  updateAccountFromResponse({ account: buffered.account, sessionToken: state.account?.sessionToken || "", logoutToken: state.account?.logoutToken || "" });
 }
 
 function onSocialNotification(notification: Notification): void {
@@ -295,23 +310,32 @@ function onAchievementUnlocked(raw: unknown): void {
   announceAchievementUnlocked(notification);
 }
 
+function resolveAccountSyncTarget(account: AccountView | null | undefined, session: ClientState["account"]): AccountSyncTarget | null {
+  const accountId = session?.account?.id;
+  if (!account || !accountId || account.id !== accountId) return null;
+  return { account, accountId, session: session as NonNullable<ClientState["account"]> };
+}
+
+function hasAccountSyncSession(target: AccountSyncTarget, generation: number): boolean {
+  const hasActiveBearer = Boolean(target.session.sessionToken);
+  const hasVerifiedCookieSession = cookieSessionReady?.accountId === target.accountId && cookieSessionReady.generation === generation;
+  return hasActiveBearer || hasVerifiedCookieSession;
+}
+
 function onAccountSync(snapshot: unknown = {}): void {
   const { account } = snapshot as AccountSyncPacket;
-  const session = state.account;
-  const accountId = session?.account?.id;
-  if (!account || !accountId || account.id !== accountId) return;
+  const target = resolveAccountSyncTarget(account, state.account);
+  if (!target) return;
   const generation = getAccountAuthGeneration();
-  const hasActiveBearer = Boolean(session.sessionToken);
-  const hasVerifiedCookieSession = cookieSessionReady?.accountId === accountId && cookieSessionReady.generation === generation;
-  if (!hasActiveBearer && !hasVerifiedCookieSession) {
-    pendingAccountSync = { account, generation };
+  if (!hasAccountSyncSession(target, generation)) {
+    pendingAccountSync = { account: target.account, generation };
     return;
   }
   pendingAccountSync = null;
   updateAccountFromResponse({
-    account,
-    sessionToken: session.sessionToken || "",
-    logoutToken: session.logoutToken || "",
+    account: target.account,
+    sessionToken: target.session.sessionToken || "",
+    logoutToken: target.session.logoutToken || "",
   });
 }
 function onAccountLifecycle(event: unknown): void {

@@ -248,37 +248,44 @@ function setOperatorStatus(text, tone = '') {
 function isBlocked() {
     return Date.now() < operator.blockedUntil;
 }
+function renderOperatorDisclosure(show) {
+    const disclosure = query('[data-operator-disclosure]');
+    if (!disclosure)
+        return;
+    setHidden(disclosure, !show);
+    if (!show)
+        disclosure.open = false;
+}
+function renderOperatorSubmit() {
+    const submit = query('[data-operator-submit]');
+    if (!submit)
+        return;
+    submit.disabled = operator.busy || isBlocked();
+    setText(submit.querySelector('.t-label'), operator.busy ? 'SIGNING IN…' : 'SIGN IN');
+}
+function renderOperatorPassword() {
+    const input = query('[data-operator-password]');
+    if (input)
+        input.type = operator.revealed ? 'text' : 'password';
+    const reveal = query('[data-operator-reveal]');
+    if (!reveal)
+        return;
+    reveal.setAttribute('aria-pressed', String(operator.revealed));
+    setText(reveal.querySelector('.t-label'), operator.revealed ? 'HIDE' : 'SHOW');
+}
 function renderOperatorForm(snapshot) {
     const form = query('[data-operator-form]');
     if (!form)
         return;
     const show = snapshot.lockout && !snapshot.bypass && operator.availability !== 'unavailable';
-    const disclosure = query('[data-operator-disclosure]');
-    if (disclosure) {
-        disclosure.classList.toggle('is-hidden', !show);
-        disclosure.setAttribute('aria-hidden', String(!show));
-        if (!show)
-            disclosure.open = false;
-    }
-    form.classList.toggle('is-hidden', !show);
-    form.setAttribute('aria-hidden', String(!show));
+    renderOperatorDisclosure(show);
+    setHidden(form, !show);
     if (operator.busy)
         form.setAttribute('aria-busy', 'true');
     else
         form.removeAttribute('aria-busy');
-    const submit = query('[data-operator-submit]');
-    if (submit) {
-        submit.disabled = operator.busy || isBlocked();
-        setText(submit.querySelector('.t-label'), operator.busy ? 'SIGNING IN…' : 'SIGN IN');
-    }
-    const input = query('[data-operator-password]');
-    if (input)
-        input.type = operator.revealed ? 'text' : 'password';
-    const reveal = query('[data-operator-reveal]');
-    if (reveal) {
-        reveal.setAttribute('aria-pressed', String(operator.revealed));
-        setText(reveal.querySelector('.t-label'), operator.revealed ? 'HIDE' : 'SHOW');
-    }
+    renderOperatorSubmit();
+    renderOperatorPassword();
 }
 function renderOperatorChip(snapshot) {
     const chip = query('#operator-chip');
@@ -308,18 +315,27 @@ function updateHomePanel(panel, snapshot) {
 }
 // Open the panel with focus on its heading (the lobby behind it just became unreachable);
 // when an operator signs in, hand focus back to the site.
+function focusMaintenanceHeading(panel) {
+    const home = query('#view-home');
+    if (!home || home.classList.contains('is-hidden'))
+        return;
+    panel.querySelector('[data-maintenance-title]')?.focus?.({ preventScroll: true });
+}
+function restoreHomeFocus() {
+    if (!operator.focusHomeWhenOpen)
+        return;
+    operator.focusHomeWhenOpen = false;
+    query('#home-main')?.focus?.({ preventScroll: true });
+}
 function manageFocus(panel, visible) {
     const was = operator.panelWasVisible;
     operator.panelWasVisible = visible;
-    if (visible && !was) {
-        const home = query('#view-home');
-        if (home && !home.classList.contains('is-hidden'))
-            panel.querySelector('[data-maintenance-title]')?.focus?.({ preventScroll: true });
-    }
-    else if (!visible && was && operator.focusHomeWhenOpen) {
-        operator.focusHomeWhenOpen = false;
-        query('#home-main')?.focus?.({ preventScroll: true });
-    }
+    if (visible === was)
+        return;
+    if (visible)
+        focusMaintenanceHeading(panel);
+    else
+        restoreHomeFocus();
 }
 function renderMaintenanceState() {
     const snapshot = normalizeMaintenanceSnapshot(state.maintenance);
