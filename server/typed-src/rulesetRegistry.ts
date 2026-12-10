@@ -138,37 +138,55 @@ function primitive(value: unknown): RoomRuleValue | null {
   return String(value);
 }
 
+type OverrideValueNormalizer = (value: unknown) => RoomRuleValue | null;
+
+function normalizeItemRewardsOverride(value: unknown): RoomRuleValue | null {
+  const normalized = normalizeItemRewards(value);
+  return normalized === SETTING_REJECTED ? null : normalized;
+}
+
+function normalizeBankLoanSeverityOverride(value: unknown): RoomRuleValue {
+  const normalized = String(value || '').trim().toLowerCase();
+  return BANK_LOAN_SEVERITIES.includes(normalized) ? normalized : 'predatory';
+}
+
+function normalizeBotsOverride(value: unknown): RoomRuleValue | null {
+  // The setter clamps bots against the room's live seat count, which a pure registry cannot see. Creation therefore applies the same zero floor
+  // and lets effectiveSettingsFor clamp against the board's seat ceiling. A range check here would reject what the setter silently clamps.
+  const floored = floorSettingAtZero(value);
+  return floored === SETTING_REJECTED ? null : floored;
+}
+
+function normalizeBooleanOverride(key: string, value: unknown): boolean {
+  // Truthiness is the setter's vocabulary, not a second spelling list: the
+  // extended globalEvents spellings are the one place the two doors can
+  // invert, turning 'rare' ON through the setter and OFF through creation.
+  const truthyValues = key === 'globalEvents' ? GLOBAL_EVENT_ON_VALUES : ROOM_FLAG_TRUE_VALUES;
+  return truthyValues.includes(value as RoomRuleValue);
+}
+
+function normalizeNumericOverride(key: string, value: unknown): RoomRuleValue | null | undefined {
+  if (!NUMERIC_OVERRIDE_KEYS.has(key)) return undefined;
+  const [min, max] = NUMERIC_OVERRIDE_LIMITS[key as NumericOverrideKey];
+  return boundedInteger(value, { min, max, fallback: null });
+}
+
+const SPECIAL_OVERRIDE_NORMALIZERS = new Map<string, OverrideValueNormalizer>([
+  ['itemRewards', normalizeItemRewardsOverride],
+  ['bankruptMode', () => 'elim'],
+  ['bankLoanSeverity', normalizeBankLoanSeverityOverride],
+  ['turnTimer', value => boundedInteger(value, { min: 0, max: 3_600, fallback: null })],
+  ['bots', normalizeBotsOverride],
+  ['marketComplexity', safeMarketComplexity]
+]);
+
 function normalizedOverrideValue(key: string, value: unknown): RoomRuleValue | null {
-  if (key === 'itemRewards') {
-    const normalized = normalizeItemRewards(value);
-    return normalized === SETTING_REJECTED ? null : normalized;
-  }
-  if (key === 'bankruptMode') return 'elim';
-  if (key === 'bankLoanSeverity') {
-    const normalized = String(value || '').trim().toLowerCase();
-    return BANK_LOAN_SEVERITIES.includes(normalized) ? normalized : 'predatory';
-  }
-  if (BOOLEAN_OVERRIDE_KEYS.has(key)) {
-    // Truthiness is the setter's vocabulary, not a second spelling list: the
-    // extended globalEvents spellings are the one place the two doors can
-    // invert, turning 'rare' ON through the setter and OFF through creation.
-    const truthyValues = key === 'globalEvents' ? GLOBAL_EVENT_ON_VALUES : ROOM_FLAG_TRUE_VALUES;
-    return truthyValues.includes(value as RoomRuleValue);
-  }
-  if (key === 'turnTimer') return boundedInteger(value, { min: 0, max: 3_600, fallback: null });
-  if (key === 'bots') {
-    // The setter clamps bots against the room's live seat count, which a pure registry cannot see. Creation therefore applies the same zero floor
-    // and lets effectiveSettingsFor clamp against the board's seat ceiling. A range check here would reject what the setter silently clamps.
-    const floored = floorSettingAtZero(value);
-    return floored === SETTING_REJECTED ? null : floored;
-  }
-  if (key === 'marketComplexity') return safeMarketComplexity(value);
-  if (NUMERIC_OVERRIDE_KEYS.has(key)) {
-    const [min, max] = NUMERIC_OVERRIDE_LIMITS[key as NumericOverrideKey];
-    return boundedInteger(value, { min, max, fallback: null });
-  }
-  if (typeof value === 'string') return value.trim().slice(0, 80);
-  return primitive(value);
+  const specialNormalizer = SPECIAL_OVERRIDE_NORMALIZERS.get(key);
+  if (specialNormalizer) return specialNormalizer(value);
+  if (BOOLEAN_OVERRIDE_KEYS.has(key)) return normalizeBooleanOverride(key, value);
+  const numeric = normalizeNumericOverride(key, value);
+  if (numeric !== undefined) return numeric;
+  return typeof value === 'string' ? value.trim().slice(0, 80) : primitive(value);
 }
 
 type ValidOverrides = Record<string, RoomRuleValue>;
