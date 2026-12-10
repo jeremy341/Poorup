@@ -46,12 +46,14 @@ async function book(page) {
   return page.evaluate(async () => {
     const { state } = await import('/clientState.js');
     const market = state.economy.market;
+    const read = (first, ...rest) => rest.reduce((value, key) => value?.[key], market[first]);
+    const orZero = (first, ...rest) => read(first, ...rest) || 0;
     return {
-      quote: market.quotes?.brazil,
-      balance: market.margin?.balance || 0,
-      margin: market.margin?.positions?.brazil?.quantity || 0,
-      short: market.shorts?.positions?.brazil?.quantity || 0,
-      spot: market.positions?.brazil?.quantity || 0,
+      quote: read('quotes', 'brazil'),
+      balance: orZero('margin', 'balance'),
+      margin: orZero('margin', 'positions', 'brazil', 'quantity'),
+      short: orZero('shorts', 'positions', 'brazil', 'quantity'),
+      spot: orZero('positions', 'brazil', 'quantity'),
     };
   });
 }
@@ -123,13 +125,16 @@ try {
   const auction = h.locator('[data-setting=auction]');
   if (await auction.getAttribute('aria-pressed') === 'true') await auction.click();
   await expect(auction).toHaveAttribute('aria-pressed', 'false');
-  await g.locator('#open-join-btn').click();
+  await g.locator('#play-now-btn').click();
   await g.locator('#room-join').fill('MARGIN');
   await g.locator('#join-nickname').fill('SAGE');
   await g.locator('#join-room-submit').click();
   await g.locator('#setup-grid [data-app="1"]').click();
   await g.locator('#setup-start-btn').click();
   await h.locator('#player-list').getByRole('button', { name: /SAGE/i }).waitFor();
+  await expect(g.locator('#lobby-ready-btn')).toBeVisible();
+  await g.locator('#lobby-ready-btn').click();
+  await expect(g.locator('#lobby-ready-btn')).toHaveAttribute('aria-pressed', 'true');
   await h.locator('#lobby-start-btn').click();
   await h.locator('#roll-btn').filter({ hasText: /roll dice/i }).waitFor();
 

@@ -186,6 +186,14 @@ function syncRulesetState(room: Room): void {
   room.game.ruleset = room.ruleset;
 }
 
+function enableDefaultPlayerFinanceForAdvancedTransition(room: Room, key: string, nextValue: unknown): void {
+  if (key !== 'rulesProfile') return;
+  if (nextValue !== 'advanced') return;
+  if (room.settings.rulesProfile === 'advanced') return;
+  if (room.settings.rulesetOverrides.some(entry => entry.key === 'playerFinance')) return;
+  room.settings.playerFinance = true;
+}
+
 function applyBoardVariantSetting(room: Room): void {
   const meta = boardVariantMeta(room.settings.boardVariant);
   if (!room.game.started) {
@@ -544,8 +552,7 @@ class Room {
     }
     const previousValue = this.settings[key];
     const previousOverrides = this.settings.rulesetOverrides;
-    if (key === 'rulesProfile' && nextValue === 'advanced' && this.settings.rulesProfile !== 'advanced'
-      && !this.settings.rulesetOverrides.some(entry => entry.key === 'playerFinance')) this.settings.playerFinance = true;
+    enableDefaultPlayerFinanceForAdvancedTransition(this, key, nextValue);
     this.settings[key] = nextValue;
     this.game.settings[key] = nextValue;
     captureSettingOverride(this, key, nextValue);
