@@ -883,7 +883,8 @@ function activateFundedContract(game: ContractGame, contract: ContractRecord, le
   }
 }
 
-function acceptContract(game: ContractGame, player: MaybePlayer, contract: ContractRecord): ContractResult {
+function signingParties(game: ContractGame, player: MaybePlayer, contract: ContractRecord):
+  { lender: ContractPlayer; borrower: ContractPlayer } | ContractFailure {
   const lender = game.getPlayerById(contract.fromPlayerId);
   if (!lenderCanStillFund(lender, contract)) {
     game.pendingPlayerContract = null;
@@ -898,6 +899,10 @@ function acceptContract(game: ContractGame, player: MaybePlayer, contract: Contr
     game.pendingPlayerContract = null;
     return { success: false, error: 'The contract can no longer be accepted.' };
   }
+  return { lender, borrower: player! };
+}
+
+function acceptanceTermsRejection(game: ContractGame, player: ContractPlayer, contract: ContractRecord): ContractFailure | null {
   const termError = newContractTermsError(contract);
   if (termError) return { success: false, error: termError };
   if (isRentShareContract(contract)) {
@@ -911,13 +916,21 @@ function acceptContract(game: ContractGame, player: MaybePlayer, contract: Contr
   // The legacy lifecycle seam treats round fields as materialized. A draft can
   // reach this pledge check before all round fields exist; it only reads the pledge.
   const settlementRejection = isRentShareContract(contract) ? null
-    : contractSettlementRejection(game as LifecycleGame & Pick<ContractGame, 'isTradeableTile'>, player!, contract as LifecycleContract);
-  if (settlementRejection) return settlementRejection;
-  if (!activateFundedContract(game, contract, lender, player!)) {
+    : contractSettlementRejection(game as LifecycleGame & Pick<ContractGame, 'isTradeableTile'>, player, contract as LifecycleContract);
+  return settlementRejection;
+}
+
+function acceptContract(game: ContractGame, player: MaybePlayer, contract: ContractRecord): ContractResult {
+  const parties = signingParties(game, player, contract);
+  if ('error' in parties) return parties;
+  const { lender, borrower } = parties;
+  const rejection = acceptanceTermsRejection(game, borrower, contract);
+  if (rejection) return rejection;
+  if (!activateFundedContract(game, contract, lender, borrower)) {
     return { success: false, error: CONTRACT_ACTIVATION_FAILED };
   }
   // Same rescue rule as a bank loan: the borrower's new cash settles a parked debt.
-  if (game.pendingPayment?.playerId === player!.id) game.trySettlePendingPayment();
+  if (game.pendingPayment?.playerId === borrower.id) game.trySettlePendingPayment();
   return { success: true, accepted: true, contract };
 }
 

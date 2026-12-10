@@ -98,6 +98,10 @@ for (const localId of ["buyer", "investor", "other"]) {
   const copy = fundingCard.innerHTML.match(/sponsorship-copy">([^<]+)</)?.[1] || "";
   assert.ok(copy.trim().split(/\s+/).length <= 15, `${localId} funding instructions stay brief`);
   assert.doesNotMatch(copy, /collected rent/, "the funding summary already states the share terms");
+  assert.match(fundingCard.innerHTML, /aria-label="33% of the price reserved"/);
+  assert.match(fundingCard.innerHTML, /RENT SHARE PURCHASE · ESCROWED/);
+  assert.match(fundingCard.innerHTML, /sponsorship-equity-terms/);
+  assert.match(fundingCard.innerHTML, /BUYER CONTRIBUTION AT ACCEPTANCE/);
   assert.equal((fundingCard.innerHTML.match(/Collected rent only/g) || []).length, 1);
 }
 console.log("PASS funding risks stay concise for buyer, investor and other players");
@@ -125,3 +129,96 @@ for (const scenario of [
   assert.equal(/\bdisabled\b/.test(buttons[1][1]), !scenario.enabled, `${scenario.name}: purchase eligibility`);
 }
 console.log("PASS buyer actions retain order and eligibility across funding states");
+
+// The gift fallback keeps its original meter and does not render equity-only terms.
+state.players = [{ serverId: "investor", cash: 1000 }];
+state.settings = { ...state.settings, playerFinance: true };
+openSponsorshipModal({ mode: "gift", buyerId: "buyer", buyerName: "BUYER", tileIndex: 1, tileName: "SALVADOR", price: 60, totalContributed: 20, amountNeeded: 40, contributions: [] });
+assert.match(fundingCard.innerHTML, /COMMUNITY FINANCE · ESCROWED/);
+assert.match(fundingCard.innerHTML, /aria-label="33% of the price reserved"/);
+assert.doesNotMatch(fundingCard.innerHTML, /sponsorship-equity-terms|Collected rent only/);
+assert.match(fundingCard.innerHTML, /<label[^>]*>CONTRIBUTE<\/label>/);
+assert.match(fundingCard.innerHTML, /RESERVATIONS/);
+console.log("PASS gift fallback omits rent-share terms and keeps contribution controls");
+
+// Exercise the real composer entry with a small DOM shim. Mode changes must keep
+// both equity inputs and the rent disclosure synchronized with the live summary.
+const listeners = (target) => {
+  target.handlers = {};
+  target.addEventListener = (name, handler) => { target.handlers[name] = handler; };
+  target.closest = selector => selector === "form" ? requestForm : null;
+  return target;
+};
+const requestForm = {
+  elements: { mode: { value: "gift" }, sharePct: { value: "10" }, durationRounds: { value: "3" } },
+  insertAdjacentHTML(_position, html) { this.previewHTML = html; },
+  querySelector(selector) {
+    return ({
+      '[name="sharePct"]': shareInput,
+      "[data-equity-share-field]": shareField,
+      '[name="durationRounds"]': durationInput,
+      "[data-equity-duration-field]": durationField,
+      "[data-sponsorship-rent-terms]": rentTerms,
+      "[data-sponsorship-mode-summary]": modeSummary,
+    })[selector] || null;
+  },
+};
+const shareInput = listeners({ value: "10", disabled: true });
+const durationInput = listeners({ value: "3", disabled: true });
+requestForm.elements.sharePct = shareInput;
+requestForm.elements.durationRounds = durationInput;
+const shareField = { hidden: true };
+const durationField = { hidden: true };
+const rentTerms = { hidden: true, textContent: "" };
+const modeSummary = { textContent: "" };
+const shareOutput = { textContent: "10%" };
+const modeInputs = [listeners({ value: "gift" }), listeners({ value: "equity" })];
+fundingCard.querySelector = selector => ({
+  '[name="durationRounds"]': durationInput,
+  ".sponsorship-request-form": requestForm,
+  '[name="sharePct"]': shareInput,
+  "#sponsorship-share-output": shareOutput,
+})[selector] || null;
+fundingCard.querySelectorAll = selector => selector === '[name="mode"]' ? modeInputs : [];
+state.settings = { ...state.settings, playerFinance: true };
+const { requestSponsorship } = await import("./clientSponsorshipUi.js");
+requestSponsorship(1);
+assert.match(fundingCard.innerHTML, /data-sponsorship-request-form/);
+assert.match(requestForm.previewHTML, /FUNDING SUMMARY/);
+requestForm.elements.mode.value = "equity";
+modeInputs[1].handlers.change({ currentTarget: modeInputs[1] });
+assert.equal(shareInput.disabled, false);
+assert.equal(shareField.hidden, false);
+assert.equal(durationInput.disabled, false);
+assert.equal(durationField.hidden, false);
+assert.equal(rentTerms.hidden, false);
+shareInput.value = "35";
+shareInput.handlers.input({ currentTarget: shareInput, target: shareInput });
+durationInput.value = "6";
+durationInput.handlers.input({ currentTarget: durationInput });
+assert.equal(shareOutput.textContent, "35%");
+assert.equal(modeSummary.textContent, "RENT SHARE · 35% OF COLLECTED RENT · 6 ROUNDS");
+assert.ok(rentTerms.textContent.length > 0);
+requestForm.elements.mode.value = "gift";
+modeInputs[0].handlers.change({ currentTarget: modeInputs[0] });
+assert.equal(shareInput.disabled, true);
+assert.equal(shareField.hidden, true);
+assert.equal(durationInput.disabled, true);
+assert.equal(durationField.hidden, true);
+assert.equal(rentTerms.hidden, true);
+assert.equal(modeSummary.textContent, "GIFT FUNDING · NO OWNERSHIP OR RENT SHARE");
+console.log("PASS composer mode updates preserve equity field and disclosure state");
+
+// The shared React slot receives the same funding facts as the HTML fallback.
+const { installClientRenderers } = await import("./clientRenderer.js");
+let renderedModel = null;
+installClientRenderers({ sponsorship: (_target, model) => { renderedModel = model; } });
+state.players = [{ serverId: "buyer", cash: 1000 }];
+openSponsorshipModal({ mode: "equity", buyerId: "buyer", buyerName: "BUYER", tileIndex: 1, tileName: "SALVADOR", price: 60, totalContributed: 20, amountNeeded: 40, sharePct: 25, durationRounds: 3, contributions: [{ sponsorId: "investor", sponsorName: "INVESTOR", amount: 20 }] });
+assert.equal(renderedModel.kind, "funding");
+assert.equal(renderedModel.equity, true);
+assert.equal(renderedModel.percent, 33);
+assert.equal(renderedModel.buyer, true);
+assert.equal(renderedModel.acceptReason, "");
+assert.deepEqual(renderedModel.contributors, [{ name: "INVESTOR", amount: 20 }]);
+console.log("PASS React renderer receives the funding fallback model semantics");
