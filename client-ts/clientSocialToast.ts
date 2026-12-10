@@ -15,6 +15,19 @@ interface ToastCopy {
   readonly detail: string;
 }
 
+interface ToastAppearance {
+  readonly modifier: string;
+  readonly urgency: "polite" | "assertive";
+  readonly autoDismissMs: number | null;
+}
+
+type ToastNotice = ToastCopy & { readonly appearance: ToastAppearance };
+
+const TOAST_STANDARD: ToastAppearance = { modifier: "", urgency: "polite", autoDismissMs: 4200 };
+const TOAST_WARNING: ToastAppearance = { ...TOAST_STANDARD, modifier: " is-warning" };
+const TOAST_REWARD: ToastAppearance = { modifier: " is-mythical", urgency: "polite", autoDismissMs: 6500 };
+const TOAST_ERROR: ToastAppearance = { modifier: " is-error", urgency: "assertive", autoDismissMs: null };
+
 interface ToastTimer {
   readonly toast: HTMLDivElement;
   autoTimer: ReturnType<typeof setTimeout> | null;
@@ -25,47 +38,36 @@ interface ToastTimer {
 type DismissToast = () => void;
 
 export function announceSocialNotification(n?: NotificationFields | null) {
-  const kind = notificationKind(n);
-  const copy = notificationCopy(n);
-  announceToScreenReaders(copy.label, copy.detail, kind.isError);
+  const notice = notificationView(n);
+  announceToScreenReaders(notice);
   const stack = $("#toast-stack");
-  if (!stack) return;
-  mountParlorToast(stack, kind.kind, copy, kind.isError);
+  if (stack) mountParlorToast(stack, notice);
 }
 
-function notificationKind(n?: NotificationFields | null) {
-  const kind = String(n?.kind || "");
-  return { kind, isError: kind === "parlor-error" };
-}
-
-function notificationCopy(n?: NotificationFields | null): ToastCopy {
+function notificationView(n?: NotificationFields | null): ToastNotice {
   const label = String(n?.title || "Parlor Notice").toUpperCase();
   const detail = String(n?.message || n?.body || "").replace(/\s+/g, " ");
-  return { label, detail };
+  return { label, detail, appearance: appearanceFor(String(n?.kind || "")) };
 }
 
-function announcementText(label: string, detail: string) {
-  if (!detail) return label;
-  return `${label}. ${detail}`;
+function appearanceFor(kind: string): ToastAppearance {
+  switch (kind) {
+    case "parlor-error": return TOAST_ERROR;
+    case "parlor-warning": return TOAST_WARNING;
+    case "mythical-achievement": return TOAST_REWARD;
+    default: return TOAST_STANDARD;
+  }
 }
 
-// The toast stack is not a live region, so this is the only path screen readers hear a notice on:
-// errors go to the assertive announcer alone, everything else to the queued polite announcer.
-function announceToScreenReaders(label: string, detail: string, isError: boolean) {
-  const text = announcementText(label, detail);
-  if (!isError) {
+// The toast stack is not a live region. Assertive notices interrupt; ordinary notices queue.
+function announceToScreenReaders({ label, detail, appearance }: ToastNotice) {
+  const text = detail ? `${label}. ${detail}` : label;
+  if (appearance.urgency === "polite") {
     announceSystemLine(text);
     return;
   }
   const errorAnnouncer = $("#error-announcer");
   if (errorAnnouncer) errorAnnouncer.textContent = text;
-}
-
-function toastClass(kind: string, isError: boolean) {
-  const mythical = kind === "mythical-achievement" ? " is-mythical" : "";
-  const errorCls = isError ? " is-error" : "";
-  const warningCls = kind === "parlor-warning" ? " is-warning" : "";
-  return `parlor-toast${mythical}${errorCls}${warningCls}`;
 }
 
 function toastEl<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, cls?: string) {
@@ -74,9 +76,9 @@ function toastEl<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, cls?: string
   return node;
 }
 
-function toastTitleEl(label: string, isError: boolean) {
+function toastTitleEl({ label, appearance }: ToastNotice) {
   const title = toastEl("strong", "t-label f11 parlor-toast-title");
-  if (isError) title.appendChild(toastGlyphEl());
+  if (appearance.urgency === "assertive") title.appendChild(toastGlyphEl());
   title.append(document.createTextNode(label));
   return title;
 }
@@ -100,13 +102,6 @@ function toastDismissEl() {
   dismiss.setAttribute("aria-label", "Dismiss notification");
   dismiss.textContent = "×";
   return dismiss;
-}
-
-// Errors never auto-dismiss: they stay until the player closes them. Returns null for "no timer".
-function autoDismissMs(kind: string, isError: boolean) {
-  if (isError) return null;
-  if (kind === "mythical-achievement") return 6500;
-  return 4200;
 }
 
 // A dismissed-on-a-timer toast that is being read must not vanish. Hover or focus anywhere inside
@@ -172,13 +167,13 @@ function trimToastStack(stack: Element) {
   while (stack.children.length > 4) stack.firstElementChild?.remove();
 }
 
-function mountParlorToast(stack: Element, kind: string, copy: ToastCopy, isError: boolean) {
+function mountParlorToast(stack: Element, notice: ToastNotice) {
   const toast = toastEl("div");
-  toast.className = toastClass(kind, isError);
-  const title = toastTitleEl(copy.label, isError);
-  const body = toastBodyEl(copy.detail);
+  toast.className = `parlor-toast${notice.appearance.modifier}`;
+  const title = toastTitleEl(notice);
+  const body = toastBodyEl(notice.detail);
   const dismiss = toastDismissEl();
-  const timer: ToastTimer = { toast, autoTimer: null, remainingMs: autoDismissMs(kind, isError), armedAt: 0 };
+  const timer: ToastTimer = { toast, autoTimer: null, remainingMs: notice.appearance.autoDismissMs, armedAt: 0 };
   const dismissToast = () => dismissToastLater(timer);
   toast.append(title, body, dismiss);
   toast.addEventListener("click", dismissToast);
