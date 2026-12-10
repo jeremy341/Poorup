@@ -88,3 +88,30 @@ assert.match(markup, />HOTEL BUILT</);
 assert.match(markup, />SELL HOTEL</);
 assert.doesNotMatch(markup, /deed-detail-mortgage-status|deed-detail-redeem/);
 console.log("airport fee and deed state regressions passed");
+
+const buildReason = "Build is blocked <until reviewed>.";
+const tradeReason = "Trade is blocked <until reviewed>.";
+const mortgageReason = "Mortgage is blocked <until reviewed>.";
+state.owners = { [property.i]: "p1" };
+state.houses = { [property.i]: 2 };
+state.mortgaged = {};
+state.serverTiles = [{
+  index: property.i,
+  houseCount: 0,
+  propertyActions: {
+    buildHouse: { enabled: false, reason: buildReason },
+    tradeDeed: { enabled: false, reason: tradeReason },
+    mortgage: { enabled: false, reason: mortgageReason },
+  },
+}];
+state.deedDetail = property.i;
+renderDeedDetail();
+assert.match(markup, /id="deed-detail-buy" disabled/);
+assert.match(markup, /Build is blocked &lt;until reviewed&gt;\./, "server build refusal is escaped in the legacy markup");
+assert.match(markup, /id="deed-detail-trade-deed" disabled/);
+assert.match(markup, /Trade is blocked &lt;until reviewed&gt;\./, "server trade refusal is escaped in the legacy markup");
+assert.doesNotMatch(markup, /id="deed-detail-sell"/, "server building count overrides stale local houses before selecting deed trade");
+assert.match(markup, /id="deed-detail-mortgage" disabled/);
+assert.match(markup, /Mortgage is blocked &lt;until reviewed&gt;\./, "server mortgage refusal is escaped in the legacy markup");
+assert.doesNotMatch(markup, /<until reviewed>/, "server reasons never become markup");
+console.log("server deed authority and escaped refusal regressions passed");

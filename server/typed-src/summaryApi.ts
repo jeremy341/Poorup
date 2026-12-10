@@ -177,6 +177,40 @@ function playerViewerFields(player: SummaryPlayer, viewerPlayerId: ViewerId) {
   return fields;
 }
 
+function summaryBoardVariant(game: SummaryContext) {
+  return game.boardVariant || game.settings?.boardVariant || 'standard-40';
+}
+
+function summaryRulesetDigest(game: SummaryContext) {
+  return game.rulesetDigest || game.ruleset?.digest || null;
+}
+
+function summaryFinalPlacements(game: SummaryContext) {
+  return game.started || !(Number(game.roundNumber) > 0) || !game.lastWinner?.id
+    ? null
+    : Object.fromEntries(computePlacementById(game.players, game.lastWinner.id));
+}
+
+function summaryTileRent(game: SummaryContext, tile: SummaryTile, projected: TileExtras) {
+  if (tile.type === 'property' || tile.type === 'railroad') projected.currentRent = tile.ownerId ? game.calculateRent(tile) : 0;
+}
+
+function summaryTileFlightFees(game: SummaryContext, tile: SummaryTile, projected: TileExtras) {
+  if (tile.type === 'railroad' && game.flightsEnabled()) {
+    projected.departureFee = game.airportFee(tile, 'departure');
+    projected.arrivalFee = game.airportFee(tile, 'arrival');
+  }
+}
+
+function summaryTilePropertyActions(game: SummaryContext, tile: SummaryTile, viewerPlayerId: ViewerId, projected: TileExtras) {
+  const viewer = viewerPlayerId ? game.getPlayerById(viewerPlayerId) : null;
+  if (viewer && tile.ownerId === viewer.id) projected.propertyActions = game.propertyActionProjection(viewer, tile);
+}
+
+function summaryTileId(tile: SummaryTile, projected: TileExtras) {
+  if (tile.tileId) projected.tileId = tile.tileId;
+}
+
 const summaryApi = {
   getGameSummary(this: SummaryContext, viewerPlayerId: ViewerId = null) {
     return {
@@ -184,8 +218,8 @@ const summaryApi = {
       playerFinance: this.settings.playerFinance === true,
       started: this.started,
       startedAt: this.startedAt,
-      boardVariant: this.boardVariant || this.settings?.boardVariant || 'standard-40',
-      rulesetDigest: this.rulesetDigest || this.ruleset?.digest || null,
+      boardVariant: summaryBoardVariant(this),
+      rulesetDigest: summaryRulesetDigest(this),
       currentPlayerId: this.currentPlayerId,
       turnOrder: this.turnOrder || [],
       hasRolled: this.hasRolled,
@@ -197,9 +231,7 @@ const summaryApi = {
       pendingSponsoredPurchase: this.summarySponsoredPurchase(),
       pendingPayment: this.pendingPayment,
       lastWinner: this.lastWinner,
-      finalPlacements: this.started || !(Number(this.roundNumber) > 0) || !this.lastWinner?.id
-        ? null
-        : Object.fromEntries(computePlacementById(this.players, this.lastWinner.id)),
+      finalPlacements: summaryFinalPlacements(this),
       lastEndReason: this.lastEndReason || null,
       lastDice: this.lastDice,
       tiles: this.tiles.map(tile => this.summaryTileEntry(tile, viewerPlayerId)),
@@ -236,14 +268,10 @@ const summaryApi = {
       equityShares: ((Array.isArray(tile.equityShares) ? tile.equityShares : []) as readonly EquityShare[]).map(share => this.summaryEquityEntry(share))
     };
     const projected: typeof entry & TileExtras = entry;
-    if (tile.type === 'property' || tile.type === 'railroad') projected.currentRent = tile.ownerId ? this.calculateRent(tile) : 0;
-    if (tile.type === 'railroad' && this.flightsEnabled()) {
-      projected.departureFee = this.airportFee(tile, 'departure');
-      projected.arrivalFee = this.airportFee(tile, 'arrival');
-    }
-    const viewer = viewerPlayerId ? this.getPlayerById(viewerPlayerId) : null;
-    if (viewer && tile.ownerId === viewer.id) projected.propertyActions = this.propertyActionProjection(viewer, tile);
-    if (tile.tileId) projected.tileId = tile.tileId;
+    summaryTileRent(this, tile, projected);
+    summaryTileFlightFees(this, tile, projected);
+    summaryTilePropertyActions(this, tile, viewerPlayerId, projected);
+    summaryTileId(tile, projected);
     return projected;
   },
 
