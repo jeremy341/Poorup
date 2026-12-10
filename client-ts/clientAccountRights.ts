@@ -176,11 +176,23 @@ const LIFECYCLE_HANDLERS: Readonly<Record<AccountLifecycleState, LifecycleHandle
   }
 };
 
+const ACCOUNT_LIFECYCLE_STATES: ReadonlySet<AccountLifecycleState> = new Set([
+  'deletion-pending', 'deletion-cancelled', 'deleted', 'signed-out'
+]);
+
+function isAccountLifecycleState(value: unknown): value is AccountLifecycleState {
+  return ACCOUNT_LIFECYCLE_STATES.has(value as AccountLifecycleState);
+}
+
+function nullableLifecycleString(value: unknown) {
+  return typeof value === 'string' ? value : null;
+}
+
 function lifecycleEvent(raw: unknown): AccountLifecycleEvent | null {
   const { state, dueAt, requestedAt, requestId } = readFields(raw);
-  if (state !== 'deletion-pending' && state !== 'deletion-cancelled' && state !== 'deleted' && state !== 'signed-out') return null;
-  return { state, dueAt: typeof dueAt === 'string' ? dueAt : null, requestedAt: typeof requestedAt === 'string' ? requestedAt : null,
-    requestId: typeof requestId === 'string' ? requestId : null };
+  if (!isAccountLifecycleState(state)) return null;
+  return { state, dueAt: nullableLifecycleString(dueAt), requestedAt: nullableLifecycleString(requestedAt),
+    requestId: nullableLifecycleString(requestId) };
 }
 
 export function reconcileAccountLifecycleEvent(raw: unknown, target = host.state) {

@@ -466,17 +466,13 @@ function applyOperatorSignInResult(result: OperatorSignInResult) {
   }
 }
 
-async function submitOperatorSignIn(event: SubmitEvent) {
-  const form = closest<HTMLFormElement>(event.target, '[data-operator-form]');
-  if (!form) return;
-  event.preventDefault();
-  if (operator.busy || isBlocked()) return;
+function prepareOperatorSignIn(): string | null {
   const input = query<HTMLInputElement>('[data-operator-password]');
   const password = typeof input?.value === 'string' ? input.value : '';
   if (!password) {
     setOperatorStatus('Enter the operator password.', 'error');
     focusPassword();
-    return;
+    return null;
   }
   // The value leaves the page only inside the request; the field is empty from here on.
   if (input) input.value = '';
@@ -484,6 +480,16 @@ async function submitOperatorSignIn(event: SubmitEvent) {
   operator.busy = true;
   setOperatorStatus('Checking the password…');
   renderMaintenanceState();
+  return password;
+}
+
+async function submitOperatorSignIn(event: SubmitEvent) {
+  const form = closest<HTMLFormElement>(event.target, '[data-operator-form]');
+  if (!form) return;
+  event.preventDefault();
+  if (operator.busy || isBlocked()) return;
+  const password = prepareOperatorSignIn();
+  if (password === null) return;
   const result = await postOperatorSignIn(password);
   operator.busy = false;
   applyOperatorSignInResult(result);

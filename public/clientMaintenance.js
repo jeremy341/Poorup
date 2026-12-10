@@ -439,19 +439,13 @@ function applyOperatorSignInResult(result) {
         default: return showOperatorSignInFailure('Sign-in is unavailable right now. Try again shortly.');
     }
 }
-async function submitOperatorSignIn(event) {
-    const form = closest(event.target, '[data-operator-form]');
-    if (!form)
-        return;
-    event.preventDefault();
-    if (operator.busy || isBlocked())
-        return;
+function prepareOperatorSignIn() {
     const input = query('[data-operator-password]');
     const password = typeof input?.value === 'string' ? input.value : '';
     if (!password) {
         setOperatorStatus('Enter the operator password.', 'error');
         focusPassword();
-        return;
+        return null;
     }
     // The value leaves the page only inside the request; the field is empty from here on.
     if (input)
@@ -460,6 +454,18 @@ async function submitOperatorSignIn(event) {
     operator.busy = true;
     setOperatorStatus('Checking the password…');
     renderMaintenanceState();
+    return password;
+}
+async function submitOperatorSignIn(event) {
+    const form = closest(event.target, '[data-operator-form]');
+    if (!form)
+        return;
+    event.preventDefault();
+    if (operator.busy || isBlocked())
+        return;
+    const password = prepareOperatorSignIn();
+    if (password === null)
+        return;
     const result = await postOperatorSignIn(password);
     operator.busy = false;
     applyOperatorSignInResult(result);
