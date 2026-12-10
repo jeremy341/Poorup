@@ -1,4 +1,4 @@
-// Loopback-only manual/QA bridge. This module is never imported by the main entry. It uses
+// Desktop dice bridge, loaded after the React client starts. It uses
 // Generated from client-ts/dice/legacy-preview.ts. Do not edit directly.
 // the existing Socket.IO client (not a second connection), projects only accepted public
 // roll fields, and unregisters its own observers on teardown. No gameplay writes.
@@ -12,11 +12,8 @@ const socket = browserSocket;
 // JavaScript inference narrows placement/legacyRoot to their defaults, even
 // though entry.js accepts a placement callback and the existing view element.
 const mountOverlay = mountDicePresentation;
-const localHost = () => /^(?:localhost|(?:127(?:\.\d{1,3}){3})|\[::1\]|::1)$/.test(location.hostname);
 let mounted = null;
 export function mountLocalDicePreview({ replaceHud = false } = {}) {
-    if (!localHost())
-        throw new Error('The local dice preview is restricted to loopback.');
     if (mounted)
         return mounted;
     const view = document.querySelector('#view-game');

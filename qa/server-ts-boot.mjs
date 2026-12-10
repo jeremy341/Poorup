@@ -22,7 +22,7 @@ try {
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
   const home = await fetch(base);
   assert.equal(home.status, 200);
-  const expectedReact = process.env.POORUP_CLIENT_RENDERER === 'react';
+  const expectedReact = String(process.env.POORUP_CLIENT_RENDERER || '').trim().toLowerCase() !== 'legacy';
   assert.equal((await home.text()).includes('data-poorup-client-default="react"'), expectedReact);
   const rules = await fetch(`${base}/rules`);
   assert.equal(rules.status, 200);

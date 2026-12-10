@@ -22,7 +22,7 @@ assert.ok([1920,2560].includes(width), 'Use a supported desktop width.');
 const viewport = { width, height: width === 1920 ? 1080 : 1440 };
 const fixture = await serverFixture({ dice: [5, 3, 4, 2, 1, 5, 2, 4] });
 const origin = fixture.url;
-const previewURL = origin + '/?client=react' + (parlor ? '&design=parlor' : '&dice=three');
+const previewURL = origin + '/' + (parlor ? '?design=parlor' : '');
 const checkpoint = text => console.log(`Dice smoke · ${text}`);
 let browser;
 async function openSeat(label, { reduce = false, noWebGL = false } = {}) {
@@ -50,12 +50,15 @@ async function openSeat(label, { reduce = false, noWebGL = false } = {}) {
   const probe = await context.newPage();
   const defaultRequests = [];
   probe.on('request', request => defaultRequests.push(new URL(request.url()).pathname));
-  await probe.goto(`${origin}/`, { waitUntil: 'commit', timeout: 60000 });
+  await probe.goto(`${origin}/?client=legacy`, { waitUntil: 'commit', timeout: 60000 });
   await expect(probe.locator('html')).toHaveAttribute('data-poorup-client', 'legacy', { timeout: 25000 });
   await expect(probe.locator('#home-alias')).toBeVisible();
-  assert.ok(!defaultRequests.some(url => url.startsWith('/dice/') || url.includes('three-dice')), 'The default route downloads no dice overlay or Three.js.');
+  assert.ok(!defaultRequests.some(url => url.startsWith('/dice/') || url.includes('three-dice')), 'The legacy override downloads no dice overlay or Three.js.');
   // Use a fresh page after the plain-parity asset/request check.
-  if (useBuiltPreview) await probe.close();
+  if (useBuiltPreview) {
+    await probe.evaluate(() => sessionStorage.removeItem('poorup.client.preview'));
+    await probe.close();
+  }
   const page = useBuiltPreview ? await context.newPage() : probe;
   const errors = [], warnings = [], requests = [], failed = [];
   page.on('pageerror', error => errors.push({ url: page.url(), message: error.message, stack: error.stack }));
@@ -69,7 +72,7 @@ async function openSeat(label, { reduce = false, noWebGL = false } = {}) {
     if (parlor) await expect(page.locator('html')).toHaveAttribute('data-poorup-preview', 'parlor');
     await expect(page.locator('.poorup-dice-stage')).toHaveCount(1);
     await page.waitForFunction(() => !document.body.inert, null, { polling: 45 });
-    assert.ok(!requests.some(url => url.includes('three-dice') || url.endsWith('/renderer.js')), 'An opted-in home screen still does not load Three.js.');
+    assert.ok(!requests.some(url => url.includes('three-dice') || url.endsWith('/renderer.js')), 'The home screen still does not load Three.js.');
   }
   await page.evaluate(async (react) => {
     const [{ mountLocalDicePreview }, { socket }, { state }, { roomIngress }] = await Promise.all([
@@ -123,7 +126,7 @@ async function openSeat(label, { reduce = false, noWebGL = false } = {}) {
   return { page, context, requests, errors, warnings, failed, label };
 }
 async function join(seat, room, appearance) {
-  await seat.page.locator('#open-join-btn').click();
+  await seat.page.locator('#play-now-btn').click();
   await seat.page.locator('#room-join').fill(room);
   await seat.page.locator('#join-nickname').fill(seat.label);
   await seat.page.locator('#join-room-submit').click();
@@ -132,6 +135,8 @@ async function join(seat, room, appearance) {
     await seat.page.locator(`#setup-grid [data-app="${appearance}"]`).click();
     await seat.page.locator('#setup-start-btn').click();
   }
+  await seat.page.locator('#lobby-ready-btn').click();
+  await expect(seat.page.locator('#lobby-ready-btn')).toHaveAttribute('aria-pressed', 'true');
   checkpoint(`${seat.label} joined the private table`);
 }
 async function inspect(seat) { return seat.page.evaluate(() => window.__diceQA.preview.inspect()); }
@@ -176,7 +181,7 @@ try {
   const noGPU = twoSeats ? null : await openSeat('Sam Static', { noWebGL: true });
   const observers = [reduced, noGPU].filter(Boolean);
   const seats = [host, guest, ...observers];
-  checkpoint(`${seats.length} real client shells open; default path fetched no renderer`);
+  checkpoint(`${seats.length} real client shells open; home loaded without Three.js`);
   const room = 'DICE82';
   await host.page.locator('#open-create-btn').click();
   await host.page.locator('#room-create-visibility-selector [data-vis="private"]').click();

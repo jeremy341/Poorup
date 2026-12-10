@@ -47,21 +47,23 @@ test('missing React falls back before one app boot, with the shell inert until i
   assert.deepEqual(events, ['react', 'boot']);
 });
 
-test('Parlor, Three.js dice, and explicit classic dice stay on the existing local gates', async () => {
+test('React starts 3D dice by default while Parlor and flat-dice comparisons stay local', async () => {
   const events = [];
   const host = {
-    hostname: 'localhost', search: '?design=parlor',
+    hostname: 'poorup.example', search: '',
     activateParlor: async () => { events.push('parlor'); return true; },
     activateDice: async () => { events.push('three'); },
-    warn: () => assert.fail('unexpected preview error'),
+    warn: () => assert.fail('unexpected dice startup error'),
   };
   await startLocalPreviews('legacy', host);
-  await startLocalPreviews('react', { ...host, hostname: 'poorup.example', search: '?design=parlor&dice=three' });
   assert.deepEqual(events, []);
   await startLocalPreviews('react', host);
-  assert.deepEqual(events, ['parlor', 'three']);
-  events.length = 0;
+  assert.deepEqual(events.splice(0), ['three']);
   await startLocalPreviews('react', { ...host, search: '?design=parlor&dice=legacy' });
+  assert.deepEqual(events.splice(0), ['three']);
+  await startLocalPreviews('react', { ...host, hostname: 'localhost', search: '?design=parlor' });
+  assert.deepEqual(events.splice(0), ['parlor', 'three']);
+  await startLocalPreviews('react', { ...host, hostname: 'localhost', search: '?design=parlor&dice=legacy' });
   assert.deepEqual(events, ['parlor']);
 });
 

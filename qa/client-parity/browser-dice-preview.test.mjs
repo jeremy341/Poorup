@@ -81,13 +81,15 @@ async function withBridge(exercise) {
   }
 }
 
-test('dice preview is loopback-only and requires the original mounted board', () => withBridge(({ bridge, globals, view, calls }) => {
+test('dice can mount on a hosted game and requires the mounted board', () => withBridge(({ bridge, globals, view, calls }) => {
   globals.location.hostname = 'tiles.invalid';
-  assert.throws(() => bridge.mountLocalDicePreview(), /restricted to loopback/);
-  globals.location.hostname = 'localhost';
   view.host = false;
   assert.throws(() => bridge.mountLocalDicePreview(), /Load the normal Poorup client/);
   assert.deepEqual(calls, []);
+  view.host = true;
+  const mounted = bridge.mountLocalDicePreview();
+  assert.ok(mounted);
+  mounted.dispose();
 }));
 
 test('dice preview stays passive, preserves placement and audio settings, and releases its original listeners', () => withBridge(({

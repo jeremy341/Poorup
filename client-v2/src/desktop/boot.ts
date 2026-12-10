@@ -76,21 +76,20 @@ interface PreviewHost {
 }
 
 export async function startLocalPreviews(renderer: DesktopRenderer, host: PreviewHost): Promise<void> {
-  if (renderer !== 'react' || !isLoopbackHost(host.hostname)) return;
+  if (renderer !== 'react') return;
+  const local = isLoopbackHost(host.hostname);
   const query = new URLSearchParams(host.search);
-  let parlorActive = false;
-  if (query.get('design') === 'parlor') {
+  if (local && query.get('design') === 'parlor') {
     try {
-      parlorActive = await host.activateParlor();
+      await host.activateParlor();
     } catch (error) {
       host.warn('Poorup Parlor preview could not start; using the original layout.', error);
     }
   }
-  const diceChoice = query.get('dice');
-  if (diceChoice !== 'three' && (!parlorActive || diceChoice === 'legacy')) return;
+  if (local && query.get('dice') === 'legacy') return;
   try {
     await host.activateDice();
   } catch (error) {
-    host.warn('Poorup 3D dice preview could not start; using the original dice.', error);
+    host.warn('Poorup 3D dice could not start; using the original dice.', error);
   }
 }
