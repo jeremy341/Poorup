@@ -901,22 +901,33 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     return roomManager.identitySeatElsewhere(room, { clientId, accountId, socketId: socket.id });
   }
 
-  function handleJoinRoom(payload: Payload | undefined, callback: Callback) {
-    if (joinAttemptsExhausted(socket, joinBudget())) {
-      noteJoinRejection(JOIN_THROTTLED_ERROR, 'RATE_LIMITED');
-      return reply(callback, { success: false, error: JOIN_THROTTLED_ERROR });
-    }
+  function prepareJoinRequest(payload: Payload | undefined, callback: Callback) {
     const roomCode = normalizeRoomCode(payload?.roomCode);
     const roomId = normalizeRoomId(payload?.roomId);
     const account = runtime.social.accountForSocket(socket, payload);
-    if (account?.accountDeactivated === true) return reply(callback, restrictedError);
+    if (account?.accountDeactivated === true) {
+      reply(callback, restrictedError);
+      return null;
+    }
     const participant = buildRoomParticipant(payload, account);
     if (participant.accountId) socket.data.accountId = participant.accountId;
     const clientId = normalizeClientId(payload?.clientId);
     const validationError = validateJoinRoomRequest({ roomCode, roomId, nickname: participant.nickname });
     if (validationError) {
-      return rejectJoin(callback, validationError);
+      rejectJoin(callback, validationError);
+      return null;
     }
+    return { roomCode, roomId, account, participant, clientId };
+  }
+
+  function handleJoinRoom(payload: Payload | undefined, callback: Callback) {
+    if (joinAttemptsExhausted(socket, joinBudget())) {
+      noteJoinRejection(JOIN_THROTTLED_ERROR, 'RATE_LIMITED');
+      return reply(callback, { success: false, error: JOIN_THROTTLED_ERROR });
+    }
+    const request = prepareJoinRequest(payload, callback);
+    if (!request) return;
+    const { roomCode, roomId, account, participant, clientId } = request;
     // The lockout refuses a new seat before the room is looked up, so the
     // answer is the same whether or not the code exists. Only a client that
     // already holds a seat in that room may come back to it.
