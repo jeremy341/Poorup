@@ -586,6 +586,41 @@ function createSocialApi(deps: SocialDependencies) {
     return counts;
   }
 
+  function reconcileAchievementMirrorRecord(accountId: string, record: Award, counts: ReconciliationCounts) {
+    if (!record?.achievementId) return;
+    counts.scanned += 1;
+    try {
+      const result = accountStore.recordAchievement(accountId, {
+        id: record.achievementId,
+        unlockedAt: record.unlockedAt
+      });
+      if (result?.success && result.created) counts.repaired += 1;
+      else if (!result?.success) {
+        counts.failed += 1;
+        scheduleAchievementMirrorRetry(accountId, record);
+      }
+    } catch (error) {
+      console.error('Achievement mirror reconciliation failed:', errorMessage(error));
+      counts.failed += 1;
+      scheduleAchievementMirrorRetry(accountId, record);
+    }
+  }
+
+  function reconcileAchievementAccount(account: AccountRecord | null | undefined, counts: ReconciliationCounts) {
+    if (!account?.id || account.accountDeactivated === true || account.deletionRequestedAt) return;
+    let records;
+    try {
+      records = achievementStore.listForAccount(account.id);
+    } catch (error) {
+      console.error('Achievement mirror reconciliation lookup failed:', errorMessage(error));
+      counts.failed += 1;
+      return;
+    }
+    (Array.isArray(records) ? records.slice(-100) : []).forEach(record => {
+      reconcileAchievementMirrorRecord(account.id, record, counts);
+    });
+  }
+
   function reconcileAchievementMirrors() {
     if (typeof accountStore.listAccounts !== 'function' || typeof achievementStore.listForAccount !== 'function'
       || typeof accountStore.recordAchievement !== 'function') {
@@ -593,48 +628,17 @@ function createSocialApi(deps: SocialDependencies) {
     }
     const accounts = accountStore.listAccounts();
     if (!Array.isArray(accounts)) return { scanned: 0, repaired: 0, failed: 0 };
-    let scanned = 0;
-    let repaired = 0;
-    let failed = 0;
-    accounts.forEach(account => {
-      if (!account?.id || account.accountDeactivated === true || account.deletionRequestedAt) return;
-      let records;
-      try {
-        records = achievementStore.listForAccount(account.id);
-      } catch (error) {
-        console.error('Achievement mirror reconciliation lookup failed:', errorMessage(error));
-        failed += 1;
-        return;
-      }
-      (Array.isArray(records) ? records.slice(-100) : []).forEach(record => {
-        if (!record?.achievementId) return;
-        scanned += 1;
-        try {
-          const result = accountStore.recordAchievement(account.id, {
-            id: record.achievementId,
-            unlockedAt: record.unlockedAt
-          });
-          if (result?.success && result.created) repaired += 1;
-          else if (!result?.success) {
-            failed += 1;
-            scheduleAchievementMirrorRetry(account.id, record);
-          }
-        } catch (error) {
-          console.error('Achievement mirror reconciliation failed:', errorMessage(error));
-          failed += 1;
-          scheduleAchievementMirrorRetry(account.id, record);
-        }
-      });
-    });
+    const counts = { scanned: 0, repaired: 0, failed: 0 };
+    accounts.forEach(account => reconcileAchievementAccount(account, counts));
     const pendingPatrol = reconcilePendingPatrolAchievementSettlements();
-    scanned += pendingPatrol.scanned;
-    repaired += pendingPatrol.repaired;
-    failed += pendingPatrol.failed;
+    counts.scanned += pendingPatrol.scanned;
+    counts.repaired += pendingPatrol.repaired;
+    counts.failed += pendingPatrol.failed;
     const matches = reconcileAnnotatedMatchAwards();
-    scanned += matches.scanned;
-    repaired += matches.repaired;
-    failed += matches.failed;
-    return { scanned, repaired, failed };
+    counts.scanned += matches.scanned;
+    counts.repaired += matches.repaired;
+    counts.failed += matches.failed;
+    return counts;
   }
 
   function reconcilePendingPatrolAchievementSettlements(accountId: string | null = null) {
