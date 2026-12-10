@@ -112,19 +112,31 @@ function redactIdentityLike(value: string, key: string) {
   return value;
 }
 
-function sanitizeValue(value: unknown, key: string, depth = 0): SanitizedValue | undefined {
-  if (FORBIDDEN_KEYS.has(String(key || '').toLowerCase())) return undefined;
-  if (depth > 12) return undefined;
-  if (value === null) return null;
+type AnalyticsValuePolicy = Readonly<{
+  maxDepth: number;
+  arrayLimit: number;
+  objectLimit: number;
+  redactFreeText: boolean;
+}>;
+
+const ROW_VALUE_POLICY = { maxDepth: 12, arrayLimit: 100, objectLimit: 80, redactFreeText: true } satisfies AnalyticsValuePolicy;
+const RESPONSE_VALUE_POLICY = { maxDepth: 20, arrayLimit: 200, objectLimit: 200, redactFreeText: false } satisfies AnalyticsValuePolicy;
+
+function sanitizeAnalyticsValue(value: unknown, key: string, policy: AnalyticsValuePolicy, depth = 0): SanitizedValue | undefined {
+  if (FORBIDDEN_KEYS.has(key.toLowerCase()) || depth > policy.maxDepth) return undefined;
   const primitive = safePrimitive(value);
-  if (primitive !== undefined || value === null) {
-    return typeof primitive === 'string' ? redactIdentityLike(primitive, key) : primitive;
+  if (primitive !== undefined) {
+    return policy.redactFreeText && typeof primitive === 'string' ? redactIdentityLike(primitive, key) : primitive;
   }
-  if (Array.isArray(value)) return value.slice(0, 100).map(item => sanitizeValue(item, '', depth + 1)).filter(item => item !== undefined);
+  if (Array.isArray(value)) {
+    return value.slice(0, policy.arrayLimit)
+      .map(item => sanitizeAnalyticsValue(item, '', policy, depth + 1))
+      .filter(item => item !== undefined);
+  }
   if (!value || typeof value !== 'object') return undefined;
   const result: SanitizedObject = {};
-  Object.entries(value).slice(0, 80).forEach(([childKey, childValue]) => {
-    const clean = sanitizeValue(childValue, childKey, depth + 1);
+  Object.entries(value).slice(0, policy.objectLimit).forEach(([childKey, childValue]) => {
+    const clean = sanitizeAnalyticsValue(childValue, childKey, policy, depth + 1);
     if (clean !== undefined) result[childKey] = clean;
   });
   return result;
@@ -140,7 +152,7 @@ export function sanitizeAnalyticsRow(row: unknown = {}, { pseudonymizer, scope, 
   Object.entries(fields).forEach(([key, value]) => {
     if (key === 'accountId' || key === 'pseudonymId' || FORBIDDEN_KEYS.has(key.toLowerCase())) return;
     if (!ALLOWED_ROW_KEYS.has(key)) return;
-    const clean = sanitizeValue(value, key);
+    const clean = sanitizeAnalyticsValue(value, key, ROW_VALUE_POLICY);
     if (clean !== undefined) output[key] = clean;
   });
   return output;
@@ -163,24 +175,8 @@ export function sanitizeAnalyticsRows(rows: unknown, options: RowOptions = {}) {
   });
 }
 
-function sanitizeResponseValue(value: unknown, key = '', depth = 0): SanitizedValue | undefined {
-  if (FORBIDDEN_KEYS.has(key.toLowerCase())) return undefined;
-  if (depth > 20) return undefined;
-  if (value === null) return null;
-  const primitive = safePrimitive(value);
-  if (primitive !== undefined || value === null) return primitive;
-  if (Array.isArray(value)) return value.slice(0, 200).map(item => sanitizeResponseValue(item, '', depth + 1)).filter(item => item !== undefined);
-  if (!value || typeof value !== 'object') return undefined;
-  const result: SanitizedObject = {};
-  Object.entries(value).slice(0, 200).forEach(([childKey, childValue]) => {
-    const clean = sanitizeResponseValue(childValue, childKey, depth + 1);
-    if (clean !== undefined) result[childKey] = clean;
-  });
-  return result;
-}
-
 export function sanitizeAnalyticsResponse(value: unknown): SanitizedValue {
-  return sanitizeResponseValue(value) || {};
+  return sanitizeAnalyticsValue(value, '', RESPONSE_VALUE_POLICY) || {};
 }
 
 export { FORBIDDEN_KEYS };

@@ -90,24 +90,25 @@ function redactIdentityLike(value, key) {
         return '[redacted]';
     return value;
 }
-function sanitizeValue(value, key, depth = 0) {
-    if (FORBIDDEN_KEYS.has(String(key || '').toLowerCase()))
+const ROW_VALUE_POLICY = { maxDepth: 12, arrayLimit: 100, objectLimit: 80, redactFreeText: true };
+const RESPONSE_VALUE_POLICY = { maxDepth: 20, arrayLimit: 200, objectLimit: 200, redactFreeText: false };
+function sanitizeAnalyticsValue(value, key, policy, depth = 0) {
+    if (FORBIDDEN_KEYS.has(key.toLowerCase()) || depth > policy.maxDepth)
         return undefined;
-    if (depth > 12)
-        return undefined;
-    if (value === null)
-        return null;
     const primitive = safePrimitive(value);
-    if (primitive !== undefined || value === null) {
-        return typeof primitive === 'string' ? redactIdentityLike(primitive, key) : primitive;
+    if (primitive !== undefined) {
+        return policy.redactFreeText && typeof primitive === 'string' ? redactIdentityLike(primitive, key) : primitive;
     }
-    if (Array.isArray(value))
-        return value.slice(0, 100).map(item => sanitizeValue(item, '', depth + 1)).filter(item => item !== undefined);
+    if (Array.isArray(value)) {
+        return value.slice(0, policy.arrayLimit)
+            .map(item => sanitizeAnalyticsValue(item, '', policy, depth + 1))
+            .filter(item => item !== undefined);
+    }
     if (!value || typeof value !== 'object')
         return undefined;
     const result = {};
-    Object.entries(value).slice(0, 80).forEach(([childKey, childValue]) => {
-        const clean = sanitizeValue(childValue, childKey, depth + 1);
+    Object.entries(value).slice(0, policy.objectLimit).forEach(([childKey, childValue]) => {
+        const clean = sanitizeAnalyticsValue(childValue, childKey, policy, depth + 1);
         if (clean !== undefined)
             result[childKey] = clean;
     });
@@ -128,7 +129,7 @@ export function sanitizeAnalyticsRow(row = {}, { pseudonymizer, scope, trusted =
             return;
         if (!ALLOWED_ROW_KEYS.has(key))
             return;
-        const clean = sanitizeValue(value, key);
+        const clean = sanitizeAnalyticsValue(value, key, ROW_VALUE_POLICY);
         if (clean !== undefined)
             output[key] = clean;
     });
@@ -152,29 +153,7 @@ export function sanitizeAnalyticsRows(rows, options = {}) {
         return clean;
     });
 }
-function sanitizeResponseValue(value, key = '', depth = 0) {
-    if (FORBIDDEN_KEYS.has(key.toLowerCase()))
-        return undefined;
-    if (depth > 20)
-        return undefined;
-    if (value === null)
-        return null;
-    const primitive = safePrimitive(value);
-    if (primitive !== undefined || value === null)
-        return primitive;
-    if (Array.isArray(value))
-        return value.slice(0, 200).map(item => sanitizeResponseValue(item, '', depth + 1)).filter(item => item !== undefined);
-    if (!value || typeof value !== 'object')
-        return undefined;
-    const result = {};
-    Object.entries(value).slice(0, 200).forEach(([childKey, childValue]) => {
-        const clean = sanitizeResponseValue(childValue, childKey, depth + 1);
-        if (clean !== undefined)
-            result[childKey] = clean;
-    });
-    return result;
-}
 export function sanitizeAnalyticsResponse(value) {
-    return sanitizeResponseValue(value) || {};
+    return sanitizeAnalyticsValue(value, '', RESPONSE_VALUE_POLICY) || {};
 }
 export { FORBIDDEN_KEYS };

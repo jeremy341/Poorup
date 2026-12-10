@@ -139,6 +139,21 @@ function recordHumanAction(room: DispatchRoom, socket: Socket, result: MaybeResu
   if (result?.success !== false) room.game.recordHumanAction?.(room.getPlayerBySocket(socket.id));
 }
 
+function publishEquityShareTransfer(
+  runtime: GameRuntime,
+  room: DispatchRoom,
+  result: MaybeResult,
+  runEffect: DispatchBindings['runRoomEffect']
+) {
+  runtime.emitRoomState(room);
+  const transfer = result?.transfer;
+  const recipient = transfer?.toPlayerId ? room.game.getPlayerById(transfer.toPlayerId) : null;
+  if (!transfer) return transfer;
+  if (!recipient?.socketId) return transfer;
+  runEffect(runtime, room, () => runtime.io.to(recipient.socketId!).emit('player-contract-offer', { contract: transfer }));
+  return transfer;
+}
+
 const GAME_VERB_HANDLERS: readonly VerbDefinition[] = [
   { event: 'purchase-property', verb: 'purchaseProperty', args: pickArgs(['tileIndex']), message: true },
   { event: 'upgrade-bank-account', verb: 'upgradeBankAccount', args: pickArgs(['requestId']), ackExtras: pickAckFields(['tier']) },
@@ -277,12 +292,7 @@ export function registerGameSocketHandlers(on: GameListener, socket: Socket, run
       fromPlayerId: player.id,
     });
     if (result?.success !== false) room.game.recordHumanAction?.(player);
-    runtime.emitRoomState(room);
-    const transfer = result?.transfer;
-    const recipient = transfer?.toPlayerId ? room.game.getPlayerById(transfer.toPlayerId) : null;
-    if (transfer && recipient?.socketId) {
-      runRoomEffect(runtime, room, () => runtime.io.to(recipient.socketId!).emit('player-contract-offer', { contract: transfer }));
-    }
+    const transfer = publishEquityShareTransfer(runtime, room, result, runRoomEffect);
     reply(callback, { success: result?.success ?? false, error: result?.error, contract: transfer });
   }
 
