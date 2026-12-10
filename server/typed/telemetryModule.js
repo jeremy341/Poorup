@@ -91,42 +91,62 @@ function telemetryEntry(eventKind, payload, versions) {
     });
     return entry;
 }
+function rejectsAirportFlightPayload(payload) {
+    return !Number.isSafeInteger(payload.fare)
+        || payload.fare < 0
+        || !['default', 'arrival', 'departure'].includes(payload.basis);
+}
+function isTelemetryListId(item) {
+    if (typeof item === 'number')
+        return Number.isFinite(item);
+    return typeof item === 'string' && item.length <= 80 && ID_LIST_ITEM_RE.test(item);
+}
+function writeTelemetryIdList(clean, key, value) {
+    if (value.some(item => item && typeof item === 'object'))
+        return false;
+    // Display-name arrays are identity; keep only numbers and id-shaped strings,
+    // and refuse the event when nothing of either kind remains.
+    const ids = value.filter(isTelemetryListId).slice(0, 100);
+    if (!ids.length)
+        return false;
+    const safe = sanitize(ids);
+    if (safe !== undefined)
+        clean[key] = safe;
+    return true;
+}
+function writeTelemetryField(clean, key, value) {
+    if ((key === 'candidates' || key === 'actions') && Array.isArray(value)) {
+        return writeTelemetryIdList(clean, key, value);
+    }
+    const safe = sanitize(value);
+    if (safe !== undefined)
+        clean[key] = key === 'roundNumber' ? Math.max(0, Math.min(1_000_000, Math.floor(Number(safe) || 0))) : safe;
+    return true;
+}
+function telemetryFieldPolicy(allowed, key, airportFlight) {
+    if (PRIVATE_KEYS.has(String(key).toLowerCase()))
+        return airportFlight ? 'reject' : 'omit';
+    if (!allowed.has(key) || key === 'players')
+        return 'reject';
+    return 'keep';
+}
 function sanitizePayloadForKind(eventKind, input = {}) {
     if (!input || typeof input !== 'object' || Array.isArray(input))
         return { valid: false, data: {} };
     const payload = input;
     const allowed = PAYLOAD_ALLOWLISTS[eventKind] || COMMON_PAYLOAD_KEYS;
-    if (eventKind === 'airport-flight' && (!Number.isSafeInteger(payload.fare) ||
-        payload.fare < 0 ||
-        !['default', 'arrival', 'departure'].includes(payload.basis)))
+    const airportFlight = eventKind === 'airport-flight';
+    if (airportFlight && rejectsAirportFlightPayload(payload))
         return { valid: false, data: {} };
     const clean = {};
     for (const [key, value] of Object.entries(payload)) {
-        const lower = String(key).toLowerCase();
-        if (PRIVATE_KEYS.has(lower)) {
-            if (eventKind === 'airport-flight')
-                return { valid: false, data: {} };
+        const policy = telemetryFieldPolicy(allowed, key, airportFlight);
+        if (policy === 'omit')
             continue;
-        }
-        if (!allowed.has(key))
+        if (policy === 'reject')
             return { valid: false, data: {} };
-        if (key === 'players')
+        if (!writeTelemetryField(clean, key, value))
             return { valid: false, data: {} };
-        if (['candidates', 'actions'].includes(key) && Array.isArray(value) && value.some(item => item && typeof item === 'object'))
-            return { valid: false, data: {} };
-        // Display-name arrays ("Alice","Bob") are identity: keep only numeric
-        // entries and id-shaped strings (event and action ids), and refuse the
-        // event when nothing of either kind remains.
-        let effective = value;
-        if (['candidates', 'actions'].includes(key) && Array.isArray(value)) {
-            const ids = value.filter(item => (typeof item === 'number' && Number.isFinite(item)) || (typeof item === 'string' && item.length <= 80 && ID_LIST_ITEM_RE.test(item))).slice(0, 100);
-            if (!ids.length)
-                return { valid: false, data: {} };
-            effective = ids;
-        }
-        const safe = sanitize(effective);
-        if (safe !== undefined)
-            clean[key] = key === 'roundNumber' ? Math.max(0, Math.min(1_000_000, Math.floor(Number(safe) || 0))) : safe;
     }
     return { valid: true, data: clean };
 }

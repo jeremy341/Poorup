@@ -79,6 +79,7 @@ type MaybeContract = ContractRecord | null | undefined;
 type ContractFailure = { success: false; error: string; contract?: never; transfer?: never };
 type ContractSuccess = { success: true; contract?: ContractRecord; transfer?: EquityTransfer; accepted?: boolean; countered?: boolean; adjusted?: boolean };
 type ContractResult = ContractSuccess | ContractFailure;
+type ContractAdjustmentValidation = ContractFailure | { success: true; editor: ContractPlayer; current: ContractRecord };
 type ResponseMemo = { rulesVersion: number; contractId: unknown; result: ContractSuccess };
 // The replay store may also return the terminal REQUEST_ID_EXPIRED refusal
 // and is shared with the socket cancellation namespace.
@@ -744,10 +745,14 @@ export function counterContract(game: ContractGame, socketId: string, offer: Edi
   return negotiatedContractTerms({ game, current, offer, actor: responder, negotiationType: 'counter' });
 }
 
-export function adjustContract(game: ContractGame, socketId: string, offer: EditableOffer = {}): ContractResult {
+function contractAdjustmentEntryRejection(game: ContractGame): ContractFailure | null {
   const startedRejection = contractVerbRejection(game);
   if (startedRejection) return startedRejection;
   if (!playerFinanceEnabled(game)) return { success: false, error: FINANCE_DISABLED_ERROR };
+  return null;
+}
+
+function validateContractAdjustmentRequest(game: ContractGame, socketId: string, offer: EditableOffer): ContractAdjustmentValidation {
   const editor = game.getPlayerBySocket(socketId);
   const current = game.pendingPlayerContract;
   if (current && current.rulesVersion !== CONTRACT_RULES_VERSION
@@ -759,9 +764,21 @@ export function adjustContract(game: ContractGame, socketId: string, offer: Edit
   if (contractLastProposerId(current) !== editor.id) return { success: false, error: 'Only the sending player can adjust this contract.' };
   const staleOffer = staleContractOffer(offer, current);
   if (staleOffer) return staleOffer;
+  return { success: true, editor, current };
+}
+
+function applyContractAdjustment(game: ContractGame, current: ContractRecord, offer: EditableOffer, editor: ContractPlayer): ContractResult {
   if (current.kind === 'equity-transfer') return adjustEquityTransfer(game, current, offer, editor);
   if (contractAtNegotiationLimit(current)) return negotiationLimitRejection();
   return negotiatedContractTerms({ game, current, offer, actor: editor, negotiationType: 'adjust' });
+}
+
+export function adjustContract(game: ContractGame, socketId: string, offer: EditableOffer = {}): ContractResult {
+  const entryRejection = contractAdjustmentEntryRejection(game);
+  if (entryRejection) return entryRejection;
+  const validation = validateContractAdjustmentRequest(game, socketId, offer);
+  if (!validation.success) return validation;
+  return applyContractAdjustment(game, validation.current, offer, validation.editor);
 }
 
 function contractProposalRejectionWithoutTurn(game: ContractGame, fromPlayer: MaybePlayer, toPlayer: MaybePlayer, amount: number): ContractFailure | null {

@@ -658,12 +658,15 @@ export function counterContract(game, socketId, offer = {}) {
         return equityTransferOffer(game, current, offer, responder.id);
     return negotiatedContractTerms({ game, current, offer, actor: responder, negotiationType: 'counter' });
 }
-export function adjustContract(game, socketId, offer = {}) {
+function contractAdjustmentEntryRejection(game) {
     const startedRejection = contractVerbRejection(game);
     if (startedRejection)
         return startedRejection;
     if (!playerFinanceEnabled(game))
         return { success: false, error: FINANCE_DISABLED_ERROR };
+    return null;
+}
+function validateContractAdjustmentRequest(game, socketId, offer) {
     const editor = game.getPlayerBySocket(socketId);
     const current = game.pendingPlayerContract;
     if (current && current.rulesVersion !== CONTRACT_RULES_VERSION
@@ -679,11 +682,23 @@ export function adjustContract(game, socketId, offer = {}) {
     const staleOffer = staleContractOffer(offer, current);
     if (staleOffer)
         return staleOffer;
+    return { success: true, editor, current };
+}
+function applyContractAdjustment(game, current, offer, editor) {
     if (current.kind === 'equity-transfer')
         return adjustEquityTransfer(game, current, offer, editor);
     if (contractAtNegotiationLimit(current))
         return negotiationLimitRejection();
     return negotiatedContractTerms({ game, current, offer, actor: editor, negotiationType: 'adjust' });
+}
+export function adjustContract(game, socketId, offer = {}) {
+    const entryRejection = contractAdjustmentEntryRejection(game);
+    if (entryRejection)
+        return entryRejection;
+    const validation = validateContractAdjustmentRequest(game, socketId, offer);
+    if (!validation.success)
+        return validation;
+    return applyContractAdjustment(game, validation.current, offer, validation.editor);
 }
 function contractProposalRejectionWithoutTurn(game, fromPlayer, toPlayer, amount) {
     if (!isPairOfActivePlayers(fromPlayer, toPlayer))
