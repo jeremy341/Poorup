@@ -143,12 +143,21 @@ const LIFECYCLE_HANDLERS = {
         target.account = null;
     }
 };
+const ACCOUNT_LIFECYCLE_STATES = new Set([
+    'deletion-pending', 'deletion-cancelled', 'deleted', 'signed-out'
+]);
+function isAccountLifecycleState(value) {
+    return ACCOUNT_LIFECYCLE_STATES.has(value);
+}
+function nullableLifecycleString(value) {
+    return typeof value === 'string' ? value : null;
+}
 function lifecycleEvent(raw) {
     const { state, dueAt, requestedAt, requestId } = readFields(raw);
-    if (state !== 'deletion-pending' && state !== 'deletion-cancelled' && state !== 'deleted' && state !== 'signed-out')
+    if (!isAccountLifecycleState(state))
         return null;
-    return { state, dueAt: typeof dueAt === 'string' ? dueAt : null, requestedAt: typeof requestedAt === 'string' ? requestedAt : null,
-        requestId: typeof requestId === 'string' ? requestId : null };
+    return { state, dueAt: nullableLifecycleString(dueAt), requestedAt: nullableLifecycleString(requestedAt),
+        requestId: nullableLifecycleString(requestId) };
 }
 export function reconcileAccountLifecycleEvent(raw, target = host.state) {
     const event = lifecycleEvent(raw);

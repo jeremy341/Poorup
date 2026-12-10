@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { installSurfaceTestGlobals } from './surface-test-fixture.mjs';
 
-globalThis.window = { matchMedia: () => ({ matches: false }), addEventListener() {} };
-globalThis.document = { querySelector: () => null };
-globalThis.localStorage = { getItem: () => null, setItem() {} };
-globalThis.requestAnimationFrame = () => 0;
+installSurfaceTestGlobals({
+  document: { querySelector: () => null },
+  requestAnimationFrame: () => 0,
+});
 
 const { socialFriendRowView, socialPlayerRowHTML } = await import('../../public/clientSharedSurfaceBits.js');
 const { installClientRenderers } = await import('../../public/clientRenderer.js');

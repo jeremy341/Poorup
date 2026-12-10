@@ -503,11 +503,8 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
     const player = room?.getPlayerBySocket(socket.id);
     if (!room || !player || room.game.started) return;
     if (player.accountId && player.accountId !== account.id) return;
-    const occupiedElsewhere = [...roomManager.rooms.values()].some(candidateRoom => candidateRoom !== room
-      && candidateRoom.game.players.some(candidate => candidate.accountId === account.id && !candidate.bankrupt));
-    if (occupiedElsewhere) return;
-    const duplicate = room.game.players.some(candidate => candidate.id !== player.id && candidate.accountId === account.id);
-    if (duplicate) return;
+    if (accountHasLobbySeatElsewhere(room, account.id)) return;
+    if (accountHasDuplicateLobbySeat(room, player.id, account.id)) return;
     player.accountId = account.id;
     room.game.setPlayerAppearance?.(socket.id, {
       nickname: account.displayName,
@@ -515,6 +512,15 @@ function registerAccountSocketHandlers(listen: Listener, socket: AccountSocket, 
       avatarGrid: normalizeAvatarGrid(account.avatarGrid)
     });
     runtime.emitRoomState(room);
+  }
+
+  function accountHasLobbySeatElsewhere(room: Room, accountId: string) {
+    return [...roomManager.rooms.values()].some(candidateRoom => candidateRoom !== room
+      && candidateRoom.game.players.some(candidate => candidate.accountId === accountId && !candidate.bankrupt));
+  }
+
+  function accountHasDuplicateLobbySeat(room: Room, playerId: string, accountId: string) {
+    return room.game.players.some(candidate => candidate.id !== playerId && candidate.accountId === accountId);
   }
 
   function handleAccountUpdate(payload: Payload = {}, callback: Callback) {

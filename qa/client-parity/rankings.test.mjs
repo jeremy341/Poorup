@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { installSurfaceTestGlobals } from './surface-test-fixture.mjs';
 
 const slots = [];
 const mounted = {
   id:'rankings-page-content',
   querySelector() { return null; },
 };
-globalThis.document = {body:{}, activeElement:null, querySelector:s=>s==='#rankings-page-content'?mounted:null};
-globalThis.window = {matchMedia:()=>({matches:false}),addEventListener(){}};
-globalThis.localStorage = {getItem:()=>null,setItem(){}};
-globalThis.requestAnimationFrame = () => {};
+installSurfaceTestGlobals({
+  document: { body: {}, activeElement: null, querySelector: s => s === '#rankings-page-content' ? mounted : null },
+  requestAnimationFrame: () => {},
+});
 
 const {state} = await import('../../public/clientState.js');
 const {installClientRenderers} = await import('../../public/clientRenderer.js');

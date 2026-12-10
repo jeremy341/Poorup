@@ -370,12 +370,9 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
             return;
         if (player.accountId && player.accountId !== account.id)
             return;
-        const occupiedElsewhere = [...roomManager.rooms.values()].some(candidateRoom => candidateRoom !== room
-            && candidateRoom.game.players.some(candidate => candidate.accountId === account.id && !candidate.bankrupt));
-        if (occupiedElsewhere)
+        if (accountHasLobbySeatElsewhere(room, account.id))
             return;
-        const duplicate = room.game.players.some(candidate => candidate.id !== player.id && candidate.accountId === account.id);
-        if (duplicate)
+        if (accountHasDuplicateLobbySeat(room, player.id, account.id))
             return;
         player.accountId = account.id;
         room.game.setPlayerAppearance?.(socket.id, {
@@ -384,6 +381,13 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
             avatarGrid: normalizeAvatarGrid(account.avatarGrid)
         });
         runtime.emitRoomState(room);
+    }
+    function accountHasLobbySeatElsewhere(room, accountId) {
+        return [...roomManager.rooms.values()].some(candidateRoom => candidateRoom !== room
+            && candidateRoom.game.players.some(candidate => candidate.accountId === accountId && !candidate.bankrupt));
+    }
+    function accountHasDuplicateLobbySeat(room, playerId, accountId) {
+        return room.game.players.some(candidate => candidate.id !== playerId && candidate.accountId === accountId);
     }
     function handleAccountUpdate(payload = {}, callback) {
         const current = runtime.social.accountForSocket(socket, payload);
