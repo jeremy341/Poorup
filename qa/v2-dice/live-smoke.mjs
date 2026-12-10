@@ -8,7 +8,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { expect } from '@playwright/test';
 import { serverFixture } from '../client-parity/fixture.mjs';
+import { assertDiceAudioContract } from './live-smoke-assertions.mjs';
 import { beginScreencast } from './screencast.mjs';
+import { openDiceSeat } from './live-smoke-seat.mjs';
 
 const screenshots = path.resolve(process.env.POORUP_DICE_ARTIFACTS || 'qa-artifacts/v2-dice');
 const records = [];
@@ -26,104 +28,10 @@ const previewURL = origin + '/' + (parlor ? '?design=parlor' : '');
 const checkpoint = text => console.log(`Dice smoke · ${text}`);
 let browser;
 async function openSeat(label, { reduce = false, noWebGL = false } = {}) {
-  const context = await browser.newContext({
-    viewport, deviceScaleFactor: 1, colorScheme: 'dark',
-    reducedMotion: reduce ? 'reduce' : 'no-preference',
+  return openDiceSeat({
+    browser, viewport, label, reduce, noWebGL, origin, previewURL,
+    useBuiltPreview, parlor, checkpoint,
   });
-  if (label === 'Alex' || noWebGL) await context.addInitScript(() => {
-    const audio = window.AudioContext || window.webkitAudioContext;
-    const createOscillator = audio.prototype.createOscillator;
-    window.__diceTones = [];
-    audio.prototype.createOscillator = function(...args) {
-      const oscillator = createOscillator.apply(this, args);
-      const start = oscillator.start.bind(oscillator);
-      oscillator.start = (...timing) => { window.__diceTones.push(oscillator.frequency.value); return start(...timing); };
-      return oscillator;
-    };
-  });
-  if (noWebGL) await context.addInitScript(() => {
-    const original = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function(name, ...options) {
-      return name === 'webgl2' ? null : original.call(this, name, ...options);
-    };
-  });
-  const probe = await context.newPage();
-  const defaultRequests = [];
-  probe.on('request', request => defaultRequests.push(new URL(request.url()).pathname));
-  await probe.goto(`${origin}/?client=legacy`, { waitUntil: 'commit', timeout: 60000 });
-  await expect(probe.locator('html')).toHaveAttribute('data-poorup-client', 'legacy', { timeout: 25000 });
-  await expect(probe.locator('#home-alias')).toBeVisible();
-  assert.ok(!defaultRequests.some(url => url.startsWith('/dice/') || url.includes('three-dice')), 'The legacy override downloads no dice overlay or Three.js.');
-  // Use a fresh page after the plain-parity asset/request check.
-  if (useBuiltPreview) {
-    await probe.evaluate(() => sessionStorage.removeItem('poorup.client.preview'));
-    await probe.close();
-  }
-  const page = useBuiltPreview ? await context.newPage() : probe;
-  const errors = [], warnings = [], requests = [], failed = [];
-  page.on('pageerror', error => errors.push({ url: page.url(), message: error.message, stack: error.stack }));
-  page.on('console', message => { if (message.type() === 'error') warnings.push(message.text()); });
-  page.on('request', request => requests.push(new URL(request.url()).pathname));
-  page.on('requestfailed', request => failed.push([request.url(), request.failure()?.errorText]));
-  page.setDefaultTimeout(25000);
-  if (useBuiltPreview) {
-    await page.goto(previewURL, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', 'react');
-    if (parlor) await expect(page.locator('html')).toHaveAttribute('data-poorup-preview', 'parlor');
-    await expect(page.locator('.poorup-dice-stage')).toHaveCount(1);
-    await page.waitForFunction(() => !document.body.inert, null, { polling: 45 });
-    assert.ok(!requests.some(url => url.includes('three-dice') || url.endsWith('/renderer.js')), 'The home screen still does not load Three.js.');
-  }
-  await page.evaluate(async (react) => {
-    const [{ mountLocalDicePreview }, { socket }, { state }, { roomIngress }] = await Promise.all([
-      import('/dice/legacy-preview.js'), import('/clientSocketAdapter.js'), import('/clientState.js'),
-      import('/clientRoomProjection.js'),
-    ]);
-    const preview = mountLocalDicePreview();
-    if (react && socket.listeners('update-state').length !== 1) {
-      throw new Error('Dice preview must share the single React room receiver');
-    }
-    const overlay = document.querySelector('.poorup-dice-stage');
-    let snapshot = null, emissions = 0;
-    const events = [];
-    const elapsed = () => Date.now() + (state.serverTimeOffset || 0) - (snapshot?.game?.presentation?.startedAt || 0);
-    const flags = new Set();
-    const sample = (name, value) => {
-      const id = snapshot?.game?.presentation?.id;
-      if (!id) return;
-      const key = `${id}:${name}:${value ?? ''}`;
-      if (flags.has(key)) return;
-      flags.add(key);
-      events.push({ id, name, value, elapsed: elapsed(), locked: state.presentationBusy });
-    };
-    roomIngress.observeApplied(next => {
-      if (next.room.roomCode !== state.roomCode || state.suppressRoomUpdates) return;
-      snapshot = next;
-      emissions++;
-    });
-    new MutationObserver(() => {
-      const phase = overlay.getAttribute('data-phase') || 'hidden';
-      sample('overlay', phase);
-    }).observe(overlay, { attributes: true, attributeFilter: ['data-phase', 'hidden'] });
-    new MutationObserver(mutations => {
-      if (mutations.some(({ target }) => target.classList?.contains('piece') && target.classList.contains('is-moving')))
-        sample('walk', 'start');
-      const total = document.querySelector('.dice-roll-total.is-visible');
-      if (total) sample('existing-total', total.textContent);
-    }).observe(document.querySelector('.board-area'), { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
-    window.__diceQA = {
-      preview, events, socket, state,
-      snapshot: () => snapshot,
-      emissions: () => emissions,
-      summary: () => ({ roomCode: snapshot?.room?.roomCode, started: snapshot?.game?.started,
-        pair: snapshot?.game?.presentation?.dice, id: snapshot?.game?.presentation?.id,
-        lead: snapshot?.game?.presentation?.segments?.[0]?.offsetMs, turn: snapshot?.game?.currentPlayerId,
-        groups: snapshot?.game?.players?.map(p => [p.id, p.nickname, p.position]), locked: state.presentationBusy }),
-    };
-  }, useBuiltPreview);
-  await page.locator('#home-alias').fill(label);
-  checkpoint(`${label} ready (${requests.length} requests)`);
-  return { page, context, requests, errors, warnings, failed, label };
 }
 async function join(seat, room, appearance) {
   await seat.page.locator('#play-now-btn').click();
@@ -235,11 +143,7 @@ try {
   const staticTones = noGPU ? await noGPU.page.evaluate(() => [...window.__diceTones]) : null;
   // Software rendering can miss a contact deadline. Keep one legacy cue
   // in that case, never both the contact audio and the legacy thud.
-  const contacts = hostTones.filter(hz => [108, 121, 157, 170, 188, 201].includes(hz));
-  assert.equal(contacts.length, a.last.contactSounds, 'Only scheduled physical contacts are reported');
-  assert.equal(hostTones.filter(hz => hz === 110).length, contacts.length ? 0 : 1,
-    'There must be either timely contacts or one legacy landing thud, never both.');
-  if (staticTones) assert.deepEqual(staticTones.filter(hz => hz === 110), [110], 'Unsupported renderer retains one legacy landing thud.');
+  assertDiceAudioContract({ hostTones, staticTones, reportedContacts: a.last.contactSounds });
   assert.equal(b.last.contactSounds, 0, 'Muted 3D observer runs no contact audio.');
   const hostTiming = await host.page.evaluate(() => window.__diceQA.events.filter(event => event.id === 1));
   const findEvent = (name, value) => hostTiming.find(event => event.name === name && event.value === value);

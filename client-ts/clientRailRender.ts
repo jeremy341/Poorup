@@ -410,22 +410,26 @@ function marketCountText() {
   return "OFF";
 }
 
+function dealsCountText() {
+  const localId = state.players[0]?.serverId;
+  const trade = state.pendingTrade;
+  const pendingTrade = trade && trade.toPlayerId === localId;
+  const activeContracts = Array.isArray(state.playerContracts?.active) ? state.playerContracts.active : [];
+  const due = activeContracts.filter(contract => contract.status === "due" && contract.toPlayerId === localId).length;
+  const needs = (state.playerContractOffer ? 1 : 0) + (pendingTrade ? 1 : 0) + due;
+  return needs + " NEED YOU · " + activeContracts.length + " ACTIVE";
+}
+
+function activityCountText() {
+  const mode = normalizeActivityMode(state.activityMode);
+  if (mode === "casino") return casinoCountText();
+  if (mode === "predictions") return `${Array.isArray(state.economy?.predictions) ? state.economy.predictions.length : 0} TICKETS`;
+  return marketCountText();
+}
+
 function railCountText(tab: RailTab, owned: readonly DeedTile[]) {
-  if (tab === "deals") {
-    const localId = state.players[0]?.serverId;
-    const trade = state.pendingTrade;
-    const pendingTrade = trade && trade.toPlayerId === localId;
-    const activeContracts = Array.isArray(state.playerContracts?.active) ? state.playerContracts.active : [];
-    const due = activeContracts.filter(contract => contract.status === "due" && contract.toPlayerId === localId).length;
-    const needs = (state.playerContractOffer ? 1 : 0) + (pendingTrade ? 1 : 0) + due;
-    return needs + " NEED YOU · " + activeContracts.length + " ACTIVE";
-  }
-  if (tab === "activity") {
-    const mode = normalizeActivityMode(state.activityMode);
-    if (mode === "casino") return casinoCountText();
-    if (mode === "predictions") return `${Array.isArray(state.economy?.predictions) ? state.economy.predictions.length : 0} TICKETS`;
-    return marketCountText();
-  }
+  if (tab === "deals") return dealsCountText();
+  if (tab === "activity") return activityCountText();
   return `${owned.length} DEEDS · ${itemCountForPlayer(state.players[0])} ITEMS`;
 }
 
@@ -492,14 +496,25 @@ function contractOutgoingBlockHTML(outgoing: RailDeal) {
   return '<button class="player-contract-offer is-outgoing deal-collapsed" type="button" data-deal-view="contract:' + esc(outgoing.id) + '"><strong class="t-label f12 g100">CONTRACT SENT TO ' + esc(outgoing.toPlayerName || "PLAYER") + '</strong><span class="t-micro ink-3">' + esc(contractLabel(outgoing).toUpperCase()) + ' · AWAITING REVIEW</span><span class="t-micro g400">VIEW DEAL · ADJUST OR CANCEL</span></button>';
 }
 
-function tradeRailBlockHTML(trade: Trade, localServerId: RailSeatId) {
-  if (!trade) return "";
-  const outgoing = trade.fromPlayerId === localServerId;
+function tradeRailPresentation(trade: NonNullable<Trade>, outgoing: boolean) {
   const other = outgoing ? trade.toPlayerName : trade.fromPlayerName;
   const cash = Number(outgoing ? trade.giveCash : trade.requestCash) || 0;
   const deeds = (outgoing ? trade.givePropertyIndexes : trade.requestPropertyIndexes) || [];
   const headline = `$${cash.toLocaleString()} CASH · ${deeds.length} DEED${deeds.length === 1 ? "" : "S"}`;
-  return '<button class="player-contract-offer deal-collapsed ' + (outgoing ? 'is-outgoing' : '') + '" type="button" data-deal-view="trade:' + esc(trade.id) + '"><strong class="t-label f12 g100">TRADE ' + (outgoing ? 'TO ' : 'FROM ') + esc(other || "PLAYER") + '</strong><span class="t-micro ink-3">' + esc(headline) + ' · ' + (outgoing ? 'AWAITING REVIEW' : 'NEEDS YOU') + '</span><span class="t-micro g400">VIEW DEAL · ' + (outgoing ? 'ADJUST OR CANCEL' : 'ACCEPT OR NEGOTIATE') + '</span></button>';
+  return { other: other || "PLAYER", headline };
+}
+
+const TRADE_OFFER_COPY = {
+  outgoing: { cssClass: "is-outgoing", direction: "TO ", status: "AWAITING REVIEW", action: "ADJUST OR CANCEL" },
+  incoming: { cssClass: "", direction: "FROM ", status: "NEEDS YOU", action: "ACCEPT OR NEGOTIATE" },
+} as const;
+
+function tradeRailBlockHTML(trade: Trade, localServerId: RailSeatId) {
+  if (!trade) return "";
+  const outgoing = trade.fromPlayerId === localServerId;
+  const copy = outgoing ? TRADE_OFFER_COPY.outgoing : TRADE_OFFER_COPY.incoming;
+  const { other, headline } = tradeRailPresentation(trade, outgoing);
+  return '<button class="player-contract-offer deal-collapsed ' + copy.cssClass + '" type="button" data-deal-view="trade:' + esc(trade.id) + '"><strong class="t-label f12 g100">TRADE ' + copy.direction + esc(other) + '</strong><span class="t-micro ink-3">' + esc(headline) + ' · ' + copy.status + '</span><span class="t-micro g400">VIEW DEAL · ' + copy.action + '</span></button>';
 }
 
 function contractHybridDetailHTML(contract: FinanceContract) {

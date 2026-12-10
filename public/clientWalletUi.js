@@ -105,17 +105,24 @@ function itemBankValue(item) {
     const value = item.sellValue ?? item.bankSellValue;
     return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
-function itemActionsProjection(item) {
-    const id = String(item.itemId || item.id || "");
+function isKeyOrBond(item) {
+    return item.catalogId === "prison-key" || item.catalogId === "parlor-bond";
+}
+function itemUseLabel(item) {
+    const label = String(item.actionLabel || "USE").toUpperCase();
+    const amount = item.redeemValue;
+    return typeof amount === "number" && Number.isFinite(amount) && amount > 0
+        ? `${label} ${money(amount)}`
+        : label;
+}
+function itemActionsProjection(item, id) {
     const pending = pendingItems.has(id);
     const actions = [];
     const button = (action, label, available, reason) => ({
         action, available, pending, title: pending ? "PROCESSING…" : label, reason: reason ? String(reason) : "",
     });
-    if (item.catalogId === "prison-key" || item.catalogId === "parlor-bond" || item.canUse === true) {
-        const label = String(item.actionLabel || "USE").toUpperCase();
-        const payout = typeof item.redeemValue === "number" && Number.isFinite(item.redeemValue) && item.redeemValue > 0 ? ` ${money(item.redeemValue)}` : "";
-        actions.push(button("use", `${label}${payout}`, item.canUse === true, item.useReason));
+    if (isKeyOrBond(item) || item.canUse === true) {
+        actions.push(button("use", itemUseLabel(item), item.canUse === true, item.useReason));
     }
     const value = itemBankValue(item);
     if (value !== null && value > 0)
@@ -146,13 +153,21 @@ function itemGlyphHTML(glyph) {
         return spriteHTML("chest", 3);
     return `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/item-icons.svg#${glyph}"/></svg>`;
 }
+function itemMaturity(item) {
+    const round = item.maturesRound;
+    if (typeof round !== "number" || !Number.isFinite(round))
+        return { label: "", reason: "" };
+    const status = state.roundNumber >= round ? "MATURE SINCE" : "MATURES";
+    return { label: `${status} ROUND ${round}`, reason: `Matures in round ${round}.` };
+}
+function itemRestrictionNote(item, maturityReason) {
+    const use = item.canUse === false && isKeyOrBond(item) ? item.useReason : "";
+    const sale = item.canSell === false ? item.sellReason : "";
+    return [...new Set([use === maturityReason ? "" : use, sale].filter(Boolean))].join(" ");
+}
 function walletItemProjection(item, selectedId) {
     const id = String(item.itemId || item.id || "");
-    const maturesRound = item.maturesRound;
-    const matures = typeof maturesRound === "number" && Number.isFinite(maturesRound);
-    const reason = item.canUse === false && ["prison-key", "parlor-bond"].includes(item.catalogId) ? item.useReason : "";
-    const saleReason = item.canSell === false ? item.sellReason : "";
-    const maturityReason = matures ? `Matures in round ${item.maturesRound}.` : "";
+    const maturity = itemMaturity(item);
     return {
         id,
         selected: selectedId !== null && id === selectedId,
@@ -160,9 +175,9 @@ function walletItemProjection(item, selectedId) {
         description: String(item.description || "No item description available."),
         glyph: isItemGlyph(item.catalogId) ? item.catalogId : "",
         value: itemValueLabel(item),
-        actions: itemActionsProjection(item),
-        maturity: matures ? `${state.roundNumber >= maturesRound ? "MATURE SINCE" : "MATURES"} ROUND ${item.maturesRound}` : "",
-        note: [...new Set([reason === maturityReason ? "" : reason, saleReason].filter(Boolean))].join(" "),
+        actions: itemActionsProjection(item, id),
+        maturity: maturity.label,
+        note: itemRestrictionNote(item, maturity.reason),
     };
 }
 export function itemRowHTML(item, selected) {
@@ -221,12 +236,31 @@ function bindWalletItems(card) {
         submitWalletItemAction(button.dataset.walletItemAction, button.dataset.walletItemId);
     }));
 }
+function isWalletItemAction(action) {
+    return action === "use" || action === "sell";
+}
+function availableWalletItem(action, itemId) {
+    if (pendingItems.has(itemId))
+        return null;
+    const item = itemEntries(localPlayer()).find(entry => String(entry.itemId || entry.id) === itemId);
+    if (!item)
+        return null;
+    if (action === "use")
+        return item.canUse === true ? item : null;
+    return item.canSell === true && itemBankValue(item) !== null ? item : null;
+}
+function completedWalletAction(action, item, payoutAmount) {
+    const payout = Number.isFinite(payoutAmount) ? ` for ${money(payoutAmount)}` : "";
+    if (action === "sell")
+        return `Sold${payout}.`;
+    return item.catalogId === "parlor-bond" ? `Redeemed${payout}.` : "Prison Key used.";
+}
 export function submitWalletItemAction(action, itemId) {
     const context = syncItemContext();
-    const item = itemEntries(localPlayer()).find(entry => String(entry.itemId || entry.id) === String(itemId));
-    if (!item || (action !== "use" && action !== "sell") || pendingItems.has(String(itemId)))
+    if (!isWalletItemAction(action))
         return false;
-    if (action === "use" ? item.canUse !== true : item.canSell !== true || itemBankValue(item) === null)
+    const item = availableWalletItem(action, String(itemId));
+    if (!item)
         return false;
     const key = `${action}:${itemId}`;
     const requestId = itemRequestIds.get(key) || host.createRequestId?.("item") || `item-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -251,8 +285,7 @@ export function submitWalletItemAction(action, itemId) {
             itemRequestIds.delete(key);
             if (response?.success !== true)
                 return finish(response?.error || "The item action could not be completed. Try again.");
-            const payout = Number.isFinite(response.cashReceived) ? ` for ${money(response.cashReceived)}` : "";
-            finish(action === "sell" ? `Sold${payout}.` : item.catalogId === "parlor-bond" ? `Redeemed${payout}.` : "Prison Key used.");
+            finish(completedWalletAction(action, item, response.cashReceived));
         },
         onTimeout: () => finish("The item action could not be confirmed. Retry to check the same request."),
     });

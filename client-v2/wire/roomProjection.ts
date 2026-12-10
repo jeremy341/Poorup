@@ -96,28 +96,61 @@ function validTurn(game: Fields): boolean {
   return natural(game.diceRollSequence) && dice(game.lastDice);
 }
 
-/** No mutation, stripping or sorting. A rejected packet has no value to partially apply.
- * undefined = unknown viewer, null = observer, string = expected private client identity. */
-export function decodeRoomProjection(input: unknown, viewerClientId?: string | null): Decoded<RoomProjection> {
+interface ProjectionEnvelope {
+  readonly room: Fields;
+  readonly game: Fields;
+}
+
+function decodeProjectionEnvelope(input: unknown): Decoded<ProjectionEnvelope> {
   if (!validEnvelope(input)) return bad('envelope');
   const { room, game } = input;
   if (!validRoom(room)) return bad('room');
   if (!validGame(game, room.started)) return bad('game');
-  if (!seats(room.players) || !seats(game.players)) return bad('seats');
-  const gameSeats = new Map(game.players.map(p => [p.id, p]));
-  if (!matchingSeats(room.players, gameSeats)) return bad('seats');
-  if (!matchingViewer(room.players, game.players, gameSeats, viewerClientId)) return bad('viewer');
-  if (!tiles(game.tiles)) return bad('board');
-  if (!validTurn(game)) return bad('turn');
-  if (!movement(game.presentation)) return bad('presentation');
+  return { ok: true, value: { room, game } };
+}
+
+function projectionSeatProblem(envelope: ProjectionEnvelope,
+  viewerClientId: string | null | undefined): Problem | null {
+  const roomSeats = envelope.room.players;
+  const gameSeats = envelope.game.players;
+  if (!seats(roomSeats) || !seats(gameSeats)) return 'seats';
+  const gameSeatsById = new Map(gameSeats.map(player => [player.id, player]));
+  if (!matchingSeats(roomSeats, gameSeatsById)) return 'seats';
+  if (!matchingViewer(roomSeats, gameSeats, gameSeatsById, viewerClientId)) return 'viewer';
+  return null;
+}
+
+function projectionStateProblem(game: Fields): Problem | null {
+  if (!tiles(game.tiles)) return 'board';
+  if (!validTurn(game)) return 'turn';
+  if (!movement(game.presentation)) return 'presentation';
+  return null;
+}
+
+/** No mutation, stripping or sorting. A rejected packet has no value to partially apply.
+ * undefined = unknown viewer, null = observer, string = expected private client identity. */
+export function decodeRoomProjection(input: unknown, viewerClientId?: string | null): Decoded<RoomProjection> {
+  const envelope = decodeProjectionEnvelope(input);
+  if (!envelope.ok) return envelope;
+  const seatProblem = projectionSeatProblem(envelope.value, viewerClientId);
+  if (seatProblem) return bad(seatProblem);
+  const problem = projectionStateProblem(envelope.value.game);
+  if (problem) return bad(problem);
   // Structural parts above were proven, including subsets of unknown nested records.
   // Preserve additive fields unchanged so optional systems can have separate decoders.
   return { ok: true, value: input as RoomProjection };
 }
 
+function validDirectoryFields(input: Fields): boolean {
+  if (!id(input.roomId)) return false;
+  if (!isCode(input.visibility, input.code)) return false;
+  if (typeof input.name !== 'string') return false;
+  if (!natural(input.seats)) return false;
+  return natural(input.cap);
+}
+
 export function decodeDirectoryEntry(input: unknown): Decoded<DirectoryEntry> {
-  if (!fields(input) || !id(input.roomId)) return bad('directory');
-  if (!isCode(input.visibility, input.code) || typeof input.name !== 'string') return bad('directory');
-  if (!natural(input.seats) || !natural(input.cap)) return bad('directory');
+  if (!fields(input)) return bad('directory');
+  if (!validDirectoryFields(input)) return bad('directory');
   return { ok: true, value: input as DirectoryEntry };
 }

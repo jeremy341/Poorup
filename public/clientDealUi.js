@@ -43,19 +43,45 @@ function tradeDetailHTML(trade) {
             : `${dealActionButton("cancel", "CANCEL TRADE")}${dealActionButton("adjust", "ADJUST", true)}`;
     return `<div class="deal-detail-body"><div class="deal-detail-head"><div class="deal-detail-title-wrap"><img class="deal-detail-mark" src="/assets/negotiation.svg" alt="" aria-hidden="true"/><div><span class="t-micro g400">TRADE · ${participant ? (mine ? "NEEDS YOU" : "AWAITING REVIEW") : "OFFER DETAILS"}</span><h2 class="t-section g100" id="deal-detail-title">${esc(sender)} ⇄ ${esc(receiver)}</h2></div></div>${closeButtonHTML({ id: "deal-detail-close", label: "Close deal details" })}</div><div class="deal-detail-grid"><div><span class="t-micro ink-3">SENDER GIVES</span><strong class="t-label f12 g100">$${Number(trade.giveCash || 0).toLocaleString()}</strong><span class="t-micro ink-3">${esc(deedNames(trade.givePropertyIndexes))}</span></div><div><span class="t-micro ink-3">RECEIVER GIVES</span><strong class="t-label f12 green">$${Number(trade.requestCash || 0).toLocaleString()}</strong><span class="t-micro ink-3">${esc(deedNames(trade.requestPropertyIndexes))}</span></div></div><p class="t-body ink-2 deal-detail-copy"><span id="deal-unavailable-reason">${esc(limitReason)}</span> Assets move only when accepted.</p><div class="deal-detail-actions">${actions}</div></div>`;
 }
-function contractTerms(contract) {
+function commonContractTerms(contract) {
     const terms = [`$${Number(contract.amount || 0).toLocaleString()} ADVANCE`];
+    if (["loan", "hybrid"].includes(contract.kind || "loan")) {
+        terms.push(`${Number(contract.premiumRate || 0)}% TOTAL INTEREST`);
+    }
     if (!isRentShare(contract))
         terms.push(`${Number(contract.durationRounds || 0)} ROUNDS`);
-    if (["loan", "hybrid"].includes(contract.kind || "loan"))
-        terms.splice(1, 0, `${Number(contract.premiumRate || 0)}% TOTAL INTEREST`);
-    const collateralIndices = Array.isArray(contract.collateralTileIndices) ? contract.collateralTileIndices : contract.collateralTileIndex == null ? [] : [contract.collateralTileIndex];
-    const collateral = contract.kind === "loan" && collateralIndices.length ? `COLLATERAL · ${deedNames(collateralIndices)}` : null;
-    const equity = contract.kind === "equity" ? `${Number(contract.equityShare || 0)}% ${isRentShare(contract) ? "RENT SHARE" : "LEGACY EQUITY"}` : null;
-    const duration = isRentShare(contract) ? (contract.status === "pending" ? `${Number(contract.durationRounds || 3)} ROUNDS FROM ACCEPTANCE` : contract.expiresRound == null ? "FIXED TERM" : `EXPIRES AT START OF ROUND ${Number(contract.expiresRound)}`) : contract.kind === "equity" ? (contract.expiresRound == null ? "LEGACY PERMANENT" : "LEGACY TERM-LIMITED") : null;
-    const hybrid = contract.kind === "hybrid" ? `${Number(contract.conversionShare || 0)}% CONVERSION` : null;
-    const property = contract.kind === "hybrid" ? TILES[Number(contract.propertyIndex)]?.name || "PROPERTY" : null;
-    return terms.concat([collateral, equity, duration, hybrid, property].filter((term) => Boolean(term)));
+    return terms;
+}
+function pledgedDeeds(contract) {
+    if (Array.isArray(contract.collateralTileIndices))
+        return contract.collateralTileIndices;
+    return contract.collateralTileIndex == null ? [] : [contract.collateralTileIndex];
+}
+function equityTerm(contract) {
+    if (isRentShare(contract)) {
+        if (contract.status === "pending")
+            return `${Number(contract.durationRounds || 3)} ROUNDS FROM ACCEPTANCE`;
+        return contract.expiresRound == null ? "FIXED TERM" : `EXPIRES AT START OF ROUND ${Number(contract.expiresRound)}`;
+    }
+    return contract.expiresRound == null ? "LEGACY PERMANENT" : "LEGACY TERM-LIMITED";
+}
+function contractTerms(contract) {
+    const terms = commonContractTerms(contract);
+    switch (contract.kind) {
+        case "loan": {
+            const collateral = pledgedDeeds(contract);
+            if (collateral.length)
+                terms.push(`COLLATERAL · ${deedNames(collateral)}`);
+            break;
+        }
+        case "equity":
+            terms.push(`${Number(contract.equityShare || 0)}% ${isRentShare(contract) ? "RENT SHARE" : "LEGACY EQUITY"}`, equityTerm(contract));
+            break;
+        case "hybrid":
+            terms.push(`${Number(contract.conversionShare || 0)}% CONVERSION`, TILES[Number(contract.propertyIndex)]?.name || "PROPERTY");
+            break;
+    }
+    return terms;
 }
 const NEGOTIATION_LIMIT = "This offer has reached the negotiation limit.";
 const changesContract = ["accept", "negotiate", "adjust"];
@@ -154,35 +180,54 @@ function roleCaption(role) {
         return "NEEDS YOU";
     return role === "proposer" ? "AWAITING REVIEW" : "OFFER DETAILS";
 }
-export function playerContractOfferModel(contract) {
+function contractOfferContext(contract) {
     const role = viewerRole({ kind: "contract", deal: contract }, localServerId());
     const financeOn = playerFinanceEnabled(state.settings);
     const availability = contractAvailability(contract, financeOn);
-    const notice = role ? participantNotice(contract, availability, financeOn) : spectatorNotice(availability, financeOn);
+    const notice = role
+        ? participantNotice(contract, availability, financeOn)
+        : spectatorNotice(availability, financeOn);
+    return { role, notice, actions: offerActions(role, availability, notice) };
+}
+export function playerContractOfferModel(contract) {
+    const context = contractOfferContext(contract);
     return {
         title: (contract.fromPlayerName || "PLAYER") + " → " + (contract.toPlayerName || "PLAYER"),
-        status: contractLabel(contract).toUpperCase() + " · " + roleCaption(role),
+        status: contractLabel(contract).toUpperCase() + " · " + roleCaption(context.role),
         terms: contractTerms(contract),
-        notice,
-        disclosure: isRentShare(contract) ? rentShareDisclosure() : collateralCreditSummary(contract),
-        actions: offerActions(role, availability, notice),
+        notice: context.notice,
+        disclosure: contractOfferDisclosure(contract),
+        actions: context.actions,
     };
+}
+function contractOfferDisclosure(contract) {
+    return isRentShare(contract) ? rentShareDisclosure() : collateralCreditSummary(contract);
 }
 export function contractDetailHTML(contract) {
     const m = playerContractOfferModel(contract);
     const actions = m.actions.map(a => dealActionButton(a.action, a.label, a.primary, a.reason)).join("");
     return `<div class="deal-detail-body"><div class="deal-detail-head"><div class="deal-detail-title-wrap"><img class="deal-detail-mark" src="/assets/negotiation.svg" alt="" aria-hidden="true"/><div><span class="t-micro g400">${esc(m.status)}</span><h2 class="t-section g100" id="deal-detail-title">${esc(m.title)}</h2></div></div>${closeButtonHTML({ id: "deal-detail-close", label: "Close deal details" })}</div><div class="deal-detail-terms">${m.terms.map(term => `<span class="deal-term t-label f11 g100">${esc(term)}</span>`).join("")}</div><p class="t-body ink-2 deal-detail-copy"><span id="deal-unavailable-reason">${esc(m.notice)}</span> ${esc(m.disclosure)} No cash moves until acceptance.</p><div class="deal-detail-actions">${actions}</div></div>`;
 }
+function pendingTradeFor(id) {
+    const pending = state.pendingTrade;
+    return pending?.id === id ? pending : state.offers.find(offer => offer.id === id);
+}
+function pendingContractFor(id) {
+    const shown = state.playerContractOffer;
+    if (shown?.id === id)
+        return shown;
+    const pending = state.playerContracts?.pending;
+    return pending?.id === id ? pending : null;
+}
 function findDeal() {
     if (!activeDealKey)
         return null;
     const [kind, id] = activeDealKey.split(":");
     if (kind === "trade") {
-        const deal = state.pendingTrade?.id === id ? state.pendingTrade : state.offers.find(offer => offer.id === id);
+        const deal = pendingTradeFor(id);
         return deal ? { kind, deal } : null;
     }
-    const pending = state.playerContracts?.pending;
-    const deal = state.playerContractOffer?.id === id ? state.playerContractOffer : pending?.id === id ? pending : null;
+    const deal = pendingContractFor(id);
     return deal ? { kind: "contract", deal } : null;
 }
 function renderDealDetails() {
@@ -270,6 +315,12 @@ function blockedDealAction(found, action) {
         return "";
     return unavailableContractNotice(found.deal, financeOn);
 }
+function actionableDeal(action, kind, selectedDeal) {
+    const current = matchingDeal(kind, selectedDeal.id);
+    if (!current)
+        return null;
+    return actionAllowed(viewerRole(current, localServerId()), action) ? current : null;
+}
 function confirmDismissal(kind, id, action, statusNode) {
     const cancel = action === "cancel";
     host.openConfirmModal({
@@ -286,9 +337,21 @@ function confirmDismissal(kind, id, action, statusNode) {
         },
     });
 }
+function dispatchDealAction(action, kind, current, statusNode) {
+    if (opensEditor.includes(action))
+        return openDealEditor(current);
+    if (!dealEvent(kind, action))
+        return;
+    if (action === "cancel" || action === "decline") {
+        return confirmDismissal(kind, current.deal.id, action, statusNode);
+    }
+    sendDealAction(kind, action, current.deal, statusNode);
+}
 function handleDealAction(action, kind, selectedDeal, control) {
-    const current = matchingDeal(kind, selectedDeal.id);
-    if (!action || !current || !actionAllowed(viewerRole(current, localServerId()), action))
+    if (!action)
+        return;
+    const current = actionableDeal(action, kind, selectedDeal);
+    if (!current)
         return;
     const statusNode = host.captureActionStatusNode(control);
     const blocked = blockedDealAction(current, action);
@@ -296,13 +359,7 @@ function handleDealAction(action, kind, selectedDeal, control) {
         host.announceActionStatus(blocked, statusNode);
         return;
     }
-    if (opensEditor.includes(action))
-        return openDealEditor(current);
-    if (!dealEvent(kind, action))
-        return;
-    if (action === "cancel" || action === "decline")
-        return confirmDismissal(kind, current.deal.id, action, statusNode);
-    sendDealAction(kind, action, current.deal, statusNode);
+    dispatchDealAction(action, kind, current, statusNode);
 }
 export function openDealDetails(kind, id, trigger = null) {
     activeDealKey = `${kind}:${id}`;

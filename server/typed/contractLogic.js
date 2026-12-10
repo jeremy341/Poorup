@@ -811,7 +811,7 @@ function activateFundedContract(game, contract, lender, player) {
         return false;
     }
 }
-function acceptContract(game, player, contract) {
+function signingParties(game, player, contract) {
     const lender = game.getPlayerById(contract.fromPlayerId);
     if (!lenderCanStillFund(lender, contract)) {
         game.pendingPlayerContract = null;
@@ -827,6 +827,9 @@ function acceptContract(game, player, contract) {
         game.pendingPlayerContract = null;
         return { success: false, error: 'The contract can no longer be accepted.' };
     }
+    return { lender, borrower: player };
+}
+function acceptanceTermsRejection(game, player, contract) {
     const termError = newContractTermsError(contract);
     if (termError)
         return { success: false, error: termError };
@@ -843,13 +846,21 @@ function acceptContract(game, player, contract) {
     // reach this pledge check before all round fields exist; it only reads the pledge.
     const settlementRejection = isRentShareContract(contract) ? null
         : contractSettlementRejection(game, player, contract);
-    if (settlementRejection)
-        return settlementRejection;
-    if (!activateFundedContract(game, contract, lender, player)) {
+    return settlementRejection;
+}
+function acceptContract(game, player, contract) {
+    const parties = signingParties(game, player, contract);
+    if ('error' in parties)
+        return parties;
+    const { lender, borrower } = parties;
+    const rejection = acceptanceTermsRejection(game, borrower, contract);
+    if (rejection)
+        return rejection;
+    if (!activateFundedContract(game, contract, lender, borrower)) {
         return { success: false, error: CONTRACT_ACTIVATION_FAILED };
     }
     // Same rescue rule as a bank loan: the borrower's new cash settles a parked debt.
-    if (game.pendingPayment?.playerId === player.id)
+    if (game.pendingPayment?.playerId === borrower.id)
         game.trySettlePendingPayment();
     return { success: true, accepted: true, contract };
 }

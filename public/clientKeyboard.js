@@ -19,10 +19,10 @@ function modalOpen(selector) {
     const node = $(selector);
     return Boolean(node && !node.classList.contains("is-hidden"));
 }
+const INTERACTIVE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON"]);
 function typingTag(raw) {
     const target = eventElement(raw);
-    const tag = target?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON")
+    if (INTERACTIVE_TAGS.has(target?.tagName))
         return true;
     if (target?.isContentEditable)
         return true;
@@ -131,6 +131,23 @@ function bindRovingTablists() {
     });
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-selected"] });
 }
+function nextTabIndex(key, current, count) {
+    switch (key) {
+        case "ArrowRight":
+        case "ArrowDown": return (current + 1) % count;
+        case "ArrowLeft":
+        case "ArrowUp": return (current - 1 + count) % count;
+        case "Home": return 0;
+        case "End": return count - 1;
+        default: return null;
+    }
+}
+function activateTab(tab, list) {
+    tab?.focus({ preventScroll: true });
+    tab?.click();
+    if (list.isConnected)
+        syncTablistStops(list);
+}
 function handleTabNavigation(event) {
     if (event.defaultPrevented)
         return false;
@@ -142,23 +159,11 @@ function handleTabNavigation(event) {
     const current = tabs.indexOf(tab);
     if (current < 0)
         return false;
-    let nextIndex;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown")
-        nextIndex = (current + 1) % tabs.length;
-    else if (event.key === "ArrowLeft" || event.key === "ArrowUp")
-        nextIndex = (current - 1 + tabs.length) % tabs.length;
-    else if (event.key === "Home")
-        nextIndex = 0;
-    else if (event.key === "End")
-        nextIndex = tabs.length - 1;
-    else
+    const nextIndex = nextTabIndex(event.key, current, tabs.length);
+    if (nextIndex === null)
         return false;
     event.preventDefault();
-    const next = tabs[nextIndex];
-    next?.focus({ preventScroll: true });
-    next?.click();
-    if (list.isConnected)
-        syncTablistStops(list);
+    activateTab(tabs[nextIndex], list);
     return true;
 }
 function handleNightShiftOpen(event) {

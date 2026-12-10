@@ -70,6 +70,12 @@ function BuildControl({ build, onAction }: {
   </>}</div>;
 }
 
+function MortgageControl({ mortgage, mortgaged, onAction }: Pick<PropertyDeedModel, 'mortgage' | 'mortgaged' | 'onAction'>) {
+  if (!mortgage) return null;
+  return <button className={`btn-dark deed-detail-close${mortgaged ? ' deed-detail-redeem' : ''}`} id="deed-detail-mortgage" disabled={!mortgage.enabled} aria-describedby={mortgage.reason ? 'deed-detail-mortgage-reason' : undefined} onClick={event => onAction('mortgage', event.currentTarget)}>
+          <span className="t-label f11">{mortgage.label}</span></button>;
+}
+
 export function PropertyDeed({ name, caption, accent, mortgaged, currentRent, steps, house, hotel, controls, mortgage, actionNotice, onAction }: PropertyDeedModel) {
   return <>
     <div className="deed-detail-rail" style={{ background: accent }} />
@@ -86,8 +92,7 @@ export function PropertyDeed({ name, caption, accent, mortgaged, currentRent, st
       <RentLadder steps={steps} house={house} hotel={hotel} />
       <BuildControl build={controls?.build} onAction={onAction} />
       <div className="deed-detail-actions">
-        {mortgage && <button className={`btn-dark deed-detail-close${mortgaged ? ' deed-detail-redeem' : ''}`} id="deed-detail-mortgage" disabled={!mortgage.enabled} aria-describedby={mortgage.reason ? 'deed-detail-mortgage-reason' : undefined} onClick={event => onAction('mortgage', event.currentTarget)}>
-          <span className="t-label f11">{mortgage.label}</span></button>}
+        <MortgageControl mortgage={mortgage} mortgaged={mortgaged} onAction={onAction} />
         {controls && <Sell value={controls.sell} onAction={onAction} />}
       </div>
       {mortgage?.reason && <p className="t-body ink-2" id="deed-detail-mortgage-reason">{mortgage.reason}</p>}
