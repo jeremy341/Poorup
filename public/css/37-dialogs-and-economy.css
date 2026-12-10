@@ -864,6 +864,23 @@ button.table-return-btn { display: inline-flex; flex-shrink: 0; align-items: cen
   #view-game .tile .tile-price { font-size: clamp(12px, 1.35cqw, 15px); }
 }
 
+/* Keep the restored chest drawing and its caption in separate rows on the denser board. */
+#view-game .is-metro .tile-face-chest {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-items: center;
+  align-items: center;
+}
+#view-game .is-metro .tile-face-chest .tile-icon {
+  align-self: stretch;
+  min-height: 0;
+  margin-top: 0;
+}
+#view-game .is-metro .tile-face-chest .board-icon-chest {
+  max-height: 100%;
+  object-fit: contain;
+}
+
 @container (max-width: 760px) {
   #view-game .is-metro .tile { --tile-strip-size: max(6px, 14%); }
   #view-game .is-metro .tile.has-strip:is(.side-left, .side-right) .tile-owner { top: auto; bottom: 0; }
