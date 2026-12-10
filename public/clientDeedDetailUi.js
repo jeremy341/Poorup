@@ -112,9 +112,14 @@ function closeDeedDetail() {
     state.deedDetail = null;
     closeSurface("#deed-modal");
 }
-function buildBlockReason(tile, level, isMortgaged, rule, houseCost) {
+function buildBlockReason(context) {
+    const { rules } = context;
+    const rule = rules?.buildHouse;
     if (rule && !rule.enabled)
         return rule.reason ?? "";
+    return fallbackBuildBlockReason(context);
+}
+function fallbackBuildBlockReason({ tile, level, isMortgaged, houseCost }) {
     if (isMortgaged)
         return "Unmortgage this deed before building on it.";
     if (!ownsFullGroup("p1", tile.group))
@@ -125,33 +130,39 @@ function buildBlockReason(tile, level, isMortgaged, rule, houseCost) {
         return "Build evenly: raise the lower deeds in this set first.";
     return (state.players[0]?.cash ?? 0) >= houseCost ? "" : `You need $${houseCost} to build here.`;
 }
-function buildControl(tile, level, isMortgaged, rule, houseCost) {
-    const reason = buildBlockReason(tile, level, isMortgaged, rule, houseCost);
+function buildControl(context) {
+    const { level, houseCost, rules } = context;
+    const reason = buildBlockReason(context);
+    const rule = rules?.buildHouse;
     const label = level >= HOTEL_LEVEL ? "HOTEL BUILT" : level + 1 === HOTEL_LEVEL ? "BUY HOTEL" : "BUY HOUSE";
     return { enabled: rule ? rule.enabled : !reason, label, cost: houseCost, reason };
 }
-function buildingSaleControl(tile, level, rule, credit) {
+function buildingSaleControl({ tile, level, rules, houseCost }) {
+    const rule = rules?.sellHouse;
+    const credit = rule?.cost ?? Math.floor(houseCost / 2);
     const evenSale = canSellEvenly(tile, level - 1);
     const enabled = rule ? rule.enabled : evenSale;
     const fallback = evenSale ? "You cannot sell here right now." : "Sell evenly: sell from the tallest deeds in this set first.";
     return { enabled, kind: "building", label: level === HOTEL_LEVEL ? "SELL HOTEL" : "SELL HOUSE",
         credit, note: enabled ? "" : rule?.reason || fallback };
 }
-function propertySaleControl(tile, level, rules, houseCost) {
-    const credit = rules?.sellHouse?.cost ?? Math.floor(houseCost / 2);
+function propertySaleControl(context) {
+    const { level, rules } = context;
+    const credit = rules?.sellHouse?.cost ?? Math.floor(context.houseCost / 2);
     if (contextualSellMode(level) === "sell-house")
-        return buildingSaleControl(tile, level, rules?.sellHouse, credit);
+        return buildingSaleControl(context);
     const trade = rules?.tradeDeed;
     const enabled = Boolean(trade?.enabled);
     const note = enabled ? "Offer this deed in a trade and agree on the price." : trade?.reason || "Property trade is unavailable right now.";
     return { enabled, kind: "deed", label: "SELL DEED", credit, note };
 }
-function propertyBuildingControls(tile, mine, level, isMortgaged, rules, houseCost) {
+function propertyBuildingControls(context) {
+    const { tile, mine } = context;
     if (tile.kind !== "property" || !mine)
         return null;
     return {
-        build: buildControl(tile, level, isMortgaged, rules?.buildHouse, houseCost),
-        sell: propertySaleControl(tile, level, rules, houseCost),
+        build: buildControl(context),
+        sell: propertySaleControl(context),
     };
 }
 function sellControlHTML(sell, trade) {
@@ -163,20 +174,20 @@ function sellControlHTML(sell, trade) {
           <span class="t-label">${sell.label}</span><span class="t-micro">+$${sell.credit}</span>
         </button>${sell.note ? `<span class="deed-detail-context-note" id="deed-detail-sell-note">${esc(sell.note)}</span>` : ''}`;
 }
-function onDeedAction(tile, action, trigger) {
-    if (action === "close")
-        return closeDeedDetail();
-    if (action === "build")
-        return manageProperty(tile.i, "build-house", trigger);
-    if (action === "sell")
-        return manageProperty(tile.i, "sell-house", trigger);
-    if (action === "trade") {
+const deedActionHandlers = {
+    close: () => closeDeedDetail(),
+    build: (tile, trigger) => manageProperty(tile.i, "build-house", trigger),
+    sell: (tile, trigger) => manageProperty(tile.i, "sell-house", trigger),
+    trade: tile => {
         closeDeedDetail();
         const returnTrigger = document.activeElement === document.body ? null : document.activeElement;
-        return openTradeModalForDeed(tile.i, returnTrigger);
-    }
-    if (action === "mortgage")
-        return manageProperty(tile.i, state.mortgaged[tile.i] ? "unmortgage" : "mortgage", trigger);
+        openTradeModalForDeed(tile.i, returnTrigger);
+    },
+    mortgage: (tile, trigger) => manageProperty(tile.i, state.mortgaged[tile.i] ? "unmortgage" : "mortgage", trigger),
+};
+function onDeedAction(tile, action, trigger) {
+    if (Object.hasOwn(deedActionHandlers, action))
+        deedActionHandlers[action](tile, trigger);
 }
 function serverDeed(tile) {
     return state.serverTiles.find(entry => Number(entry.index) === Number(tile.i)) || null;
@@ -189,7 +200,7 @@ function hasBuildingsInColorSet(tile) {
         return false;
     return TILES.some((candidate) => candidate.group === tile.group && buildingLevel(candidate) > 0);
 }
-function mortgageBlockReason(mine, mortgaged, hasBuildings, rule) {
+function mortgageBlockReason({ mine, mortgaged, hasBuildings, rule }) {
     if (!mine)
         return "";
     const genericRefusal = rule?.reason === "You cannot mortgage this property right now.";
@@ -197,12 +208,13 @@ function mortgageBlockReason(mine, mortgaged, hasBuildings, rule) {
         return "Sell all buildings in this color set before mortgaging.";
     return rule?.reason || "";
 }
-function mortgageControl(tile, mine, mortgaged, rules) {
+function mortgageControl({ tile, mine, isMortgaged, rules }) {
+    const mortgaged = isMortgaged;
     const rule = mortgaged ? rules?.unmortgage : rules?.mortgage;
     const hasBuildings = hasBuildingsInColorSet(tile);
     const enabled = rule ? Boolean(rule.enabled) : (mortgaged || !hasBuildings);
     const label = mortgaged ? `UNMORTGAGE $${rule?.cost ?? unmortgageCost(tile)}` : `MORTGAGE +$${rule?.cost ?? mortgageValue(tile)}`;
-    return { enabled, label, reason: mortgageBlockReason(mine, mortgaged, hasBuildings, rule) };
+    return { enabled, label, reason: mortgageBlockReason({ mine, mortgaged, hasBuildings, rule }) };
 }
 function deedDetailProjection(tile) {
     const serverTile = serverDeed(tile);
@@ -212,9 +224,10 @@ function deedDetailProjection(tile) {
     const isMortgaged = !!state.mortgaged[tile.i];
     const table = tile.kind === "property" ? deedRentSchedule(tile) : null;
     const houseCost = tile.kind === "property" ? Number(serverTile?.houseCost) || (table?.housePrice ?? 0) : 0;
+    const actionContext = { tile, mine, level, isMortgaged, rules, houseCost };
     return { mine, level, isMortgaged, table, trade: rules?.tradeDeed,
-        controls: propertyBuildingControls(tile, mine, level, isMortgaged, rules, houseCost),
-        mortgage: mortgageControl(tile, mine, isMortgaged, rules) };
+        controls: propertyBuildingControls(actionContext),
+        mortgage: mortgageControl(actionContext) };
 }
 function deedHeading(tile) {
     if (tile.kind === "property")
