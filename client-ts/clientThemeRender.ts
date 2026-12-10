@@ -4,7 +4,7 @@ import { DEFAULT_THEME_ID, getTheme, MUSIC_TOKEN_SETS } from "./clientThemeData.
 
 import { paintSkyline } from "./typed-client/gameplay/skyline.js";
 
-import type { PedestrianPoses, Theme, ThemeId, ThemeProps, ThemeSurface, ThemeTransitionOptions } from "./clientThemeTypes.js";
+import type { PedestrianPoses, Theme, ThemeProps, ThemeSurface, ThemeTransitionOptions } from "./clientThemeTypes.js";
 
 const VIEW_SELECTORS = ["#view-home", "#view-game", "#view-profile", "#view-rankings", "#view-social", "#view-rules", "#view-about"];
 let transitionTimer: ReturnType<typeof setTimeout> | null = null;
@@ -49,7 +49,13 @@ const REPEATING_PROP_CLASSES = Object.freeze({
   fog: ["theme-fog-a", "theme-fog-b"],
 });
 
-function imageMarkup(theme: Theme, slot: string, path: string, extraClass = "") {
+interface PropImage {
+  readonly slot: string;
+  readonly path: string;
+  readonly extraClass?: string;
+}
+
+function imageMarkup(theme: Theme, { slot, path, extraClass = "" }: PropImage) {
   const weatherClass = slot === "weather" ? ` theme-prop-weather-${theme.motion.weather}` : "";
   return `<img class="theme-prop theme-prop-${slot}${weatherClass}${extraClass}" src="${escAttr(path)}" alt="" aria-hidden="true" width="640" height="360">`;
 }
@@ -60,22 +66,23 @@ function isRepeatingProp(slot: string): slot is RepeatingProp {
   return Object.hasOwn(REPEATING_PROP_CLASSES, slot);
 }
 
-function repeatedPropMarkup(theme: Theme, slot: RepeatingProp, path: string) {
+function repeatedPropMarkup(theme: Theme, { slot, path }: PropImage & { slot: RepeatingProp }) {
   return REPEATING_PROP_CLASSES[slot]
-    .map(className => imageMarkup(theme, slot, path, ` ${className}`))
+    .map(className => imageMarkup(theme, { slot, path, extraClass: ` ${className}` }))
     .join("");
 }
 
 function pedestrianMarkup(theme: Theme, path: PedestrianPoses) {
-  const poseA = imageMarkup(theme, "pedestrians", path.poseA, " theme-pedestrian-pose theme-pedestrian-pose-a");
-  const poseB = imageMarkup(theme, "pedestrians", path.poseB, " theme-pedestrian-pose theme-pedestrian-pose-b");
+  const slot = "pedestrians";
+  const poseA = imageMarkup(theme, { slot, path: path.poseA, extraClass: " theme-pedestrian-pose theme-pedestrian-pose-a" });
+  const poseB = imageMarkup(theme, { slot, path: path.poseB, extraClass: " theme-pedestrian-pose theme-pedestrian-pose-b" });
   return `<span class="theme-prop theme-pedestrian-band theme-pedestrian-a" aria-hidden="true">${poseA}${poseB}</span><span class="theme-prop theme-pedestrian-band theme-pedestrian-b" aria-hidden="true">${poseA}${poseB}</span>`;
 }
 
 function propMarkup(theme: Theme, surface: ThemeSurface, [slot, path]: [string, string | PedestrianPoses]) {
   if (typeof path === "string") {
-    if (isRepeatingProp(slot)) return repeatedPropMarkup(theme, slot, path);
-    return imageMarkup(theme, slot, path);
+    if (isRepeatingProp(slot)) return repeatedPropMarkup(theme, { slot, path });
+    return imageMarkup(theme, { slot, path });
   }
   return slot === "pedestrians" && surface === "home" ? pedestrianMarkup(theme, path) : "";
 }
@@ -142,15 +149,27 @@ function renderOriginalPageHouses(theme: Theme): HTMLElement {
   return houses;
 }
 
-function renderLayer(selector: string, theme: Theme, surface: ThemeSurface, animate: boolean) {
-  const layer = query(selector);
+const LAYER_SELECTORS = {
+  page: "#theme-page-world",
+  home: "#theme-home-world",
+  board: "#theme-board-world",
+} satisfies Record<ThemeSurface, string>;
+
+interface ThemeLayerRender {
+  readonly theme: Theme;
+  readonly surface: ThemeSurface;
+  readonly animate: boolean;
+}
+
+function renderLayer({ theme, surface, animate }: ThemeLayerRender) {
+  const layer = query(LAYER_SELECTORS[surface]);
   if (!layer) return;
   layer.innerHTML = themeSceneMarkup(theme, surface);
   if (surface === "page" && theme.id === DEFAULT_THEME_ID) layer.appendChild(renderOriginalPageHouses(theme));
   layer.dataset.themeId = theme.id;
   layer.querySelectorAll(".theme-scene").forEach((scene) => {
     scene.classList.remove("is-entering");
-    if (animate && !reducedMotion()) requestAnimationFrame(() => scene.classList.add("is-entering"));
+    if (animate !== false && !reducedMotion()) requestAnimationFrame(() => scene.classList.add("is-entering"));
   });
 }
 
@@ -170,23 +189,15 @@ function transitionAllowed(animate: boolean) {
   return Boolean(document.body);
 }
 
-function renderThemeScene(themeId: ThemeId, surface: ThemeSurface = "page", options: ThemeTransitionOptions = {}) {
-  const theme = getTheme(themeId);
-  const animate = options.animate !== false;
-  if (surface === "home") renderLayer("#theme-home-world", theme, "home", animate);
-  else if (surface === "board") renderLayer("#theme-board-world", theme, "board", animate);
-  else renderLayer("#theme-page-world", theme, "page", animate);
-}
-
 export function renderTheme(themeId: unknown, { animate = true }: ThemeTransitionOptions = {}) {
   const theme = getTheme(themeId);
   setThemeVariables(theme);
   if (document.body) document.body.dataset.themeId = theme.id;
   VIEW_SELECTORS.forEach((selector) => query(selector)?.setAttribute("data-theme-id", theme.id));
   beginTransition(animate);
-  renderThemeScene(theme.id, "page", { animate });
-  renderThemeScene(theme.id, "home", { animate });
-  renderThemeScene(theme.id, "board", { animate });
+  renderLayer({ theme, surface: "page", animate });
+  renderLayer({ theme, surface: "home", animate });
+  renderLayer({ theme, surface: "board", animate });
   return theme;
 }
 

@@ -42,28 +42,29 @@ const REPEATING_PROP_CLASSES = Object.freeze({
     leaves: ["theme-leaves-a", "theme-leaves-b"],
     fog: ["theme-fog-a", "theme-fog-b"],
 });
-function imageMarkup(theme, slot, path, extraClass = "") {
+function imageMarkup(theme, { slot, path, extraClass = "" }) {
     const weatherClass = slot === "weather" ? ` theme-prop-weather-${theme.motion.weather}` : "";
     return `<img class="theme-prop theme-prop-${slot}${weatherClass}${extraClass}" src="${escAttr(path)}" alt="" aria-hidden="true" width="640" height="360">`;
 }
 function isRepeatingProp(slot) {
     return Object.hasOwn(REPEATING_PROP_CLASSES, slot);
 }
-function repeatedPropMarkup(theme, slot, path) {
+function repeatedPropMarkup(theme, { slot, path }) {
     return REPEATING_PROP_CLASSES[slot]
-        .map(className => imageMarkup(theme, slot, path, ` ${className}`))
+        .map(className => imageMarkup(theme, { slot, path, extraClass: ` ${className}` }))
         .join("");
 }
 function pedestrianMarkup(theme, path) {
-    const poseA = imageMarkup(theme, "pedestrians", path.poseA, " theme-pedestrian-pose theme-pedestrian-pose-a");
-    const poseB = imageMarkup(theme, "pedestrians", path.poseB, " theme-pedestrian-pose theme-pedestrian-pose-b");
+    const slot = "pedestrians";
+    const poseA = imageMarkup(theme, { slot, path: path.poseA, extraClass: " theme-pedestrian-pose theme-pedestrian-pose-a" });
+    const poseB = imageMarkup(theme, { slot, path: path.poseB, extraClass: " theme-pedestrian-pose theme-pedestrian-pose-b" });
     return `<span class="theme-prop theme-pedestrian-band theme-pedestrian-a" aria-hidden="true">${poseA}${poseB}</span><span class="theme-prop theme-pedestrian-band theme-pedestrian-b" aria-hidden="true">${poseA}${poseB}</span>`;
 }
 function propMarkup(theme, surface, [slot, path]) {
     if (typeof path === "string") {
         if (isRepeatingProp(slot))
-            return repeatedPropMarkup(theme, slot, path);
-        return imageMarkup(theme, slot, path);
+            return repeatedPropMarkup(theme, { slot, path });
+        return imageMarkup(theme, { slot, path });
     }
     return slot === "pedestrians" && surface === "home" ? pedestrianMarkup(theme, path) : "";
 }
@@ -128,8 +129,13 @@ function renderOriginalPageHouses(theme) {
     houses.appendChild(track);
     return houses;
 }
-function renderLayer(selector, theme, surface, animate) {
-    const layer = query(selector);
+const LAYER_SELECTORS = {
+    page: "#theme-page-world",
+    home: "#theme-home-world",
+    board: "#theme-board-world",
+};
+function renderLayer({ theme, surface, animate }) {
+    const layer = query(LAYER_SELECTORS[surface]);
     if (!layer)
         return;
     layer.innerHTML = themeSceneMarkup(theme, surface);
@@ -138,7 +144,7 @@ function renderLayer(selector, theme, surface, animate) {
     layer.dataset.themeId = theme.id;
     layer.querySelectorAll(".theme-scene").forEach((scene) => {
         scene.classList.remove("is-entering");
-        if (animate && !reducedMotion())
+        if (animate !== false && !reducedMotion())
             requestAnimationFrame(() => scene.classList.add("is-entering"));
     });
 }
@@ -160,16 +166,6 @@ function transitionAllowed(animate) {
         return false;
     return Boolean(document.body);
 }
-function renderThemeScene(themeId, surface = "page", options = {}) {
-    const theme = getTheme(themeId);
-    const animate = options.animate !== false;
-    if (surface === "home")
-        renderLayer("#theme-home-world", theme, "home", animate);
-    else if (surface === "board")
-        renderLayer("#theme-board-world", theme, "board", animate);
-    else
-        renderLayer("#theme-page-world", theme, "page", animate);
-}
 export function renderTheme(themeId, { animate = true } = {}) {
     const theme = getTheme(themeId);
     setThemeVariables(theme);
@@ -177,9 +173,9 @@ export function renderTheme(themeId, { animate = true } = {}) {
         document.body.dataset.themeId = theme.id;
     VIEW_SELECTORS.forEach((selector) => query(selector)?.setAttribute("data-theme-id", theme.id));
     beginTransition(animate);
-    renderThemeScene(theme.id, "page", { animate });
-    renderThemeScene(theme.id, "home", { animate });
-    renderThemeScene(theme.id, "board", { animate });
+    renderLayer({ theme, surface: "page", animate });
+    renderLayer({ theme, surface: "home", animate });
+    renderLayer({ theme, surface: "board", animate });
     return theme;
 }
 export function pauseThemeMotion(paused) {
