@@ -41,9 +41,6 @@
   #view-game .hud-primary-actions .hud-roll { height: 86px; min-height: 44px; padding: 8px; }
   #view-game .hud-jail-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
   #view-game .hud-jail-actions button { min-width: 0; min-height: 44px; padding: 4px; }
-  #view-game .hud:has(.hud-jail-actions > button:not(.is-hidden)) { height: 138px; min-height: 138px; }
-  #view-game .hud:has(.hud-jail-actions > button:not(.is-hidden)) .hud-primary-actions { height: 138px; }
-  #view-game .hud:has(.hud-jail-actions > button:not(.is-hidden)) .hud-cell { height: 138px; }
 }
 
 @media (orientation: portrait) and (min-width: 768px) and (max-width: 1100px) {
