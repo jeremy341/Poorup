@@ -195,9 +195,20 @@ export function createRoomVoteKickRuntime({ io, roomManager, runRoomTimer, setTi
             return false;
         return payload.voteId !== vote.voteId;
     }
+    function hasValidCastContext(context, payload) {
+        if (!context.room)
+            return false;
+        if (!context.voter)
+            return false;
+        if (!context.requestId)
+            return false;
+        if (!context.vote)
+            return false;
+        return !hasVoteIdMismatch(context.vote, payload);
+    }
     function castContext(socket, payload) {
         const room = roomManager.getRoomBySocket(socket?.id);
-        if (room && matchHasEnded(room)) {
+        if (matchHasEnded(room)) {
             return { error: { success: false, error: 'The match is over.' } };
         }
         if (room)
@@ -208,10 +219,11 @@ export function createRoomVoteKickRuntime({ io, roomManager, runRoomTimer, setTi
         if (isOversizedPayload(payload)) {
             return { error: { success: false, error: 'That vote request is too large.' } };
         }
-        if (!room || !voter || !requestId || !vote || hasVoteIdMismatch(vote, payload)) {
+        const context = { room, voter, requestId, vote };
+        if (!hasValidCastContext(context, payload)) {
             return { error: { success: false, error: 'That vote is no longer active.' } };
         }
-        return { room, voter, requestId, vote };
+        return context;
     }
     function rejectedBallot(room, result) {
         if (result.vote && result.vote !== room.voteKick) {

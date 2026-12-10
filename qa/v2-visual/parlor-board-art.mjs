@@ -24,13 +24,15 @@ async function enterRoom(host, peer, code, variant) {
   await peer.goto(server.url + '/?client=react');
   await expect(peer.locator('html')).toHaveAttribute('data-poorup-client', 'react');
   await peer.locator('#home-alias').fill('MORGAN');
-  await peer.locator('#open-join-btn').click();
+  await peer.locator('#play-now-btn').click();
   await peer.locator('#room-join').fill(code);
   await peer.locator('#join-nickname').fill('MORGAN');
   await peer.locator('#join-room-submit').click();
   await peer.locator('#setup-grid [data-app="1"]').click();
   await peer.locator('#setup-start-btn').click();
   await host.getByText('MORGAN', { exact: true }).first().waitFor();
+  await peer.locator('#lobby-ready-btn').click();
+  await expect(host.locator('#lobby-start-btn')).toBeEnabled();
   await host.locator('#lobby-start-btn').click();
 
   for (const page of [host, peer]) {
@@ -40,10 +42,11 @@ async function enterRoom(host, peer, code, variant) {
   }
 }
 
-async function compareBoard(host, peer, tileCount) {
-  const tiles = '#react-board-tiles > .tile';
-  const art = '#board-grid [data-parlor-art]';
-  const photos = 'img.board-icon-mark, img.airport-mark, img.parlor-passing-by-bars';
+const comparedTiles = '#react-board-tiles > .tile';
+const comparedArt = '#board-grid [data-parlor-art]';
+
+async function verifyTileIdentity(host, peer, tileCount) {
+  const tiles = comparedTiles;
   await expect(host.locator(tiles)).toHaveCount(tileCount);
   await expect(peer.locator(tiles)).toHaveCount(tileCount);
   const identity = page => page.locator(tiles).evaluateAll(tiles => tiles.map(tile => ({
@@ -51,8 +54,10 @@ async function compareBoard(host, peer, tileCount) {
     name: tile.getAttribute('aria-label'), inspect: tile.getAttribute('aria-disabled'),
   })));
   assert.deepEqual(await identity(host), await identity(peer), 'layout and accessible names are unchanged');
+}
 
-  const special = host.locator(art);
+async function verifyOfficialPhotos(special, tileCount) {
+  const photos = 'img.board-icon-mark, img.airport-mark, img.parlor-passing-by-bars';
   const pictures = special.locator(photos);
   const assetCount = tileCount === 40 ? 11 : 15;
   await expect(pictures).toHaveCount(assetCount);
@@ -63,7 +68,9 @@ async function compareBoard(host, peer, tileCount) {
   ];
   assert.deepEqual(await pictures.evaluateAll(images => [...new Set(images.map(img => img.getAttribute('src')))].sort()),
     expectedSources);
+}
 
+async function verifyMarkDetails(special, tileCount) {
   const details = await special.evaluateAll(async leaves => {
     const { spriteHTML } = await import('/clientSprites.js');
     const sprites = {
@@ -99,7 +106,11 @@ async function compareBoard(host, peer, tileCount) {
   assert.equal(details.length, tileCount === 40 ? 15 : 21);
   assert.deepEqual(details.filter(({ fits, same, overlapsText, decorative, one }) =>
     !fits || !same || overlapsText || !decorative || !one), []);
+  return details.length;
+}
 
+async function verifyUnmodifiedPeer(host, peer) {
+  const art = comparedArt;
   const plaques = '#board-grid :is(.tile-plate-start, .tile-district-plate, [data-sprite="board-tax"])';
   assert.ok(await host.locator(plaques).evaluateAll(plates => plates.every(plate =>
     getComputedStyle(plate).display === 'none')), 'the replaced plates cannot show over the detailed art');
@@ -108,7 +119,15 @@ async function compareBoard(host, peer, tileCount) {
   await expect(peer.locator(plaques).first()).toBeVisible();
   assert.equal(await peer.evaluate(() => performance.getEntriesByType('resource')
     .filter(entry => new URL(entry.name).pathname.startsWith('/design-v2/')).length), 0);
-  return details.length;
+}
+
+async function compareBoard(host, peer, tileCount) {
+  await verifyTileIdentity(host, peer, tileCount);
+  const special = host.locator(comparedArt);
+  await verifyOfficialPhotos(special, tileCount);
+  const markCount = await verifyMarkDetails(special, tileCount);
+  await verifyUnmodifiedPeer(host, peer);
+  return markCount;
 }
 
 const startTile = '#board-grid .tile[data-tile="0"]';
