@@ -2,7 +2,7 @@
 // Generated from client-ts/clientNightShiftEffects.ts. Do not edit directly.
 // Home helicopter effects. DOM work only; run state stays in clientNightShift.js.
 import { REDUCED_MOTION } from "./clientDom.js";
-import { PATROL_ART, effectDimensions, effectSrc } from "./clientNightShiftArt.js";
+import { PATROL_ART, effectDimensions, effectSrc, isAircraftTargetKind } from "./clientNightShiftArt.js";
 const nightEffectsElement = () => document.querySelector("#night-effects");
 export function resetNightHomeEffects(effects) {
     effects?.querySelectorAll(".night-shift-dynamic").forEach((effect) => effect.remove());
@@ -57,7 +57,7 @@ function spawnNightShiftEffect(x, y, kind = "impact") {
         return;
     }
     const effect = document.createElement("span");
-    const aircraft = kind === "drone" || kind === "airplane";
+    const aircraft = isAircraftTargetKind(kind);
     effect.className = `night-shift-effect night-shift-dynamic ${aircraft ? "night-shift-aircraft-burst" : "is-burst"}`;
     const [width, height] = effectDimensions(kind, aircraft);
     effect.style.width = `${width}px`;
@@ -76,7 +76,7 @@ function hitPoint(rect, event, area) {
 function crashTransform(kind, direction) {
     if (direction !== -1)
         return "";
-    return ["drone", "airplane"].includes(kind) ? "scaleX(-1)" : "";
+    return isAircraftTargetKind(kind) ? "scaleX(-1)" : "";
 }
 function animateNonHelicopterCrash(target, hitX, hitY, kind) {
     if (REDUCED_MOTION) {
@@ -104,14 +104,15 @@ function crashHelicopter(target, hitX, hitY) {
     spawnNightShiftEffect(hitX, hitY, "home-impact");
     spawnNightShiftEffect(hitX, hitY + 8, "home-smoke");
 }
+const DEFAULT_HIT_POINTS = { base: 50, perWave: 5 };
+const HIT_POINTS = new Map([
+    ["helicopter", { base: 100, perWave: 25 }],
+    ["drone", { base: 75, perWave: 10 }],
+    ["airplane", { base: 180, perWave: 20 }],
+]);
 export function hitPoints(kind, wave) {
-    if (kind === "helicopter")
-        return 100 + wave * 25;
-    if (kind === "drone")
-        return 75 + wave * 10;
-    if (kind === "airplane")
-        return 180 + wave * 20;
-    return 50 + wave * 5;
+    const { base, perWave } = HIT_POINTS.get(kind) ?? DEFAULT_HIT_POINTS;
+    return base + wave * perWave;
 }
 function pinCrashPosition(target, rect) {
     const layer = target.parentElement?.getBoundingClientRect();
