@@ -138,18 +138,32 @@ export function currentNegotiationContract() {
         return state.playerContracts.pending;
     return null;
 }
-export const NEGOTIATION_NUMBER_FIELDS = {
-    "negotiation-amount": { key: "amount", fallback: 1, min: 1, max: NEGOTIATION_AMOUNT_LIMIT },
-    "negotiation-duration": { key: "durationRounds", fallback: 3, min: 1, max: 20 },
-    "negotiation-premium": { key: "premiumRate", fallback: 0, min: 0, max: 100 },
-    "negotiation-equity-share": { key: "equityShare", fallback: 10, min: 5, max: 100 },
+function numericNegotiationEdit({ key, fallback, min, max, preserveLoanInput }) {
+    return (_event, value) => {
+        const draft = financingState.negotiationDraft;
+        // Keep unfinished loan input verbatim so the preview cannot invent terms.
+        if (preserveLoanInput && draft.kind === "loan")
+            draft[key] = String(value);
+        else
+            draft[key] = boundedInteger(value, fallback, min, max);
+    };
+}
+function editNegotiationTransferShare(_event, value) {
+    const contract = currentNegotiationContract();
+    const available = contract?.kind === "equity-transfer" ? equityTransferShareLimit(contract) : 100;
+    financingState.negotiationDraft.transferSharePct = boundedInteger(value, 5, 5, Math.max(5, available));
+}
+const negotiationFieldSetters = new Map([
+    ["negotiation-amount", numericNegotiationEdit({ key: "amount", fallback: 1, min: 1, max: NEGOTIATION_AMOUNT_LIMIT, preserveLoanInput: true })],
+    ["negotiation-duration", numericNegotiationEdit({ key: "durationRounds", fallback: 3, min: 1, max: 20, preserveLoanInput: true })],
+    ["negotiation-premium", numericNegotiationEdit({ key: "premiumRate", fallback: 0, min: 0, max: 100, preserveLoanInput: true })],
+    ["negotiation-equity-share", numericNegotiationEdit({ key: "equityShare", fallback: 10, min: 5, max: 100 })],
     // The transfer composer has no upper price bound; the server limits it by buyer cash.
-    "negotiation-transfer-price": { key: "transferPrice", fallback: 1, min: 1, max: Number.POSITIVE_INFINITY },
-};
-export const NEGOTIATION_FIELD_SETTERS = {
-    "negotiation-property": (_event, value) => { financingState.negotiationDraft.propertyIndex = Number(value); },
-    "negotiation-collateral": (event) => negotiationCollateralChanged(event),
-};
+    ["negotiation-transfer-price", numericNegotiationEdit({ key: "transferPrice", fallback: 1, min: 1, max: Number.POSITIVE_INFINITY })],
+    ["negotiation-transfer-share", editNegotiationTransferShare],
+    ["negotiation-property", (_event, value) => { financingState.negotiationDraft.propertyIndex = Number(value); }],
+    ["negotiation-collateral", negotiationCollateralChanged],
+]);
 export function negotiationCollateralChanged(event) {
     const target = event.target;
     if (!target)
@@ -167,28 +181,7 @@ export function negotiationCollateralChanged(event) {
     updateCollateralPickerLabel(target.closest("[data-collateral-root]"));
 }
 export function applyNegotiationField(field, event, value) {
-    if (field === "negotiation-transfer-share") {
-        const contract = currentNegotiationContract();
-        const available = contract?.kind === "equity-transfer" ? equityTransferShareLimit(contract) : 100;
-        financingState.negotiationDraft.transferSharePct = boundedInteger(value, 5, 5, Math.max(5, available));
-        return;
-    }
-    const numberField = NEGOTIATION_NUMBER_FIELDS[field];
-    if (numberField) {
-        const draft = financingState.negotiationDraft;
-        const { key, fallback, min, max } = numberField;
-        if (draft.kind === "loan" && (key === "amount" || key === "durationRounds" || key === "premiumRate")) {
-            // Keep unfinished input verbatim so the preview cannot represent other terms.
-            draft[key] = String(value);
-        }
-        else {
-            draft[key] = boundedInteger(value, fallback, min, max);
-        }
-        return;
-    }
-    const setter = NEGOTIATION_FIELD_SETTERS[field];
-    if (setter)
-        setter(event, value);
+    negotiationFieldSetters.get(field)?.(event, value);
 }
 export function refreshNegotiationPreview(paintReact) {
     if (paintReact?.())
