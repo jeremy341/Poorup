@@ -57,6 +57,33 @@ const CANCELLED_REQUEST_COOLDOWN_MS = 60 * 60 * 1000;
 const DECLINED_REQUEST_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const MAX_COOLDOWN_ENTRIES = 10_000;
 const COOLDOWN_ERROR = 'Please wait before sending that friend request again.';
+function ensureCooldownCapacity(cooldowns, now) {
+    if (cooldowns.size < MAX_COOLDOWN_ENTRIES)
+        return;
+    for (const [key, entry] of cooldowns) {
+        if (entry.until <= now)
+            cooldowns.delete(key);
+    }
+    if (cooldowns.size < MAX_COOLDOWN_ENTRIES)
+        return;
+    const oldest = cooldowns.keys().next();
+    if (!oldest.done)
+        cooldowns.delete(oldest.value);
+}
+function loadCooldownRecord(entry, now) {
+    const fromId = boundedIdentifier(entry.fromId);
+    const toId = boundedIdentifier(entry.toId);
+    const until = Number(entry.until);
+    if (!fromId)
+        return null;
+    if (!toId)
+        return null;
+    if (!Number.isFinite(until))
+        return null;
+    if (until <= now)
+        return null;
+    return { fromId, toId, until };
+}
 function objectArray(value, limit = Infinity) {
     return arrayOrEmpty(value)
         .filter((entry) => Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)))
@@ -409,16 +436,7 @@ export class SocialStore {
         return null;
     }
     startRequestCooldown(fromId, toId, now = Date.now(), durationMs = CANCELLED_REQUEST_COOLDOWN_MS) {
-        if (this.requestCooldowns.size >= MAX_COOLDOWN_ENTRIES) {
-            for (const [key, entry] of this.requestCooldowns)
-                if (entry.until <= now)
-                    this.requestCooldowns.delete(key);
-            if (this.requestCooldowns.size >= MAX_COOLDOWN_ENTRIES) {
-                const oldest = this.requestCooldowns.keys().next();
-                if (!oldest.done)
-                    this.requestCooldowns.delete(oldest.value);
-            }
-        }
+        ensureCooldownCapacity(this.requestCooldowns, now);
         this.requestCooldowns.set(`${fromId}>${toId}`, { fromId, toId, until: now + durationMs });
     }
     // Housekeeping is best-effort: an expired invite is only dropped from memory
@@ -472,12 +490,10 @@ export class SocialStore {
     }
     loadCooldowns(entries, now = Date.now()) {
         for (const entry of objectArray(entries, MAX_COOLDOWN_ENTRIES)) {
-            const fromId = boundedIdentifier(entry.fromId);
-            const toId = boundedIdentifier(entry.toId);
-            const until = Number(entry.until);
-            if (!fromId || !toId || !Number.isFinite(until) || until <= now)
+            const cooldown = loadCooldownRecord(entry, now);
+            if (!cooldown)
                 continue;
-            this.requestCooldowns.set(`${fromId}>${toId}`, { fromId, toId, until });
+            this.requestCooldowns.set(`${cooldown.fromId}>${cooldown.toId}`, cooldown);
         }
     }
     persist() {
@@ -719,28 +735,65 @@ export class SocialStore {
         const id = boundedIdentifier(accountId);
         if (!id)
             return false;
-        const removedInviteIds = new Set(this.invites.filter(entry => entry.senderId === id || entry.recipientId === id).map(entry => entry.id));
-        const before = { friendships: this.friendships.length, blocks: this.blocks.length, invites: this.invites.length, reports: this.reports.length, notification: this.notifications.has(id) };
+        const removedInviteIds = accountInviteIds(this.invites, id);
+        const before = accountPurgeCounts(this, id);
         const notificationsBefore = JSON.stringify([...this.notifications]);
         const snapshot = this.snapshot();
-        this.friendships = this.friendships.filter(entry => !involvesAccount(entry, id));
-        this.blocks = this.blocks.filter(entry => entry.blockerId !== id && entry.blockedId !== id);
-        this.invites = this.invites.filter(entry => entry.senderId !== id && entry.recipientId !== id);
-        this.reports = this.reports.filter(entry => entry.reporterId !== id && entry.reportedId !== id);
+        removeAccountSocialRecords(this, id);
         this.notifications.delete(id);
         const cooldownsBefore = this.requestCooldowns.size;
-        for (const [key, entry] of this.requestCooldowns)
-            if (entry.fromId === id || entry.toId === id)
-                this.requestCooldowns.delete(key);
+        removeAccountCooldowns(this.requestCooldowns, id);
         // Other players' notifications about this account are part of its data too.
-        for (const [owner, list] of this.notifications) {
-            this.notifications.set(owner, scrubNotificationList(list, id, removedInviteIds, String(displayName || '')));
-        }
-        const after = { friendships: this.friendships.length, blocks: this.blocks.length, invites: this.invites.length, reports: this.reports.length, notification: this.notifications.has(id) };
+        scrubRemainingNotifications(this.notifications, id, removedInviteIds, displayName);
+        const after = accountPurgeCounts(this, id);
         const notificationsChanged = JSON.stringify([...this.notifications]) !== notificationsBefore;
-        if (before.friendships === after.friendships && before.blocks === after.blocks && before.invites === after.invites && before.reports === after.reports && before.notification === after.notification && !notificationsChanged && cooldownsBefore === this.requestCooldowns.size)
+        if (!accountPurgeHasChanges(before, after, notificationsChanged, cooldownsBefore, this.requestCooldowns.size))
             return false;
         this.persistOrRestore(snapshot);
         return true;
     }
+}
+function accountInviteIds(invites, accountId) {
+    return new Set(invites.filter(entry => entry.senderId === accountId || entry.recipientId === accountId).map(entry => entry.id));
+}
+function accountPurgeCounts(store, accountId) {
+    return {
+        friendships: store.friendships.length,
+        blocks: store.blocks.length,
+        invites: store.invites.length,
+        reports: store.reports.length,
+        notification: store.notifications.has(accountId)
+    };
+}
+function removeAccountSocialRecords(store, accountId) {
+    store.friendships = store.friendships.filter(entry => !involvesAccount(entry, accountId));
+    store.blocks = store.blocks.filter(entry => entry.blockerId !== accountId && entry.blockedId !== accountId);
+    store.invites = store.invites.filter(entry => entry.senderId !== accountId && entry.recipientId !== accountId);
+    store.reports = store.reports.filter(entry => entry.reporterId !== accountId && entry.reportedId !== accountId);
+}
+function removeAccountCooldowns(cooldowns, accountId) {
+    for (const [key, entry] of cooldowns) {
+        if (entry.fromId === accountId || entry.toId === accountId)
+            cooldowns.delete(key);
+    }
+}
+function scrubRemainingNotifications(notifications, accountId, removedInviteIds, displayName) {
+    for (const [owner, list] of notifications) {
+        notifications.set(owner, scrubNotificationList(list, accountId, removedInviteIds, String(displayName || '')));
+    }
+}
+function accountPurgeHasChanges(before, after, notificationsChanged, cooldownsBefore, cooldownsAfter) {
+    if (before.friendships !== after.friendships)
+        return true;
+    if (before.blocks !== after.blocks)
+        return true;
+    if (before.invites !== after.invites)
+        return true;
+    if (before.reports !== after.reports)
+        return true;
+    if (before.notification !== after.notification)
+        return true;
+    if (notificationsChanged)
+        return true;
+    return cooldownsBefore !== cooldownsAfter;
 }
