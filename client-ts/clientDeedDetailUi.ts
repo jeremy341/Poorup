@@ -273,9 +273,10 @@ function hasBuildingsInColorSet(tile: DeedTile) {
 
 function mortgageBlockReason({ mine, mortgaged, hasBuildings, rule }: MortgageReasonContext) {
   if (!mine) return "";
-  const genericRefusal = rule?.reason === "You cannot mortgage this property right now.";
-  if (!mortgaged && hasBuildings && (!rule || genericRefusal)) return "Sell all buildings in this color set before mortgaging.";
-  return rule?.reason || "";
+  const reason = rule?.reason || "";
+  if (mortgaged || !hasBuildings) return reason;
+  if (rule && reason !== "You cannot mortgage this property right now.") return reason;
+  return "Sell all buildings in this color set before mortgaging.";
 }
 
 function mortgageControl({ tile, mine, isMortgaged, rules }: PropertyActionContext) {
