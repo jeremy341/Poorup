@@ -20,19 +20,24 @@ function pageFocusCanMove() {
     const owner = active.closest?.(".view");
     return Boolean(owner?.classList.contains("is-hidden"));
 }
-export function focusSocialPage() {
+function schedulePageFocus(findTarget) {
     if (!pageFocusCanMove())
         return;
     requestAnimationFrame(() => {
-        const gate = query("#social-page-content [data-social-guest-gate]");
-        const target = gate || query("#social-page-content .social-feed");
-        target?.focus({ preventScroll: true });
+        // Navigation and snapshot painting defer focus; in the meantime the player
+        // may have tabbed to a control or left this view.
+        if (!pageFocusCanMove())
+            return;
+        const target = findTarget();
+        if (target?.closest(".view:not(.is-hidden)"))
+            target.focus({ preventScroll: true });
     });
 }
+export function focusSocialPage() {
+    schedulePageFocus(() => query("#social-page-content [data-social-guest-gate]") || query("#social-page-content .social-feed"));
+}
 export function focusRankingsPage() {
-    if (!pageFocusCanMove())
-        return;
-    requestAnimationFrame(() => query("#rankings-page-content [data-ranking-stage]")?.focus({ preventScroll: true }));
+    schedulePageFocus(() => query("#rankings-page-content [data-ranking-stage]"));
 }
 function socialPlayerRowCopy(player) {
     const mutual = Number(player.mutualFriends) || 0;

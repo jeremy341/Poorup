@@ -16,7 +16,12 @@ const modeUrls = ['legacy', 'react'].map(mode => {
 assert.notEqual(...modeUrls, 'Use distinct servers to compare the same exact room code independently.');
 await mkdir(output, { recursive: true });
 
-const browser = await chromium.launch({executablePath:process.env.POORUP_QA_BROWSER || undefined});
+const browser = await chromium.launch({
+  executablePath: process.env.POORUP_QA_BROWSER || undefined,
+  // Raster every tile freshly so Chromium cannot reuse rounded-border edge
+  // samples from an earlier frame. Keep the comparison thresholds unchanged.
+  args: ['--disable-partial-raster'],
+});
 const errors = [];
 
 
@@ -46,12 +51,91 @@ async function capture(page, element, state, mode, width) {
   return {image,structure};
 }
 
+async function verifyCurrentHeader(header, page) {
+  await expect(header.locator('[data-settings-toggle],[data-settings-menu],[data-shortcut-toggle]')).toHaveCount(0);
+  const sound = header.getByRole('button', {name:'Sound effects'});
+  const canonical = page.locator('#sound-toggle-btn');
+  const original = await canonical.getAttribute('aria-pressed');
+  await sound.focus();
+  await sound.press('Enter');
+  await expect(canonical).toHaveAttribute('aria-pressed', original === 'true' ? 'false' : 'true');
+  await expect(sound).toBeFocused();
+  await sound.press('Enter');
+  await expect(canonical).toHaveAttribute('aria-pressed', original);
+}
+async function visitHeader(page, name, home, header, shot) {
+  await home.locator(`[data-home-tab="${name}"],[data-top-surface="${name}"]`).click();
+  const h = header(name);
+  await expect(h).toBeVisible();
+  await expect(h.locator('[data-global-nav] [aria-current="page"]')).toHaveText(name.toUpperCase());
+  await expect(h.locator('[data-global-connection-label]')).toHaveText('ONLINE');
+  await verifyCurrentHeader(h, page);
+  await shot(name,h);
+  await h.locator('[data-page-back]').click();
+  await expect(home).toBeVisible();
+}
+async function verifyFooterAbout(page, home, header, shot) {
+  const link = page.locator('#view-home .ticker a[href="/about"]');
+  await link.click();
+  await expect(page).toHaveURL(/\/about$/);
+  const about = header('about');
+  await expect(about).toBeVisible();
+  await expect(about.locator('[data-global-nav] [aria-current="page"]')).toHaveCount(0);
+  await shot('about',about);
+  await about.locator('[data-page-back]').click();
+  await expect(home).toBeVisible();
+  await expect(link).toBeFocused();
+}
+async function visitRooms(page, viewport, header, home, events, shot) {
+  for (const vis of ['private','public']) {
+    await page.locator('#open-create-btn').click();
+    await page.locator(`[data-vis="${vis}"]`).click();
+    const code = viewport.width === 1920 ? 'SHELLA' : 'SHELLB';
+    if (vis === 'private') await page.locator('#room-create-code').fill(code);
+    await page.locator('#room-create-btn').click();
+    // Confirming appearance once saves the design, so the second real room skips setup.
+    if (vis === 'private') await page.locator('#setup-start-btn').click();
+    const game = header('game');
+    await expect(game).toBeVisible();
+    await expect(page.locator('#setup-start-btn')).toBeHidden();
+    await expect(page.locator('#topnav-turn-label')).toHaveText('LOBBY');
+    await expect(page.locator('#topnav-online')).toHaveText('1 ONLINE');
+    await expect(page.locator('#topnav-room')).toHaveText(vis === 'public' ? 'PUBLIC' : code);
+    if (vis === 'public') await expect(page.locator('#topnav-room-copy')).toBeDisabled();
+    else await expect(page.locator('#topnav-room-copy')).toHaveAccessibleName('Copy room code ' + code);
+
+    if (vis === 'private') {
+      // Observe what the real click would write, without touching the host clipboard.
+      await page.evaluate(() => {
+        window.__shellCopied = [];
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text => {window.__shellCopied.push(text);}}});
+      });
+      await page.locator('#topnav-room-copy').click();
+      await expect.poll(() => page.evaluate(() => window.__shellCopied)).toEqual([code]);
+      await expect(page.locator('#topnav-room-copy')).not.toHaveClass(/is-copied/);
+    }
+    const n = events.filter(e => e === 'leave-room').length;
+    await page.locator('#brand-home').click();
+    const confirm = page.locator('#confirm-modal');
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('heading', {name:'Leave this room?'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeHidden();
+    assert.equal(events.filter(e => e === 'leave-room').length,n);
+    await shot('game-' + vis, game);
+    await page.locator('#brand-home').click();
+    await confirm.getByRole('button',{name:'LEAVE ROOM',exact:true}).click();
+    await expect(home).toBeVisible();
+    await expect.poll(() => events.filter(e => e === 'leave-room').length).toBe(n + 1);
+  }
+}
+
 async function journey(url, mode, viewport) {
   const ctx = await browser.newContext({viewport, deviceScaleFactor:1, locale:'en-US', timezoneId:'UTC', reducedMotion:'reduce'});
   const shots = new Map(), events = [];
   try {
     await ctx.route('**/*', route => new URL(route.request().url()).origin === url ? route.continue() : route.abort());
-    await ctx.addInitScript(() => { localStorage.setItem('poorup.guest.alias.v1', 'ALEX'); });
+    await ctx.addInitScript(origin => { if (location.origin === origin && self === top) localStorage.setItem('poorup.guest.alias.v1', 'ALEX'); }, url);
     const page = await ctx.newPage();
     await page.bringToFront();
     page.on('pageerror', e => errors.push(`${mode} ${viewport.width}: ${e.message}`));
@@ -65,84 +149,19 @@ async function journey(url, mode, viewport) {
     async function shot(key, el) { shots.set(key, await capture(page, el, key, mode, viewport.width)); }
     const header = name => page.locator('#view-' + name + ' > header'), home = header('home');
     await expect(home.locator('[data-global-you-name]')).toHaveText(/ALEX/i);
-    await home.locator('[data-settings-toggle]').click();
-    await expect(home.locator('[data-settings-menu]')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(home.locator('[data-settings-toggle]')).toBeFocused();
+    await verifyCurrentHeader(home, page);
     await shot('home', home);
-    for (const name of ['profile','rankings','social','rules']) {
-      await home.locator(`[data-home-tab="${name}"],[data-top-surface="${name}"]`).click();
-      const h = header(name);
-      await expect(h).toBeVisible();
-      await expect(h.locator('[data-global-nav] [aria-current="page"]')).toHaveText(name.toUpperCase());
-      await shot(name,h);
-      await h.locator('[data-settings-toggle]').click();
-      await expect(h.locator('[data-settings-menu]')).toBeVisible();
-      await expect(h.locator('[data-global-connection-label]')).toHaveText('ONLINE');
-      if (name === 'profile') {
-        await h.locator('[data-shortcut-toggle]').click();
-        await expect(home.locator('[data-shortcut-toggle] .t-label')).toHaveText('KEYS: OFF');
-        await h.locator('[data-about-link]').click();
-        const about = header('about');
-        await expect(about).toBeVisible();
-        await expect(about.locator('[data-global-nav] [aria-current="page"]')).toHaveCount(0);
-        await shot('about',about);
-        await about.locator('[data-page-back]').click();
-        await expect(h).toBeVisible();
-        await expect(h.locator('[data-settings-toggle]')).toBeFocused();
-      } else {
-        await page.keyboard.press('Escape');
-        await expect(h.locator('[data-settings-toggle]')).toBeFocused();
-      }
-      await h.locator('[data-page-back]').click();
-      await expect(home).toBeVisible();
+    await visitHeader(page, 'profile', home, header, shot);
+    await verifyFooterAbout(page, home, header, shot);
+    for (const name of ['rankings','social','rules']) {
+      await visitHeader(page, name, home, header, shot);
     }
     await home.locator('[data-home-tab=rooms]').click();
     await expect(page.locator('#rooms-modal')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#rooms-modal')).toBeHidden();
 
-    for (const vis of ['private','public']) {
-      await page.locator('#open-create-btn').click();
-      await page.locator(`[data-vis="${vis}"]`).click();
-      const code = viewport.width === 1920 ? 'SHELLA' : 'SHELLB';
-      if (vis === 'private') await page.locator('#room-create-code').fill(code);
-      await page.locator('#room-create-btn').click();
-      // Confirming appearance once saves the design, so the second real room skips setup.
-      if (vis === 'private') await page.locator('#setup-start-btn').click();
-      const game = header('game');
-      await expect(game).toBeVisible();
-      await expect(page.locator('#setup-start-btn')).toBeHidden();
-      await expect(page.locator('#topnav-turn-label')).toHaveText('LOBBY');
-      await expect(page.locator('#topnav-online')).toHaveText('1 ONLINE');
-      await expect(page.locator('#topnav-room')).toHaveText(vis === 'public' ? 'PUBLIC' : code);
-      if (vis === 'public') await expect(page.locator('#topnav-room-copy')).toBeDisabled();
-      else await expect(page.locator('#topnav-room-copy')).toHaveAccessibleName('Copy room code ' + code);
-
-      if (vis === 'private') {
-        // Observe what the real click would write, without touching the host clipboard.
-        await page.evaluate(() => {
-          window.__shellCopied = [];
-          Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text => {window.__shellCopied.push(text);}}});
-        });
-        await page.locator('#topnav-room-copy').click();
-        await expect.poll(() => page.evaluate(() => window.__shellCopied)).toEqual([code]);
-        await expect(page.locator('#topnav-room-copy')).not.toHaveClass(/is-copied/);
-      }
-      const n = events.filter(e => e === 'leave-room').length;
-      await page.locator('#brand-home').click();
-      const confirm = page.locator('#confirm-modal');
-      await expect(confirm).toBeVisible();
-      await expect(confirm.getByRole('heading', {name:'Leave this room?'})).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(confirm).toBeHidden();
-      assert.equal(events.filter(e => e === 'leave-room').length,n);
-      await shot('game-' + vis, game);
-      await page.locator('#brand-home').click();
-      await confirm.getByRole('button',{name:'LEAVE ROOM',exact:true}).click();
-      await expect(home).toBeVisible();
-      await expect.poll(() => events.filter(e => e === 'leave-room').length).toBe(n + 1);
-    }
+    await visitRooms(page, viewport, header, home, events, shot);
     await page.goto(url + '/admin/analytics?client=' + mode,{waitUntil:'domcontentloaded'});
     await expect(page.locator('#view-admin-analytics')).toBeVisible();
     await expect(page.locator('.view:not(.is-hidden)')).toHaveCount(1);

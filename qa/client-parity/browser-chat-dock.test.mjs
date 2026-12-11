@@ -86,7 +86,11 @@ test('surface fallback and deferred focus respect a live input; rows and return 
     const {surfaceCard,focusSocialPage,focusRankingsPage,socialFriendRowView,socialPlayerRowHTML,tableReturnBarHTML}
       =await import(url(dir,'clientSharedSurfaceBits.js'));
     const state=await stateAt(dir), frames=[], calls=[];
-    const target=name=>({focus:options=>calls.push([name,options])});
+    const destinationView={id:'visible-page'};
+    const target=name=>({
+      closest:selector=>selector==='.view:not(.is-hidden)'?destinationView:null,
+      focus:options=>calls.push([name,options]),
+    });
     const gate=target('gate'), feed=target('social feed'), rankings=target('rankings');
     const fallback={id:'fallback'};
     globalThis.requestAnimationFrame=fn=>frames.push(fn);

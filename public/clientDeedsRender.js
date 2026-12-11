@@ -9,6 +9,7 @@ import { state as roomState } from "./clientState.js";
 import { rentFor, ownsFullGroup, serverTileFor, deedRentSchedule } from "./clientDeedRules.js";
 const state = roomState;
 const groupColor = GROUP_COLOR;
+const UTILITY_DICE_MULTIPLIERS = [4, 10, 14, 18];
 const LADDER_PADS = {
     property: { label: " ".repeat(10), pips: " ".repeat(12), close: " ".repeat(8) },
     railroad: { label: " ".repeat(8), pips: " ".repeat(10), close: " ".repeat(6) },
@@ -68,32 +69,30 @@ function utilityLabel(n) {
         return "1 UTILITY";
     return `${n} UTILITIES`;
 }
-function groupLadderHTML(cfg, current, rents, tile) {
-    const pad = LADDER_PADS[cfg.kind];
-    return cfg.counts
-        .map((n) => {
-        const isCurrent = n === current;
-        const icon = tile.kind === "utility" ? bulbOrFaucetHTML(tile) : airportOrTrainHTML(tile);
-        const rent = cfg.rentFor ? cfg.rentFor(n, rents[n - 1]) : rents[n - 1];
-        return ladderRowHTML({ pips: icon, label: cfg.labelFor(n, tile), rent, current: isCurrent }, pad);
-    })
-        .join("");
+function groupLadderRows({ tile, kind, rents }) {
+    const count = TILES.filter(candidate => candidate.kind === kind).length;
+    const owned = countOwnedGroup(tile, kind);
+    const utility = kind === "utility";
+    const pips = utility ? bulbOrFaucetHTML(tile) : airportOrTrainHTML(tile);
+    const tiers = utility ? UTILITY_DICE_MULTIPLIERS.map(value => `${value}× DICE`) : rents;
+    return tiers.slice(0, count).map((rent, index) => {
+        const tier = index + 1;
+        return { pips, label: utility ? utilityLabel(tier) : railroadLabel(tier, tile), rent, current: tier === owned };
+    });
 }
-const LADDER_CONFIGS = {
-    railroad: { counts: [1, 2, 3, 4], labelFor: railroadLabel, kind: "railroad" },
-    utility: { counts: [1, 2], labelFor: utilityLabel, kind: "utility", rentFor: n => `${n === 1 ? 4 : 10}× DICE` },
-};
 /** Rows for the rent ladder, current level highlighted. */
 export function deedLadderHTML(tile, currentLevel = houseLevel(tile)) {
     const table = deedRentSchedule(tile);
     if (!table)
         return "";
-    if (tile.kind === "property")
+    const { kind } = tile;
+    if (kind === "property")
         return propertyLadderHTML(table, currentLevel);
-    const config = LADDER_CONFIGS[tile.kind];
-    if (config)
-        return groupLadderHTML(config, countOwnedGroup(tile, tile.kind), table.rents, tile);
-    return "";
+    if (kind !== "railroad" && kind !== "utility")
+        return "";
+    return groupLadderRows({ tile, kind, rents: table.rents })
+        .map(row => ladderRowHTML(row, LADDER_PADS[kind]))
+        .join("");
 }
 export function tileRentExplanation(tile) {
     if (tile?.kind === "utility") {
@@ -114,7 +113,6 @@ export function deedCurrentRentLabel(tile, currentLevel = houseLevel(tile)) {
     if (typeof currentRent === "number" && Number.isFinite(currentRent))
         return `$${currentRent.toLocaleString()}`;
     if (tile?.kind === "utility") {
-        const UTILITY_DICE_MULTIPLIERS = [4, 10, 14, 18];
         const owned = Math.min(Math.max(countOwnedGroup(tile, "utility"), 1), UTILITY_DICE_MULTIPLIERS.length);
         return `${UTILITY_DICE_MULTIPLIERS[owned - 1]}× DICE ROLL`;
     }
