@@ -86,13 +86,13 @@ export function mountDicePresentation({ mount, enabled = false, placement = 'upp
     let presentations = 0;
     let last = null;
     mountNode.append(stage);
-    void loadStyles(doc).then(ready => {
+    function applyStyleReadiness(ready) {
         styleReady = ready;
-        // Keep the original HUD if this optional surface could not load.
-        // Once mounted, the board presentation owns the only visible dice pair.
+        // Keep the original HUD until this optional surface loads, including on retry.
         if (ready && !disposed && replaceHud && legacyRoot)
             legacyRoot.dataset.poorupDiceHud = 'board';
-    });
+    }
+    void loadStyles(doc).then(applyStyleReadiness);
     function isVisible() { return !disposed && !doc.hidden && mountNode.isConnected && mountNode.clientWidth > 0 && mountNode.clientHeight > 0 && canPresent(); }
     function releaseDecoration() {
         if (suppressionTimer !== null)
@@ -192,7 +192,7 @@ export function mountDicePresentation({ mount, enabled = false, placement = 'upp
         }
     }
     async function prepareAfterStyles(stylesReady) {
-        styleReady = stylesReady;
+        applyStyleReadiness(stylesReady);
         if (!canPrepareRenderer(stylesReady))
             return status;
         if (!createRendererContext())

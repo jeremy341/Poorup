@@ -161,6 +161,26 @@ for (const [label, publicPath] of sources) {
     another.dispose();
   });
 
+  scenario('a recovered stylesheet transfers dice ownership from the legacy HUD', async mount => {
+    const env = createEnvironment({ webgl: true });
+    const overlay = mount({ enabled: true, mount: env.host, legacyRoot: env.root, replaceHud: true });
+    const initial = overlay.prepare();
+    env.doc.head.children[0].fire('error');
+    assert.equal(await initial, 'deferred');
+    assert.equal(env.root.dataset.poorupDiceHud, undefined, 'legacy HUD remains available until CSS loads');
+    assert.equal(overlay.receive(snapshot(0)).reason, 'baseline');
+    assert.equal(overlay.receive(snapshot(1)).reason, 'style-or-mount-unavailable');
+    const retry = overlay.prepare();
+    assert.equal(env.doc.head.children.length, 1);
+    env.doc.head.children[0].fire('load');
+    assert.equal(await retry, 'ready');
+    assert.equal(env.root.dataset.poorupDiceHud, 'board', 'legacy HUD must yield after CSS recovers');
+    assert.equal(overlay.receive(snapshot(2)).rendered, 'webgl2');
+    assert.equal(overlay.inspect().presentations, 1, 'missed rolls are not replayed');
+    overlay.dispose();
+    assert.equal(env.root.dataset.poorupDiceHud, undefined);
+  });
+
   scenario('reduced motion never opens WebGL and a hidden or rebound seat never replays', async mount => {
     const env = createEnvironment({ reduced: true, webgl: true });
     const overlay = mount({ enabled: true, mount: env.host, legacyRoot: env.root, replaceHud: true, placement: 'center' });
