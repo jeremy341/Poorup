@@ -90,6 +90,8 @@ function equityTerm(contract) {
     return contract.expiresRound == null ? "LEGACY PERMANENT" : "LEGACY TERM-LIMITED";
 }
 function contractTerms(contract) {
+    if (contract.kind === "equity-transfer")
+        return transferTerms(contract);
     const terms = commonContractTerms(contract);
     switch (contract.kind) {
         case "loan": {
@@ -106,6 +108,15 @@ function contractTerms(contract) {
             break;
     }
     return terms;
+}
+function transferTerms(contract) {
+    const property = contract.propertyIndex == null ? null : TILES[Number(contract.propertyIndex)]?.name;
+    const share = Number(contract.transferSharePct ?? contract.equityShare ?? 0);
+    const price = Number(contract.transferPrice ?? contract.amount ?? 0);
+    const duration = contract.expiresRound == null
+        ? "PERMANENT EQUITY SHARE"
+        : `SHARE EXPIRES AT START OF ROUND ${Number(contract.expiresRound)}`;
+    return [`${share}% PASSIVE EQUITY SHARE`, `PROPERTY · ${property || "UNKNOWN"}`, `$${price.toLocaleString()} TRANSFER PRICE`, duration];
 }
 const NEGOTIATION_LIMIT = "This offer has reached the negotiation limit.";
 const changesContract = ["accept", "negotiate", "adjust"];
@@ -220,7 +231,7 @@ export function playerContractOfferModel(contract) {
     const context = contractOfferContext(contract);
     return {
         title: (contract.fromPlayerName || "PLAYER") + " → " + (contract.toPlayerName || "PLAYER"),
-        status: contractLabel(contract).toUpperCase() + " · " + roleCaption(context.role),
+        status: (contract.kind === "equity-transfer" ? "EQUITY TRANSFER" : contractLabel(contract).toUpperCase()) + " · " + roleCaption(context.role),
         terms: contractTerms(contract),
         notice: context.notice,
         disclosure: contractOfferDisclosure(contract),

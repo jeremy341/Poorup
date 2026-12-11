@@ -35,9 +35,11 @@ interface TradeDeal extends DealIdentity {
 }
 
 interface ContractDeal extends DealIdentity {
-  readonly kind?: "loan" | "equity" | "hybrid";
+  readonly kind?: "loan" | "equity" | "hybrid" | "equity-transfer";
   readonly status?: string;
   readonly amount?: TermValue;
+  readonly transferSharePct?: TermValue;
+  readonly transferPrice?: TermValue;
   readonly durationRounds?: TermValue;
   readonly premiumRate?: TermValue;
   readonly remaining?: TermValue;
@@ -186,6 +188,7 @@ function equityTerm(contract: ContractDeal) {
 }
 
 function contractTerms(contract: ContractDeal) {
+  if (contract.kind === "equity-transfer") return transferTerms(contract);
   const terms = commonContractTerms(contract);
   switch (contract.kind) {
     case "loan": {
@@ -201,6 +204,16 @@ function contractTerms(contract: ContractDeal) {
       break;
   }
   return terms;
+}
+
+function transferTerms(contract: ContractDeal) {
+  const property = contract.propertyIndex == null ? null : TILES[Number(contract.propertyIndex)]?.name;
+  const share = Number(contract.transferSharePct ?? contract.equityShare ?? 0);
+  const price = Number(contract.transferPrice ?? contract.amount ?? 0);
+  const duration = contract.expiresRound == null
+    ? "PERMANENT EQUITY SHARE"
+    : `SHARE EXPIRES AT START OF ROUND ${Number(contract.expiresRound)}`;
+  return [`${share}% PASSIVE EQUITY SHARE`, `PROPERTY · ${property || "UNKNOWN"}`, `$${price.toLocaleString()} TRANSFER PRICE`, duration];
 }
 
 const NEGOTIATION_LIMIT = "This offer has reached the negotiation limit.";
@@ -329,7 +342,7 @@ export function playerContractOfferModel(contract: ContractDeal): Omit<PlayerCon
   const context = contractOfferContext(contract);
   return {
     title: (contract.fromPlayerName || "PLAYER") + " → " + (contract.toPlayerName || "PLAYER"),
-    status: contractLabel(contract).toUpperCase() + " · " + roleCaption(context.role),
+    status: (contract.kind === "equity-transfer" ? "EQUITY TRANSFER" : contractLabel(contract).toUpperCase()) + " · " + roleCaption(context.role),
     terms: contractTerms(contract),
     notice: context.notice,
     disclosure: contractOfferDisclosure(contract),
