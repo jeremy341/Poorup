@@ -4,7 +4,7 @@ globalThis.window = { matchMedia: () => ({ matches: false, addEventListener() {}
 const card = { dataset: {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], innerHTML: '' };
 globalThis.document = { querySelector: () => card, activeElement: null };
 const { installClientRenderers } = await import('../../public/clientRenderer.js');
-const { configureDeedDetail, renderDeedDetail } = await import('../../public/clientDeedDetailUi.js');
+const { configureDeedDetail, renderDeedDetail, tradeDeedActionHTML } = await import('../../public/clientDeedDetailUi.js');
 const { TILES } = await import('../../public/clientBoardData.js');
 const { state } = await import('../../public/clientState.js');
 let view;
@@ -122,4 +122,24 @@ test('a mortgaged color deed keeps its schedule without a current rent tier', ()
   assert.equal(paused.steps.length, 6);
   assert.equal(paused.steps.some(step => step.current), false);
   assert.equal(display({ rent: 2 }).steps.filter(step => step.current).length, 1);
+});
+
+test('both renderers preserve the same property trade availability and explanation', () => {
+  const tradeCases = [
+    [undefined, false, 'Property trade is unavailable right now.', 'Property trade is unavailable right now.'],
+    [{ enabled: false, reason: 'Collateral <pending> & held.' }, false, 'Collateral <pending> & held.', 'Collateral &lt;pending&gt; &amp; held.'],
+    [{ enabled: true }, true, 'Offer this deed in a trade and agree on the price.', 'Offer this deed in a trade and agree on the price.'],
+  ];
+  for (const [tradeDeed, enabled, note, htmlNote] of tradeCases) {
+    const fixture = { actions: tradeDeed ? { tradeDeed } : {} };
+    const { sell } = display(fixture).controls;
+    assert.deepEqual({ enabled: sell.enabled, label: sell.label, note: sell.note }, { enabled, label: 'SELL DEED', note });
+    const markup = tradeDeedActionHTML({ mine: true, action: tradeDeed });
+    const button = markup.match(/<button[^>]+id="deed-detail-trade-deed"[^>]*>/)?.[0];
+    assert.ok(button);
+    assert.equal(button.includes(' disabled '), !enabled);
+    assert.match(button, /aria-describedby="deed-detail-trade-deed-note"/);
+    assert.ok(markup.includes('<span class="t-label">SELL DEED</span>'));
+    assert.ok(markup.includes(`id="deed-detail-trade-deed-note">${htmlNote}</p>`));
+  }
 });

@@ -72,14 +72,22 @@ function manageProperty(tileIndex, action, trigger = document.activeElement) {
 export function configureDeedDetail(hooks) {
     host = { ...host, ...hooks };
 }
-export function tradeDeedActionHTML({ mine, action, label = "SELL DEED" }) {
-    if (!mine)
-        return "";
-    const reason = action?.reason || "Property trade is unavailable right now.";
-    return `<button class="btn-dark deed-detail-context-sell" id="deed-detail-trade-deed" ${!action?.enabled ? "disabled" : ""} aria-describedby="deed-detail-trade-deed-note">
+const TRADE_DEED_LABEL = "SELL DEED";
+function tradeDeedAffordance(action) {
+    const enabled = Boolean(action?.enabled);
+    const note = enabled ? "Offer this deed in a trade and agree on the price." : action?.reason || "Property trade is unavailable right now.";
+    return { enabled, note };
+}
+function tradeDeedButtonHTML({ enabled, label, note }) {
+    return `<button class="btn-dark deed-detail-context-sell" id="deed-detail-trade-deed" ${enabled ? "" : "disabled"} aria-describedby="deed-detail-trade-deed-note">
       <span class="t-label">${label}</span>
     </button>
-    <p class="deed-detail-context-note" id="deed-detail-trade-deed-note">${action?.enabled ? "Offer this deed in a trade and agree on the price." : esc(reason)}</p>`;
+    <p class="deed-detail-context-note" id="deed-detail-trade-deed-note">${esc(note)}</p>`;
+}
+export function tradeDeedActionHTML({ mine, action, label = TRADE_DEED_LABEL }) {
+    if (!mine)
+        return "";
+    return tradeDeedButtonHTML({ ...tradeDeedAffordance(action), label });
 }
 export function deedManagementActionsHTML(mortgageBtn, sellBtn) {
     return `<div class="deed-detail-actions">${mortgageBtn}${sellBtn}</div>`;
@@ -162,13 +170,10 @@ function buildingSaleControl({ tile, level, rules, houseCost }) {
 }
 function propertySaleControl(context) {
     const { level, rules } = context;
-    const credit = rules?.sellHouse?.cost ?? Math.floor(context.houseCost / 2);
     if (contextualSellMode(level) === "sell-house")
         return buildingSaleControl(context);
-    const trade = rules?.tradeDeed;
-    const enabled = Boolean(trade?.enabled);
-    const note = enabled ? "Offer this deed in a trade and agree on the price." : trade?.reason || "Property trade is unavailable right now.";
-    return { enabled, kind: "deed", label: "SELL DEED", credit, note };
+    const credit = rules?.sellHouse?.cost ?? Math.floor(context.houseCost / 2);
+    return { ...tradeDeedAffordance(rules?.tradeDeed), kind: "deed", label: TRADE_DEED_LABEL, credit };
 }
 function propertyBuildingControls(context) {
     const { tile, mine } = context;
@@ -179,11 +184,9 @@ function propertyBuildingControls(context) {
         sell: propertySaleControl(context),
     };
 }
-function sellControlHTML(sell, trade) {
-    if (!sell)
-        return "";
+function sellControlHTML(sell) {
     if (sell.kind === "deed")
-        return tradeDeedActionHTML({ mine: true, action: trade, label: sell.label });
+        return tradeDeedButtonHTML(sell);
     return `<button class="btn-dark deed-detail-context-sell" id="deed-detail-sell" ${sell.enabled ? "" : "disabled"} ${sell.note ? 'aria-describedby="deed-detail-sell-note"' : ''}>
           <span class="t-label">${sell.label}</span><span class="t-micro">+$${sell.credit}</span>
         </button>${sell.note ? `<span class="deed-detail-context-note" id="deed-detail-sell-note">${esc(sell.note)}</span>` : ''}`;
@@ -290,7 +293,7 @@ function renderLegacyDeed(context) {
     const { card, tile, view } = context;
     const { mine, isMortgaged, level, trade, controls, mortgage } = view;
     const mortgageBtn = mine ? mortgageControlHTML(mortgage, isMortgaged) : "";
-    const sellButton = controls ? sellControlHTML(controls.sell, trade) : tradeDeedActionHTML({ mine, action: trade });
+    const sellButton = controls ? sellControlHTML(controls.sell) : tradeDeedActionHTML({ mine, action: trade });
     const rentLabel = tile.kind === "utility" ? "RENT MULTIPLIER" : "CURRENT RENT";
     card.innerHTML = `
     <div class="deed-detail-rail" style="background:${accentOf(tile)}"></div>

@@ -31,13 +31,14 @@ globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-const [{ tileSupportsInspection }, boardData, popupUi, deedUi, clientState, clientSocket] = await Promise.all([
+const [{ tileSupportsInspection }, boardData, popupUi, deedUi, clientState, clientSocket, deedDetailUi] = await Promise.all([
   import("./clientTileInteraction.js"),
   import("./clientBoardData.js"),
   import("./clientPopupUi.js"),
   import("./clientDeedsRender.js"),
   import("./clientState.js"),
   import("./clientSocketListeners.js"),
+  import("./clientDeedDetailUi.js"),
 ]);
 const { state } = clientState;
 
@@ -75,9 +76,11 @@ check("deed trade action closes its inspector before opening the trade dialog", 
 });
 
 check("SELL DEED action fits beside mortgage without a redundant buyer sublabel", () => {
-  const action = detail.match(/export function tradeDeedActionHTML\([\s\S]*?\n\}/)?.[0] || "";
-  assert.match(action, /id="deed-detail-trade-deed"/);
-  assert.doesNotMatch(action, /AGREED WITH BUYER/);
+  for (const enabled of [true, false]) {
+    const action = deedDetailUi.tradeDeedActionHTML({ mine: true, action: { enabled } });
+    assert.match(action, /id="deed-detail-trade-deed"/);
+    assert.doesNotMatch(action, /AGREED WITH BUYER/);
+  }
 });
 
 check("trade card columns shrink around long deed names without clipping the body", () => {
