@@ -1,7 +1,7 @@
 // FINANCING: counter-offer negotiation draft, preview and submission.
 import { state as roomState } from "./clientState.js";
 import { TILES } from "./clientBoardData.js";
-import { boundedInteger, financingActiveContracts, financingCollateralDeedEligible, financingPropertyTile, financingState, financingTileShares, isFinanceDeed } from "./clientFinancingState.js";
+import { boundedInteger, financingActiveContracts, financingCollateralDeedEligible, financingLoanTermError, financingPropertyTile, financingState, financingTileShares, isFinanceDeed } from "./clientFinancingState.js";
 import { $, esc } from "./clientDom.js";
 import { collateralPickerHTML, financingCollateralCreditCopy, updateCollateralPickerLabel } from "./clientFinancingPreview.js";
 import { contractLabel, playerFinanceEnabled, rentShareDisclosure } from "./clientFinanceRules.js";
@@ -13,6 +13,8 @@ import type { Option, Pair } from "../client-v2/src/FinanceControls";
 const state = roomState as unknown as FinanceSnapshot;
 type NegotiationInputValue = string | boolean;
 type NegotiationPainter = () => boolean | void;
+const NEGOTIATION_AMOUNT_LIMIT = 100_000;
+const INVALID_LOAN_TERMS = "Enter valid loan terms to preview and send the counteroffer.";
 type NumericField = "amount" | "durationRounds" | "premiumRate" | "equityShare" | "transferSharePct" | "transferPrice";
 
 interface NegotiationPayload {
@@ -83,12 +85,12 @@ export function negotiationFieldsHTML(contract: PendingFinanceContract) {
     return `<div class="financing-field-grid">${controls}</div>`;
   }
   const deeds = negotiationOwnedPropertyOptions(contract);
-  const common = `<div class="financing-field-grid"><label class="financing-field"><span class="t-label f11 g-muted">Cash advanced / contributed</span><input class="field" id="negotiation-amount" data-negotiation-field="negotiation-amount" type="number" min="1" step="1" value="${financingState.negotiationDraft.amount}" /></label><label class="financing-field"><span class="t-label f11 g-muted">Duration in rounds</span><input class="field" id="negotiation-duration" data-negotiation-field="negotiation-duration" type="number" min="1" max="20" step="1" value="${financingState.negotiationDraft.durationRounds}" /></label></div>`;
+  const common = `<div class="financing-field-grid"><label class="financing-field"><span class="t-label f11 g-muted">Cash advanced / contributed</span><input class="field" id="negotiation-amount" data-negotiation-field="negotiation-amount" type="number" min="1" step="1" value="${esc(financingState.negotiationDraft.amount)}" /></label><label class="financing-field"><span class="t-label f11 g-muted">Duration in rounds</span><input class="field" id="negotiation-duration" data-negotiation-field="negotiation-duration" type="number" min="1" max="20" step="1" value="${esc(financingState.negotiationDraft.durationRounds)}" /></label></div>`;
   if (kind === "equity") {
     return `${common}<label class="financing-field"><span class="t-label f11 g-muted">Share of collected rent %</span><input class="field" id="negotiation-equity-share" data-negotiation-field="negotiation-equity-share" type="number" min="5" max="100" step="5" value="${financingState.negotiationDraft.equityShare}" /></label>${negotiationPropertySelectHTML("negotiation-property", "Recipient deed", financingState.negotiationDraft.propertyIndex, deeds)}<p class="t-micro ink-3">${esc(rentShareDisclosure())}</p>`;
   }
 
-  return `${common}<label class="financing-field"><span class="t-label f11 g-muted">Total interest %</span><input class="field" id="negotiation-premium" data-negotiation-field="negotiation-premium" type="number" min="0" max="100" step="1" value="${financingState.negotiationDraft.premiumRate}" /></label>${negotiationCollateralAccordionHTML(contract)}`;
+  return `${common}<label class="financing-field"><span class="t-label f11 g-muted">Total interest %</span><input class="field" id="negotiation-premium" data-negotiation-field="negotiation-premium" type="number" min="0" max="100" step="1" value="${esc(financingState.negotiationDraft.premiumRate)}" /></label>${negotiationCollateralAccordionHTML(contract)}`;
 }
 
 export function negotiationCollateralTiles(contract: PendingFinanceContract) {
@@ -97,7 +99,19 @@ export function negotiationCollateralTiles(contract: PendingFinanceContract) {
   return (financingState.negotiationDraft.collateralTileIndices || []).filter(index => eligible.has(Number(index))).map(financingPropertyTile).filter(tile => tile !== null);
 }
 
-export function negotiationSlip(contract: PendingFinanceContract, amount: number, premium: number, total: number): CounterPreview {
+export function negotiationLoanTerms() {
+  const { amount, premiumRate, durationRounds } = financingState.negotiationDraft;
+  if (financingLoanTermError(amount, 1, NEGOTIATION_AMOUNT_LIMIT)
+    || financingLoanTermError(premiumRate, 0, 100)
+    || financingLoanTermError(durationRounds, 1, 20)) return null;
+  return { amount: Number(amount), premiumRate: Number(premiumRate), durationRounds: Number(durationRounds) };
+}
+
+function negotiationTermsInvalid(contract: PendingFinanceContract) {
+  return contract.kind === "loan" && !negotiationLoanTerms();
+}
+
+export function negotiationSlip(contract: PendingFinanceContract): CounterPreview | null {
   const d = financingState.negotiationDraft;
   const rounds = `${d.durationRounds} ROUNDS`;
   if (contract.kind === "equity-transfer") {
@@ -116,10 +130,14 @@ export function negotiationSlip(contract: PendingFinanceContract, amount: number
     return {
       title: "RENT SHARE COUNTER",
       focal: ["SHARE", `${d.equityShare}%`],
-      rows: [["CONTRIBUTION", `$${amount}`], ["DURATION", rounds]],
+      rows: [["CONTRIBUTION", `$${Math.max(1, Math.floor(Number(d.amount) || 0))}`], ["DURATION", rounds]],
     };
   }
 
+  const terms = negotiationLoanTerms();
+  if (!terms) return null;
+  const { amount, premiumRate: premium } = terms;
+  const total = amount + Math.ceil((amount * premium) / 100);
   const collateral = negotiationCollateralTiles(contract);
   return {
     title: collateral.length ? "SECURED LOAN COUNTER" : "UNSECURED LOAN COUNTER",
@@ -130,18 +148,20 @@ export function negotiationSlip(contract: PendingFinanceContract, amount: number
 }
 
 export function negotiationPreviewHTML(contract: PendingFinanceContract) {
-  const amount = Math.max(1, Math.floor(Number(financingState.negotiationDraft.amount) || 0));
-  const premium = Math.max(0, Math.min(100, Number(financingState.negotiationDraft.premiumRate) || 0));
-  const total = amount + Math.ceil((amount * premium) / 100);
-  const slip = negotiationSlip(contract, amount, premium, total);
+  const slip = negotiationSlip(contract);
+  if (!slip) return `<p class="t-body ink-2 financing-preview-copy">${negotiationValidationCopy(contract)}</p>`;
   const rows = slip.rows.map(([label, value]) => `<div><span class="t-micro ink-3">${label}</span><strong class="t-label f13 g100">${esc(value)}</strong></div>`).join("");
   return `<div class="financing-preview-head"><span class="t-micro g400">COUNTER PREVIEW · TO ${esc((financingState.negotiationAction === "adjust" ? contract.toPlayerName : contract.fromPlayerName) || "PLAYER")}</span><span class="t-label f12 g100">${slip.title}</span></div><div class="financing-focal"><span class="t-micro ink-3">${slip.focal[0]}</span><strong class="slip-amount g050">${esc(slip.focal[1])}</strong></div><div class="financing-metrics">${rows}</div><p class="t-body ink-2 financing-preview-copy">${slip.risk ? `${esc(slip.risk)} ` : ""}No cash moves until they accept.</p><p class="t-micro ink-3 financing-preview-note">Negotiation is capped at two counters.</p>`;
+}
+
+export function negotiationValidationCopy(contract: PendingFinanceContract) {
+  return negotiationTermsInvalid(contract) ? INVALID_LOAN_TERMS : "";
 }
 
 export function financingNegotiationHTML(contract: PendingFinanceContract) {
   const adjusting = financingState.negotiationAction === "adjust";
   const label = contract.kind === "equity-transfer" ? "Equity transfer" : contractLabel(contract);
-  return `<section class="financing-surface-body financing-builder" aria-labelledby="financing-negotiate-heading"><h3 class="sr-only" id="financing-negotiate-heading">${adjusting ? "Adjust" : "Counter"} the ${esc(label)} deal</h3><div class="financing-form" tabindex="0" role="region" aria-label="Financing terms">${negotiationFieldsHTML(contract)}</div><section class="financing-preview" id="negotiation-preview" tabindex="0" aria-label="Counteroffer preview" aria-live="polite">${negotiationPreviewHTML(contract)}</section><div class="financing-actions is-solo"><button class="cta-red" id="financing-negotiate-send" type="button"><span class="cta-text cta-text-sm">${adjusting ? "SEND ADJUSTMENT" : "SEND COUNTER"}</span></button></div></section>`;
+  return `<section class="financing-surface-body financing-builder" aria-labelledby="financing-negotiate-heading"><h3 class="sr-only" id="financing-negotiate-heading">${adjusting ? "Adjust" : "Counter"} the ${esc(label)} deal</h3><div class="financing-form" tabindex="0" role="region" aria-label="Financing terms">${negotiationFieldsHTML(contract)}</div><section class="financing-preview" id="negotiation-preview" tabindex="0" aria-label="Counteroffer preview" aria-live="polite">${negotiationPreviewHTML(contract)}</section><div class="financing-actions is-solo"><button class="cta-red" id="financing-negotiate-send" type="button"${negotiationTermsInvalid(contract) ? " disabled" : ""}><span class="cta-text cta-text-sm">${adjusting ? "SEND ADJUSTMENT" : "SEND COUNTER"}</span></button></div></section>`;
 }
 
 export function currentNegotiationContract() {
@@ -152,7 +172,7 @@ export function currentNegotiationContract() {
   return null;
 }
 export const NEGOTIATION_NUMBER_FIELDS: Readonly<Partial<Record<string, { key: NumericField; fallback: number; min: number; max: number }>>> = {
-  "negotiation-amount": { key: "amount", fallback: 1, min: 1, max: 100000 },
+  "negotiation-amount": { key: "amount", fallback: 1, min: 1, max: NEGOTIATION_AMOUNT_LIMIT },
   "negotiation-duration": { key: "durationRounds", fallback: 3, min: 1, max: 20 },
   "negotiation-premium": { key: "premiumRate", fallback: 0, min: 0, max: 100 },
   "negotiation-equity-share": { key: "equityShare", fallback: 10, min: 5, max: 100 },
@@ -187,7 +207,14 @@ export function applyNegotiationField(field: string, event: Event, value: Negoti
   }
   const numberField = NEGOTIATION_NUMBER_FIELDS[field];
   if (numberField) {
-    financingState.negotiationDraft[numberField.key] = boundedInteger(value, numberField.fallback, numberField.min, numberField.max);
+    const draft = financingState.negotiationDraft;
+    const { key, fallback, min, max } = numberField;
+    if (draft.kind === "loan" && (key === "amount" || key === "durationRounds" || key === "premiumRate")) {
+      // Keep unfinished input verbatim so the preview cannot represent other terms.
+      draft[key] = String(value);
+    } else {
+      draft[key] = boundedInteger(value, fallback, min, max);
+    }
     return;
   }
   const setter = NEGOTIATION_FIELD_SETTERS[field];
@@ -198,7 +225,10 @@ export function refreshNegotiationPreview(paintReact?: NegotiationPainter) {
   if (paintReact?.()) return;
   const contract = currentNegotiationContract();
   const preview = $("#negotiation-preview");
-  if (preview && contract) preview.innerHTML = negotiationPreviewHTML(contract);
+  if (!contract) return;
+  if (preview) preview.innerHTML = negotiationPreviewHTML(contract);
+  const send = document.querySelector<HTMLButtonElement>("#financing-negotiate-send");
+  if (send) send.disabled = negotiationTermsInvalid(contract);
 }
 
 export function negotiationFieldChanged(event: Event, paintReact?: NegotiationPainter) {
@@ -227,6 +257,8 @@ export function applyNegotiationTerms(payload: NegotiationPayload, contract: Pen
 }
 
 export function negotiationPayload(contract: PendingFinanceContract) {
+  const loan = contract.kind === "loan" ? negotiationLoanTerms() : null;
+  if (contract.kind === "loan" && !loan) return null;
   const requestId = host.createRequestId("contract-counter");
   if (contract.kind === "equity-transfer") {
     const values = equityTransferControlValues(equityTransferShareLimit(contract), financingState.negotiationDraft.transferSharePct, financingState.negotiationDraft.transferPrice);
@@ -241,9 +273,11 @@ export function negotiationPayload(contract: PendingFinanceContract) {
   const payload: NegotiationPayload = {
     contractId: contract.id,
     kind: contract.kind,
-    amount: boundedInteger(financingState.negotiationDraft.amount, 1, 1),
-    premiumRate: boundedInteger(financingState.negotiationDraft.premiumRate, 0, 0, 100),
-    durationRounds: boundedInteger(financingState.negotiationDraft.durationRounds, 3, 1, 20),
+    ...(loan ?? {
+      amount: boundedInteger(financingState.negotiationDraft.amount, 1, 1),
+      premiumRate: boundedInteger(financingState.negotiationDraft.premiumRate, 0, 0, 100),
+      durationRounds: boundedInteger(financingState.negotiationDraft.durationRounds, 3, 1, 20),
+    }),
     requestId,
   };
   applyNegotiationTerms(payload, contract);

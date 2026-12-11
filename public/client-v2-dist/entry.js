@@ -363,7 +363,7 @@ function tb(i) {
       ] })
     ] }) }),
     /* @__PURE__ */ t.jsx("section", { className: "financing-preview", id: "negotiation-preview", tabIndex: 0, "aria-label": "Counteroffer preview", "aria-live": "polite", children: /* @__PURE__ */ t.jsx(bm, { ...i.slip }) }),
-    /* @__PURE__ */ t.jsx("div", { className: "financing-actions is-solo", children: /* @__PURE__ */ t.jsx("button", { className: "cta-red", id: "financing-negotiate-send", type: "button", children: /* @__PURE__ */ t.jsx("span", { className: "cta-text cta-text-sm", children: i.adjusting ? "SEND ADJUSTMENT" : "SEND COUNTER" }) }) })
+    /* @__PURE__ */ t.jsx("div", { className: "financing-actions is-solo", children: /* @__PURE__ */ t.jsx("button", { className: "cta-red", id: "financing-negotiate-send", type: "button", disabled: i.blocked, children: /* @__PURE__ */ t.jsx("span", { className: "cta-text cta-text-sm", children: i.adjusting ? "SEND ADJUSTMENT" : "SEND COUNTER" }) }) })
   ] });
 }
 function gm({ enabled: i }) {

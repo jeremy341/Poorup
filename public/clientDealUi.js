@@ -419,12 +419,29 @@ export function closeDealDetails() {
     activeDealTrigger = null;
     closeSurface("#deal-detail-modal");
 }
+function focusedDealAction(modal) {
+    const focused = document.activeElement;
+    return focused instanceof HTMLButtonElement
+        && modal.contains(focused) && !focused.disabled && focused.dataset.dealAction ? focused : null;
+}
+function restoreDealActionFocus(modal, previous) {
+    if (previous.isConnected || document.activeElement !== document.body)
+        return;
+    const buttons = modal.querySelectorAll("button[data-deal-action]:enabled");
+    [...buttons].find(button => button.dataset.dealAction === previous.dataset.dealAction)?.focus({ preventScroll: true });
+}
 export function renderDealDetailsIfOpen() {
     const modal = $("#deal-detail-modal");
     if (!modal || modal.classList.contains("is-hidden"))
         return;
+    const version = dealDetailsVersion;
+    const focused = focusedDealAction(modal);
     if (!renderDealDetails())
-        closeDealDetails();
+        return closeDealDetails();
+    // Fresh terms and eligibility still render. Only recover focus lost to replacement.
+    if (focused && version === dealDetailsVersion && !modal.classList.contains("is-hidden")) {
+        restoreDealActionFocus(modal, focused);
+    }
 }
 export function bindDealUi() {
     $("#deal-detail-scrim")?.addEventListener("click", closeDealDetails);

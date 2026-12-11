@@ -95,9 +95,9 @@ export interface FinanceSession {
   repayStatus: { readonly contractId: string; readonly text: string } | null;
   negotiationDraft: {
     kind: FinanceKind;
-    amount: number;
-    premiumRate: number;
-    durationRounds: number;
+    amount: string | number;
+    premiumRate: string | number;
+    durationRounds: string | number;
     propertyIndex: number | null;
     collateralTileIndices: number[];
     equityShare: number;
