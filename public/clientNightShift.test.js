@@ -330,6 +330,34 @@ test('a reloaded tab retries only the pending token for its signed-in account', 
   assert.equal(settledTab.handlePatrolReconnect(), false, 'confirmed settlement clears the saved token');
 });
 
+test('pending settlement keeps the established encoded key and payload across reload', () => {
+  const accountId = 'account.a';
+  const runToken = 'run/a b';
+  const key = 'poorup.night-shift.pending.v1.account%2Ea.run%2Fa%20b';
+  const now = 100000;
+  class Clock extends Date { static now() { return now; } }
+  const sessionValues = new Map();
+  const localValues = new Map();
+  const storageOptions = { clock: Clock, localValues };
+  const original = harness(sessionValues, accountId, null, storageOptions);
+  original.startNightShift();
+  original.callbacks[0]({ success: true, runToken, revision: 1, serverTime: now, wave: 1, endsAt: now + 60000, score: 125, hearts: 3, misses: 0, targets: [], ended: false });
+  original.stopNightShift();
+
+  assert.deepEqual([...sessionValues.keys()], [key]);
+  assert.deepEqual(JSON.parse(sessionValues.get(key)), {
+    accountId, runToken, createdAt: now, expiresAt: now + 6 * 60000,
+  });
+  assert.equal(localValues.size, 0, 'session storage remains preferred');
+
+  const reloaded = harness(sessionValues, accountId, null, storageOptions);
+  assert.equal(reloaded.handlePatrolReconnect(), true);
+  assert.equal(reloaded.finishPackets.length, 1);
+  assert.equal(reloaded.finishPackets[0].runToken, runToken);
+  reloaded.finishCallbacks[0]({ success: true, score: 125, best: 125 });
+  assert.equal(sessionValues.has(key), false, 'acknowledgment removes the original key');
+});
+
 test('Shift+P preserves a pending token when the auth gate is not ready', () => {
   const sessionValues = new Map();
   const original = harness(sessionValues, 'account-a');

@@ -27,7 +27,9 @@ function pendingSettlementAccountKey(accountId: string) {
   return `${NIGHT_SHIFT_PENDING_KEY_PREFIX}${encodedAccountId}`;
 }
 
-function pendingSettlementKey(accountId: string, token: string) {
+function pendingSettlementKey(settlement: PatrolStorageKey) {
+  const { accountId, token } = settlement;
+  if (!accountId || !token) return null;
   return `${pendingSettlementAccountKey(accountId)}.${encodeURIComponent(token)}`;
 }
 
@@ -81,8 +83,9 @@ export function readPendingSettlementRecord(accountId: string): PendingPatrolRec
 }
 
 export function persistPendingSettlement(settlement: PatrolStorageKey | null) {
-  if (!settlement?.token || !settlement.accountId) return;
-  const key = pendingSettlementKey(settlement.accountId, settlement.token);
+  if (!settlement) return;
+  const key = pendingSettlementKey(settlement);
+  if (!key) return;
   const createdAt = Number(settlement.createdAt) || Date.now();
   const value = JSON.stringify({
     accountId: settlement.accountId,

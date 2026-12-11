@@ -5,11 +5,10 @@ import { esc } from "./clientDom.js";
 import { spriteHTML } from "./clientSprites.js";
 import {
   GROUP_COLOR,
-  TILES,
   HOTEL_LEVEL,
 } from "./clientBoardData.js";
 import { state as roomState } from "./clientState.js";
-import { rentFor, ownsFullGroup, serverTileFor, deedRentSchedule } from "./clientDeedRules.js";
+import { rentFor, ownsFullGroup, serverTileFor, deedRentSchedule, rentGroupFor } from "./clientDeedRules.js";
 import type { HoldingDeed } from "../client-v2/src/economyContracts";
 import type { DeedState, DeedTile, RentSchedule } from "./clientDeedTypes.js";
 
@@ -73,12 +72,6 @@ function propertyLadderHTML(table: RentSchedule, level: number) {
     .join("");
 }
 
-function countOwnedGroup(tile: DeedTile) {
-  const ownerId = state.owners[tile.i];
-  if (!ownerId) return 0;
-  return TILES.filter((u) => u.kind === tile.kind && state.owners[u.i] === ownerId).length;
-}
-
 function railroadLabel(n: number, tile: DeedTile) {
   const type = tile.name.includes("AIRPORT") ? "AIRPORT" : "RAILROAD";
   if (n === 1) return `1 ${type}`;
@@ -91,14 +84,13 @@ function utilityLabel(n: number) {
 }
 
 function groupLadderRows({ tile, kind, rents }: { tile: DeedTile; kind: GroupLadderKind; rents: readonly number[] }): LadderRow[] {
-  const count = TILES.filter(candidate => candidate.kind === kind).length;
-  const owned = countOwnedGroup(tile);
+  const { size, owned, paused } = rentGroupFor(tile);
   const utility = kind === "utility";
   const pips = utility ? bulbOrFaucetHTML(tile) : airportOrTrainHTML(tile);
   const tiers = utility ? UTILITY_DICE_MULTIPLIERS.map(value => `${value}× DICE`) : rents;
-  return tiers.slice(0, count).map((rent, index) => {
+  return tiers.slice(0, size).map((rent, index) => {
     const tier = index + 1;
-    return { pips, label: utility ? utilityLabel(tier) : railroadLabel(tier, tile), rent, current: tier === owned };
+    return { pips, label: utility ? utilityLabel(tier) : railroadLabel(tier, tile), rent, current: !paused && tier === owned };
   });
 }
 
@@ -116,7 +108,7 @@ export function deedLadderHTML(tile: DeedTile, currentLevel = houseLevel(tile)) 
 
 export function tileRentExplanation(tile?: DeedTile | null) {
   if (tile?.kind === "utility") {
-    const utilitiesOnBoard = TILES.filter(entry => entry.kind === "utility").length;
+    const { size: utilitiesOnBoard } = rentGroupFor(tile);
     const secondTier = utilitiesOnBoard === 2 ? "both utilities" : "2 or more utilities";
     const higherTiers = utilitiesOnBoard > 2 ? ", rising to 14× with 3 and 18× with 4" : "";
     return `${tile.name} rent uses 4× the dice roll with 1 utility owned, or 10× when you own ${secondTier}${higherTiers}.`;
@@ -132,8 +124,10 @@ export function deedCurrentRentLabel(tile: DeedTile, currentLevel = houseLevel(t
   const currentRent = serverTileFor(tile.i)?.currentRent;
   if (typeof currentRent === "number" && Number.isFinite(currentRent)) return `$${currentRent.toLocaleString()}`;
   if (tile?.kind === "utility") {
-    const owned = Math.min(Math.max(countOwnedGroup(tile), 1), UTILITY_DICE_MULTIPLIERS.length);
-    return `${UTILITY_DICE_MULTIPLIERS[owned - 1]}× DICE ROLL`;
+    const { owned, paused } = rentGroupFor(tile);
+    if (paused) return "—";
+    const tier = Math.min(Math.max(owned, 1), UTILITY_DICE_MULTIPLIERS.length);
+    return `${UTILITY_DICE_MULTIPLIERS[tier - 1]}× DICE ROLL`;
   }
   if (tile?.kind === "property") {
     const table = deedRentSchedule(tile);

@@ -96,3 +96,22 @@ test('a refused deed command stays with the correct card, uses shared error copy
   acknowledge({success:true});
   assert.equal(view.actionNotice,'');
 });
+
+test('group deed rent excludes mortgaged siblings and does not highlight paused rent', async () => {
+  const { deedCurrentRentLabel, deedLadderHTML } = await import('../../public/clientDeedsRender.js');
+  const currentRow = tile => deedLadderHTML(tile).match(/<[^>]*class="[^"]*deed-detail-row is-current[^"]*"[^>]*>.*?<\/div>/s)?.[0] ?? '';
+  for (const [kind, both, one] of [['railroad', '$50', '$25'], ['utility', '10× DICE ROLL', '4× DICE ROLL']]) {
+    const [active, sibling] = TILES.filter(tile => tile.kind === kind);
+    Object.assign(state, {
+      owners: { [active.i]: 'p1', [sibling.i]: 'p1' }, mortgaged: {}, serverTiles: [],
+    });
+    assert.equal(deedCurrentRentLabel(active), both);
+    state.mortgaged[sibling.i] = true;
+    assert.equal(deedCurrentRentLabel(active), one, kind + ' rent excludes a mortgaged sibling');
+    assert.match(currentRow(active), kind === 'utility' ? /1 UTILITY/ : /1 (AIRPORT|RAILROAD)/);
+    assert.equal(deedCurrentRentLabel(sibling), kind === 'utility' ? '—' : '$0');
+    assert.equal(currentRow(sibling), '');
+    state.mortgaged[sibling.i] = false;
+    assert.equal(deedCurrentRentLabel(active), both);
+  }
+});
