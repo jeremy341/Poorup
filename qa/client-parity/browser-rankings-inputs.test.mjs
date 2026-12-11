@@ -22,7 +22,10 @@ async function openFixture(run) {
     set innerHTML(value) { modalMarkup = value; calls.push(['render', modal]); },
     querySelector() { return null; },
   };
-  const stage = { focus(options) { calls.push(['focus-stage', options]); } };
+  const stage = {
+    closest(selector) { return selector === '.view:not(.is-hidden)' ? page : null; },
+    focus(options) { calls.push(['focus-stage', options]); },
+  };
   const document = {
     body,
     get activeElement() { return active; },

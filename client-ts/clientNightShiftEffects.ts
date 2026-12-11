@@ -5,6 +5,15 @@ import { PATROL_ART, effectDimensions, effectSrc, isAircraftTargetKind } from ".
 import type { PatrolHit, PatrolHitInput } from "./clientNightShiftTypes.js";
 
 type HomeEffectKind = "home-impact" | "home-smoke";
+interface HomeEffectArt {
+  readonly src: string;
+  readonly size: readonly [width: number, height: number];
+  readonly topOffset: number;
+}
+const HOME_EFFECT_ART: Record<HomeEffectKind, HomeEffectArt> = {
+  "home-impact": { src: `${PATROL_ART}impact-8-frames.svg`, size: [64, 64], topOffset: 0 },
+  "home-smoke": { src: `${PATROL_ART}smoke-6-frames.svg`, size: [80, 64], topOffset: 2 },
+};
 const nightEffectsElement = () => document.querySelector<HTMLElement>("#night-effects");
 
 export function resetNightHomeEffects(effects: HTMLElement | null) {
@@ -16,37 +25,34 @@ export function resetNightHomeEffects(effects: HTMLElement | null) {
   });
 }
 
-function homeEffectElement(effects: HTMLElement, kind: HomeEffectKind) {
+function homeEffectElement(effects: HTMLElement, kind: HomeEffectKind, { src, size }: HomeEffectArt) {
   const existing = effects.querySelector<HTMLElement>(`[data-night-home-effect="${kind}"]`);
   if (existing) return existing;
-  const smoke = kind === "home-smoke";
   const effect = document.createElement("span");
-  effect.className = `night-shift-effect night-shift-home-${smoke ? "smoke" : "impact"}`;
+  const [width, height] = size;
+  effect.className = `night-shift-effect night-shift-${kind}`;
   effect.dataset.nightHomeEffect = kind;
-  effect.innerHTML = smoke
-    ? `<img src="${PATROL_ART}smoke-6-frames.svg" alt="" width="80" height="64">`
-    : `<img src="${PATROL_ART}impact-8-frames.svg" alt="" width="64" height="64">`;
+  effect.style.width = `${width}px`;
+  effect.style.height = `${height}px`;
+  effect.innerHTML = `<img src="${src}" alt="" width="${width}" height="${height}">`;
   effects.appendChild(effect);
   return effect;
 }
 
-function placeHomeEffect(effects: HTMLElement, effect: HTMLElement, x: number, y: number, smoke: boolean) {
-  const width = smoke ? 80 : 64;
-  const height = 64;
+function placeHomeEffect(effects: HTMLElement, effect: HTMLElement, point: PatrolHit["point"], art: HomeEffectArt) {
+  const [width, height] = art.size;
   const maxX = Math.max(width / 2, effects.clientWidth - width / 2);
   const maxY = Math.max(height / 2, effects.clientHeight - height / 2);
-  const visibleX = Math.max(width / 2, Math.min(maxX, x));
-  const visibleY = Math.max(height / 2, Math.min(maxY, y));
-  effect.style.left = `${Math.round(visibleX - (smoke ? 40 : 32))}px`;
-  effect.style.top = `${Math.round(visibleY - (smoke ? 30 : 32))}px`;
+  const visibleX = Math.max(width / 2, Math.min(maxX, point.x));
+  const visibleY = Math.max(height / 2, Math.min(maxY, point.y));
+  effect.style.left = `${Math.round(visibleX - width / 2)}px`;
+  effect.style.top = `${Math.round(visibleY - height / 2 + art.topOffset)}px`;
 }
 
-function triggerNightShiftHomeEffect(x: number, y: number, kind: HomeEffectKind) {
-  const effects = nightEffectsElement();
-  if (!effects) return;
-  const smoke = kind === "home-smoke";
-  const effect = homeEffectElement(effects, kind);
-  placeHomeEffect(effects, effect, x, y, smoke);
+function triggerNightShiftHomeEffect(effects: HTMLElement, point: PatrolHit["point"], kind: HomeEffectKind) {
+  const art = HOME_EFFECT_ART[kind];
+  const effect = homeEffectElement(effects, kind, art);
+  placeHomeEffect(effects, effect, point, art);
   effect.classList.remove("is-burst");
   // Match Home exactly: reset the class, force layout, then restart it.
   void effect.offsetWidth;
@@ -56,10 +62,6 @@ function triggerNightShiftHomeEffect(x: number, y: number, kind: HomeEffectKind)
 function spawnNightShiftEffect(x: number, y: number, kind = "impact") {
   const effects = nightEffectsElement();
   if (!effects) return;
-  if (kind === "home-impact" || kind === "home-smoke") {
-    triggerNightShiftHomeEffect(x, y, kind);
-    return;
-  }
   const effect = document.createElement("span");
   const aircraft = isAircraftTargetKind(kind);
   effect.className = `night-shift-effect night-shift-dynamic ${aircraft ? "night-shift-aircraft-burst" : "is-burst"}`;
@@ -103,12 +105,13 @@ function animateNonHelicopterCrash(target: HTMLButtonElement, hitX: number, hitY
   }, 280);
 }
 
-function crashHelicopter(target: HTMLButtonElement, hitX: number, hitY: number) {
+function crashHelicopter(target: HTMLButtonElement, point: PatrolHit["point"]) {
   target.remove();
-  // Match the Home patrol feedback: a compact impact flash and a short
-  // stepped smoke trail begin at the exact point of the shot.
-  spawnNightShiftEffect(hitX, hitY, "home-impact");
-  spawnNightShiftEffect(hitX, hitY + 8, "home-smoke");
+  const effects = nightEffectsElement();
+  if (!effects) return;
+  // Match Home's compact flash and stepped smoke trail at the shot.
+  triggerNightShiftHomeEffect(effects, point, "home-impact");
+  triggerNightShiftHomeEffect(effects, { x: point.x, y: point.y + 8 }, "home-smoke");
 }
 
 interface HitPointScale {
@@ -155,7 +158,7 @@ export function playTargetCrash(target: HTMLButtonElement, { rect, point }: Patr
   if (kind !== "helicopter") pinCrashPosition(target, rect);
   target.classList.remove("is-flight");
   if (kind === "helicopter") {
-    crashHelicopter(target, point.x, point.y);
+    crashHelicopter(target, point);
     return;
   }
   crashWreck(target, kind);

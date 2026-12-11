@@ -31,7 +31,7 @@ const RENT_TABLE = {
     yellow: { base: 22, rents: [22, 110, 330, 990, 1800, 2600], housePrice: 150 },
     green: { base: 26, rents: [26, 130, 390, 1170, 2100, 3000], housePrice: 200 },
     blue: { base: 35, rents: [35, 175, 525, 1575, 2800, 4000], housePrice: 200 },
-    railroad: { base: 25, rents: [25, 50, 100, 200], housePrice: 0 },
+    railroad: { base: 25, rents: [25, 50, 100, 200, 300, 400], housePrice: 0 },
     utility: { base: 12, rents: [12, 24, 48, 72], housePrice: 0 },
     gold: { base: 34, rents: [34, 170, 510, 1530, 2200, 3200], housePrice: 200 },
     silver: { base: 38, rents: [38, 190, 570, 1710, 2500, 3600], housePrice: 200 },

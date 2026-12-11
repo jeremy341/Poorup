@@ -115,3 +115,33 @@ assert.match(markup, /id="deed-detail-mortgage" disabled/);
 assert.match(markup, /Mortgage is blocked &lt;until reviewed&gt;\./, "server mortgage refusal is escaped in the legacy markup");
 assert.doesNotMatch(markup, /<until reviewed>/, "server reasons never become markup");
 console.log("server deed authority and escaped refusal regressions passed");
+
+
+// Players opening My Deeds on Metro must be able to see the last two
+// ownership tiers and which tier is current, just as on Standard.
+const { setBoardVariant } = await import("./clientBoardData.js");
+delete globalThis.document;
+for (const [variant, kind, expectedRents] of [
+  ["standard-40", "utility", ["4× DICE", "10× DICE"]],
+  ["standard-40", "railroad", ["$25", "$50", "$100", "$200"]],
+  ["metro-52", "utility", ["4× DICE", "10× DICE", "14× DICE", "18× DICE"]],
+  ["metro-52", "railroad", ["$25", "$50", "$100", "$200", "$300", "$400"]],
+]) {
+  const tiles = setBoardVariant(variant).filter(tile => tile.kind === kind);
+  assert.equal(tiles.length, expectedRents.length);
+  globalThis.document = {
+    querySelector: () => ({ addEventListener() {}, querySelectorAll: () => [], set innerHTML(value) { markup = value; } }),
+  };
+  state.flights = { enabled: false };
+  state.serverTiles = [];
+  state.deedDetail = tiles[0].i;
+  for (let owned = 1; owned <= tiles.length; owned++) {
+    state.owners = Object.fromEntries(tiles.slice(0, owned).map(tile => [tile.i, "p1"]));
+    renderDeedDetail();
+    const rentRows = [...markup.matchAll(/class="deed-detail-row( is-current)?"[^]*?class="deed-detail-row-rent">([^<]+)</g)];
+    assert.deepEqual(rentRows.map(row => row[2]), expectedRents, variant + " " + kind + " full schedule");
+    assert.deepEqual(rentRows.filter(row => row[1]).map(row => row[2]), [expectedRents[owned - 1]], variant + " " + kind + " current tier");
+  }
+  delete globalThis.document;
+}
+console.log("Standard and Metro deed group rent ladder checks passed");

@@ -1553,9 +1553,14 @@ button[id$="-close"],
   .night-target-drop.is-flight { left: 46%; top: 40%; animation: none; opacity: 0.82; transform: none; }
   .night-target.is-popping { animation: none; opacity: 0; transform: none; }
   .night-shift-effect.is-burst,
-  .night-shift-aircraft-burst,
-  .night-shift-home-impact,
-  .night-shift-home-smoke { animation: none; opacity: 1; transform: none; }
+  .night-shift-aircraft-burst { animation: none; opacity: 1; transform: none; }
+  /* Reused helicopter sprites still time out, but remain stationary. */
+  .night-shift-home-impact.is-burst { animation: night-shift-still-burst 520ms step-end both; }
+  .night-shift-home-smoke.is-burst { animation: night-shift-still-burst 760ms step-end 70ms both; }
+  @keyframes night-shift-still-burst {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
   .night-shift-wave-banner.is-announcing { animation: none; opacity: 1; transform: translate3d(-50%, -50%, 0); }
 }
 
