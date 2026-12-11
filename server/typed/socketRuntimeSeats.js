@@ -141,13 +141,21 @@ export function createSeatsDomain(ctx) {
         const seat = timer.player;
         if (seat && !seat.disconnected && seat.socketId)
             seat.disconnectedAt = 0;
-        if (reconnected || (seat && !seat.disconnected && seat.socketId)) {
-            try {
-                metrics?.incrementMetric?.('room-reconnects', { scope: 'seat' });
-            }
-            catch { /* best effort */ }
-            noteReconnect('recovered_within_grace');
+        // Account-seat reclaim clears the old timer before attaching the new tab.
+        // All other callers count only after the seat is live on its renewed socket.
+        if (!reconnected) {
+            if (!seat)
+                return;
+            if (seat.disconnected)
+                return;
+            if (!seat.socketId)
+                return;
         }
+        try {
+            metrics?.incrementMetric?.('room-reconnects', { scope: 'seat' });
+        }
+        catch { /* best effort */ }
+        noteReconnect('recovered_within_grace');
     }
     function clearDisconnectTimersForRoom(room) {
         if (!room)
@@ -251,22 +259,52 @@ export function createSeatsDomain(ctx) {
     function scheduleDisconnectExpiry(timer) {
         timer.handle = setTimeoutFn(() => runRoomTimer('disconnect-expiry', timer.room.roomCode, () => expireDisconnectedSeat(timer)), Math.max(0, timer.deadline - now()));
     }
-    function expireDisconnectedSeat(timer) {
+    function currentDisconnectSeat(timer) {
         if (ctx.disconnectTimers.get(timer.key) !== timer)
-            return false;
+            return null;
         const currentRoom = roomManager.getRoom(timer.room.roomCode);
-        const currentPlayer = currentRoom === timer.room ? currentRoom.game.getPlayerByClient(timer.clientId) : null;
-        if (currentRoom !== timer.room
-            || currentPlayer !== timer.player
-            || currentPlayer.socketId !== null
-            || !currentPlayer.disconnected
-            || Number(currentPlayer.disconnectDeadline) !== timer.deadline) {
-            // The seat may have been pruned synchronously before this callback ran.
-            // Remove only this exact timer registration; a newer reconnect/disconnect
-            // cycle for the same client id owns a different timer object.
+        if (currentRoom !== timer.room) {
             ctx.disconnectTimers.delete(timer.key);
-            return false;
+            return null;
         }
+        const currentPlayer = currentRoom.game.getPlayerByClient(timer.clientId);
+        if (currentPlayer !== timer.player) {
+            ctx.disconnectTimers.delete(timer.key);
+            return null;
+        }
+        if (currentPlayer.socketId !== null) {
+            ctx.disconnectTimers.delete(timer.key);
+            return null;
+        }
+        if (!currentPlayer.disconnected) {
+            ctx.disconnectTimers.delete(timer.key);
+            return null;
+        }
+        if (Number(currentPlayer.disconnectDeadline) !== timer.deadline) {
+            ctx.disconnectTimers.delete(timer.key);
+            return null;
+        }
+        return { room: currentRoom, player: currentPlayer };
+    }
+    function retryDisconnectExpiry(timer, currentRoom, currentPlayer) {
+        // A transactional settlement failure keeps the original seat/deadline
+        // eligible for a bounded retry, rather than abandoning its expiry.
+        // Retries back off from 1s to a 30s ceiling and announce once, so a
+        // seat that cannot settle (a parked payment no bankruptcy path
+        // resolves) cannot burn a 1s timer loop indefinitely while the table
+        // waits on the ghost.
+        timer.settleRetries = (timer.settleRetries || 0) + 1;
+        if (timer.settleRetries === 5) {
+            io.in(currentRoom.roomCode).emit('system-message', { text: `${currentPlayer.nickname}'s seat could not be settled after leaving. The table is waiting on a stalled settlement.` });
+        }
+        const retryDelay = Math.min(30_000, 1_000 * 2 ** Math.min(timer.settleRetries - 1, 5));
+        timer.handle = setTimeoutFn(() => runRoomTimer('disconnect-expiry', timer.room.roomCode, () => expireDisconnectedSeat(timer)), retryDelay);
+    }
+    function expireDisconnectedSeat(timer) {
+        const currentSeat = currentDisconnectSeat(timer);
+        if (!currentSeat)
+            return false;
+        const { room: currentRoom, player: currentPlayer } = currentSeat;
         const remaining = timer.deadline - now();
         if (remaining > 0) {
             scheduleDisconnectExpiry(timer);
@@ -283,18 +321,7 @@ export function createSeatsDomain(ctx) {
         const removed = crownLoneSolventSeat(currentRoom, currentPlayer)
             || removeSeatForReason(currentRoom, currentPlayer, 'disconnect', false);
         if (!removed) {
-            // A transactional settlement failure keeps the original seat/deadline
-            // eligible for a bounded retry, rather than abandoning its expiry.
-            // Retries back off from 1s to a 30s ceiling and announce once, so a
-            // seat that cannot settle (a parked payment no bankruptcy path
-            // resolves) cannot burn a 1s timer loop indefinitely while the table
-            // waits on the ghost.
-            timer.settleRetries = (timer.settleRetries || 0) + 1;
-            if (timer.settleRetries === 5) {
-                io.in(currentRoom.roomCode).emit('system-message', { text: `${currentPlayer.nickname}'s seat could not be settled after leaving. The table is waiting on a stalled settlement.` });
-            }
-            const retryDelay = Math.min(30_000, 1_000 * 2 ** Math.min(timer.settleRetries - 1, 5));
-            timer.handle = setTimeoutFn(() => runRoomTimer('disconnect-expiry', timer.room.roomCode, () => expireDisconnectedSeat(timer)), retryDelay);
+            retryDisconnectExpiry(timer, currentRoom, currentPlayer);
             return false;
         }
         ctx.disconnectTimers.delete(timer.key);

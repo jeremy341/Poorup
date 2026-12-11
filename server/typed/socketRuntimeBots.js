@@ -297,15 +297,8 @@ export function createBotsDomain(ctx, { presentationRemainingMs, selectBotTurnTa
         if (!auction)
             return null;
         return JSON.stringify({
-            startedAt: auction.startedAt || 0,
-            tileIndex: auction.propertyTile?.index ?? null,
-            highestBid: Number(auction.highestBid || 0),
-            highestBidderId: auction.highestBidderId || null,
-            participants: [...(auction.participants || [])],
-            botId: bot?.id || null,
-            botCash: Number(bot?.cash || 0),
-            botBankrupt: bot?.bankrupt === true,
-            botDisconnected: bot?.disconnected === true
+            ...auctionIdentityFields(auction),
+            ...auctionBotIdentityFields(bot)
         });
     }
     function sameAuction(auction, identity, bot) {
@@ -317,4 +310,23 @@ export function createBotsDomain(ctx, { presentationRemainingMs, selectBotTurnTa
         clearBotAuctionTimersForRoom,
         activeAuction
     });
+}
+// Spread order is part of the serialized evaluation key: auction fields must
+// stay first and in this order, followed by the bot's available state.
+function auctionIdentityFields(auction) {
+    return {
+        startedAt: auction.startedAt || 0,
+        tileIndex: auction.propertyTile?.index ?? null,
+        highestBid: Number(auction.highestBid || 0),
+        highestBidderId: auction.highestBidderId || null,
+        participants: [...(auction.participants || [])]
+    };
+}
+function auctionBotIdentityFields(bot) {
+    return {
+        botId: bot?.id || null,
+        botCash: Number(bot?.cash || 0),
+        botBankrupt: bot?.bankrupt === true,
+        botDisconnected: bot?.disconnected === true
+    };
 }
