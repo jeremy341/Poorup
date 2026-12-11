@@ -150,6 +150,12 @@ function sanitizePayloadForKind(eventKind, input = {}) {
     }
     return { valid: true, data: clean };
 }
+function copyLoadedAnalyticsDimensions(entry, clean) {
+    ALLOWED_ANALYTICS_DIMENSIONS.filter(name => !['seasonId', 'rulesetRevision', 'balanceRevision', 'boardVariant', 'eventId'].includes(name)).forEach(name => {
+        if (entry[name] !== undefined && entry[name] !== null && entry[name] !== '')
+            clean[name] = String(entry[name]).slice(0, 80);
+    });
+}
 function sanitizeLoadedEntry(input) {
     if (!input || typeof input !== 'object')
         return null;
@@ -169,10 +175,7 @@ function sanitizeLoadedEntry(input) {
         eventId: entry.eventId ? String(entry.eventId).slice(0, 80) : null,
         data: payload.data
     };
-    ALLOWED_ANALYTICS_DIMENSIONS.filter(name => !['seasonId', 'rulesetRevision', 'balanceRevision', 'boardVariant', 'eventId'].includes(name)).forEach(name => {
-        if (entry[name] !== undefined && entry[name] !== null && entry[name] !== '')
-            clean[name] = String(entry[name]).slice(0, 80);
-    });
+    copyLoadedAnalyticsDimensions(entry, clean);
     return clean;
 }
 function trimTelemetry(events) {

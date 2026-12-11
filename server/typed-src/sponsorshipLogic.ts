@@ -96,6 +96,14 @@ function tableObligationOpen(game: SponsorshipGame) {
   return Boolean(game?.auction || game?.pendingTrade || game?.pendingPlayerContract);
 }
 
+function passesSponsorshipFundingLimits(game: SponsorshipGame, bot: SponsorshipSeat, buyer: MaybeSeat) {
+  if (sponsorshipRoundGated(game, bot)) return false;
+  if (sponsorshipGiftGated(bot, buyer)) return false;
+  // Loan-backed cash cannot pay for sponsorship, whether checking a new buyer
+  // or keeping an existing request alive.
+  return !hasLoanBackedCash(bot);
+}
+
 // What a seat could give to this request. Request-independent gates live here,
 // so the funder liveness checks below do not see a transient table obligation.
 function sponsorshipFundingAmount(game: SponsorshipGame, sponsorship: MaybeRequest, bot: MaybeSeat) {
@@ -107,12 +115,7 @@ function sponsorshipFundingAmount(game: SponsorshipGame, sponsorship: MaybeReque
   if (sponsorship.mode === 'equity') return 0;
   if (alreadyContributed(sponsorship, bot.id)) return 0;
   const buyer = typeof game.getPlayerById === 'function' ? game.getPlayerById(sponsorship.buyerId) : null;
-  if (sponsorshipRoundGated(game, bot)) return 0;
-  if (sponsorshipGiftGated(bot, buyer)) return 0;
-  // The server rejects loan-backed sponsorship cash (sponsorshipApi.js), so a loaned bot must never be sized as a funder: it would
-  // burn every turn on a sure rejection, never advance lastSponsorRound, and keep a dead request alive as a live funder forever.
-  // The casino, contract and market collectors apply the same guard.
-  if (hasLoanBackedCash(bot)) return 0;
+  if (!passesSponsorshipFundingLimits(game, bot, buyer)) return 0;
   const needed = sponsorshipShortfall(game, sponsorship, sponsorshipBuyerCash(buyer, sponsorship));
   const available = Math.max(0, Math.floor(Number(bot.cash || 0) - SPONSORSHIP_RESERVE_CASH));
   return Math.min(needed, available);
@@ -129,9 +132,7 @@ export function sponsorshipContributionAmount(game: SponsorshipGame, bot: MaybeS
 export function sponsorCanFundBuyer(game: SponsorshipGame, sponsor: MaybeSeat, buyer: MaybeSeat) {
   if (!playerFinanceEnabled(game)) return false;
   if (!sponsor?.isBot || !buyer || sponsor.id === buyer.id) return false;
-  if (sponsorshipRoundGated(game, sponsor)) return false;
-  if (sponsorshipGiftGated(sponsor, buyer)) return false;
-  if (hasLoanBackedCash(sponsor)) return false;
+  if (!passesSponsorshipFundingLimits(game, sponsor, buyer)) return false;
   return Number(sponsor.cash || 0) - SPONSORSHIP_RESERVE_CASH > 0;
 }
 

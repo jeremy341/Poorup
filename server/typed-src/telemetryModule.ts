@@ -170,6 +170,12 @@ function sanitizePayloadForKind(eventKind: string, input: unknown = {}): { valid
   return { valid: true, data: clean };
 }
 
+function copyLoadedAnalyticsDimensions(entry: Input, clean: EventRow) {
+  ALLOWED_ANALYTICS_DIMENSIONS.filter(name => !['seasonId', 'rulesetRevision', 'balanceRevision', 'boardVariant', 'eventId'].includes(name)).forEach(name => {
+    if (entry[name] !== undefined && entry[name] !== null && entry[name] !== '') clean[name] = String(entry[name]).slice(0, 80);
+  });
+}
+
 function sanitizeLoadedEntry(input: unknown): EventRow | null {
   if (!input || typeof input !== 'object') return null;
   const entry = input as Input;
@@ -186,9 +192,7 @@ function sanitizeLoadedEntry(input: unknown): EventRow | null {
     eventId: entry.eventId ? String(entry.eventId).slice(0, 80) : null,
     data: payload.data
   };
-  ALLOWED_ANALYTICS_DIMENSIONS.filter(name => !['seasonId', 'rulesetRevision', 'balanceRevision', 'boardVariant', 'eventId'].includes(name)).forEach(name => {
-    if (entry[name] !== undefined && entry[name] !== null && entry[name] !== '') clean[name] = String(entry[name]).slice(0, 80);
-  });
+  copyLoadedAnalyticsDimensions(entry, clean);
   return clean;
 }
 
