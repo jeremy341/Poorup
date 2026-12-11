@@ -329,14 +329,26 @@ interface ContractOfferContext {
   readonly actions: ContractAction[];
 }
 
-function contractOfferContext(contract: ContractDeal): ContractOfferContext {
-  const role = viewerRole({ kind: "contract", deal: contract }, localServerId());
+function contractOfferContext(contract: ContractDeal, self = localServerId()): ContractOfferContext {
+  const role = viewerRole({ kind: "contract", deal: contract }, self);
   const financeOn = playerFinanceEnabled(state.settings);
   const availability = contractAvailability(contract, financeOn);
   const notice = role
     ? participantNotice(contract, availability, financeOn)
     : spectatorNotice(availability, financeOn);
   return { role, notice, actions: offerActions(role, availability, notice) };
+}
+
+const CONTRACT_RAIL_ACTIONS = [
+  ["accept", "ACCEPT"], ["negotiate", "NEGOTIATE"], ["adjust", "ADJUST"],
+  ["cancel", "CANCEL"], ["decline", "DECLINE"],
+] as const;
+
+export function contractOfferRailActionCopy(contract: ContractDeal, viewerServerId: string | null) {
+  const enabled = new Set(contractOfferContext(contract, viewerServerId).actions
+    .filter(action => !action.reason).map(action => action.action));
+  const options = CONTRACT_RAIL_ACTIONS.filter(([key]) => enabled.has(key)).slice(0, 2).map(([, label]) => label);
+  return options.length ? `VIEW DEAL · ${options.join(" OR ")}` : "VIEW DEAL";
 }
 
 export function playerContractOfferModel(contract: ContractDeal): Omit<PlayerContractOfferModel, "onAction" | "onClose"> {

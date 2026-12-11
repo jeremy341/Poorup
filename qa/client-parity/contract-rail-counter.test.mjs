@@ -66,3 +66,47 @@ test('a relayed counteroffer can name the other player before projected names ar
   assert.equal(state.playerContractOffer.toPlayerName, undefined);
   assert.equal(headline('needs-you'), 'LOAN FROM BORROWER');
 });
+
+test('collapsed contract cards name only actions still available after real counters', async () => {
+  const { playerContractOfferModel } = await import('../../public/clientDealUi.js');
+  const game = table();
+  const [lender, borrower] = game.players;
+  const previousSettings = state.settings;
+  state.settings = { ...previousSettings, playerFinance: true };
+  const display = (viewer, other, filter, legacy = false) => {
+    setViewer(game, viewer, other);
+    state.players[0].clientId = state.clientId;
+    const pending = { ...state.playerContracts.pending, ...(legacy ? { rulesVersion: 1 } : {}) };
+    state.playerContracts = { ...state.playerContracts, pending };
+    state.playerContractOffer = filter === 'needs-you' ? pending : null;
+    const hint = playerContractRailHTML(filter)
+      .match(/data-deal-view="contract:[^"]+">.*?<span class="t-micro g400">([^<]+)/)?.[1];
+    const enabled = playerContractOfferModel(pending).actions.filter(action => !action.reason).map(action => action.action);
+    return { hint, enabled };
+  };
+  try {
+    const proposal = proposeLoan(game, borrower);
+    assert.deepEqual(display(borrower, lender, 'needs-you'), {
+      hint: 'VIEW DEAL · ACCEPT OR NEGOTIATE', enabled: ['decline', 'negotiate', 'accept'],
+    });
+    const first = game.counterPlayerContract('b', { contractId: proposal.contract.id, amount: 120, premiumRate: 8 });
+    assert.equal(first.success, true, first.error);
+    assert.deepEqual(display(borrower, lender, 'outgoing'), {
+      hint: 'VIEW DEAL · ADJUST OR CANCEL', enabled: ['cancel', 'adjust'],
+    });
+    const second = game.counterPlayerContract('a', { contractId: first.contract.id, amount: 110 });
+    assert.equal(second.success, true, second.error);
+    assert.deepEqual(display(borrower, lender, 'needs-you'), {
+      hint: 'VIEW DEAL · ACCEPT OR DECLINE', enabled: ['decline', 'accept'],
+    });
+    assert.deepEqual(display(lender, borrower, 'outgoing'), {
+      hint: 'VIEW DEAL · CANCEL', enabled: ['cancel'],
+    });
+    assert.deepEqual(display(borrower, lender, 'needs-you', true), {
+      hint: 'VIEW DEAL · DECLINE', enabled: ['decline'],
+    });
+    assert.deepEqual(display(lender, borrower, 'outgoing', true), {
+      hint: 'VIEW DEAL · CANCEL', enabled: ['cancel'],
+    });
+  } finally { state.settings = previousSettings; }
+});
