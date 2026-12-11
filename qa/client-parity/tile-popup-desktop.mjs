@@ -64,13 +64,14 @@ async function run(browser,{ checkout,revision,width,mode }) {
       await expect(variant).toHaveValue('metro-52');
     }
     const guest=await seat(guestAlias);
-    await guest.page.locator('#open-join-btn').click();
+    await guest.page.locator('#play-now-btn').click();
     await guest.page.locator('#room-join').fill(code);
     await guest.page.locator('#join-nickname').fill(guestAlias);
     await guest.page.locator('#join-room-submit').click();
     await guest.page.locator('#setup-grid [data-app="1"]').click();
     await guest.page.locator('#setup-start-btn').click();
     await expect(host.page.locator('#player-list')).toContainText(guestAlias);
+    await guest.page.locator('#lobby-ready-btn').click();
     await host.page.locator('#lobby-start-btn').click();
     const tileCount=options.metro ? 52 : 40;
     await Promise.all([host,guest].map(({page})=>expect(page.locator('#board-grid [data-tile]')).toHaveCount(tileCount)));
@@ -202,12 +203,18 @@ async function run(browser,{ checkout,revision,width,mode }) {
     await expect(departure.locator('output')).toHaveText('$100');
     await departure.getByRole('button',{name:'Raise departure fee'}).click();
     await expect.poll(()=>readTable(guest)).toMatchObject({departure:110});
+    await expect(departure.locator('output')).toBeVisible();
+    await expect(departure.locator('output')).toHaveText('$110');
+    await departure.getByRole('button',{name:'Raise departure fee'}).click();
+    await expect.poll(()=>readTable(guest)).toMatchObject({departure:120});
+    await expect(departure.locator('output')).toBeVisible();
+    await expect(departure.locator('output')).toHaveText('$120');
     await host.keyboard.press('Escape');
     await expect(deed).toBeHidden();
     await expect(tile(host,5)).toBeFocused();
     await inspect(guest,5,'ACC AIRPORT','Enter');
     await expect(card(guest)).toContainText('ALEX');
-    await expect(card(guest)).toContainText('DEPARTURE $110 · ARRIVAL $100');
+    await expect(card(guest)).toContainText('DEPARTURE $120 · ARRIVAL $100');
     await expect(card(guest).locator('[data-airport-fee],#pop-manage,#pop-buy')).toHaveCount(0);
     await capture(guest,'inspection-rival-airport-read-only-fees');
     await close(guest,5);
@@ -234,6 +241,7 @@ async function run(browser,{ checkout,revision,width,mode }) {
       { alias:'ALEX',event:'roll-dice',tileIndex:null,departureFee:null },
       { alias:'ALEX',event:'purchase-property',tileIndex:5,departureFee:null },
       { alias:'ALEX',event:'set-airport-fees',tileIndex:5,departureFee:110 },
+      { alias:'ALEX',event:'set-airport-fees',tileIndex:5,departureFee:120 },
       { alias:'NOVA',event:'start-game',tileIndex:null,departureFee:null },
     ]);
     return { captures,proof:{actions,board,deedDirect:true,cornerInert:true,closedVia:['Escape','button','scrim'],normalTiles:40,metroTiles:52,
