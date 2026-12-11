@@ -5,6 +5,7 @@
 import { nightRun, nightShiftServerGates, nightShiftServerOffers, nightShiftState } from "./clientNightShiftState.js";
 import { awaitSettlementReconnect, finishSettlement } from "./clientNightShiftSettlement.js";
 import { confirmServerHit, endNightShift, renderNightShiftHud, spawnNightShiftTarget } from "./clientNightShift.js";
+import { measureHit } from "./clientNightShiftEffects.js";
 import { REDUCED_MOTION } from "./clientDom.js";
 export function readPatrolReply(value) {
     return value !== null && typeof value === "object" ? value : null;
@@ -12,6 +13,8 @@ export function readPatrolReply(value) {
 export function hitServerTarget(target, event) {
     if (target.dataset.pending)
         return;
+    // Capture the moving target at input time; feedback still waits for the server.
+    const hit = measureHit(target, event);
     target.dataset.pending = "1";
     const generation = nightRun.nightShiftGeneration;
     const sentAt = Date.now();
@@ -25,8 +28,8 @@ export function hitServerTarget(target, event) {
         }
         releaseServerOffer(target.dataset.targetId);
         observePatrolClock(response, sentAt);
-        if (target.isConnected)
-            confirmServerHit(target, event);
+        if (hit && target.isConnected)
+            confirmServerHit(target, hit);
         applyPatrolState(response);
     });
 }

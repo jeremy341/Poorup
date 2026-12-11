@@ -11,7 +11,7 @@ import { state } from "./clientState.js";
 import { hydrateSprites } from "./clientSprites.js";
 import { PARLOR_PATROL_ENABLED } from "./clientParlorPatrolFlag.js";
 import { PATROL_ART, configureTargetPlacement, paintTargetArt, pickTargetDuration, pickTargetKind, pulseWaveBanner, targetClassName, waveSpawnInterval } from "./clientNightShiftArt.js";
-import type { PatrolDirection, PatrolHitInput, PatrolHooks, PatrolTargetPresentation, SpawnTimer, TargetTimers } from "./clientNightShiftTypes.js";
+import type { PatrolDirection, PatrolHit, PatrolHitInput, PatrolHooks, PatrolTargetPresentation, SpawnTimer, TargetTimers } from "./clientNightShiftTypes.js";
 
 const nightHudElement = (selector: string) => document.querySelector<HTMLElement>(selector);
 
@@ -397,9 +397,7 @@ function hitGuard(target: HTMLButtonElement) {
   return !target.dataset.hit;
 }
 
-export function confirmServerHit(target: HTMLButtonElement, event: PatrolHitInput) {
-  const hit = measureHit(target, event);
-  if (!hit) return;
+export function confirmServerHit(target: HTMLButtonElement, hit: PatrolHit) {
   target.dataset.hit = "1";
   playTargetCrash(target, hit);
   nightRun.host.playPatrolHitSound();

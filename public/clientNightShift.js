@@ -399,10 +399,7 @@ function hitGuard(target) {
         return false;
     return !target.dataset.hit;
 }
-export function confirmServerHit(target, event) {
-    const hit = measureHit(target, event);
-    if (!hit)
-        return;
+export function confirmServerHit(target, hit) {
     target.dataset.hit = "1";
     playTargetCrash(target, hit);
     nightRun.host.playPatrolHitSound();

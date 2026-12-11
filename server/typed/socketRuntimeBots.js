@@ -7,6 +7,7 @@ class StaleBotDecision extends Error {
 }
 export function createBotsDomain(ctx, { presentationRemainingMs, selectBotTurnTarget, botMayStillAct, runBotTurn, resolvePurchaseOffer, isAuctionBotParticipant, decideBotAuction, buildBotStrategicContext, BOT_RULE_VERSION, botStatusPayload, botMovementSettleDelayMs, scheduleBotTimer, noteBotFallback, contractResponderId, botChatPayload, runRoomTimer, BOT_DECISION_WATCHDOG_MS, BOT_DECISION_WATCHDOG_MARGIN_MS, }) {
     const { io, botAdvisor, metrics, now, setTimeoutFn, clearTimeoutFn } = ctx;
+    const turnGenerations = new WeakMap();
     function auctionBotKey(roomCode, auction, botId) {
         if (!ctx.auctionIds.has(auction))
             ctx.auctionIds.set(auction, ++ctx.nextAuctionId);
@@ -40,7 +41,27 @@ export function createBotsDomain(ctx, { presentationRemainingMs, selectBotTurnTa
     function humanlessTable(room) {
         return typeof room.hasHumanSeats === 'function' && !room.hasHumanSeats();
     }
+    function clearFinishedBotTurn(roomCode) {
+        const turn = ctx.botTimers.get(roomCode);
+        const watchdog = ctx.botDecisionWatchdogs.get(roomCode);
+        ctx.botTimers.delete(roomCode);
+        ctx.botDecisionLocks.delete(roomCode);
+        ctx.botDecisionWatchdogs.delete(roomCode);
+        if (turn)
+            clearTimeoutFn(turn);
+        if (watchdog)
+            clearTimeoutFn(watchdog);
+    }
     function scheduleBotTurn(room, movementDelayMs = 0) {
+        if (!room)
+            return;
+        // End-state broadcasts normally release the prior game's turn. Also
+        // check the game generation at rematch start if that broadcast was skipped.
+        const generation = room.game.startedAt;
+        if (!room.game.started || turnGenerations.get(room) !== generation) {
+            clearFinishedBotTurn(room.roomCode);
+            turnGenerations.set(room, generation);
+        }
         if (!turnRoomReady(room))
             return;
         const bot = selectBotTurnTarget(room.game);
@@ -50,7 +71,11 @@ export function createBotsDomain(ctx, { presentationRemainingMs, selectBotTurnTa
             return;
         if (bot.disconnected)
             return;
-        const timer = scheduleBotTimer(setTimeoutFn, () => runRoomTimer('bot-turn', room.roomCode, () => beginBotTurn(room, bot)), 'turn', Math.max(movementDelayMs, presentationRemainingMs(room.game, now())));
+        const timer = scheduleBotTimer(setTimeoutFn, () => {
+            if (ctx.botTimers.get(room.roomCode) !== timer)
+                return;
+            return runRoomTimer('bot-turn', room.roomCode, () => beginBotTurn(room, bot));
+        }, 'turn', Math.max(movementDelayMs, presentationRemainingMs(room.game, now())));
         ctx.botTimers.set(room.roomCode, timer);
     }
     function botTurnPending(room) {
