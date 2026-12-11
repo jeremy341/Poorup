@@ -30,6 +30,31 @@ function dealActionButton(action, label, primary = false, disabledReason = "") {
     const disabled = disabledReason ? ` disabled aria-describedby="deal-unavailable-reason" title="${esc(disabledReason)}"` : "";
     return `<button class="${primary ? "cta-red" : "btn-dark"}" type="button" data-deal-action="${action}"${disabled}>${primary ? `<span class="cta-text cta-text-sm">${label}</span>` : `<span class="t-label f11">${label}</span>`}</button>`;
 }
+const TRADE_PRESENTATIONS = {
+    spectator: { caption: "OFFER DETAILS", actions: [] },
+    recipient: {
+        caption: "NEEDS YOU",
+        actions: [
+            { action: "decline", label: "DECLINE" },
+            { action: "negotiate", label: "NEGOTIATE", disabledAtLimit: true },
+            { action: "accept", label: "ACCEPT", primary: true },
+        ],
+    },
+    proposer: {
+        caption: "AWAITING REVIEW",
+        actions: [
+            { action: "cancel", label: "CANCEL TRADE" },
+            { action: "adjust", label: "ADJUST", primary: true },
+        ],
+    },
+    limitedProposer: {
+        caption: "AWAITING REVIEW",
+        actions: [
+            { action: "adjust", label: "ADJUST", disabledAtLimit: true },
+            { action: "cancel", label: "CANCEL TRADE", primary: true },
+        ],
+    },
+};
 function tradeDetailHTML(trade) {
     const self = localServerId();
     const participant = Boolean(self && (self === trade.fromPlayerId || self === trade.toPlayerId));
@@ -37,11 +62,10 @@ function tradeDetailHTML(trade) {
     const sender = trade.fromPlayerName || "PLAYER";
     const receiver = trade.toPlayerName || "PLAYER";
     const limitReason = Number(trade.counterDepth || 0) >= 2 ? "This offer has reached the negotiation limit." : "";
-    const actions = !participant ? "" : mine
-        ? `${dealActionButton("decline", "DECLINE")}${dealActionButton("negotiate", "NEGOTIATE", false, limitReason)}${dealActionButton("accept", "ACCEPT", true)}`
-        : limitReason ? `${dealActionButton("adjust", "ADJUST", false, limitReason)}${dealActionButton("cancel", "CANCEL TRADE", true)}`
-            : `${dealActionButton("cancel", "CANCEL TRADE")}${dealActionButton("adjust", "ADJUST", true)}`;
-    return `<div class="deal-detail-body"><div class="deal-detail-head"><div class="deal-detail-title-wrap"><img class="deal-detail-mark" src="/assets/negotiation.svg" alt="" aria-hidden="true"/><div><span class="t-micro g400">TRADE · ${participant ? (mine ? "NEEDS YOU" : "AWAITING REVIEW") : "OFFER DETAILS"}</span><h2 class="t-section g100" id="deal-detail-title">${esc(sender)} ⇄ ${esc(receiver)}</h2></div></div>${closeButtonHTML({ id: "deal-detail-close", label: "Close deal details" })}</div><div class="deal-detail-grid"><div><span class="t-micro ink-3">SENDER GIVES</span><strong class="t-label f12 g100">$${Number(trade.giveCash || 0).toLocaleString()}</strong><span class="t-micro ink-3">${esc(deedNames(trade.givePropertyIndexes))}</span></div><div><span class="t-micro ink-3">RECEIVER GIVES</span><strong class="t-label f12 green">$${Number(trade.requestCash || 0).toLocaleString()}</strong><span class="t-micro ink-3">${esc(deedNames(trade.requestPropertyIndexes))}</span></div></div><p class="t-body ink-2 deal-detail-copy"><span id="deal-unavailable-reason">${esc(limitReason)}</span> Assets move only when accepted.</p><div class="deal-detail-actions">${actions}</div></div>`;
+    const role = !participant ? "spectator" : mine ? "recipient" : limitReason ? "limitedProposer" : "proposer";
+    const presentation = TRADE_PRESENTATIONS[role];
+    const actions = presentation.actions.map(({ action, label, primary, disabledAtLimit }) => dealActionButton(action, label, primary, disabledAtLimit ? limitReason : "")).join("");
+    return `<div class="deal-detail-body"><div class="deal-detail-head"><div class="deal-detail-title-wrap"><img class="deal-detail-mark" src="/assets/negotiation.svg" alt="" aria-hidden="true"/><div><span class="t-micro g400">TRADE · ${presentation.caption}</span><h2 class="t-section g100" id="deal-detail-title">${esc(sender)} ⇄ ${esc(receiver)}</h2></div></div>${closeButtonHTML({ id: "deal-detail-close", label: "Close deal details" })}</div><div class="deal-detail-grid"><div><span class="t-micro ink-3">SENDER GIVES</span><strong class="t-label f12 g100">$${Number(trade.giveCash || 0).toLocaleString()}</strong><span class="t-micro ink-3">${esc(deedNames(trade.givePropertyIndexes))}</span></div><div><span class="t-micro ink-3">RECEIVER GIVES</span><strong class="t-label f12 green">$${Number(trade.requestCash || 0).toLocaleString()}</strong><span class="t-micro ink-3">${esc(deedNames(trade.requestPropertyIndexes))}</span></div></div><p class="t-body ink-2 deal-detail-copy"><span id="deal-unavailable-reason">${esc(limitReason)}</span> Assets move only when accepted.</p><div class="deal-detail-actions">${actions}</div></div>`;
 }
 function commonContractTerms(contract) {
     const terms = [`$${Number(contract.amount || 0).toLocaleString()} ADVANCE`];

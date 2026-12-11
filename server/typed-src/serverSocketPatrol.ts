@@ -61,6 +61,7 @@ type PatrolRun = {
   timer?: Timer;
 };
 type PatrolSettlement = { success: boolean; retryable?: boolean; best?: number; aceRuns?: number };
+type PatrolRecordOutcome = { result: PatrolSettlement; cleanRun: boolean } | { response: unknown };
 type Runtime<TAccount extends Account> = {
   accountStore: Pick<AccountStore, 'getAccountSnapshot'> & {
     recordPatrolResult(accountId: string, result: { score: number; misses: number; settlementId: string; cleanRun: boolean }): PatrolSettlement;
@@ -117,15 +118,23 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     if (patrolRuns.get(run.token) === run) socket.emit('patrol-state', patrolSnapshot(run));
   }
 
+  function patrolTargetKind(run: PatrolRun, roll: number): TargetKind {
+    if (run.wave >= 4 && roll < 0.12) return 'airplane';
+    if (run.wave >= 3 && roll < 0.24) return 'beacon';
+    if ((run.wave >= 2 && roll < 0.44) || (run.wave === 1 && run.spawnIndex === 2)) return 'drone';
+    return 'helicopter';
+  }
+
+  function patrolTargetDuration(kind: TargetKind, wave: number) {
+    return kind === 'airplane' ? Math.max(2800, 5000 - wave * 180)
+      : kind === 'drone' ? Math.max(3400, 5900 - wave * 220)
+        : Math.max(4200, 7600 - wave * 260);
+  }
+
   function patrolTarget(run: PatrolRun, at: number) {
     const roll = Math.random();
-    let kind: TargetKind = 'helicopter';
-    if (run.wave >= 4 && roll < 0.12) kind = 'airplane';
-    else if (run.wave >= 3 && roll < 0.24) kind = 'beacon';
-    else if ((run.wave >= 2 && roll < 0.44) || (run.wave === 1 && run.spawnIndex === 2)) kind = 'drone';
-    const duration = kind === 'airplane' ? Math.max(2800, 5000 - run.wave * 180)
-      : kind === 'drone' ? Math.max(3400, 5900 - run.wave * 220)
-        : Math.max(4200, 7600 - run.wave * 260);
+    const kind = patrolTargetKind(run, roll);
+    const duration = patrolTargetDuration(kind, run.wave);
     const id = crypto.randomBytes(12).toString('base64url');
     const target: Target = { id, kind, direction: run.sequence++ % 2 === 0 ? 'left' : 'right',
       lane: [18, 25, 32, 39, 46, 53, 60][Math.floor(Math.random() * 7)],
@@ -225,22 +234,26 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     return changed;
   }
 
+  function patrolTimerDue(run: PatrolRun) {
+    if (run.ended) return run.endedAt! + PATROL_END_RETENTION_MS;
+    if (run.pausedAt !== null) return run.pausedAt + PATROL_PAUSE_LIMIT_MS - (run.initialWaiting ? 0 : run.pausedTotal);
+    let due = Math.min(run.waveEndsAt, patrolNextSpawn(run));
+    for (const target of run.targets.values()) due = Math.min(due, target.deliveryPending ? target.readyBy! : target.expiresAt! + PATROL_GRACE_MS);
+    return due;
+  }
+
+  function patrolTimerFired(run: PatrolRun) {
+    if (patrolRuns.get(run.token) !== run) return;
+    if (run.ended || run.pausedAt !== null) { patrolRuns.delete(run.token); return; }
+    if (patrolAdvance(run)) patrolPush(run);
+    patrolArm(run);
+  }
+
   function patrolArm(run: PatrolRun) {
     clearTimeout(run.timer);
     if (patrolRuns.get(run.token) !== run) return;
-    let due;
-    if (run.ended) due = run.endedAt! + PATROL_END_RETENTION_MS;
-    else if (run.pausedAt !== null) due = run.pausedAt + PATROL_PAUSE_LIMIT_MS - (run.initialWaiting ? 0 : run.pausedTotal);
-    else {
-      due = Math.min(run.waveEndsAt, patrolNextSpawn(run));
-      for (const target of run.targets.values()) due = Math.min(due, target.deliveryPending ? target.readyBy! : target.expiresAt! + PATROL_GRACE_MS);
-    }
-    run.timer = setTimeout(() => {
-      if (patrolRuns.get(run.token) !== run) return;
-      if (run.ended || run.pausedAt !== null) { patrolRuns.delete(run.token); return; }
-      if (patrolAdvance(run)) patrolPush(run);
-      patrolArm(run);
-    }, Math.max(1, due - Date.now()));
+    const due = patrolTimerDue(run);
+    run.timer = setTimeout(() => patrolTimerFired(run), Math.max(1, due - Date.now()));
     run.timer.unref?.();
   }
 
@@ -329,6 +342,22 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     return reply(callback, { success: true, ...patrolSnapshot(run) });
   });
 
+  function patrolTargetCanBeHit(run: PatrolRun, target: Target | undefined): target is Target {
+    if (run.ended) return false;
+    if (run.pausedAt !== null) return false;
+    if (!target) return false;
+    if (target.deliveryPending) return false;
+    if (Date.now() < target.actionableAt! - PATROL_EARLY_GRACE_MS) return false;
+    if (Date.now() > target.expiresAt! + PATROL_GRACE_MS) return false;
+    return true;
+  }
+
+  function patrolHitPoints(target: Target) {
+    return target.kind === 'helicopter' ? 100 + target.wave * 25
+      : target.kind === 'drone' ? 75 + target.wave * 10
+        : target.kind === 'airplane' ? 180 + target.wave * 20 : 50 + target.wave * 5;
+  }
+
   on('hit-patrol-target', (payload = {}, callback) => {
     if (!PARLOR_PATROL_ENABLED) return reply(callback, { success: false, error: PARLOR_PATROL_OFF_MESSAGE });
     if (!patrolRateAllowed(callback)) return;
@@ -337,15 +366,13 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     const { run } = context;
     if (patrolAdvance(run)) patrolPush(run);
     const target = run.targets.get(String(payload.targetId || ''));
-    if (run.ended || run.pausedAt !== null || !target || target.deliveryPending || Date.now() < target.actionableAt! - PATROL_EARLY_GRACE_MS || Date.now() > target.expiresAt! + PATROL_GRACE_MS) {
+    if (!patrolTargetCanBeHit(run, target)) {
       patrolArm(run);
       return reply(callback, { success: false, error: 'That target is no longer available.' });
     }
     run.targets.delete(target.id);
     patrolResolveTarget(run, target, false);
-    const points = target.kind === 'helicopter' ? 100 + target.wave * 25
-      : target.kind === 'drone' ? 75 + target.wave * 10
-        : target.kind === 'airplane' ? 180 + target.wave * 20 : 50 + target.wave * 5;
+    const points = patrolHitPoints(target);
     run.score = Math.min(Number.MAX_SAFE_INTEGER, run.score + points);
     const snapshot = patrolSnapshot(run);
     patrolArm(run);
@@ -390,16 +417,7 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     return reply(callback, { success: true, ...patrolSnapshot(run) });
   });
 
-  on('finish-patrol-run', (payload = {}, callback) => {
-    if (!PARLOR_PATROL_ENABLED) return reply(callback, { success: false, error: PARLOR_PATROL_OFF_MESSAGE });
-    const retryAccount = accountForSocket(socket, payload);
-    const retryToken = String(payload.runToken || '').trim();
-    const completed = retryAccount && completedPatrolResult(retryAccount.id, retryToken);
-    if (completed) return reply(callback, completed);
-    const context = patrolGet(payload, callback);
-    if (!context) return;
-    const { account, run } = context;
-    patrolAdvance(run);
+  function preparePatrolFinish(run: PatrolRun) {
     if (!run.ended) {
       run.ended = true;
       run.endedAt = Date.now();
@@ -408,6 +426,9 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     run.pausedAt = null;
     run.settlementPending = true;
     patrolArm(run);
+  }
+
+  function recordPatrolFinish(account: TAccount, run: PatrolRun): PatrolRecordOutcome {
     const cleanRun = run.hearts === 0 && run.clearedCleanWave;
     let result: PatrolSettlement;
     try {
@@ -421,18 +442,20 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
       console.error('Patrol score settlement failed:', (error as { message?: unknown } | null)?.message || 'unknown error');
       run.endedAt = Date.now();
       patrolArm(run);
-      return reply(callback, { success: false, retryable: true, error: 'Could not save this patrol. Please try again.' });
+      return { response: { success: false, retryable: true, error: 'Could not save this patrol. Please try again.' } };
     }
-    if (!result.success) {
-      if (result.retryable) {
-        run.endedAt = Date.now();
-        patrolArm(run);
-        return reply(callback, result);
-      }
-      clearTimeout(run.timer);
-      patrolRuns.delete(run.token);
-      return reply(callback, result);
+    if (result.success) return { result, cleanRun };
+    if (result.retryable) {
+      run.endedAt = Date.now();
+      patrolArm(run);
+      return { response: result };
     }
+    clearTimeout(run.timer);
+    patrolRuns.delete(run.token);
+    return { response: result };
+  }
+
+  function completePatrolFinish(account: TAccount, run: PatrolRun, result: PatrolSettlement, cleanRun: boolean, callback: unknown) {
     clearTimeout(run.timer);
     patrolRuns.delete(run.token);
     const candidates = patrolAchievementCandidates(account, run.score, { ...result, cleanRun });
@@ -447,5 +470,21 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     const snapshot = accountStore.getAccountSnapshot(account.id);
     if (snapshot) socket.emit('account-sync', { account: snapshot });
     return reply(callback, response);
+  }
+
+  on('finish-patrol-run', (payload = {}, callback) => {
+    if (!PARLOR_PATROL_ENABLED) return reply(callback, { success: false, error: PARLOR_PATROL_OFF_MESSAGE });
+    const retryAccount = accountForSocket(socket, payload);
+    const retryToken = String(payload.runToken || '').trim();
+    const completed = retryAccount && completedPatrolResult(retryAccount.id, retryToken);
+    if (completed) return reply(callback, completed);
+    const context = patrolGet(payload, callback);
+    if (!context) return;
+    const { account, run } = context;
+    patrolAdvance(run);
+    preparePatrolFinish(run);
+    const outcome = recordPatrolFinish(account, run);
+    if ('response' in outcome) return reply(callback, outcome.response);
+    return completePatrolFinish(account, run, outcome.result, outcome.cleanRun, callback);
   });
 }
