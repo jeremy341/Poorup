@@ -279,6 +279,9 @@ export function createBotsDomain(ctx, { presentationRemainingMs, selectBotTurnTa
             return false;
         if (room.game.auction !== expectedAuction)
             return false;
+        // A spectator can leave without changing the auction or the bot's state.
+        if (humanlessTable(room))
+            return false;
         return sameAuction(room.game.auction, auctionVersion, bot);
     }
     function recordBotAuctionTrace(room, context, choice, actionId, result, candidates, decision) {

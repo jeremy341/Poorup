@@ -4,6 +4,7 @@
 import crypto from 'crypto';
 import { PARLOR_PATROL_ENABLED } from './accountStore.js';
 import { listMatchRecordsForAccount } from './matchHistoryAdapter.js';
+import { patrolRunRetentionExpired } from './patrolRunRetention.js';
 import { resolveAccount } from '../socketHandlerSupport.js';
 import { parseCookieHeader, SESSION_COOKIE_NAME } from './sessionStore.js';
 function errorMessage(error) {
@@ -857,12 +858,11 @@ function createSocialApi(deps) {
     function prunePatrolRuns() {
         const now = Date.now();
         for (const [token, run] of patrolRuns) {
-            if (!run || (run.ended && now - run.endedAt >= 5 * 60_000)
-                || (run.pausedAt != null && (run.initialWaiting ? 0 : (run.pausedTotal || 0)) + now - run.pausedAt >= 5 * 60_000)) {
-                if (run?.timer)
-                    clearTimeout(run.timer);
-                patrolRuns.delete(token);
-            }
+            if (run && !patrolRunRetentionExpired(run, now))
+                continue;
+            if (run?.timer)
+                clearTimeout(run.timer);
+            patrolRuns.delete(token);
         }
     }
     function chatBlockedInRoom(room, player) {

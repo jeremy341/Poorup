@@ -52,11 +52,11 @@ function propertyLadderHTML(table, level) {
         .map(({ index, ...step }) => ladderRowHTML({ ...step, pips: propertyLadderPips(index) }, pad))
         .join("");
 }
-function countOwnedGroup(tile, kind) {
+function countOwnedGroup(tile) {
     const ownerId = state.owners[tile.i];
     if (!ownerId)
         return 0;
-    return TILES.filter((u) => u.kind === kind && state.owners[u.i] === ownerId).length;
+    return TILES.filter((u) => u.kind === tile.kind && state.owners[u.i] === ownerId).length;
 }
 function railroadLabel(n, tile) {
     const type = tile.name.includes("AIRPORT") ? "AIRPORT" : "RAILROAD";
@@ -71,7 +71,7 @@ function utilityLabel(n) {
 }
 function groupLadderRows({ tile, kind, rents }) {
     const count = TILES.filter(candidate => candidate.kind === kind).length;
-    const owned = countOwnedGroup(tile, kind);
+    const owned = countOwnedGroup(tile);
     const utility = kind === "utility";
     const pips = utility ? bulbOrFaucetHTML(tile) : airportOrTrainHTML(tile);
     const tiers = utility ? UTILITY_DICE_MULTIPLIERS.map(value => `${value}× DICE`) : rents;
@@ -113,7 +113,7 @@ export function deedCurrentRentLabel(tile, currentLevel = houseLevel(tile)) {
     if (typeof currentRent === "number" && Number.isFinite(currentRent))
         return `$${currentRent.toLocaleString()}`;
     if (tile?.kind === "utility") {
-        const owned = Math.min(Math.max(countOwnedGroup(tile, "utility"), 1), UTILITY_DICE_MULTIPLIERS.length);
+        const owned = Math.min(Math.max(countOwnedGroup(tile), 1), UTILITY_DICE_MULTIPLIERS.length);
         return `${UTILITY_DICE_MULTIPLIERS[owned - 1]}× DICE ROLL`;
     }
     if (tile?.kind === "property") {

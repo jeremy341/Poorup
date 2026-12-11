@@ -2,7 +2,7 @@
 // Generated from client-ts/clientNightShiftEffects.ts. Do not edit directly.
 // Home helicopter effects. DOM work only; run state stays in clientNightShift.js.
 import { REDUCED_MOTION } from "./clientDom.js";
-import { PATROL_ART, effectDimensions, effectSrc, isAircraftTargetKind } from "./clientNightShiftArt.js";
+import { PATROL_ART, resolveImpactArt } from "./clientNightShiftArt.js";
 const HOME_EFFECT_ART = {
     "home-impact": { src: `${PATROL_ART}impact-8-frames.svg`, size: [64, 64], topOffset: 0 },
     "home-smoke": { src: `${PATROL_ART}smoke-6-frames.svg`, size: [80, 64], topOffset: 2 },
@@ -48,19 +48,19 @@ function triggerNightShiftHomeEffect(effects, point, kind) {
     void effect.offsetWidth;
     effect.classList.add("is-burst");
 }
-function spawnNightShiftEffect(x, y, kind = "impact") {
+function spawnNightShiftEffect({ x, y }, { src, size, variant }) {
     const effects = nightEffectsElement();
     if (!effects)
         return;
     const effect = document.createElement("span");
-    const aircraft = isAircraftTargetKind(kind);
+    const aircraft = variant === "aircraft";
     effect.className = `night-shift-effect night-shift-dynamic ${aircraft ? "night-shift-aircraft-burst" : "is-burst"}`;
-    const [width, height] = effectDimensions(kind, aircraft);
+    const [width, height] = size;
     effect.style.width = `${width}px`;
     effect.style.height = `${height}px`;
     effect.style.left = `${Math.round(x - width / 2)}px`;
     effect.style.top = `${Math.round(y - height / 2)}px`;
-    effect.innerHTML = `<img src="${effectSrc(kind)}" alt="" width="${width}" height="${height}">`;
+    effect.innerHTML = `<img src="${src}" alt="" width="${width}" height="${height}">`;
     effects.appendChild(effect);
     setTimeout(() => effect.remove(), aircraft ? 900 : 720);
 }
@@ -69,15 +69,10 @@ function hitPoint(rect, event, area) {
     const pointerY = Number(event?.clientY) > 0 ? Number(event?.clientY) : rect.top + rect.height / 2;
     return { x: pointerX - area.left, y: pointerY - area.top };
 }
-function crashTransform(kind, direction) {
-    if (direction !== -1)
-        return "";
-    return isAircraftTargetKind(kind) ? "scaleX(-1)" : "";
-}
-function animateNonHelicopterCrash(target, hitX, hitY, kind) {
+function animateNonHelicopterCrash(target, point, art) {
     if (REDUCED_MOTION) {
         target.style.opacity = "0";
-        spawnNightShiftEffect(hitX, hitY, kind);
+        spawnNightShiftEffect(point, art);
         setTimeout(() => target.remove(), 160);
         return;
     }
@@ -89,7 +84,7 @@ function animateNonHelicopterCrash(target, hitX, hitY, kind) {
     setTimeout(() => {
         if (!target.isConnected)
             return;
-        spawnNightShiftEffect(hitX, hitY, kind);
+        spawnNightShiftEffect(point, art);
         target.remove();
     }, 280);
 }
@@ -120,12 +115,11 @@ function pinCrashPosition(target, rect) {
     target.style.top = `${rect.top - layer.top}px`;
     target.style.right = "auto";
 }
-function crashWreck(target, kind) {
+function crashWreck(target, art) {
     target.classList.add("is-popping");
-    const direction = target.dataset.direction === "left" ? -1 : 1;
     const crashArt = target.querySelector("img");
     if (crashArt)
-        crashArt.style.transform = crashTransform(kind, direction);
+        crashArt.style.transform = art.variant === "aircraft" && target.dataset.direction === "left" ? "scaleX(-1)" : "";
 }
 export function measureHit(target, event) {
     const rect = target.getBoundingClientRect();
@@ -143,6 +137,7 @@ export function playTargetCrash(target, { rect, point }) {
         crashHelicopter(target, point);
         return;
     }
-    crashWreck(target, kind);
-    animateNonHelicopterCrash(target, point.x, point.y, kind);
+    const art = resolveImpactArt(kind);
+    crashWreck(target, art);
+    animateNonHelicopterCrash(target, point, art);
 }

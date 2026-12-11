@@ -383,6 +383,8 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
   function botAuctionDecisionIsCurrent(room: Room, expectedAuction: Auction, auctionVersion: string | null, bot: Bot) {
     if (room.destroyed) return false;
     if (room.game.auction !== expectedAuction) return false;
+    // A spectator can leave without changing the auction or the bot's state.
+    if (humanlessTable(room)) return false;
     return sameAuction(room.game.auction, auctionVersion, bot);
   }
 
