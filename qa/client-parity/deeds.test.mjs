@@ -115,3 +115,11 @@ test('group deed rent excludes mortgaged siblings and does not highlight paused 
     assert.equal(deedCurrentRentLabel(active), both);
   }
 });
+
+test('a mortgaged color deed keeps its schedule without a current rent tier', () => {
+  const paused = display({ mortgaged: true, rent: 0 });
+  assert.equal(paused.currentRent, '$0');
+  assert.equal(paused.steps.length, 6);
+  assert.equal(paused.steps.some(step => step.current), false);
+  assert.equal(display({ rent: 2 }).steps.filter(step => step.current).length, 1);
+});

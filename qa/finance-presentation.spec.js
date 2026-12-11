@@ -44,6 +44,7 @@ test('finance deal entry keeps loan, legacy-equity, and rent-share ledger paths 
   await page.evaluate(() => window.__financeEntry.trade.openFinancingContract('due-loan'));
   await expect(card.locator('.financing-surface-kicker')).toContainText('DUE');
   await expect(card.locator('.financing-surface-kicker')).toContainText('CURE IN 2 ROUNDS');
+  await expect(card.locator('.financing-default-amount')).toContainText('BALANCE LEFT');
   await expect(card.locator('.financing-repayment-progress')).toBeVisible();
   await expect(card.locator('#financing-repay-due-loan')).toHaveAttribute('max', '125');
 

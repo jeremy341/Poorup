@@ -77,15 +77,14 @@ function ownership(tile) {
 function ledgerFigure(c, equity) {
     return equity ? Number(c.equityShare || 0) + '%' : '$' + Number(c.remaining || 0).toLocaleString();
 }
+const LEDGER_FIGURE_LABELS = {
+    loan: { active: 'Balance remaining', nonActive: 'BALANCE LEFT' },
+    legacyEquity: { active: 'Legacy economic share', nonActive: 'LEGACY EQUITY SHARE' },
+    rentShare: { active: 'Rent share', nonActive: 'RENT SHARE' },
+};
 function ledgerFigureLabel(active, equity, rent) {
-    if (active) {
-        if (!equity)
-            return 'Balance remaining';
-        return rent ? 'Rent share' : 'Legacy economic share';
-    }
-    if (!equity)
-        return 'BALANCE LEFT';
-    return rent ? 'RENT SHARE' : 'LEGACY EQUITY SHARE';
+    const category = !equity ? 'loan' : rent ? 'rentShare' : 'legacyEquity';
+    return LEDGER_FIGURE_LABELS[category][active ? 'active' : 'nonActive'];
 }
 function ledgerTerms(c, active) {
     return active ? financingActiveTermRows(c) : financingDealTermRows(c);

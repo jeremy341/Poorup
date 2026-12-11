@@ -255,7 +255,7 @@ function propertyDeedModel(tile, view) {
     const { mine, isMortgaged, level, table, mortgage, controls } = view;
     return {
         name: tile.name, caption: deedCaption(tile, isMortgaged), accent: accentOf(tile), mortgaged: isMortgaged,
-        currentRent: deedCurrentRentLabel(tile, level), steps: table ? propertyRentSteps(table, level) : [],
+        currentRent: deedCurrentRentLabel(tile, level), steps: table ? propertyRentSteps(table, tile, level) : [],
         house: boardBuildingFaceView(false), hotel: boardBuildingFaceView(true),
         actionNotice: deedNotice?.tileIndex === tile.i ? deedNotice.text : "",
         controls, mortgage: mine ? mortgage : null,

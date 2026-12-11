@@ -180,3 +180,69 @@ for (const mode of ['legacy', 'react']) test(`${mode}: delayed counteroffer ackn
   await expect(rate).toHaveValue('19');
   expect(await selections()).toEqual([null, null, 4]);
 });
+
+for (const mode of ['legacy', 'react']) test(`${mode}: delayed repayment preserves another loan's draft and refreshes the same loan`, async ({ page }) => {
+  await openApp(page, `/?client=${mode}`);
+  await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
+  await page.evaluate(async () => {
+    const { state } = await import('/clientState.js');
+    const { configureTradeUi } = await import('/clientTradeUi.js');
+    const { openFinancingContract, closeFinancingModal } = await import('/clientFinancingUi.js');
+    state.phase = 'playing';
+    state.settings.playerFinance = true;
+    state.players = [{ id: 'p1', serverId: 'p1', name: 'BORROWER', cash: 1500 }, { id: 'p2', serverId: 'p2', name: 'LENDER', cash: 1500 }];
+    state.owners = { 1: 'p1' }; state.mortgaged = {}; state.serverTiles = [];
+    state.playerContracts = { active: [
+      { id: 'a', kind: 'loan', status: 'active', fromPlayerId: 'p2', toPlayerId: 'p1', amount: 100, totalDue: 125, remaining: 125 },
+      { id: 'b', kind: 'loan', status: 'active', fromPlayerId: 'p2', toPlayerId: 'p1', amount: 80, totalDue: 90, remaining: 90 },
+    ] };
+    const requests = [];
+    const railUpdates = [];
+    configureTradeUi({
+      emitServer: (event, payload, respond) => requests.push({ event, payload, respond }),
+      renderRightRail: () => railUpdates.push(true),
+      createRequestId: () => 'qa',
+    });
+    const open = id => { closeFinancingModal(); openFinancingContract(id); };
+    window.repayAck = { requests, railUpdates, open, state, oldInput: null };
+    open('a');
+  });
+  const a = page.locator('#financing-repay-a');
+  const b = page.locator('#financing-repay-b');
+  const open = id => page.evaluate(id => window.repayAck.open(id), id);
+  const submitA = async amount => {
+    await a.fill(String(amount));
+    await page.locator("[data-financing-repay='a']").click();
+    expect(await page.evaluate(() => {
+      const { event, payload } = window.repayAck.requests.at(-1);
+      return { event, payload };
+    })).toEqual({ event: 'repay-player-contract', payload: { contractId: 'a', amount, requestId: 'qa' } });
+  };
+  const reply = (index, remaining) => page.evaluate(({ index, remaining }) => {
+    const { requests, state } = window.repayAck;
+    state.playerContracts.active = state.playerContracts.active.map(loan => loan.id === 'a' ? { ...loan, remaining } : loan);
+    requests[index].respond({ success: true, contract: { remaining } });
+  }, { index, remaining });
+
+  await submitA(27);
+  await open('b');
+  await b.fill('19');
+  await b.focus();
+  await b.evaluate(input => { window.repayAck.oldInput = input; });
+  await reply(0, 98);
+  await expect(b).toHaveValue('19', { timeout: 1000 });
+  await expect(b).toBeFocused();
+  expect(await b.evaluate(input => window.repayAck.oldInput === input)).toBe(true);
+  await expect(page.locator('#financing-card')).not.toContainText('Repaid $27');
+  expect(await page.evaluate(() => window.repayAck.railUpdates.length)).toBe(1);
+
+  await open('a');
+  await expect(a).toHaveAttribute('max', '98');
+  await expect(page.locator('#financing-card')).toContainText('Repaid $27');
+  await submitA(30);
+  await open('a');
+  await reply(1, 68);
+  await expect(a).toHaveAttribute('max', '68');
+  await expect(page.locator('#financing-card')).toContainText('Repaid $30');
+  expect(await page.evaluate(() => window.repayAck.railUpdates.length)).toBe(2);
+});

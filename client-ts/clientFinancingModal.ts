@@ -190,7 +190,9 @@ export function sendFinancingRepay(contractId: string, control: EventTarget | nu
       const status = `Repaid $${settled.toLocaleString()} on the player loan.`;
       financingState.repayStatus = { contractId, text: status };
       host.renderRightRail();
-      renderFinancingModal();
+      // Update the visible balance for this debt, not a different unsent draft.
+      if (financingState.view === "deal" && financingState.surfaceContractId === contractId
+        && $("#financing-modal")?.classList.contains("is-hidden") === false) renderFinancingModal();
     },
     onTimeout: () => host.announceActionStatus("The repayment could not be confirmed. Check the loan before retrying.", statusNode),
   });
