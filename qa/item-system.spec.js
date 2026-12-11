@@ -314,6 +314,69 @@ test('stale offer controls cannot act after finance or ownership changes', async
   expect(await page.evaluate(() => window.__dealCalls)).toEqual([]);
 });
 
+test('pending equity transfers show the share purchase to both participants', async ({ page }) => {
+  const room = new RoomManager().createRoom({ socketId: 'seller', clientId: 'seller', nickname: 'SELLER', rulesProfile: 'advanced' });
+  room.addOrReconnectPlayer({ socketId: 'owner', clientId: 'owner', nickname: 'OWNER' });
+  room.addOrReconnectPlayer({ socketId: 'buyer', clientId: 'buyer', nickname: 'BUYER' });
+  room.setRoomSetting('playerFinance', true);
+  expect(room.startGame().success).toBe(true);
+  const game = room.game, [seller, owner, buyer] = game.players, tile = game.getTile(1);
+  tile.ownerId = owner.id; owner.properties.push(tile.index);
+  seller.cash = buyer.cash = 500;
+  const source = {
+    id: 'source-equity', kind: 'equity', fromPlayerId: seller.id, toPlayerId: owner.id,
+    propertyIndex: tile.index, equityShare: 40, equityControl: 'passive', permanent: false,
+    expiresRound: 5, amount: 100, status: 'active', createdRound: game.roundNumber,
+  };
+  game.playerContracts.push(source);
+  seller.playerContractIds.push(source.id); owner.playerContractIds.push(source.id);
+  tile.equityShares = [{ holderId: seller.id, share: 40, contractId: source.id, control: 'passive' }];
+  game.currentPlayerId = seller.id;
+  const proposal = game.proposeEquityShareTransfer('seller', {
+    fromPlayerId: seller.id, toPlayerId: buyer.id, contractId: source.id,
+    sharePct: 15, price: 60, requestId: 'equity-transfer-ui',
+  });
+  expect(proposal.success).toBe(true);
+  await page.exposeFunction('__acceptEquityTransfer', ({ accept, requestId, contractId }) =>
+    game.respondPlayerContract('buyer', accept, requestId, contractId));
+  await fixture(page, 'react');
+  const card = page.locator('#deal-detail-card');
+  for (const [participant, status, expectedActions] of [
+    [seller, 'AWAITING REVIEW', ['cancel', 'adjust']],
+    [buyer, 'NEEDS YOU', ['decline', 'negotiate', 'accept']],
+  ]) {
+    const offer = game.playerContractSummary(participant.id).pending;
+    await page.evaluate(({ viewerId, offer }) => {
+      const { state, deal } = window.__ipadModalCapture;
+      state.players[0].clientId = state.clientId; state.players[0].serverId = viewerId;
+      state.settings.playerFinance = true;
+      state.playerContractOffer = offer;
+      state.playerContracts = { ...state.playerContracts, pending: offer };
+      deal.configureDealUi({ emitServer: (event, payload, ack) => {
+        window.__dealWire = { event, payload };
+        window.__acceptEquityTransfer(payload).then(ack);
+      } });
+      deal.openDealDetails('contract', offer.id);
+    }, { viewerId: participant.id, offer });
+    await expect(card).toContainText('EQUITY TRANSFER · ' + status);
+    for (const term of ['15% PASSIVE EQUITY SHARE', 'PROPERTY · SALVADOR', '$60 TRANSFER PRICE', 'SHARE EXPIRES AT START OF ROUND 5']) {
+      await expect(card).toContainText(term);
+    }
+    await expect(card).not.toContainText(/ADVANCE|0 ROUNDS/);
+    expect(await dealActionNames(card.locator('[data-deal-action]'))).toEqual(expectedActions);
+    if (participant === seller) await card.locator('#deal-detail-close').click();
+  }
+  await card.locator('[data-deal-action=accept]').click();
+  await expect.poll(() => [buyer.cash, seller.cash]).toEqual([440, 560]);
+  expect(source.equityShare).toBe(25);
+  expect(game.playerContracts.find(contract => contract.kind === 'equity' && contract.fromPlayerId === buyer.id))
+    .toMatchObject({ equityShare: 15, expiresRound: 5 });
+  expect(await page.evaluate(() => window.__dealWire)).toEqual({
+    event: 'respond-player-contract',
+    payload: { contractId: proposal.transfer.id, accept: true, requestId: 'accept-' + proposal.transfer.id },
+  });
+});
+
 test('trade actions put the primary action on the right for both roles', async ({ page }) => {
   await fixture(page);
   await page.evaluate(() => {
