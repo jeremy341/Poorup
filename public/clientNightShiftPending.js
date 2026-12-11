@@ -8,7 +8,10 @@ function pendingSettlementAccountKey(accountId) {
     const encodedAccountId = encodeURIComponent(accountId).replace(/\./g, "%2E");
     return `${NIGHT_SHIFT_PENDING_KEY_PREFIX}${encodedAccountId}`;
 }
-function pendingSettlementKey(accountId, token) {
+function pendingSettlementKey(settlement) {
+    const { accountId, token } = settlement;
+    if (!accountId || !token)
+        return null;
     return `${pendingSettlementAccountKey(accountId)}.${encodeURIComponent(token)}`;
 }
 export function pendingSettlementCreatedAt(record) {
@@ -61,9 +64,11 @@ export function readPendingSettlementRecord(accountId) {
     return records.sort((left, right) => right.createdAt - left.createdAt)[0] || null;
 }
 export function persistPendingSettlement(settlement) {
-    if (!settlement?.token || !settlement.accountId)
+    if (!settlement)
         return;
-    const key = pendingSettlementKey(settlement.accountId, settlement.token);
+    const key = pendingSettlementKey(settlement);
+    if (!key)
+        return;
     const createdAt = Number(settlement.createdAt) || Date.now();
     const value = JSON.stringify({
         accountId: settlement.accountId,

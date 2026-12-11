@@ -37,12 +37,16 @@ export function deedRentSchedule(tile: Pick<DeedTile, "group" | "kind">) {
   return schedules[tile.group || tile.kind] || null;
 }
 
-function countOwnedKind(kind: string, ownerId?: string) {
-  return TILES.filter((u) => u.kind === kind && state.owners[u.i] === ownerId).length;
+export function rentGroupFor(tile: Pick<DeedTile, "i" | "kind">) {
+  const ownerId = state.owners[tile.i];
+  const deeds = TILES.filter(candidate => candidate.kind === tile.kind);
+  const owned = ownerId ? deeds.filter(candidate => state.owners[candidate.i] === ownerId && !state.mortgaged[candidate.i]).length : 0;
+  return { size: deeds.length, owned, paused: Boolean(state.mortgaged[tile.i]) };
 }
 
 function groupRent(tile: DeedTile, table: RentSchedule) {
-  const owned = countOwnedKind(tile.kind, state.owners[tile.i]);
+  const { owned, paused } = rentGroupFor(tile);
+  if (paused) return 0;
   const index = Math.min(Math.max(owned - 1, 0), table.rents.length - 1);
   const rent = table.rents[index];
   if (rent == null) return table.base;
