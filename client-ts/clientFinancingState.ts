@@ -29,6 +29,8 @@ export const financingState: FinanceSession = {
     propertyIndex: null,
     collateralTileIndices: [],
     equityShare: 10,
+    transferSharePct: 10,
+    transferPrice: 1,
   },
   previewDraft: {
     recipientId: null,
