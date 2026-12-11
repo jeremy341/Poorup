@@ -188,11 +188,16 @@ export function createInvitesDomain<ManagedRoom extends InviteRoom, Socket exten
     if (!key) return null;
     if (!room.game.contractTransactions?.has(key)) return null;
     const memo = room.game.contractTransactions.get(key);
+    return cachedContractCancelMemoResponse(room, payload, memo);
+  }
+
+  function cachedContractCancelMemoResponse(room: ReadCancelRoom, payload: CancelPayload, memo: ContractCancelMemo | undefined) {
     // An evicted id answers with the map's terminal rejection.
     if (memo && memo.result === undefined && memo.error) return memo;
     const pendingId = room.game.pendingPlayerContract?.id || null;
     const named = payload?.contractId ? String(payload.contractId) : null;
-    if (named ? named !== memo?.contractId : pendingId) return null;
+    if (named && named !== memo?.contractId) return null;
+    if (!named && pendingId) return null;
     return memo?.result ?? null;
   }
 

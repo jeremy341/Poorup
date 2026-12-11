@@ -719,6 +719,13 @@ function bareRuntime(manager, extra = {}) {
   game.pendingPlayerContract = { id: 'c2' };
   assert.equal(runtime.cachedContractCancel(room, socket, { requestId: 'same', contractId: 'c2' }), null, 'a reused request id does not replay for a different contract');
   assert.equal(runtime.cachedContractCancel(room, socket, { requestId: 'same' }), null, 'nor does it claim a cancel while a contract is pending');
+  const terminal = { success: false, error: 'REQUEST_ID_EXPIRED' };
+  const terminalRoom = { game: {
+    contractTransactions: { has: () => true, get: () => terminal },
+    get pendingPlayerContract() { throw new Error('an expired retry does not inspect a live contract'); }
+  } };
+  assert.strictEqual(runtime.cachedContractCancel(terminalRoom, socket, { requestId: 'expired', contractId: 'c1' }), terminal,
+    'an evicted receipt is returned unchanged before inspecting the current contract');
   console.log('PASS socket runtime cancel replay is bound to the cancelled contract');
 }
 
