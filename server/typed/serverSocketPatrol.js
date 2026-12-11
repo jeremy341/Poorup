@@ -3,6 +3,17 @@ import crypto from 'crypto';
 import { PARLOR_PATROL_ENABLED, PARLOR_PATROL_OFF_MESSAGE } from './accountStore.js';
 import { reply } from './socketHandlerSupport.js';
 import { PATROL_END_RETENTION_MS, PATROL_PAUSE_LIMIT_MS, patrolRunRetentionExpired, priorPatrolPauseMs } from './patrolRunRetention.js';
+const PATROL_TARGET_RULES = {
+    helicopter: { minimumDuration: 4200, startingDuration: 7600, durationDecay: 260, basePoints: 100, pointsPerWave: 25 },
+    airplane: { minimumDuration: 2800, startingDuration: 5000, durationDecay: 180, basePoints: 180, pointsPerWave: 20 },
+    beacon: { minimumDuration: 4200, startingDuration: 7600, durationDecay: 260, basePoints: 50, pointsPerWave: 5 },
+    drone: { minimumDuration: 3400, startingDuration: 5900, durationDecay: 220, basePoints: 75, pointsPerWave: 10 },
+};
+const PATROL_TARGET_SPAWN_ORDER = [
+    { kind: 'airplane', minimumWave: 4, rollBelow: 0.12 },
+    { kind: 'beacon', minimumWave: 3, rollBelow: 0.24 },
+    { kind: 'drone', minimumWave: 2, rollBelow: 0.44 },
+];
 export function registerPatrolSocketHandlers(on, socket, runtime, { restricted, accountDeletionPending }) {
     const { accountStore } = runtime;
     const { accountForSocket, allowSocialAction, completedPatrolResult, patrolAchievementCandidates, patrolRunError, prunePatrolRuns, patrolRuns, recordVerifiedAchievement, rememberCompletedPatrolResult } = runtime.social;
@@ -40,18 +51,17 @@ export function registerPatrolSocketHandlers(on, socket, runtime, { restricted, 
             socket.emit('patrol-state', patrolSnapshot(run));
     }
     function patrolTargetKind(run, roll) {
-        if (run.wave >= 4 && roll < 0.12)
-            return 'airplane';
-        if (run.wave >= 3 && roll < 0.24)
-            return 'beacon';
-        if ((run.wave >= 2 && roll < 0.44) || (run.wave === 1 && run.spawnIndex === 2))
+        if (run.wave === 1 && run.spawnIndex === 2)
             return 'drone';
+        for (const { kind, minimumWave, rollBelow } of PATROL_TARGET_SPAWN_ORDER) {
+            if (run.wave >= minimumWave && roll < rollBelow)
+                return kind;
+        }
         return 'helicopter';
     }
     function patrolTargetDuration(kind, wave) {
-        return kind === 'airplane' ? Math.max(2800, 5000 - wave * 180)
-            : kind === 'drone' ? Math.max(3400, 5900 - wave * 220)
-                : Math.max(4200, 7600 - wave * 260);
+        const { minimumDuration, startingDuration, durationDecay } = PATROL_TARGET_RULES[kind];
+        return Math.max(minimumDuration, startingDuration - wave * durationDecay);
     }
     function patrolTarget(run, at) {
         const roll = Math.random();
@@ -118,14 +128,12 @@ export function registerPatrolSocketHandlers(on, socket, runtime, { restricted, 
     // each expired target as a miss and ends the run once hearts run out.
     function patrolExpireTargets(run, at) {
         for (const [id, target] of run.targets) {
-            if (target.deliveryPending) {
-                if (target.readyBy > at)
-                    continue;
-                endPatrolRun(run, at, 'delivery-timeout');
-                break;
-            }
-            if (target.expiresAt + PATROL_GRACE_MS > at)
+            if (patrolTargetDeadline(target) > at)
                 continue;
+            if (target.deliveryPending) {
+                endPatrolRun(run, at, 'delivery-timeout');
+                return;
+            }
             run.targets.delete(id);
             patrolResolveTarget(run, target, true);
             if (target.kind !== 'beacon') {
@@ -135,7 +143,7 @@ export function registerPatrolSocketHandlers(on, socket, runtime, { restricted, 
             if (run.hearts <= 0) {
                 run.hearts = 0;
                 endPatrolRun(run, at, 'no-hearts');
-                break;
+                return;
             }
         }
     }
@@ -166,10 +174,7 @@ export function registerPatrolSocketHandlers(on, socket, runtime, { restricted, 
             return run.endedAt + PATROL_END_RETENTION_MS;
         if (run.pausedAt !== null)
             return run.pausedAt + PATROL_PAUSE_LIMIT_MS - priorPatrolPauseMs(run);
-        let due = Math.min(run.waveEndsAt, patrolNextSpawn(run));
-        for (const target of run.targets.values())
-            due = Math.min(due, target.deliveryPending ? target.readyBy : target.expiresAt + PATROL_GRACE_MS);
-        return due;
+        return Math.min(run.waveEndsAt, patrolNextSpawn(run), patrolNextExpiry(run));
     }
     function patrolTimerFired(run) {
         if (patrolRuns.get(run.token) !== run)
@@ -308,9 +313,8 @@ export function registerPatrolSocketHandlers(on, socket, runtime, { restricted, 
         return true;
     }
     function patrolHitPoints(target) {
-        return target.kind === 'helicopter' ? 100 + target.wave * 25
-            : target.kind === 'drone' ? 75 + target.wave * 10
-                : target.kind === 'airplane' ? 180 + target.wave * 20 : 50 + target.wave * 5;
+        const { basePoints, pointsPerWave } = PATROL_TARGET_RULES[target.kind];
+        return basePoints + target.wave * pointsPerWave;
     }
     on('hit-patrol-target', (payload = {}, callback) => {
         if (!PARLOR_PATROL_ENABLED)
