@@ -148,7 +148,10 @@ check("trade offer dismissal persists by room and trade id and remains neutral",
   expectMatch(tradeDetail, /const self\s*=\s*localServerId\(\)/);
   expectMatch(tradeDetail, /trade\.toPlayerId\s*===\s*self/);
   expectMatch(tradeDetail, /self\s*&&\s*\(self\s*===\s*trade\.fromPlayerId\s*\|\|\s*self\s*===\s*trade\.toPlayerId\)/);
-  expectMatch(tradeDetail, /!participant\s*\?\s*""\s*:/);
+  expectMatch(tradeDetail, /!participant\s*\?\s*"spectator"\s*:/);
+  expectMatch(tradeDetail, /TRADE_PRESENTATIONS\[role\]/);
+  expectMatch(tradeDetail, /presentation\.actions\.map\(/);
+  expectMatch(dealUi, /spectator:\s*\{\s*caption:\s*"OFFER DETAILS",\s*actions:\s*\[\]\s*\}/);
   const closeHandler = modals.match(/function closeOfferWithoutResponse\(\)\s*\{[^}]*\}/)?.[0] || "";
   assert.ok(closeHandler, "neutral offer close handler exists");
   assert.doesNotMatch(closeHandler, /emitServer|respond-trade/);
