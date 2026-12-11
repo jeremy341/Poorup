@@ -77,6 +77,8 @@ state.houses = {};
 state.mortgaged = { [property.i]: true };
 state.serverTiles = [{ index: property.i, houseCount: 0, propertyActions: { unmortgage: { enabled: true, cost: 33 }, tradeDeed: { enabled: true } } }];
 renderDeedDetail();
+assert.doesNotMatch(markup, /deed-detail-row is-current/);
+assert.doesNotMatch(popupCardHTML({ tile: property, owner, buyable: true, unowned: false, level: 0 }), /deed-detail-row is-current/);
 assert.match(markup, /deed-detail-is-mortgaged/);
 assert.match(markup, /deed-detail-mortgage-status[\s\S]*<svg[\s\S]*MORTGAGED · RENT PAUSED/, "mortgage state carries a lock shape and explicit status");
 assert.match(markup, /deed-detail-redeem/);
@@ -86,6 +88,7 @@ state.serverTiles = [{ index: property.i, houseCount: 5, propertyActions: { sell
 renderDeedDetail();
 assert.match(markup, />HOTEL BUILT</);
 assert.match(markup, />SELL HOTEL</);
+assert.match(markup, /deed-detail-row is-current/);
 assert.doesNotMatch(markup, /deed-detail-mortgage-status|deed-detail-redeem/);
 console.log("airport fee and deed state regressions passed");
 

@@ -61,13 +61,14 @@ const PROPERTY_RENT_LABELS = ["BASE RENT", "1 HOUSE", "2 HOUSES", "3 HOUSES", "4
 
 // This is the displayed rent schedule only. The server's current quote and
 // command permissions remain separate from the printed tiers.
-export function propertyRentSteps(table: RentSchedule, level: number) {
-  return PROPERTY_RENT_LABELS.map((label, index) => ({ index, label, rent: table.rents[index] ?? table.base, current: index === level }));
+export function propertyRentSteps(table: RentSchedule, tile: DeedTile, level: number) {
+  const activeLevel = state.mortgaged[tile.i] ? null : level;
+  return PROPERTY_RENT_LABELS.map((label, index) => ({ index, label, rent: table.rents[index] ?? table.base, current: index === activeLevel }));
 }
 
-function propertyLadderHTML(table: RentSchedule, level: number) {
+function propertyLadderHTML(table: RentSchedule, tile: DeedTile, level: number) {
   const pad = LADDER_PADS.property;
-  return propertyRentSteps(table, level)
+  return propertyRentSteps(table, tile, level)
     .map(({ index, ...step }) => ladderRowHTML({ ...step, pips: propertyLadderPips(index) }, pad))
     .join("");
 }
@@ -99,7 +100,7 @@ export function deedLadderHTML(tile: DeedTile, currentLevel = houseLevel(tile)) 
   const table = deedRentSchedule(tile);
   if (!table) return "";
   const { kind } = tile;
-  if (kind === "property") return propertyLadderHTML(table, currentLevel);
+  if (kind === "property") return propertyLadderHTML(table, tile, currentLevel);
   if (kind !== "railroad" && kind !== "utility") return "";
   return groupLadderRows({ tile, kind, rents: table.rents })
     .map(row => ladderRowHTML(row, LADDER_PADS[kind]))
