@@ -83,6 +83,38 @@ test.describe("Poorup seasonal worlds", () => {
     await expect(grid.locator('[data-theme-choice="spring"]')).toBeFocused({ timeout: 1_000 });
   });
 
+  test("restores the chosen world's colors without keeping tokens from a previous world", async ({ page }) => {
+    await openThemeChooser(page);
+    const colors = () => page.evaluate(() => {
+      const { style } = document.body;
+      const css = getComputedStyle(document.body);
+      const tokens = ["--cta-label", "--cta-label-muted", "--cta-label-disabled", "--line-control", "--button-dark-label"];
+      return {
+        themeInline: tokens.map(name => style.getPropertyValue(name)),
+        themeComputed: tokens.map(name => css.getPropertyValue(name).trim()),
+        music: style.getPropertyValue("--music-text"),
+        unrelated: style.getPropertyValue("--unrelated-theme-test"),
+      };
+    });
+    const choose = async (id) => {
+      await page.locator(`[data-theme-choice-label="${id}"]`).click();
+      await expect(page.locator("body")).toHaveAttribute("data-theme-id", id);
+    };
+    await page.evaluate(() => document.body.style.setProperty("--unrelated-theme-test", "kept"));
+    const original = await colors();
+    expect(original.music).not.toBe("");
+    await choose("winter");
+    const winter = await colors();
+    await choose("autumn");
+    expect((await colors()).themeComputed[4]).toBe("#e39a55");
+    await choose("original");
+    const restoredOriginal = await colors();
+    await choose("autumn");
+    await choose("winter");
+    expect.soft(await colors()).toEqual(winter);
+    expect(restoredOriginal).toEqual(original);
+  });
+
   test("applies a themed scene without changing the shell geometry", async ({ page }) => {
     // Every theme is applied and checked in turn, which is slow on 4K screens under load.
     test.setTimeout(120_000);
