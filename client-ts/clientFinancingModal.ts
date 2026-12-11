@@ -116,15 +116,23 @@ export function sendFinancingNegotiation(control: EventTarget | null = document.
     return;
   }
   const event = financingState.negotiationAction === "adjust" ? "adjust-player-contract" : "counter-player-contract";
+  const submittingSession = financingSession;
   host.emitServer(event, payload, (response) => {
     if (response?.success === false) {
       host.announceActionStatus(response.error || "The contract counteroffer could not be sent.", statusNode);
       return;
     }
-    state.playerContractOffer = null;
-    state.negotiationContractId = null;
+    const editingThisContract = $("#financing-modal")?.classList.contains("is-hidden") === false
+      && financingState.view === "negotiate"
+      && financingState.negotiationContractId === contract.id;
+    const ownsEditor = editingThisContract && submittingSession === financingSession;
+    // A newer offer can reuse the same contract ID. Clear only the exact
+    // notice we submitted, and leave it alone if a reopened editor needs it.
+    if (state.playerContractOffer === contract && (ownsEditor || !editingThisContract)) {
+      state.playerContractOffer = null;
+    }
     host.renderRightRail();
-    closeFinancingModal();
+    if (ownsEditor) closeFinancingModal();
   });
 }
 export function repaymentAmountForContract(contract: FinanceContract | null, rawAmount: FinanceNumber | undefined) {

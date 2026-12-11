@@ -97,3 +97,86 @@ for (const mode of ['legacy', 'react']) test(`${mode}: a late loan acknowledgeme
   await expect(modal).toHaveAttribute('aria-hidden', 'true');
   expect(await page.evaluate(() => window.financeAcknowledgements.railUpdates.length)).toBe(2);
 });
+
+for (const mode of ['legacy', 'react']) test(`${mode}: delayed counteroffer acknowledgements preserve the current editor`, async ({ page }) => {
+  await openApp(page, `/?client=${mode}`);
+  await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
+  await page.evaluate(async () => {
+    const { state } = await import('/clientState.js');
+    const { configureTradeUi, openFinancingModal } = await import('/clientTradeUi.js');
+    const { openFinancingNegotiation } = await import('/clientFinancingUi.js');
+    state.phase = 'playing';
+    state.settings.playerFinance = true;
+    state.players = [{ id: 'p1', serverId: 'p1', name: 'BORROWER', cash: 1500 }, { id: 'p2', serverId: 'p2', name: 'LENDER', cash: 1500 }];
+    state.owners = { 1: 'p1' }; state.mortgaged = {}; state.serverTiles = [];
+    const requests = [];
+    const railUpdates = [];
+    configureTradeUi({
+      emitServer: (event, payload, respond) => requests.push({ event, payload, respond }),
+      renderRightRail: () => railUpdates.push(true),
+      createRequestId: () => 'qa',
+    });
+    const offer = id => ({ id, kind: 'loan', fromPlayerId: 'p2', toPlayerId: 'p1', amount: 100, premiumRate: 10, durationRounds: 5, rulesVersion: 2 });
+    const open = id => {
+      if (state.playerContractOffer?.id !== id) state.playerContractOffer = offer(id);
+      openFinancingNegotiation(id);
+    };
+    window.counterAck = { requests, railUpdates, open, builder: () => openFinancingModal('loan'), state };
+    open('A');
+  });
+
+  const dialog = page.locator('#financing-modal');
+  const amount = page.locator('#negotiation-amount');
+  const send = async (contractId, submittedAmount) => {
+    await page.locator('#financing-negotiate-send').click();
+    expect(await page.evaluate(() => {
+      const { event, payload } = window.counterAck.requests.at(-1);
+      return { event, payload };
+    })).toMatchObject({ event: 'counter-player-contract', payload: { contractId, amount: submittedAmount } });
+  };
+  const open = id => page.evaluate(id => window.counterAck.open(id), id);
+  const close = () => page.locator('#financing-close').click();
+  const reply = index => page.evaluate(index => window.counterAck.requests[index].respond({ success: true }), index);
+  const selections = () => page.evaluate(() => {
+    const { state, railUpdates } = window.counterAck;
+    return [state.playerContractOffer?.id ?? null, state.negotiationContractId, railUpdates.length];
+  });
+
+  await send('A', 100);
+  await close();
+  await open('B');
+  await amount.fill('137');
+  await amount.focus();
+  await reply(0);
+  await expect(dialog).toHaveAttribute('aria-hidden', 'false', { timeout: 1000 });
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveValue('137');
+  expect(await selections()).toEqual(['B', 'B', 1]);
+
+  await send('B', 137);
+  await close();
+  await open('B');
+  await amount.fill('148');
+  await reply(1);
+  await expect(dialog).toHaveAttribute('aria-hidden', 'false');
+  await expect(amount).toHaveValue('148');
+  expect(await selections()).toEqual(['B', 'B', 2]);
+
+  await send('B', 148);
+  await reply(2);
+  await expect(dialog).toHaveAttribute('aria-hidden', 'true');
+  expect(await selections()).toEqual([null, null, 3]);
+
+  await open('C');
+  await send('C', 100);
+  await close();
+  await page.evaluate(() => window.counterAck.builder());
+  const rate = page.locator('#finance-loan-rate');
+  await rate.fill('19');
+  await rate.focus();
+  await reply(3);
+  await expect(dialog).toHaveAttribute('aria-hidden', 'false');
+  await expect(rate).toBeFocused();
+  await expect(rate).toHaveValue('19');
+  expect(await selections()).toEqual([null, null, 4]);
+});
