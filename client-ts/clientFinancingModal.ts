@@ -17,7 +17,7 @@ import { spriteHTML } from "./clientSprites.js";
 import { closeButtonHTML } from "./clientCloseButton.js";
 import { TILES } from "./clientBoardData.js";
 import { closeSurface, openSurface } from "./clientSurfaces.js";
-import type { FinanceContract, FinanceNumber, FinanceSnapshot } from "./clientFinanceTypes.js";
+import type { FinanceContract, FinanceNumber, FinanceSnapshot, PendingFinanceContract } from "./clientFinanceTypes.js";
 import type { EmitIntent } from "./economyUiTypes.js";
 
 const state = roomState as unknown as FinanceSnapshot;
@@ -106,6 +106,25 @@ export function financingViewBodyHTML() {
   if (financingState.view === "deal") return financingDealViewHTML();
   return financingBuilderHTML();
 }
+interface NegotiationSubmission {
+  readonly contract: PendingFinanceContract;
+  readonly session: number;
+}
+
+function finishAcceptedFinancingNegotiation({ contract, session }: NegotiationSubmission) {
+  const editingThisContract = $("#financing-modal")?.classList.contains("is-hidden") === false
+    && financingState.view === "negotiate"
+    && financingState.negotiationContractId === contract.id;
+  const ownsEditor = editingThisContract && session === financingSession;
+  // A newer offer can reuse the same contract ID. Clear only the exact
+  // notice we submitted, and leave it alone if a reopened editor needs it.
+  if (state.playerContractOffer === contract && (ownsEditor || !editingThisContract)) {
+    state.playerContractOffer = null;
+  }
+  host.renderRightRail();
+  if (ownsEditor) closeFinancingModal();
+}
+
 export function sendFinancingNegotiation(control: EventTarget | null = document.activeElement) {
   const statusNode = host.captureActionStatusNode(control);
   const contract = currentNegotiationContract();
@@ -116,23 +135,13 @@ export function sendFinancingNegotiation(control: EventTarget | null = document.
     return;
   }
   const event = financingState.negotiationAction === "adjust" ? "adjust-player-contract" : "counter-player-contract";
-  const submittingSession = financingSession;
+  const submission: NegotiationSubmission = { contract, session: financingSession };
   host.emitServer(event, payload, (response) => {
     if (response?.success === false) {
       host.announceActionStatus(response.error || "The contract counteroffer could not be sent.", statusNode);
       return;
     }
-    const editingThisContract = $("#financing-modal")?.classList.contains("is-hidden") === false
-      && financingState.view === "negotiate"
-      && financingState.negotiationContractId === contract.id;
-    const ownsEditor = editingThisContract && submittingSession === financingSession;
-    // A newer offer can reuse the same contract ID. Clear only the exact
-    // notice we submitted, and leave it alone if a reopened editor needs it.
-    if (state.playerContractOffer === contract && (ownsEditor || !editingThisContract)) {
-      state.playerContractOffer = null;
-    }
-    host.renderRightRail();
-    if (ownsEditor) closeFinancingModal();
+    finishAcceptedFinancingNegotiation(submission);
   });
 }
 export function repaymentAmountForContract(contract: FinanceContract | null, rawAmount: FinanceNumber | undefined) {
