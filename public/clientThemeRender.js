@@ -1,7 +1,7 @@
 // THEME RENDERER: mounts the five decorative worlds behind the
 // Generated from client-ts/clientThemeRender.ts. Do not edit directly.
 // existing Poorup surfaces. It never reads or writes game state.
-import { DEFAULT_THEME_ID, getTheme, MUSIC_TOKEN_SETS } from "./clientThemeData.js";
+import { DEFAULT_THEME_ID, getTheme, MUSIC_TOKEN_SETS, themeOptions } from "./clientThemeData.js";
 import { paintSkyline } from "./typed-client/gameplay/skyline.js";
 const VIEW_SELECTORS = ["#view-home", "#view-game", "#view-profile", "#view-rankings", "#view-social", "#view-rules", "#view-about"];
 let transitionTimer = null;
@@ -76,23 +76,16 @@ export function themeSceneMarkup(themeOrId, surface = "page") {
         .join("");
     return `<img class="theme-scene" src="${escAttr(scene)}" alt="" aria-hidden="true" width="640" height="360">${propMarkupHTML}`;
 }
+// Clear only properties the renderer owns, including tokens unique to one world.
+const THEME_VARIABLES = new Set([
+    "--theme-sky",
+    ...themeOptions().flatMap(({ tokens }) => Object.keys(tokens)),
+    ...Object.values(MUSIC_TOKEN_SETS).flatMap(tokens => Object.keys(tokens)),
+]);
 function clearThemeVariables() {
-    const body = document.body;
-    const known = new Set([
-        "--theme-sky", "--theme-focus", "--theme-warning", "--theme-logo-primary", "--theme-logo-secondary",
-        "--theme-icon-primary", "--theme-icon-secondary", "--theme-scrim", "--theme-scanline",
-        "--theme-setup-scrim", "--theme-gallery-scrim", "--theme-action-edge", "--theme-action-shadow", "--theme-action-shadow-muted",
-        "--wordmark-color", "--wordmark-shadow-1", "--wordmark-shadow-2", "--wordmark-shadow-3", "--surface-button-hover", "--surface-button-pressed", "--surface-disabled", "--field-placeholder", "--surface-card-highlight", "--go-shadow-1", "--go-shadow-2", "--night-shadow",
-        "--surface-inset", "--surface-selected", "--surface-hover", "--surface-board-hover", "--surface-avatar",
-        "--surface-card", "--surface-active", "--surface-special", "--surface-board-frame", "--line-shadow",
-        "--bg-canvas", "--bg-chrome", "--surface-panel", "--surface-panel-raised", "--surface-panel-deep",
-        "--surface-board-tile", "--surface-board-center", "--surface-input", "--surface-button-dark", "--text-primary",
-        "--text-secondary", "--text-muted", "--gold-050", "--gold-100", "--gold-300", "--gold-400", "--gold-500",
-        "--gold-muted", "--line-dark", "--line-subtle", "--line-default", "--line-strong", "--line-active", "--line-board",
-        "--red-action", "--red-action-hover", "--red-action-pressed",
-        "--music-surface", "--music-border", "--music-accent", "--music-text", "--music-muted", "--music-meter",
-    ]);
-    known.forEach((name) => body.style.removeProperty(name));
+    const { style } = document.body;
+    for (const name of THEME_VARIABLES)
+        style.removeProperty(name);
 }
 function setThemeVariables(theme) {
     if (!document.body)
