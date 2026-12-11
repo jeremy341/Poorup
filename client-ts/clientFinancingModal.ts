@@ -223,15 +223,10 @@ export function onFinancingDeedNode(event: Event) {
   return true;
 }
 
-export function financingViewRequested(value?: string) {
-  if (value === "deal") return "deal";
-  return "builder";
-}
-
 export function onFinancingViewNode(event: Event) {
   const button = closestFinanceNode<HTMLButtonElement>(event, "button[data-financing-view]");
   if (!button) return false;
-  financingState.view = financingViewRequested(button.dataset.financingView);
+  financingState.view = button.dataset.financingView === "deal" ? "deal" : "builder";
   renderFinancingModal();
   return true;
 }
@@ -367,12 +362,6 @@ export function openFinancingContract(contractId: string, trigger: HTMLElement |
   openFinancingSurface(trigger);
 }
 
-export function financingPreviewModeFor(mode: string) {
-  if (mode === "equity") return "equity";
-  // Convertible notes are not offered; existing ones still display.
-  return "loan";
-}
-
 export function openFinancingModal(mode = "loan", propertyIndex: FinanceNumber = null, trigger: HTMLElement | null = null) {
   if (!playerFinanceEnabled(state.settings)) {
     host.announceActionStatus("Player Finance is disabled for this table.", host.captureActionStatusNode(trigger || document.activeElement));
@@ -382,7 +371,8 @@ export function openFinancingModal(mode = "loan", propertyIndex: FinanceNumber =
     host.announceActionStatus("No other players at the table.", host.captureActionStatusNode(trigger || document.activeElement));
     return;
   }
-  financingState.previewMode = financingPreviewModeFor(mode);
+  // Convertible notes are not offered; existing ones still display.
+  financingState.previewMode = mode === "equity" ? "equity" : "loan";
   financingState.view = "builder";
   ensureFinancingDraft(propertyIndex);
   renderFinancingModal();
