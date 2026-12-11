@@ -343,15 +343,11 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
     }
   }
 
-  async function beginBotAuctionBidUnlocked(room: Room, bot: Bot, key: string, expectedAuction: Auction) {
-    if (room.game.auction !== expectedAuction || !expectedAuction.active) return;
-    // Same guard as beginBotTurn: no paid advisor call for a table whose last human seat is gone.
-    if (humanlessTable(room)) return;
-    const auctionVersion = auctionIdentity(room.game.auction, bot);
+  function announceBotAuctionDecision(room: Room, bot: Bot): DecisionInput {
     const decisionSequence = (room.game.botDecisionSequence || 0) + 1;
     room.game.botDecisionSequence = decisionSequence;
     emitBotStatus(room, bot, 'thinking', { decisionSequence, phase: 'auction' });
-    const context = {
+    return {
       botId: bot.id,
       botBrain: room.settings.botBrain || 'auto',
       botDifficulty: room.settings.botDifficulty || 'table',
@@ -360,26 +356,16 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
       ruleVersion: BOT_RULE_VERSION,
       ...buildBotStrategicContext(room.game, bot, 'auction', decisionSequence)
     };
-    const choice = await decideBotAuction({
-      auction: room.game.auction,
-      bot,
-      startingCash: room.game.settings.startingCash,
-      game: room.game,
-      advisor: botAdvisor,
-      context: { ...context, event: room.game.globalEvent }
-    });
-    if (room.destroyed || room.game.auction !== expectedAuction || !sameAuction(room.game.auction, auctionVersion, bot)) return;
-    const { candidates, amount, decision } = choice;
-    const actionId = choice.actionId;
-    const shouldBid = actionId === 'auction:bid';
-    const result = shouldBid ? room.runBotAction(bot.id, actor => room.placeAuctionBid(actor, amount)) : { success: true };
-    // A bid that only collided with the bid cooldown was not a decision against
-    // this state: leave the identity unevaluated so the re-arm in the caller
-    // tries again once the cooldown has passed, and record nothing for it.
-    if (shouldBid && result?.success === false && Number(room.game.auction?.cooldownUntil) > Date.now()) return;
-    ctx.auctionEvaluations.get(key)?.set(bot.id, auctionVersion);
-    if (shouldBid && result?.success) ctx.scheduleAuctionFinish(room);
-    const trace = room.game.recordBotDecisionTrace({
+  }
+
+  function botAuctionDecisionIsCurrent(room: Room, expectedAuction: Auction, auctionVersion: string | null, bot: Bot) {
+    if (room.destroyed) return false;
+    if (room.game.auction !== expectedAuction) return false;
+    return sameAuction(room.game.auction, auctionVersion, bot);
+  }
+
+  function recordBotAuctionTrace(room: Room, context: DecisionInput, choice: AuctionChoice, actionId: string, result: MaybeResult, candidates: AuctionChoice["candidates"], decision: AuctionChoice["decision"]) {
+    return room.game.recordBotDecisionTrace({
       ...context,
       phase: 'auction',
       ...decision,
@@ -392,9 +378,41 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
       reasonCode: result?.success === false ? 'auction-rejected' : decision?.reasonCode || 'auction-policy',
       candidateIds: candidates.map(candidate => candidate.id)
     });
+  }
+
+  function applyBotAuctionChoice(room: Room, bot: Bot, key: string, auctionVersion: string | null, context: DecisionInput, choice: AuctionChoice) {
+    const { candidates, amount, decision } = choice;
+    const actionId = choice.actionId;
+    const shouldBid = actionId === 'auction:bid';
+    const result = shouldBid ? room.runBotAction(bot.id, actor => room.placeAuctionBid(actor, amount)) : { success: true };
+    // A bid that only collided with the bid cooldown was not a decision against
+    // this state: leave the identity unevaluated so the re-arm in the caller
+    // tries again once the cooldown has passed, and record nothing for it.
+    if (shouldBid && result?.success === false && Number(room.game.auction?.cooldownUntil) > Date.now()) return;
+    ctx.auctionEvaluations.get(key)?.set(bot.id, auctionVersion);
+    if (shouldBid && result?.success) ctx.scheduleAuctionFinish(room);
+    const trace = recordBotAuctionTrace(room, context, choice, actionId, result, candidates, decision);
     noteBotFallback(metrics, trace);
     emitBotStatus(room, bot, 'chosen', trace);
     ctx.emitRoomState(room);
+  }
+
+  async function beginBotAuctionBidUnlocked(room: Room, bot: Bot, key: string, expectedAuction: Auction) {
+    if (room.game.auction !== expectedAuction || !expectedAuction.active) return;
+    // Same guard as beginBotTurn: no paid advisor call for a table whose last human seat is gone.
+    if (humanlessTable(room)) return;
+    const auctionVersion = auctionIdentity(room.game.auction, bot);
+    const context = announceBotAuctionDecision(room, bot);
+    const choice = await decideBotAuction({
+      auction: room.game.auction,
+      bot,
+      startingCash: room.game.settings.startingCash,
+      game: room.game,
+      advisor: botAdvisor,
+      context: { ...context, event: room.game.globalEvent }
+    });
+    if (!botAuctionDecisionIsCurrent(room, expectedAuction, auctionVersion, bot)) return;
+    applyBotAuctionChoice(room, bot, key, auctionVersion, context, choice);
   }
 
   function auctionIdentity(auction: MaybeAuction, bot: Bot | null | undefined) {
