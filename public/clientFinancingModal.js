@@ -19,6 +19,12 @@ import { closeSurface, openSurface } from "./clientSurfaces.js";
 const state = roomState;
 const emitFinanceIntent = emitIntent;
 const $ = (selector) => document.querySelector(selector);
+// A new open owns its own dialog, even when it shows the same loan draft.
+let financingSession = 0;
+function openFinancingSurface(trigger) {
+    financingSession += 1;
+    openSurface("#financing-modal", "#financing-close", { trigger });
+}
 function closestFinanceNode(event, selector) {
     return event.target?.closest(selector) || null;
 }
@@ -41,13 +47,16 @@ export function sendFinancingContract(control = document.activeElement) {
     const recipient = recipientPlayer();
     if (!recipient)
         return;
+    const submittingSession = financingSession;
     host.emitServer("propose-player-contract", financingSendPayload(recipient), (response) => {
         if (response?.success === false) {
             host.announceActionStatus(response.error || "The player contract could not be sent.", statusNode);
             return;
         }
         host.renderRightRail();
-        closeFinancingModal();
+        if (submittingSession === financingSession && $("#financing-modal")?.classList.contains("is-hidden") === false) {
+            closeFinancingModal();
+        }
     });
 }
 export function onEquityTransferSubmit(event) {
@@ -340,7 +349,7 @@ export function openFinancingContract(contractId, trigger = null) {
     financingState.surfaceTileIndex = null;
     financingState.view = "deal";
     renderFinancingModal();
-    openSurface("#financing-modal", "#financing-close", { trigger });
+    openFinancingSurface(trigger);
 }
 export function financingPreviewModeFor(mode) {
     if (mode === "equity")
@@ -361,7 +370,7 @@ export function openFinancingModal(mode = "loan", propertyIndex = null, trigger 
     financingState.view = "builder";
     ensureFinancingDraft(propertyIndex);
     renderFinancingModal();
-    openSurface("#financing-modal", "#financing-close", { trigger });
+    openFinancingSurface(trigger);
     if (financingIsBuilderView())
         $("#finance-recipient-trigger")?.focus({ preventScroll: true });
 }
@@ -388,5 +397,5 @@ export function openFinancingNegotiation(contractId, trigger = null) {
     financingState.previewMode = contract.kind || "loan";
     financingState.view = "negotiate";
     renderFinancingModal();
-    openSurface("#financing-modal", "#financing-close", { trigger });
+    openFinancingSurface(trigger);
 }
