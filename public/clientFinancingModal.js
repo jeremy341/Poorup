@@ -107,6 +107,20 @@ export function financingViewBodyHTML() {
         return financingDealViewHTML();
     return financingBuilderHTML();
 }
+function finishAcceptedFinancingNegotiation({ contract, session }) {
+    const editingThisContract = $("#financing-modal")?.classList.contains("is-hidden") === false
+        && financingState.view === "negotiate"
+        && financingState.negotiationContractId === contract.id;
+    const ownsEditor = editingThisContract && session === financingSession;
+    // A newer offer can reuse the same contract ID. Clear only the exact
+    // notice we submitted, and leave it alone if a reopened editor needs it.
+    if (state.playerContractOffer === contract && (ownsEditor || !editingThisContract)) {
+        state.playerContractOffer = null;
+    }
+    host.renderRightRail();
+    if (ownsEditor)
+        closeFinancingModal();
+}
 export function sendFinancingNegotiation(control = document.activeElement) {
     const statusNode = host.captureActionStatusNode(control);
     const contract = currentNegotiationContract();
@@ -118,24 +132,13 @@ export function sendFinancingNegotiation(control = document.activeElement) {
         return;
     }
     const event = financingState.negotiationAction === "adjust" ? "adjust-player-contract" : "counter-player-contract";
-    const submittingSession = financingSession;
+    const submission = { contract, session: financingSession };
     host.emitServer(event, payload, (response) => {
         if (response?.success === false) {
             host.announceActionStatus(response.error || "The contract counteroffer could not be sent.", statusNode);
             return;
         }
-        const editingThisContract = $("#financing-modal")?.classList.contains("is-hidden") === false
-            && financingState.view === "negotiate"
-            && financingState.negotiationContractId === contract.id;
-        const ownsEditor = editingThisContract && submittingSession === financingSession;
-        // A newer offer can reuse the same contract ID. Clear only the exact
-        // notice we submitted, and leave it alone if a reopened editor needs it.
-        if (state.playerContractOffer === contract && (ownsEditor || !editingThisContract)) {
-            state.playerContractOffer = null;
-        }
-        host.renderRightRail();
-        if (ownsEditor)
-            closeFinancingModal();
+        finishAcceptedFinancingNegotiation(submission);
     });
 }
 export function repaymentAmountForContract(contract, rawAmount) {

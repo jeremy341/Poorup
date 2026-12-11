@@ -49,21 +49,32 @@ let deedNotice: { readonly tileIndex: number; readonly text: string } | null = n
 
 function noop() {}
 
-function announceManagePropertyResult({ visitId, tileIndex, projected, statusNode }: ManagePropertyContext, response?: DeedResult) {
-  const ownsNotice = visitId === deedVisitId && state.deedDetail === tileIndex;
-  if (response?.success === false) {
-    const message = response.error || "Property action could not be completed.";
-    if (projected && ownsNotice) deedNotice = { tileIndex, text: friendlyActionError(message) };
-    host.announceActionStatus(message, ownsNotice ? statusNode : null);
-  } else if (projected && ownsNotice && deedNotice?.tileIndex === tileIndex) deedNotice = null;
+function isCurrentDeedVisit({ visitId, tileIndex }: ManagePropertyContext) {
+  return visitId === deedVisitId && state.deedDetail === tileIndex;
 }
 
-function restoreManagePropertyFocus({ visitId, tileIndex, action, triggerId }: ManagePropertyContext) {
-  if (visitId !== deedVisitId || state.deedDetail !== tileIndex || $("#deed-modal")?.classList.contains("is-hidden")) return;
-  const target = triggerId && (document.getElementById(triggerId) as HTMLButtonElement | null);
-  const nextSell = action === "sell-house" ? $<HTMLButtonElement>("#deed-detail-trade-deed") : null;
-  const focusTarget = target && !target.disabled ? target : nextSell && !nextSell.disabled ? nextSell : $("#deed-detail-close");
-  focusTarget?.focus();
+function updateManagePropertyNotice({ tileIndex, projected }: ManagePropertyContext, message: string | null) {
+  if (!projected) return;
+  if (message !== null) deedNotice = { tileIndex, text: friendlyActionError(message) };
+  else if (deedNotice?.tileIndex === tileIndex) deedNotice = null;
+}
+
+function announceManagePropertyResult(context: ManagePropertyContext, response?: DeedResult) {
+  const currentVisit = isCurrentDeedVisit(context);
+  const message = response?.success === false ? response.error || "Property action could not be completed." : null;
+  if (currentVisit) updateManagePropertyNotice(context, message);
+  if (message !== null) host.announceActionStatus(message, currentVisit ? context.statusNode : null);
+}
+
+function enabledDeedButton(id?: string) {
+  const button = id ? document.getElementById(id) as HTMLButtonElement | null : null;
+  return button && !button.disabled ? button : null;
+}
+
+function restoreManagePropertyFocus(context: ManagePropertyContext) {
+  if (!isCurrentDeedVisit(context) || $("#deed-modal")?.classList.contains("is-hidden")) return;
+  const fallbackId = context.action === "sell-house" ? "deed-detail-trade-deed" : undefined;
+  (enabledDeedButton(context.triggerId) ?? enabledDeedButton(fallbackId) ?? $("#deed-detail-close"))?.focus();
 }
 
 function completeManageProperty(context: ManagePropertyContext, response?: DeedResult) {
