@@ -328,10 +328,18 @@ export function createRuntime(deps: RuntimeDependencies, {
     castRoomVoteKick: ctx.roomVoteKickRuntime.castRoomVoteKick
   };
   ctx.runtime = runtime;
+  function hasDisconnectedHumanSeat(room: Room) {
+    return room.game.players.some(player => {
+      if (player.isBot) return false;
+      if (player.bankrupt) return false;
+      return player.disconnected;
+    });
+  }
+
   ctx.recoverRoomIfReady = (room: Room) => {
     if (!room.recoveringUntil) return true;
     if (!room.hasConnectedHumans()) return false;
-    if (now() < room.recoveringUntil && room.game.players.some(player => !player.isBot && !player.bankrupt && player.disconnected)) return false;
+    if (now() < room.recoveringUntil && hasDisconnectedHumanSeat(room)) return false;
     clearTimeoutFn(recoveryTimers.get(room.roomCode));
     recoveryTimers.delete(room.roomCode);
     const previousHost = room.game.getPlayerById(room.recoveryHostId);

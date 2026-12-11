@@ -135,12 +135,21 @@ export function createRuntime(deps, { installDomains, createLiveRoundActions, cr
         castRoomVoteKick: ctx.roomVoteKickRuntime.castRoomVoteKick
     };
     ctx.runtime = runtime;
+    function hasDisconnectedHumanSeat(room) {
+        return room.game.players.some(player => {
+            if (player.isBot)
+                return false;
+            if (player.bankrupt)
+                return false;
+            return player.disconnected;
+        });
+    }
     ctx.recoverRoomIfReady = (room) => {
         if (!room.recoveringUntil)
             return true;
         if (!room.hasConnectedHumans())
             return false;
-        if (now() < room.recoveringUntil && room.game.players.some(player => !player.isBot && !player.bankrupt && player.disconnected))
+        if (now() < room.recoveringUntil && hasDisconnectedHumanSeat(room))
             return false;
         clearTimeoutFn(recoveryTimers.get(room.roomCode));
         recoveryTimers.delete(room.roomCode);

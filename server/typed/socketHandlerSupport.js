@@ -93,24 +93,20 @@ function runRoomEffect(runtime, room, effect) {
     else
         effect();
 }
+const PUBLIC_ACTION_HISTORY_RULES = new Map([
+    ['auction-bid', 'auction-bid'],
+    ['purchase-property', 'purchase'],
+    ['manage-property', payload => payload.action === 'build-house' ? 'build' : null],
+    ['respond-trade', payload => payload.accept === true ? 'trade-accept' : null],
+    ['counter-trade', 'trade-counter'],
+    ['respond-player-contract', payload => payload.accept === true ? 'contract-accept' : null],
+    ['counter-player-contract', 'contract-counter']
+]);
 function publicActionHistoryKind(event, payload = {}, result) {
     if (result?.success !== true)
         return null;
-    if (event === 'auction-bid')
-        return 'auction-bid';
-    if (event === 'purchase-property')
-        return 'purchase';
-    if (event === 'manage-property')
-        return payload.action === 'build-house' ? 'build' : null;
-    if (event === 'respond-trade')
-        return payload.accept === true ? 'trade-accept' : null;
-    if (event === 'counter-trade')
-        return 'trade-counter';
-    if (event === 'respond-player-contract')
-        return payload.accept === true ? 'contract-accept' : null;
-    if (event === 'counter-player-contract')
-        return 'contract-counter';
-    return null;
+    const rule = PUBLIC_ACTION_HISTORY_RULES.get(event);
+    return typeof rule === 'function' ? rule(payload) : rule ?? null;
 }
 function refreshLiveAuction(runtime, definition, room, result) {
     const needed = definition.auctionRefresh?.(result, room);
