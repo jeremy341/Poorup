@@ -210,6 +210,25 @@ check("responsive board rules preserve the previous Poorup font tokens", () => {
     assert.match(tag, /cta-red/);
     assert.doesNotMatch(tag, / disabled(?: |>)/);
   });
+  check("an airport deed does not disclose fee controls when flights are disabled", () => {
+    let markup = "";
+    const query = globalThis.document.querySelector;
+    const variant = boardData.boardVariant();
+    boardData.setBoardVariant("standard-40");
+    const airport = boardData.TILES.find(tile => tile.kind === "railroad");
+    const previous = { deedDetail: state.deedDetail, owners: state.owners, flights: state.flights };
+    globalThis.document.querySelector = () => ({ addEventListener() {}, querySelectorAll: () => [], set innerHTML(value) { markup = value; } });
+    try {
+      Object.assign(state, { deedDetail: airport.i, owners: { [airport.i]: "p1" }, flights: { enabled: false } });
+      deedDetailUi.renderDeedDetail();
+      assert.match(markup, /ACC AIRPORT/);
+      assert.doesNotMatch(markup, /Airport fees|data-airport-fee/);
+    } finally {
+      globalThis.document.querySelector = query;
+      boardData.setBoardVariant(variant);
+      Object.assign(state, previous);
+    }
+  });
   check("mortgage is blocked until every building in the color set is sold", () => {
     const realQuery = globalThis.document.querySelector;
     let markup = "";

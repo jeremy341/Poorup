@@ -257,6 +257,69 @@ test('an older loan can be negotiated into a current offer without moving cash b
   expect([borrower.cash, lender.cash]).toEqual([before[0] + 120, before[1] - 120]); await noPageOverflow(page);
 });
 
+for (const renderer of ['legacy', 'react']) {
+  test('a late loan acknowledgement preserves a newer deal in ' + renderer, async ({ page }) => {
+    const { game, owner: borrower, other: lender } = startedItemRoom({ host: 'borrower', guest: 'lender', rulesProfile: 'advanced' });
+    const offer = amount => {
+      const proposed = game.proposePlayerContract('lender', { toPlayerId: borrower.id, kind: 'loan', amount, premiumRate: 10, durationRounds: 3 });
+      expect(proposed.success).toBe(true);
+      return game.playerContractSummary(borrower.id).pending;
+    };
+    const first = offer(100);
+    await page.exposeFunction('__acceptLoanForAck', ({ accept, requestId, contractId }) => game.respondPlayerContract('borrower', accept, requestId, contractId));
+    await fixture(page, renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
+    await page.evaluate(async ({ borrowerId, lenderId }) => {
+      const { state, deal } = window.__ipadModalCapture;
+      const { renderRightRail } = await import('/clientRailRender.js');
+      document.querySelector('#view-home').classList.add('is-hidden');
+      document.querySelector('#view-game').classList.remove('is-hidden');
+      state.phase = 'playing';
+      state.tab = 'deals';
+      state.players[0].serverId = borrowerId;
+      state.players[1].serverId = lenderId;
+      deal.configureDealUi({
+        emitServer: async (event, payload, acknowledge) => {
+          if (event !== 'respond-player-contract') throw new Error('Unexpected deal event: ' + event);
+          const response = await window.__acceptLoanForAck(payload);
+          window.__releaseLoanAck = () => acknowledge(response);
+        },
+        renderRightRail,
+      });
+    }, { borrowerId: borrower.id, lenderId: lender.id });
+    const showInRail = pending => page.evaluate(async pending => {
+      const { state } = window.__ipadModalCapture;
+      state.playerContractOffer = pending;
+      state.playerContracts = { ...state.playerContracts, pending };
+      const { renderRightRail } = await import('/clientRailRender.js');
+      renderRightRail();
+    }, pending);
+    await showInRail(first);
+    await page.locator('[data-deal-view="contract:' + first.id + '"]').click();
+    const modal = page.locator('#deal-detail-modal');
+    const card = modal.locator('#deal-detail-card');
+    await card.locator('[data-deal-action=accept]').click();
+    await expect.poll(() => page.evaluate(() => typeof window.__releaseLoanAck)).toBe('function');
+    expect(game.pendingPlayerContract).toBeNull();
+
+    await card.locator('#deal-detail-close').click();
+    await expect(modal).toBeHidden();
+    const second = offer(200);
+    await showInRail(second);
+    await page.locator('[data-deal-view="contract:' + second.id + '"]').click();
+    const negotiate = card.locator('[data-deal-action=negotiate]');
+    await expect(card).toContainText('$200 ADVANCE');
+    await expect(card.locator('#deal-detail-close')).toBeFocused();
+    await negotiate.focus();
+
+    await page.evaluate(() => window.__releaseLoanAck());
+    await expect(modal).toBeVisible();
+    await expect(card).toContainText('$200 ADVANCE');
+    await expect(negotiate).toBeFocused();
+  });
+}
+
 test('an older loan at its counter limit remains dismissible but cannot be updated', async ({ page }) => {
   await fixture(page, 'react');
   await page.evaluate(() => {

@@ -320,13 +320,19 @@ function mortgageControlHTML(mortgage: DeedDetailProjection["mortgage"], isMortg
       </button>`;
 }
 
-function deedAirportFeesHTML(tile: DeedTile, mine: boolean) {
-  const fees = airportFeesHTML(tile, mine);
-  if (tile.kind !== "railroad" || !/AIRPORT/i.test(tile.name)) return fees;
-  return `<details class="deed-detail-airport-details"><summary>Airport fees</summary>${fees}</details>`;
+function deedAirportFeesHTML({ card, tile, view }: DeedDetailRenderContext) {
+  const fees = airportFeesHTML(tile, view.mine);
+  if (!fees || !/AIRPORT/i.test(tile.name)) return fees;
+  // A fee edit publishes a new room snapshot and redraws this same card.
+  // Keep the player's disclosure open only within that same deed visit.
+  const deedIndex = String(tile.i);
+  const existing = card.querySelector(`.deed-detail-airport-details[open][data-deed-index="${deedIndex}"]`);
+  const stillOpen = existing && $("#deed-modal")?.classList.contains("is-hidden") === false;
+  return `<details class="deed-detail-airport-details" data-deed-index="${deedIndex}"${stillOpen ? " open" : ""}><summary>Airport fees</summary>${fees}</details>`;
 }
 
-function renderLegacyDeed(card: HTMLElement, tile: DeedTile, view: DeedDetailProjection) {
+function renderLegacyDeed(context: DeedDetailRenderContext) {
+  const { card, tile, view } = context;
   const { mine, isMortgaged, level, trade, controls, mortgage } = view;
   const mortgageBtn = mine ? mortgageControlHTML(mortgage, isMortgaged) : "";
   const sellButton = controls ? sellControlHTML(controls.sell, trade) : tradeDeedActionHTML({ mine, action: trade });
@@ -352,7 +358,7 @@ function renderLegacyDeed(card: HTMLElement, tile: DeedTile, view: DeedDetailPro
 
       <div class="deed-detail-primary-build">${buildControlHTML(controls?.build)}</div>
 
-      ${deedAirportFeesHTML(tile, mine)}
+      ${deedAirportFeesHTML(context)}
 
       ${deedManagementActionsHTML(mortgageBtn, sellButton)}
       ${mortgage.reason ? `<p class="t-body ink-2" id="deed-detail-mortgage-reason">${esc(mortgage.reason)}</p>` : ""}
@@ -383,8 +389,9 @@ function releasePropertyDeedRenderer(card: HTMLElement) {
   delete card.dataset.clientRenderer;
 }
 
-function renderDeedCard({ card, tile, view }: DeedDetailRenderContext) {
-  if (!hasClientRenderer("propertyDeed")) return renderLegacyDeed(card, tile, view);
+function renderDeedCard(context: DeedDetailRenderContext) {
+  const { card, tile, view } = context;
+  if (!hasClientRenderer("propertyDeed")) return renderLegacyDeed(context);
   if (tile.kind === "property") {
     renderClientSlot("propertyDeed", card, propertyDeedModel(tile, view));
     return;
@@ -392,7 +399,7 @@ function renderDeedCard({ card, tile, view }: DeedDetailRenderContext) {
   // A railroad or utility reuses the same physical card. Give its existing
   // renderer exclusive ownership before it writes into that node.
   releasePropertyDeedRenderer(card);
-  renderLegacyDeed(card, tile, view);
+  renderLegacyDeed(context);
 }
 
 function renderDeedDetail() {

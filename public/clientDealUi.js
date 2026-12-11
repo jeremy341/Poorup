@@ -14,6 +14,7 @@ const state = legacyState;
 const emitIntent = emitIntentJS;
 let host = { emitServer: noop, say: noop, renderChat: noop, renderRightRail: noop, openTradeNegotiation: noop, openFinancingNegotiation: noop, openConfirmModal: noop, captureActionStatusNode: () => null, announceActionStatus: noop };
 let activeDealKey = null;
+let dealDetailsVersion = 0;
 let activeDealTrigger = null;
 function noop() { }
 export function configureDealUi(hooks) {
@@ -315,13 +316,17 @@ function sendDealAction(kind, action, deal, statusNode) {
     if (!event)
         return;
     const payload = dealPayload(kind, action, deal);
+    const submittedFrom = dealDetailsVersion;
     emitIntent(host.emitServer, `deal:${event}:${deal?.id ?? ""}`, event, payload, {
         onResponse: (response) => {
             if (response?.success === false) {
                 host.announceActionStatus(response.error || "The deal could not be updated.", statusNode);
                 return;
             }
-            closeDealDetails();
+            // A late reply must not dismiss a newer detail view or reset focus elsewhere.
+            if (submittedFrom === dealDetailsVersion && $("#deal-detail-modal")?.classList.contains("is-hidden") === false) {
+                closeDealDetails();
+            }
             host.renderRightRail();
         },
         onTimeout: () => host.announceActionStatus("The deal update could not be confirmed. Try again.", statusNode),
@@ -400,6 +405,7 @@ function handleDealAction(action, kind, selectedDeal, control) {
     dispatchDealAction(action, kind, current, statusNode);
 }
 export function openDealDetails(kind, id, trigger = null) {
+    dealDetailsVersion++;
     activeDealKey = `${kind}:${id}`;
     activeDealTrigger = trigger;
     if (!renderDealDetails()) {

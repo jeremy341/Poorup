@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 globalThis.window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
-const card = { dataset: {}, addEventListener() {}, querySelectorAll: () => [], innerHTML: '' };
+const card = { dataset: {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], innerHTML: '' };
 globalThis.document = { querySelector: () => card, activeElement: null };
 const { installClientRenderers } = await import('../../public/clientRenderer.js');
 const { configureDeedDetail, renderDeedDetail } = await import('../../public/clientDeedDetailUi.js');
@@ -65,8 +65,15 @@ test('a rival sees a readable schedule but no controls; railroad reclaims the sh
   const v=display({owned:false,level:2});assert.equal(v.mortgage,null);assert.equal(v.controls,null);
   assert.deepEqual(v.steps.filter(t=>t.current).map(t=>t.label),['2 HOUSES']);
   const airport=TILES.find(t=>t.kind==='railroad');
+  const originalFlights=state.flights;
+  state.flights={ enabled:true, defaultFare:100, maxFee:200, options:[] };
   state.deedDetail=airport.i;renderDeedDetail();assert.equal(view,null);
   assert.equal(card.dataset.clientRenderer,undefined);assert.match(card.innerHTML,/Airport fees/);
+  assert.match(card.innerHTML,/DEPARTURE \$100 · ARRIVAL \$100/);
+  state.flights={ ...state.flights, enabled:false };
+  renderDeedDetail();
+  assert.doesNotMatch(card.innerHTML,/Airport fees/);
+  state.flights=originalFlights;
   assert.equal(display({}).name,property.name);
 });
 
