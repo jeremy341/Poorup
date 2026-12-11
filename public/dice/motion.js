@@ -77,7 +77,8 @@ function createMotionProfile(index, side, jitter) {
     const twist = [(index ? 1.49 : 1.17) * Math.PI + jitter(.51), .21 * Math.PI + jitter(.14), -.035 * Math.PI + jitter(.08), .018 * Math.PI + jitter(.015), 0];
     return { bend, lift, spin, twist };
 }
-function createNativeDie(face, index, edge, landingZ, lane, jitter) {
+function createNativeDie(face, index, edge, placement, jitter) {
+    const { landingZ, lane } = placement;
     const { side, delay, boundaries } = createFlightSchedule(index, jitter);
     const start = createStartPosition(side, edge, lane, jitter);
     const end = createLandingPosition(side, index, landingZ, jitter);
@@ -94,8 +95,9 @@ export function makeRoll(faces, seed = 37, edge = 'south', { landingZ = 0, lane 
     if (!EDGES.includes(edge))
         throw new TypeError('edge must be north, south, east or west.');
     const r = stream(seed), jitter = (a) => (r() * 2 - 1) * a;
+    const placement = { landingZ, lane };
     // map preserves the original two entries and the PRNG draw order.
-    const dice = faces.map((face, index) => createNativeDie(face, index, edge, landingZ, lane, jitter));
+    const dice = faces.map((face, index) => createNativeDie(face, index, edge, placement, jitter));
     const contacts = dice.flatMap((d, i) => {
         const gains = [i ? .74 : .93, .38, .16];
         // Exactly the three interior bounce boundaries, in the same order as the gains.
