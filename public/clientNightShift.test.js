@@ -49,7 +49,7 @@ function fakeClassList() {
 
 function harness(sessionValues = new Map(), accountId = 'patrol-account', retryPendingSettlement = null, storageOptions = {}) {
   const source = NIGHT_SHIFT_MODULES.map(moduleSource).join('\n')
-    + '\n;globalThis.api = { configureNightShift, startNightShift, stopNightShift, nightShiftState, applyPatrolState, handlePatrolDisconnect: typeof handlePatrolDisconnect === "undefined" ? null : handlePatrolDisconnect, handlePatrolReconnect: typeof handlePatrolReconnect === "undefined" ? null : handlePatrolReconnect };';
+    + '\n;globalThis.api = { configureNightShift, startNightShift, stopNightShift, endNightShift, nightShiftState, applyPatrolState, handlePatrolDisconnect: typeof handlePatrolDisconnect === "undefined" ? null : handlePatrolDisconnect, handlePatrolReconnect: typeof handlePatrolReconnect === "undefined" ? null : handlePatrolReconnect };';
   const callbacks = [];
   const finishCallbacks = [];
   const finishPackets = [];
@@ -61,12 +61,52 @@ function harness(sessionValues = new Map(), accountId = 'patrol-account', retryP
   const localValues = storageOptions.localValues || new Map();
   const localStorage = fakeStorage(localValues, 'localStorage', storageOptions.localStorageUnavailable);
   const sessionStorage = fakeStorage(sessionValues, 'sessionStorage', storageOptions.sessionStorageUnavailable, { failingReads: true });
-  const context = { document, localStorage, sessionStorage, state: { phase: 'home', account: { account: { id: accountId } } }, $: () => null, REDUCED_MOTION: false, PARLOR_PATROL_ENABLED: true, hydrateSprites() {}, setTimeout, clearTimeout, setInterval() { intervals += 1; return 1; }, clearInterval() {}, Date, Math, Map };
+  const context = { document, localStorage, sessionStorage, state: { phase: 'home', account: { account: { id: accountId } } }, $: () => null, REDUCED_MOTION: false, PARLOR_PATROL_ENABLED: true, hydrateSprites() {}, setTimeout, clearTimeout, setInterval() { intervals += 1; return 1; }, clearInterval() {}, Date: storageOptions.clock || Date, Math, Map };
   vm.runInNewContext(source, context);
   const noop = () => {};
   context.api.configureNightShift({ emitServer(event, payload, callback) { if (event === 'start-patrol-run') callbacks.push(callback); if (event === 'finish-patrol-run') { finishCallbacks.push(callback); finishPackets.push(payload); } }, stopHomeHelicopter: noop, stopHomeClock: noop, renderPatrolHud: noop, startHomeClock: noop, scheduleHomeHelicopter: noop, parlorNotice: noop, unlockAchievement: noop, retryPendingSettlement: retryPendingSettlement || (() => context.api.handlePatrolReconnect()) });
   return { ...context.api, callbacks, finishCallbacks, finishPackets, timers, document, listeners, classes, storage: localStorage, sessionStorage, localValues, clientState: context.state, getIntervals: () => intervals };
 }
+
+test('guest result keeps its remaining visible time across tab switches', () => {
+  let now = 100000;
+  class Clock extends Date { static now() { return now; } }
+  const game = harness(new Map(), null, null, { clock: Clock });
+  game.clientState.account = null;
+  const shown = () => game.classes.contains('night-shift-open');
+  const currentTimer = () => game.timers.filter(timer => timer.active).at(-1);
+  const visibility = (hidden, elapsed) => {
+    now += elapsed;
+    game.document.hidden = hidden;
+    game.listeners.visibilitychange();
+  };
+  const completeGuestRun = () => {
+    game.startNightShift();
+    game.endNightShift('SHIFT LOST · NO HEARTS LEFT');
+  };
+  completeGuestRun();
+  assert.equal(currentTimer().delay, 2600);
+  visibility(true, 400);
+  visibility(false, 5000);
+  assert.equal(shown(), true);
+  assert.equal(currentTimer().delay, 2200);
+  visibility(true, 600);
+  visibility(false, 10000);
+  assert.equal(shown(), true);
+  assert.equal(currentTimer().delay, 1600);
+  assert.equal(game.nightShiftState.active, false);
+  const result = currentTimer();
+  result.active = false;
+  result.fn();
+  assert.equal(shown(), false);
+  completeGuestRun();
+  visibility(true, 400);
+  game.stopNightShift();
+  visibility(false, 10000);
+  assert.equal(shown(), false);
+  assert.equal(currentTimer(), undefined);
+  assert.equal(game.finishPackets.length, 0);
+});
 
 test('a delayed start response cannot attach its token to a newer run', () => {
   const game = harness();

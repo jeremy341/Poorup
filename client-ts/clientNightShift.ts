@@ -370,6 +370,8 @@ function endNightShiftGuestAchievements(allowClean = true) {
   if (allowClean && nightRun.nightShiftGuestCleanWave) nightRun.host.unlockAchievement("clean-run");
 }
 
+const NIGHT_SHIFT_RESULT_DISPLAY_MS = 2600;
+
 export function endNightShift(message: string) {
   if (!nightShiftState.active) return;
   nightShiftState.active = false;
@@ -383,7 +385,7 @@ export function endNightShift(message: string) {
   submitNightShiftRun();
   renderNightShiftHud(`${message} · FINAL ${String(nightShiftState.score).padStart(4, "0")} · ESC TO EXIT`);
   pulseWaveBanner(message.includes("LOST") ? "SHIFT LOST" : "SHIFT CLEAR");
-  nightRun.nightShiftResultEndsAt = Date.now() + 2600;
+  nightRun.nightShiftResultEndsAt = Date.now() + NIGHT_SHIFT_RESULT_DISPLAY_MS;
   scheduleNightShiftResult();
 }
 
@@ -586,9 +588,16 @@ function resumeServerRunVisibility() {
   else sendPatrolVisibility("resume-patrol-run");
 }
 
-// Result countdown is parked while hidden; re-arm for its remaining time.
+// Guest results count time the result was actually visible.
 function rearmResultCountdown() {
-  if (nightRun.nightShiftResultEndsAt) scheduleNightShiftResult();
+  if (!nightRun.nightShiftResultEndsAt) return;
+  if (!nightRun.nightShiftServerRun && nightRun.nightShiftPausedAt) {
+    const resultStartedAt = nightRun.nightShiftResultEndsAt - NIGHT_SHIFT_RESULT_DISPLAY_MS;
+    const hiddenFrom = Math.max(nightRun.nightShiftPausedAt, resultStartedAt);
+    nightRun.nightShiftResultEndsAt += Math.max(0, Date.now() - hiddenFrom);
+    nightRun.nightShiftPausedAt = 0;
+  }
+  scheduleNightShiftResult();
 }
 
 function handleNightShiftVisible() {
