@@ -10,7 +10,7 @@ import { REDUCED_MOTION } from "./clientDom.js";
 import { state } from "./clientState.js";
 import { hydrateSprites } from "./clientSprites.js";
 import { PARLOR_PATROL_ENABLED } from "./clientParlorPatrolFlag.js";
-import { PATROL_ART, configureTargetPlacement, paintTargetArt, pickTargetDuration, pickTargetKind, pulseWaveBanner, targetClassName, waveSpawnInterval } from "./clientNightShiftArt.js";
+import { PATROL_ART, configureTargetPlacement, paintTargetArt, pickTargetDuration, pickTargetKind, pulseWaveBanner, waveSpawnInterval } from "./clientNightShiftArt.js";
 import type { PatrolDirection, PatrolHit, PatrolHitInput, PatrolHooks, PatrolTargetPresentation, SpawnTimer, TargetTimers } from "./clientNightShiftTypes.js";
 
 const nightHudElement = (selector: string) => document.querySelector<HTMLElement>(selector);
@@ -262,9 +262,7 @@ export function spawnNightShiftTarget(serverTarget: PatrolTargetPresentation | n
   const { kind, lane, duration } = resolveSpawnSpec(serverTarget);
   const target = document.createElement("button");
   target.type = "button";
-  const isDrop = kind === "beacon" || kind === "airplane";
-  target.className = targetClassName(kind, direction, isDrop);
-  configureTargetPlacement(target, kind, isDrop, lane);
+  configureTargetPlacement(target, { kind, lane, direction });
   sizeTargetForLayer(target, layer, duration);
   applyServerTargetState(target, serverTarget);
   describeSpawnedTarget(target, serverTarget, kind, direction, duration);

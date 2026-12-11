@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
+import * as art from "./clientNightShiftArt.js";
 
 // The night-shift logic is split across three modules that share one vm
 // context, so their sources are concatenated after their imports are removed.
@@ -555,4 +556,17 @@ test('hide then show before paused start acknowledgement resumes the server', ()
   requests[0].callback(visibilitySnapshot(2, false));
   assert.equal(game.classes.contains('night-shift-paused'), false);
   assert.equal(game.nightShiftState.hearts, 3);
+});
+test("the Night Shift crash visual resolves sprite, dimensions, and aircraft style together", () => {
+  assert.deepEqual(art.resolveImpactArt?.("airplane"), {
+    src: "/assets/parlor-patrol/airplane-explosion-10-frames.svg", size: [128, 112], variant: "aircraft",
+  });
+  assert.deepEqual(art.resolveImpactArt?.("drone"), {
+    src: "/assets/parlor-patrol/drone-explosion-10-frames.svg", size: [112, 112], variant: "aircraft",
+  });
+  for (const kind of ["beacon", "helicopter", "unknown", "toString"]) {
+    assert.deepEqual(art.resolveImpactArt?.(kind), {
+      src: "/assets/parlor-patrol/impact-8-frames.svg", size: [64, 64], variant: "impact",
+    });
+  }
 });

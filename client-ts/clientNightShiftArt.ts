@@ -22,36 +22,40 @@ const TARGET_ART: Record<PatrolTargetKind, TargetArt> = {
   airplane: { src: `${PATROL_ART}airplane-10-frames.svg`, size: [112, 64] },
 };
 
-const AIRCRAFT_EFFECT_ART: ReadonlyMap<string, string> = new Map([
-  ["airplane", `${PATROL_ART}airplane-explosion-10-frames.svg`],
-  ["drone", `${PATROL_ART}drone-explosion-10-frames.svg`],
+interface ImpactArt {
+  readonly src: string;
+  readonly size: readonly [width: number, height: number];
+  readonly variant: "aircraft" | "impact";
+}
+
+const DEFAULT_IMPACT_ART: ImpactArt = { src: `${PATROL_ART}impact-8-frames.svg`, size: [64, 64], variant: "impact" };
+const AIRCRAFT_IMPACT_ART: ReadonlyMap<string, ImpactArt> = new Map([
+  ["airplane", { src: `${PATROL_ART}airplane-explosion-10-frames.svg`, size: [128, 112], variant: "aircraft" }],
+  ["drone", { src: `${PATROL_ART}drone-explosion-10-frames.svg`, size: [112, 112], variant: "aircraft" }],
 ]);
 
-export function isAircraftTargetKind(kind: string) {
-  return AIRCRAFT_EFFECT_ART.has(kind);
-}
-
-export function effectSrc(kind: string) {
-  return AIRCRAFT_EFFECT_ART.get(kind) ?? `${PATROL_ART}impact-8-frames.svg`;
-}
-
-export function effectDimensions(kind: string, aircraft: boolean): readonly [width: number, height: number] {
-  if (kind === "airplane") return [128, 112];
-  if (aircraft) return [112, 112];
-  return [64, 64];
+export function resolveImpactArt(kind: string): ImpactArt {
+  return AIRCRAFT_IMPACT_ART.get(kind) ?? DEFAULT_IMPACT_ART;
 }
 
 function resolveTargetArt(kind: PatrolTargetKind): TargetArt {
   return Object.hasOwn(TARGET_ART, kind) ? TARGET_ART[kind] : TARGET_ART.helicopter;
 }
 
-export function configureTargetPlacement(target: HTMLButtonElement, kind: PatrolTargetKind, isDrop: boolean, lane: number) {
-  if (kind === "airplane") target.classList.replace("night-target-beacon", "night-target-airplane");
-  if (!isDrop) {
+interface TargetPlacement {
+  readonly kind: PatrolTargetKind;
+  readonly lane: number;
+  readonly direction: PatrolDirection;
+}
+
+export function configureTargetPlacement(target: HTMLButtonElement, { kind, lane, direction }: TargetPlacement) {
+  if (kind === "airplane" || kind === "beacon") {
+    target.className = `night-target night-target-drop night-target-${kind} is-flight`;
+    target.style.setProperty("--night-drop-left", `${[18, 32, 48, 64, 78][Math.floor(Math.random() * 5)]}%`);
+  } else {
+    target.className = `night-target night-target-${direction} night-target-${kind} is-flight`;
     target.style.top = `${lane}%`;
-    return;
   }
-  target.style.setProperty("--night-drop-left", `${[18, 32, 48, 64, 78][Math.floor(Math.random() * 5)]}%`);
 }
 
 export function paintTargetArt(target: HTMLButtonElement, kind: PatrolTargetKind, direction: PatrolDirection) {
@@ -62,11 +66,6 @@ export function paintTargetArt(target: HTMLButtonElement, kind: PatrolTargetKind
   target.style.height = `${size[1]}px`;
   target.innerHTML = `<img src="${src}" alt="" width="${size[0]}" height="${size[1]}">`;
   if (kind === "airplane" && direction === "left") target.querySelector("img")?.style.setProperty("transform", "scaleX(-1)");
-}
-
-export function targetClassName(kind: PatrolTargetKind, direction: PatrolDirection, isDrop: boolean) {
-  if (isDrop) return "night-target night-target-drop night-target-beacon is-flight";
-  return `night-target night-target-${direction} night-target-${kind} is-flight`;
 }
 
 function pickWaveTargetKind(wave: number, roll: number): PatrolTargetKind {

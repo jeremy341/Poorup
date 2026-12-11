@@ -237,6 +237,7 @@
     "server/opsTelemetry.test.js": 180,
     "server/password-kdf.test.js": 2818,
     "server/patrol-authority.test.js": 1848,
+    "server/patrol-retention.test.js": 87,
     "server/persistenceMode.test.js": 94,
     "server/player-lifecycle-timers.test.js": 1245,
     "server/playerPresence.test.js": 201,

@@ -2,6 +2,7 @@
 import crypto from 'crypto';
 import { PARLOR_PATROL_ENABLED, PARLOR_PATROL_OFF_MESSAGE } from './accountStore.js';
 import { reply } from './socketHandlerSupport.js';
+import { PATROL_END_RETENTION_MS, PATROL_PAUSE_LIMIT_MS, patrolRunRetentionExpired, priorPatrolPauseMs } from './patrolRunRetention.js';
 
 import type { AccountStore } from './accountStore.js';
 import type { createSocialApi } from './socketSocialApi.js';
@@ -97,8 +98,6 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     patrolActionTimes.push(now);
     return true;
   }
-  const PATROL_PAUSE_LIMIT_MS = 5 * 60_000;
-  const PATROL_END_RETENTION_MS = 5 * 60_000;
 
   socket.on?.('disconnect', () => {
     for (const [token, run] of patrolRuns) {
@@ -236,7 +235,7 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
 
   function patrolTimerDue(run: PatrolRun) {
     if (run.ended) return run.endedAt! + PATROL_END_RETENTION_MS;
-    if (run.pausedAt !== null) return run.pausedAt + PATROL_PAUSE_LIMIT_MS - (run.initialWaiting ? 0 : run.pausedTotal);
+    if (run.pausedAt !== null) return run.pausedAt + PATROL_PAUSE_LIMIT_MS - priorPatrolPauseMs(run);
     let due = Math.min(run.waveEndsAt, patrolNextSpawn(run));
     for (const target of run.targets.values()) due = Math.min(due, target.deliveryPending ? target.readyBy! : target.expiresAt! + PATROL_GRACE_MS);
     return due;
@@ -259,7 +258,7 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
 
   // A pause that would push the run past its total allowance has expired.
   function patrolPauseExhausted(run: PatrolRun, delta: number) {
-    return (run.initialWaiting ? 0 : run.pausedTotal) + delta >= PATROL_PAUSE_LIMIT_MS;
+    return priorPatrolPauseMs(run) + delta >= PATROL_PAUSE_LIMIT_MS;
   }
 
   // Moves every run clock forward by the paused interval so the run resumes where it stopped.
@@ -282,10 +281,7 @@ export function registerPatrolSocketHandlers<TAccount extends Account>(
     if (restricted(account)) { reply(callback, accountDeletionPending); return null; }
     // patrolRunError has just checked the account and run on this tick.
     const run = patrolRuns.get(token)!;
-    const now = Date.now();
-    const expiredPause = run.pausedAt !== null && (run.initialWaiting ? 0 : run.pausedTotal) + now - run.pausedAt >= PATROL_PAUSE_LIMIT_MS;
-    const expiredEnd = run.ended && now - run.endedAt! >= PATROL_END_RETENTION_MS;
-    if (expiredPause || expiredEnd) {
+    if (patrolRunRetentionExpired(run, Date.now())) {
       clearTimeout(run.timer);
       patrolRuns.delete(token);
       reply(callback, { success: false, error: 'That patrol run expired.' });

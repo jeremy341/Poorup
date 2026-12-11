@@ -61,6 +61,28 @@ test.describe("Poorup seasonal worlds", () => {
     await expect(page.locator("#theme-music-title")).toContainText("SPRING soundtrack");
   });
 
+  test("keeps keyboard focus on the chosen theme when its radio moves during a theme change", async ({ page }) => {
+    await openThemeChooser(page);
+    await page.evaluate(async () => {
+      const { configureThemeUi } = await import("/clientTheme.js");
+      const { renderTheme } = await import("/clientThemeRender.js");
+      configureThemeUi({
+        applyTheme(id, options) {
+          renderTheme(id, options);
+          if (id === "spring") {
+            const grid = document.querySelector("#theme-choice-grid");
+            grid?.append(grid.querySelector('[data-theme-choice-label="spring"]'));
+          }
+        },
+      });
+    });
+    const grid = page.locator("#theme-choice-grid");
+    await grid.locator('[data-theme-choice="original"]').focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(grid.locator('[data-theme-choice="spring"]')).toBeChecked();
+    await expect(grid.locator('[data-theme-choice="spring"]')).toBeFocused({ timeout: 1_000 });
+  });
+
   test("applies a themed scene without changing the shell geometry", async ({ page }) => {
     // Every theme is applied and checked in turn, which is slow on 4K screens under load.
     test.setTimeout(120_000);

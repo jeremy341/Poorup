@@ -6,9 +6,6 @@ import { paintSkyline } from "./typed-client/gameplay/skyline.js";
 const VIEW_SELECTORS = ["#view-home", "#view-game", "#view-profile", "#view-rankings", "#view-social", "#view-rules", "#view-about"];
 let transitionTimer = null;
 let motionQuery = null;
-function query(selector) {
-    return typeof document === "undefined" ? null : document.querySelector(selector);
-}
 function escAttr(value) {
     const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
     return String(value).replace(/[&<>"']/g, character => entities[character] ?? character);
@@ -135,7 +132,7 @@ const LAYER_SELECTORS = {
     board: "#theme-board-world",
 };
 function renderLayer({ theme, surface, animate }) {
-    const layer = query(LAYER_SELECTORS[surface]);
+    const layer = document.querySelector(LAYER_SELECTORS[surface]);
     if (!layer)
         return;
     layer.innerHTML = themeSceneMarkup(theme, surface);
@@ -144,13 +141,11 @@ function renderLayer({ theme, surface, animate }) {
     layer.dataset.themeId = theme.id;
     layer.querySelectorAll(".theme-scene").forEach((scene) => {
         scene.classList.remove("is-entering");
-        if (animate !== false && !reducedMotion())
+        if (animate)
             requestAnimationFrame(() => scene.classList.add("is-entering"));
     });
 }
-function beginTransition(animate) {
-    if (!transitionAllowed(animate))
-        return;
+function beginTransition() {
     document.body.dataset.themeTransition = "in";
     if (transitionTimer)
         clearTimeout(transitionTimer);
@@ -159,25 +154,20 @@ function beginTransition(animate) {
         transitionTimer = null;
     }, 320);
 }
-function transitionAllowed(animate) {
-    if (!animate)
-        return false;
-    if (reducedMotion())
-        return false;
-    return Boolean(document.body);
-}
 export function renderTheme(themeId, { animate = true } = {}) {
     const theme = getTheme(themeId);
     setThemeVariables(theme);
     if (document.body)
         document.body.dataset.themeId = theme.id;
-    VIEW_SELECTORS.forEach((selector) => query(selector)?.setAttribute("data-theme-id", theme.id));
-    beginTransition(animate);
-    renderLayer({ theme, surface: "page", animate });
-    renderLayer({ theme, surface: "home", animate });
-    renderLayer({ theme, surface: "board", animate });
+    VIEW_SELECTORS.forEach((selector) => document.querySelector(selector)?.setAttribute("data-theme-id", theme.id));
+    const animateTransition = animate !== false && !reducedMotion();
+    if (animateTransition && document.body)
+        beginTransition();
+    renderLayer({ theme, surface: "page", animate: animateTransition });
+    renderLayer({ theme, surface: "home", animate: animateTransition });
+    renderLayer({ theme, surface: "board", animate: animateTransition });
     return theme;
 }
-export function pauseThemeMotion(paused) {
-    document.body?.classList.toggle("theme-motion-paused", Boolean(paused));
+export function syncThemeMotionToVisibility() {
+    document.body?.classList.toggle("theme-motion-paused", document.hidden);
 }

@@ -1,7 +1,7 @@
 // The list of test suites, grouped for the npm test scripts (core, audit, timers, account, inactivity, surfaces). A suite must be listed in a group to run in CI.
 export const TEST_GROUPS = Object.freeze({
   core: [
-    'server/patrol-authority.test.js', 'public/clientNightShift.test.js', 'public/clientPatrolProvenance.test.js', 'server/recap-fields.test.js',
+    'server/patrol-authority.test.js', 'server/patrol-retention.test.js', 'public/clientNightShift.test.js', 'public/clientPatrolProvenance.test.js', 'server/recap-fields.test.js',
     'server/items.test.js', 'server/items-lifecycle.test.js',
     'server/itemRewardsSettings.test.js', 'server/itemSocket.test.js',
     'server/rulesProfiles.test.js', 'server/botFinanceProfiles.test.js',

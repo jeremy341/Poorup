@@ -13,34 +13,26 @@ const TARGET_ART = {
     beacon: { src: `${PATROL_ART}beacon-6-frames.svg`, size: [48, 48] },
     airplane: { src: `${PATROL_ART}airplane-10-frames.svg`, size: [112, 64] },
 };
-const AIRCRAFT_EFFECT_ART = new Map([
-    ["airplane", `${PATROL_ART}airplane-explosion-10-frames.svg`],
-    ["drone", `${PATROL_ART}drone-explosion-10-frames.svg`],
+const DEFAULT_IMPACT_ART = { src: `${PATROL_ART}impact-8-frames.svg`, size: [64, 64], variant: "impact" };
+const AIRCRAFT_IMPACT_ART = new Map([
+    ["airplane", { src: `${PATROL_ART}airplane-explosion-10-frames.svg`, size: [128, 112], variant: "aircraft" }],
+    ["drone", { src: `${PATROL_ART}drone-explosion-10-frames.svg`, size: [112, 112], variant: "aircraft" }],
 ]);
-export function isAircraftTargetKind(kind) {
-    return AIRCRAFT_EFFECT_ART.has(kind);
-}
-export function effectSrc(kind) {
-    return AIRCRAFT_EFFECT_ART.get(kind) ?? `${PATROL_ART}impact-8-frames.svg`;
-}
-export function effectDimensions(kind, aircraft) {
-    if (kind === "airplane")
-        return [128, 112];
-    if (aircraft)
-        return [112, 112];
-    return [64, 64];
+export function resolveImpactArt(kind) {
+    return AIRCRAFT_IMPACT_ART.get(kind) ?? DEFAULT_IMPACT_ART;
 }
 function resolveTargetArt(kind) {
     return Object.hasOwn(TARGET_ART, kind) ? TARGET_ART[kind] : TARGET_ART.helicopter;
 }
-export function configureTargetPlacement(target, kind, isDrop, lane) {
-    if (kind === "airplane")
-        target.classList.replace("night-target-beacon", "night-target-airplane");
-    if (!isDrop) {
-        target.style.top = `${lane}%`;
-        return;
+export function configureTargetPlacement(target, { kind, lane, direction }) {
+    if (kind === "airplane" || kind === "beacon") {
+        target.className = `night-target night-target-drop night-target-${kind} is-flight`;
+        target.style.setProperty("--night-drop-left", `${[18, 32, 48, 64, 78][Math.floor(Math.random() * 5)]}%`);
     }
-    target.style.setProperty("--night-drop-left", `${[18, 32, 48, 64, 78][Math.floor(Math.random() * 5)]}%`);
+    else {
+        target.className = `night-target night-target-${direction} night-target-${kind} is-flight`;
+        target.style.top = `${lane}%`;
+    }
 }
 export function paintTargetArt(target, kind, direction) {
     const art = resolveTargetArt(kind);
@@ -51,11 +43,6 @@ export function paintTargetArt(target, kind, direction) {
     target.innerHTML = `<img src="${src}" alt="" width="${size[0]}" height="${size[1]}">`;
     if (kind === "airplane" && direction === "left")
         target.querySelector("img")?.style.setProperty("transform", "scaleX(-1)");
-}
-export function targetClassName(kind, direction, isDrop) {
-    if (isDrop)
-        return "night-target night-target-drop night-target-beacon is-flight";
-    return `night-target night-target-${direction} night-target-${kind} is-flight`;
 }
 function pickWaveTargetKind(wave, roll) {
     if (wave >= 4 && roll < 0.12)

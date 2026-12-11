@@ -118,3 +118,74 @@ console.log('PASS concurrent auction bots, stale-response protection and reconsi
   assert.equal(coolRoom.game.auction.highestBid > 20, true, 'the second bot gets to bid once the cooldown has passed');
   console.log('PASS bot auction bid rejected by the cooldown is retried');
 }
+
+// A bankrupt human can still watch the bots, but leaving as the last human
+// should stop an in-flight bot bid. Removing a spectator does not otherwise
+// change either the auction or the bidding bot's state.
+for (const keepAnotherWatcher of [false, true]) {
+  const manager = new RoomManager();
+  const host = { socketId: 'watcher', clientId: 'watcher', nickname: 'Watcher', roomCode: 'ACON03' };
+  const room = manager.createRoom(host);
+  if (keepAnotherWatcher) {
+    room.addOrReconnectPlayer({ socketId: 'other-watcher', clientId: 'other-watcher', nickname: 'Other watcher' });
+  }
+  room.setRoomSetting('bots', 2);
+  assert.equal(room.startGame().success, true);
+  const human = room.getPlayerBySocket(host.socketId);
+  const bots = room.game.players.filter(player => player.isBot);
+  for (const bot of bots) bot.cash = 1500;
+  for (const watcher of room.game.players.filter(player => !player.isBot)) room.game.markPlayerBankrupt(watcher);
+  room.game.startAuction(room.game.getTile(1), bots[0].id);
+  assert.equal(room.game.auction.highestBid, 0);
+
+  let finishDecision;
+  let enteredAdvisor;
+  const decision = new Promise(resolve => { finishDecision = resolve; });
+  const deciding = new Promise(resolve => { enteredAdvisor = resolve; });
+  const timers = [];
+  const roomEvents = [];
+  const runtime = createRuntime({
+    io: { emit() {}, on() {}, in() { return { emit(event) { roomEvents.push(event); } }; }, to() { return { emit() {} }; }, sockets: { sockets: new Map() } },
+    roomManager: manager,
+    accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
+    botAdvisor: {
+      supportsChoicePhase: phase => phase === 'auction',
+      async chooseAction({ candidates }) {
+        const bid = candidates.find(candidate => candidate.id === 'auction:bid');
+        assert.ok(bid, 'the bot had a legal bid before the watcher left');
+        enteredAdvisor();
+        await decision;
+        return { actionId: bid.id, parameters: { amount: bid.amount }, provider: 'ai', fallback: false };
+      }
+    },
+    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
+    setTimeout(callback, delay) { const timer = { callback, delay }; timers.push(timer); return timer; },
+    clearTimeout() {},
+    setInterval() { return { unref() {} }; },
+    clearInterval() {}
+  });
+
+  runtime.scheduleBotAuction(room);
+  const timer = timers.find(timer => timer.delay === 450);
+  assert.ok(timer, 'a watcher is still present when the bid timer is scheduled');
+  timer.callback();
+  await deciding;
+  assert.equal(runtime.resolveSeatExitObligations(room, human, 'leaving the table').success, true);
+  assert.equal(manager.leaveRoomByClient(host.clientId, host.socketId, room), room);
+  runtime.emitRoomState(room);
+  assert.equal(room.hasHumanSeats(), keepAnotherWatcher);
+  assert.equal(room.game.auction.active, true, 'the auction is still in-flight when the watcher leaves');
+  roomEvents.length = 0;
+  finishDecision();
+  await new Promise(resolve => setImmediate(resolve));
+  if (keepAnotherWatcher) {
+    assert.equal(room.game.auction.highestBid, 20, 'the returned bid is accepted while a spectator still remains');
+    assert.ok(roomEvents.includes('bot-status'), 'the watching player receives the bot decision');
+    console.log('PASS an in-flight bot bid still applies while another human is watching');
+  } else {
+    assert.equal(room.game.auction.highestBid, 0, 'a returned AI answer does not bid after the last watcher leaves');
+    assert.deepEqual(roomEvents, [], 'an abandoned bid emits no new room events');
+    console.log('PASS the last human leaving a bots-only auction invalidates an in-flight bid');
+  }
+}

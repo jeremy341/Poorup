@@ -6,7 +6,7 @@ import { announceSystemLine } from "./clientAnnouncer.js";
 import { state } from "./clientState.js";
 import { MUSIC_MANIFEST, MUSIC_PREFERENCES_STORAGE_KEY, sanitizeTrackId } from "./clientMusicData.js";
 import { DEFAULT_THEME_ID, THEME_STORAGE_KEY, getTheme, sanitizeThemeId, themeOptions } from "./clientThemeData.js";
-import { pauseThemeMotion, renderTheme, themePreviewScene } from "./clientThemeRender.js";
+import { renderTheme, syncThemeMotionToVisibility, themePreviewScene } from "./clientThemeRender.js";
 import { renderClientSlot } from "./clientRenderer.js";
 const musicGlobal = globalThis;
 const musicCatalog = MUSIC_MANIFEST;
@@ -29,10 +29,11 @@ function defaultTrackChange(trackId) {
         return false;
     return controller.selectTrack(trackId, { play: state.music }) !== false;
 }
-function playlistFor(themeId) {
+function playlistFor(theme) {
+    const themeId = theme.id;
     const approvedTracks = [...new Set(musicCatalog.themes[themeId] || [])].filter(id => Boolean(sanitizeTrackId(id, MUSIC_MANIFEST)));
     const mainTrackId = sanitizeTrackId(musicCatalog.defaults[themeId], MUSIC_MANIFEST) || approvedTracks[0] || null;
-    return { themeId, approvedTracks, mainTrackId };
+    return { theme, approvedTracks, mainTrackId };
 }
 function asRecord(value) {
     return value !== null && typeof value === "object" ? value : null;
@@ -46,7 +47,8 @@ function musicSnapshot() {
         return null;
     }
 }
-function selectedTrackId({ themeId, approvedTracks, mainTrackId }) {
+function selectedTrackId({ theme, approvedTracks, mainTrackId }) {
+    const themeId = theme.id;
     const snapshot = musicSnapshot();
     const current = snapshot?.selectedTrackId;
     if (snapshot?.theme === themeId && typeof current === "string" && approvedTracks.includes(current))
@@ -62,11 +64,11 @@ function selectedTrackId({ themeId, approvedTracks, mainTrackId }) {
     }
     return mainTrackId;
 }
-function choiceView(theme, selectedId) {
-    const { mainTrackId: trackId } = playlistFor(theme.id);
+function choiceView(theme, current) {
+    const { mainTrackId: trackId } = playlistFor(theme);
     const mainTrack = trackId === null ? undefined : musicCatalog.tracks[trackId];
     return {
-        id: theme.id, selected: theme.id === selectedId, ariaLabel: theme.ariaLabel,
+        id: theme.id, selected: theme.id === current.id, ariaLabel: theme.ariaLabel,
         descriptionId: `theme-choice-description-${theme.id}`,
         image: themePreviewScene(theme), heading: theme.preview.heading, description: theme.preview.copy,
         soundtrack: mainTrack ? `AUTO THEME · ${mainTrack.title}` : "NO APPROVED TRACK",
@@ -89,7 +91,7 @@ function trackMarkup({ id, selected, isMain }) {
     return `<label class="theme-track-choice" data-theme-track-choice data-theme-track-id="${esc(id)}"><input type="radio" name="poorup-theme-track" value="${esc(id)}" aria-checked="${selected}" aria-describedby="${descriptionId}" ${selected ? "checked" : ""}><span class="theme-track-mark" aria-hidden="true">${selected ? "●" : "○"}</span><span class="theme-track-copy"><span class="t-label f12 g100">${esc(track.title)}</span><span class="t-micro ink-3" id="${descriptionId}">${esc(track.artist)} · ${kind}</span></span><span class="t-micro theme-track-state">${selected ? "ACTIVE" : "READY"}</span></label>`;
 }
 function musicPanelMarkup(playlist) {
-    const theme = getTheme(playlist.themeId);
+    const { theme } = playlist;
     const selectedId = selectedTrackId(playlist);
     const custom = selectedId !== playlist.mainTrackId;
     const rows = playlist.approvedTracks.map(id => trackMarkup({
@@ -101,14 +103,14 @@ function musicPanelMarkup(playlist) {
 function renderMusicPanel() {
     const panel = query("#theme-music-panel");
     if (panel)
-        panel.innerHTML = musicPanelMarkup(playlistFor(stateThemeId()));
+        panel.innerHTML = musicPanelMarkup(playlistFor(currentTheme()));
 }
 function renderPreferences() {
     const target = grid();
     if (!target)
         return;
-    const selectedId = stateThemeId();
-    const options = themeOptions().map(theme => choiceView(theme, selectedId));
+    const selected = currentTheme();
+    const options = themeOptions().map(theme => choiceView(theme, selected));
     const model = { options };
     if (!renderClientSlot("themeChoices", target, model))
         target.innerHTML = options.map(choiceMarkup).join("");
@@ -116,8 +118,9 @@ function renderPreferences() {
     syncChoiceState();
 }
 function syncChoiceState() {
+    const selectedTheme = currentTheme();
     choices().forEach((choice) => {
-        const selected = choice.value === stateThemeId();
+        const selected = choice.value === selectedTheme.id;
         choice.checked = selected;
         choice.setAttribute("aria-checked", String(selected));
         choice.tabIndex = selected ? 0 : -1;
@@ -135,8 +138,8 @@ function syncChoiceState() {
             status.textContent = selected ? "ACTIVE" : "READY";
     });
 }
-function stateThemeId() {
-    return state.themeId || DEFAULT_THEME_ID;
+function currentTheme() {
+    return getTheme(state.themeId);
 }
 function columns() {
     const target = grid();
@@ -144,27 +147,27 @@ function columns() {
         return 1;
     return Math.max(1, getComputedStyle(target).gridTemplateColumns.split(" ").filter(Boolean).length);
 }
-function nextIndex(key, index, count) {
-    const endpoints = { Home: 0, End: count - 1 };
-    const direct = endpoints[key];
-    const deltas = {
-        ArrowRight: 1,
-        ArrowLeft: -1,
-        ArrowDown: columns(),
-        ArrowUp: -columns(),
-    };
-    const delta = deltas[key];
-    return direct ?? (delta == null ? null : (index + delta + count) % count);
-}
-function focusChoice(index) {
+function nextChoice({ key }, current) {
     const list = choices();
-    if (!list.length)
-        return;
-    const next = list[(index + list.length) % list.length];
-    next?.focus({ preventScroll: true });
+    const index = list.indexOf(current);
+    if (index < 0)
+        return null;
+    switch (key) {
+        case "Home": return list[0];
+        case "End": return list[list.length - 1];
+        case "ArrowRight": return list[(index + 1) % list.length];
+        case "ArrowLeft": return list[(index - 1 + list.length) % list.length];
+        case "ArrowDown": return list[(index + columns()) % list.length];
+        case "ArrowUp": return list[(index - columns() % list.length + list.length) % list.length];
+        default: return null;
+    }
+}
+function focusChoice(theme) {
+    // Hooks may refresh or reorder the grid while applying the preference.
+    choices().find(choice => choice.value === theme.id)?.focus({ preventScroll: true });
 }
 function applyThemePreference(value, { announceChange = true, animate = true, persist = true } = {}) {
-    const theme = getTheme(sanitizeThemeId(value));
+    const theme = getTheme(value);
     state.themeId = theme.id;
     if (persist) {
         try {
@@ -192,27 +195,22 @@ function onChoiceKeyDown(event) {
         applyThemePreference(choice.value);
         return;
     }
-    const index = choices().indexOf(choice);
-    const targetIndex = nextIndex(event.key, index, choices().length);
-    if (targetIndex == null)
-        return;
-    const next = choices()[targetIndex];
+    const next = nextChoice(event, choice);
     if (!next)
         return;
     event.preventDefault();
     event.stopPropagation();
-    applyThemePreference(next.value);
-    focusChoice(targetIndex);
+    focusChoice(applyThemePreference(next.value));
 }
 function applyTrackPreference(value) {
     const id = sanitizeTrackId(value, MUSIC_MANIFEST);
-    const themeId = stateThemeId();
-    if (!id || !playlistFor(themeId).approvedTracks.includes(id))
+    const theme = currentTheme();
+    if (!id || !playlistFor(theme).approvedTracks.includes(id))
         return false;
     const track = musicCatalog.tracks[id];
     if (!track)
         return false;
-    if (themeUi.onTrackChange(id, themeId) === false) {
+    if (themeUi.onTrackChange(id, theme.id) === false) {
         const status = query("#theme-preference-status");
         if (status)
             status.textContent = "TRACK UNAVAILABLE · KEEPING THE CURRENT CHOICE";
@@ -257,7 +255,7 @@ export function bindThemeVisibility() {
     if (visibilityBound)
         return;
     visibilityBound = true;
-    document.addEventListener("visibilitychange", () => pauseThemeMotion(document.hidden));
+    document.addEventListener("visibilitychange", syncThemeMotionToVisibility);
 }
 export function configureThemeUi({ applyTheme = renderTheme, announce: announceHook = announce, onThemeChange = () => { }, onTrackChange = defaultTrackChange, getMusicSnapshot = defaultMusicSnapshot } = {}) {
     themeUi = { applyTheme: typeof applyTheme === "function" ? applyTheme : renderTheme, announce: typeof announceHook === "function" ? announceHook : announce, onThemeChange: typeof onThemeChange === "function" ? onThemeChange : () => { }, onTrackChange: typeof onTrackChange === "function" ? onTrackChange : defaultTrackChange, getMusicSnapshot: typeof getMusicSnapshot === "function" ? getMusicSnapshot : defaultMusicSnapshot };
