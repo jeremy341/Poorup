@@ -5,7 +5,7 @@ import { playerFinanceEnabled, contractLabel, isRentShare, rentShareDisclosure }
 import { financingMyServerId } from './clientDealHost.js';
 import { financingState as session, financingLoanErrors, financingAmountError, financingPropertyMissing, financingPropertyRequired, financingEquityDurationRounds, financingRecipientId, financingRecipients, financingPropertyOptions, financingRecipientCollateralDeeds, financingEligibleCollateralIndices, financingHasEligibleProperty, financingCollateralDeedEligible, financingSelectedContract, financingActiveContracts, financingContractRedacted, financingCureLine, financingRepayableContract, financingRepayProgress, financingContractDeed, financingOwnershipDeed, financingSharedDeeds, baseRentOf, financingHolderMeta, financingOwnerMeta, otherPlayers, } from './clientFinancingState.js';
 import { financingPreviewKicker, financingPreviewCopy, financingSendDisabled } from './clientFinancingPreview.js';
-import { currentNegotiationContract, negotiationOwnedPropertyOptions, negotiationSlip } from './clientFinancingNegotiation.js';
+import { currentNegotiationContract, equityTransferShareLimit, negotiationOwnedPropertyOptions, negotiationSlip } from './clientFinancingNegotiation.js';
 import { financingActiveRights, financingActiveTermRows, financingDealTermRows, financingContractTitle, financingContractCopy, financingContractPartyName, financingDealShowsProgress, financingDealCapShares, financingOwnershipBuildingRights, financingOwnershipDurations } from './clientFinancingDeal.js';
 function builder() {
     const d = session.previewDraft, mode = session.previewMode, errors = financingLoanErrors(), kicker = financingPreviewKicker();
@@ -23,7 +23,9 @@ function negotiation(c) {
     const amount = Math.max(1, Math.floor(Number(d.amount) || 0)), rate = Math.max(0, Math.min(100, Number(d.premiumRate) || 0));
     const preview = negotiationSlip(c, amount, rate, amount + Math.ceil(amount * rate / 100));
     const deeds = negotiationOwnedPropertyOptions(c);
-    return { adjusting, kind: c.kind, label: contractLabel(c), amount: d.amount, duration: d.durationRounds, rate: d.premiumRate, share: d.equityShare,
+    const transfer = c.kind === 'equity-transfer';
+    return { adjusting, kind: c.kind, label: transfer ? 'Equity transfer' : contractLabel(c), amount: d.amount, duration: d.durationRounds, rate: d.premiumRate, share: d.equityShare,
+        transferShare: d.transferSharePct, transferPrice: d.transferPrice, transferMaxShare: transfer ? equityTransferShareLimit(c) : 0,
         property: d.propertyIndex, deeds, collateral: deeds.filter(financingCollateralDeedEligible), selected: d.collateralTileIndices || [], disclosure: rentShareDisclosure(),
         slip: { kicker: 'COUNTER PREVIEW · TO ' + ((adjusting ? c.toPlayerName : c.fromPlayerName) || 'PLAYER'), title: preview.title, focal: preview.focal,
             metrics: preview.rows, copy: (preview.risk ? preview.risk + ' ' : '') + 'No cash moves until they accept.', note: 'Negotiation is capped at two counters.' } };
@@ -116,7 +118,7 @@ function missing() {
         })) };
 }
 export function financeSurfaceModel(revision) {
-    const mode = { loan: 'LOAN', equity: 'RENT SHARE', hybrid: 'LEGACY CONVERTIBLE NOTE' }[session.previewMode];
+    const mode = { loan: 'LOAN', equity: 'RENT SHARE', hybrid: 'LEGACY CONVERTIBLE NOTE', 'equity-transfer': 'EQUITY TRANSFER' }[session.previewMode];
     if (session.view === 'negotiate') {
         const c = currentNegotiationContract();
         return { revision, shell: 'negotiate', title: 'Negotiate a ' + (mode || 'CONTRACT') + ' deal',

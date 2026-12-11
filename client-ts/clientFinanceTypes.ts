@@ -1,7 +1,7 @@
 import type { ContractKind, CollateralCreditTerms } from "./clientFinanceRules.js";
 
 export type FinanceNumber = number | string | null;
-export type FinanceKind = "loan" | "equity" | "hybrid";
+export type FinanceKind = "loan" | "equity" | "hybrid" | "equity-transfer";
 export type FinanceView = "builder" | "deal" | "negotiate";
 export type NegotiationAction = "counter" | "adjust";
 
@@ -26,6 +26,9 @@ export interface FinanceContract extends ContractKind, CollateralCreditTerms, Co
   readonly cureRound?: FinanceNumber;
   readonly expiresRound?: FinanceNumber;
   readonly equityShare?: FinanceNumber;
+  readonly transferSharePct?: FinanceNumber;
+  readonly transferPrice?: FinanceNumber;
+  readonly sourceContractId?: string;
   readonly equityControl?: string;
   readonly propertyIndex?: number | null;
   readonly conversionShare?: FinanceNumber;
@@ -98,6 +101,8 @@ export interface FinanceSession {
     propertyIndex: number | null;
     collateralTileIndices: number[];
     equityShare: number;
+    transferSharePct: number;
+    transferPrice: number;
   };
   previewDraft: {
     recipientId: string | null;

@@ -280,7 +280,7 @@ export function refreshReactFinance() {
 export function renderFinancingModal() {
   const card = $("#financing-card");
   if (!card) return;
-  const modeLabels = { loan: "LOAN", equity: "RENT SHARE", hybrid: "LEGACY CONVERTIBLE NOTE" };
+  const modeLabels = { loan: "LOAN", equity: "RENT SHARE", hybrid: "LEGACY CONVERTIBLE NOTE", "equity-transfer": "EQUITY TRANSFER" };
   const negotiating = financingState.view === "negotiate";
   const viewingContract = financingState.view === "deal";
   const activeContract = viewingContract ? financingSelectedContract() : null;

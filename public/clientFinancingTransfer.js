@@ -5,6 +5,17 @@ import { state } from "./clientState.js";
 import { financingActiveContracts, otherPlayers } from "./clientFinancingState.js";
 import { financingMyServerId, host } from "./clientDealHost.js";
 import { esc } from "./clientDom.js";
+export function equityTransferControlValues(availableShare, sharePct, price) {
+    const available = Math.max(0, Math.floor(Number(availableShare) || 0));
+    const defaultShare = Math.min(10, available);
+    const requestedShare = Math.floor(Number(sharePct) || defaultShare);
+    const requestedPrice = Math.floor(Number(price) || 1);
+    return {
+        availableShare: available,
+        sharePct: Math.max(5, Math.min(available, requestedShare)),
+        price: Math.max(1, requestedPrice),
+    };
+}
 export function financingTransferComposerHTML(tile, shares) {
     if (!playerFinanceEnabled(state.settings))
         return "";
@@ -23,11 +34,17 @@ export function financingTransferComposerHTML(tile, shares) {
         return `<details class="equity-transfer-composer"><summary><span class="t-label f11 g-muted">TRANSFER YOUR ${esc(tile.name)} SHARE · ${available}% AVAILABLE</span></summary><p class="t-micro ink-3">The buyer receives passive rights for the share's remaining duration. Nothing moves until the offer is accepted.</p><form data-equity-transfer-form data-contract-id="${esc(entry.contractId)}" data-tile-index="${tile.i}"><label class="financing-field"><span class="t-label f11 g-muted">BUYER</span><select class="field" name="toPlayerId" required><option value="">SELECT A PLAYER</option>${buyers.map(player => `<option value="${esc(player.serverId || player.id)}">${esc(player.name)}</option>`).join("")}</select></label>${controls}<button class="btn-dark" type="submit"><span class="t-label f11">SEND TRANSFER OFFER</span></button></form></details>`;
     }).join("");
 }
-export function equityTransferControlsHTML(availableShare) {
-    const available = Math.floor(Number(availableShare) || 0);
-    if (available < 5)
+export function equityTransferControlsHTML(availableShare, options = {}) {
+    const values = equityTransferControlValues(availableShare, options.sharePct, options.price);
+    if (values.availableShare < 5)
         return "";
-    return `<label class="financing-field"><span class="t-label f11 g-muted">SHARE TO TRANSFER (%)</span><input class="field" type="number" name="sharePct" min="5" max="${available}" step="1" value="${Math.min(10, available)}" required></label><label class="financing-field"><span class="t-label f11 g-muted">PRICE ($)</span><input class="field" type="number" name="price" min="1" step="1" value="1" required></label>`;
+    const shareField = options.fieldPrefix
+        ? ` id="${esc(`${options.fieldPrefix}-share`)}" data-negotiation-field="${esc(`${options.fieldPrefix}-share`)}"`
+        : "";
+    const priceField = options.fieldPrefix
+        ? ` id="${esc(`${options.fieldPrefix}-price`)}" data-negotiation-field="${esc(`${options.fieldPrefix}-price`)}"`
+        : "";
+    return `<label class="financing-field"><span class="t-label f11 g-muted">SHARE TO TRANSFER (%)</span><input class="field"${shareField} type="number" name="sharePct" min="5" max="${values.availableShare}" step="1" value="${values.sharePct}" required></label><label class="financing-field"><span class="t-label f11 g-muted">PRICE ($)</span><input class="field"${priceField} type="number" name="price" min="1" step="1" value="${values.price}" required></label>`;
 }
 export function equityTransferPayload({ fromPlayerId, toPlayerId, contractId, sharePct, price, requestId }) {
     return {
