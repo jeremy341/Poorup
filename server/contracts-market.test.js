@@ -3,6 +3,7 @@
 // and the ledger and feed tails. Captured from the pre-refactor methods.
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
+import { liveRoundSnapshot } from './liveRoundSnapshot.js';
 
 const results = [];
 function check(name, fn) {
@@ -130,6 +131,48 @@ check('loan contract derives totalDue, due and cure rounds, collateral', () => {
   assert.equal(contract.cureRound, contract.dueRound + 1);
   assert.equal(contract.collateralTileIndex, 1);
   assert.equal(contract.equityShare, 0);
+});
+
+check('whole-percent player-loan quotes round once at issue and counter', () => {
+  const { game, a, b } = startedRoom();
+  const proposal = game.proposePlayerContract('socket-a', {
+    toPlayerId: b.id, kind: 'loan', amount: 100, premiumRate: 7, durationRounds: 3
+  });
+  assert.equal(proposal.success, true);
+  assert.equal(proposal.contract.totalDue, 107, 'an exact dollar of interest must not round up again');
+  const adjustment = game.adjustPlayerContract('socket-a', {
+    contractId: proposal.contract.id, kind: 'loan', amount: 120, premiumRate: 7, durationRounds: 3
+  });
+  assert.equal(adjustment.success, true);
+  assert.equal(adjustment.contract.totalDue, 129, 'a fractional dollar of interest still rounds up');
+  const counter = game.counterPlayerContract('socket-b', {
+    contractId: adjustment.contract.id, kind: 'loan', amount: 100, premiumRate: 7, durationRounds: 4
+  });
+  assert.equal(counter.success, true);
+  assert.equal(game.playerContractSummary(a.id).pending.totalDue, 107);
+  assert.equal(game.respondPlayerContract('socket-a', true, 'whole-rate-accept', counter.contract.id).success, true);
+  assert.equal(game.playerContractById(counter.contract.id).remaining, 107);
+  assert.equal(game.repayPlayerContract('socket-b', { contractId: counter.contract.id }).success, true);
+  assert.deepEqual([a.cash, b.cash], [1507, 1493], 'settlement uses the accepted total');
+});
+
+check('player-loan drafting preserves fractional rates and restore keeps historical balances', () => {
+  const { game, room, b } = startedRoom();
+  const fractional = 7.000000000000001;
+  const proposal = game.proposePlayerContract('socket-a', {
+    toPlayerId: b.id, kind: 'loan', amount: 100, premiumRate: fractional, durationRounds: 3
+  });
+  assert.equal(proposal.success, true);
+  assert.equal(proposal.contract.premiumRate, fractional);
+  assert.equal(proposal.contract.totalDue, 108);
+  assert.equal(game.respondPlayerContract('socket-b', true, 'legacy-balance-accept', proposal.contract.id).success, true);
+  const oldLoan = game.playerContractById(proposal.contract.id);
+  // Model the historical whole-7% loan that was booked at $108 before this fix.
+  oldLoan.premiumRate = 7;
+  assert.equal(game.repayPlayerContract('socket-b', { contractId: oldLoan.id, amount: 10 }).success, true);
+  const restored = new RoomManager().restoreLiveRound(JSON.parse(JSON.stringify(liveRoundSnapshot(room))));
+  const terms = restored.game.playerContractById(oldLoan.id);
+  assert.deepEqual([terms.premiumRate, terms.totalDue, terms.remaining], [7, 108, 98]);
 });
 
 check('borrower can negotiate every loan term before lender approval', () => {

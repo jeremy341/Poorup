@@ -19,6 +19,15 @@ export function playerFinanceEnabled(settings?: FinanceSettings | null) {
   return settings?.playerFinance === true;
 }
 
+/** New player-loan interest; existing contracts use their stored balances. */
+export function playerLoanInterest(amount: number, ratePercent: number) {
+  // Multiply before dividing for whole rates so exact premiums stay exact.
+  // Non-integer rates from older clients keep their historical calculation.
+  return Math.ceil(Number.isInteger(ratePercent)
+    ? (amount * ratePercent) / 100
+    : amount * (ratePercent / 100));
+}
+
 export function isRentShare(contract?: ContractKind | null) {
   return contract?.kind === "equity" && Number(contract.rentShareVersion) === 1;
 }

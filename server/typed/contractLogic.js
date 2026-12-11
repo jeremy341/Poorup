@@ -2,6 +2,7 @@
 // Round-by-round due and expiry processing lives in contractLifecycle.js. Pure: it only mutates the GameState it is handed, so the rules stay testable.
 // The strings stay pinned by server/contracts-market.test.js.
 import crypto from 'crypto';
+import { playerLoanInterest } from '../../public/clientFinanceRules.js';
 import { playerFinanceEnabled } from './financeRules.js';
 import { collateralQuoteFor, stampCollateralAgreement, usesCollateralCredit } from './collateralSettlement.js';
 import { CONTRACT_RULES_VERSION, RENT_SHARE_VERSION, FINANCE_DISABLED_ERROR, LEGACY_PENDING_ERROR, isRentShareContract, rentShareDeedType, newContractTermsError, deedHasShareInterest } from './rentShareRules.js';
@@ -555,7 +556,7 @@ function loanDraftTerms(game, contract, offer, borrower) {
     const basket = validateCollateralBasket(game, offer, borrower);
     if (basket.error)
         return { success: false, error: basket.error };
-    contract.totalDue = contract.amount + Math.ceil(contract.amount * (contract.premiumRate / 100));
+    contract.totalDue = contract.amount + playerLoanInterest(contract.amount, contract.premiumRate);
     contract.remaining = contract.totalDue;
     contract.dueRound = game.roundNumber + contract.durationRounds;
     contract.cureRound = contract.dueRound + 1;
