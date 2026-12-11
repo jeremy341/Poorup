@@ -120,6 +120,7 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
   BOT_DECISION_WATCHDOG_MS, BOT_DECISION_WATCHDOG_MARGIN_MS,
 }: SchedulingBindings) {
   const { io, botAdvisor, metrics, now, setTimeoutFn, clearTimeoutFn } = ctx;
+  const turnGenerations = new WeakMap<Room, Game['startedAt']>();
 
   function auctionBotKey(roomCode: string, auction: Auction, botId: string) {
     if (!ctx.auctionIds.has(auction)) ctx.auctionIds.set(auction, ++ctx.nextAuctionId);
@@ -152,7 +153,25 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
     return typeof room.hasHumanSeats === 'function' && !room.hasHumanSeats();
   }
 
+  function clearFinishedBotTurn(roomCode: string) {
+    const turn = ctx.botTimers.get(roomCode);
+    const watchdog = ctx.botDecisionWatchdogs.get(roomCode);
+    ctx.botTimers.delete(roomCode);
+    ctx.botDecisionLocks.delete(roomCode);
+    ctx.botDecisionWatchdogs.delete(roomCode);
+    if (turn) clearTimeoutFn(turn);
+    if (watchdog) clearTimeoutFn(watchdog);
+  }
+
   function scheduleBotTurn(room: MaybeRoom, movementDelayMs = 0) {
+    if (!room) return;
+    // End-state broadcasts normally release the prior game's turn. Also
+    // check the game generation at rematch start if that broadcast was skipped.
+    const generation = room.game.startedAt;
+    if (!room.game.started || turnGenerations.get(room) !== generation) {
+      clearFinishedBotTurn(room.roomCode);
+      turnGenerations.set(room, generation);
+    }
     if (!turnRoomReady(room)) return;
     const bot = selectBotTurnTarget(room.game);
     if (!bot?.isBot) return;
@@ -160,7 +179,10 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
     if (bot.disconnected) return;
     const timer = scheduleBotTimer(
       setTimeoutFn,
-      () => runRoomTimer('bot-turn', room.roomCode, () => beginBotTurn(room, bot)),
+      () => {
+        if (ctx.botTimers.get(room.roomCode) !== timer) return;
+        return runRoomTimer('bot-turn', room.roomCode, () => beginBotTurn(room, bot));
+      },
       'turn',
       Math.max(movementDelayMs, presentationRemainingMs(room.game, now()))
     );
