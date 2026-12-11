@@ -485,15 +485,27 @@ function contractOfferHybridHTML(offer: FinanceContract) {
   return " · CONVERTS " + Number(offer.conversionShare || 0) + "%" + deed;
 }
 
-function contractOfferBlockHTML(offer: RailDeal) {
-  if (!offer) return "";
-  const interest = ["loan", "hybrid"].includes(offer.kind || "loan") ? ' · ' + Number(offer.premiumRate || 0) + '% TOTAL INTEREST' : "";
-  return '<button class="player-contract-offer deal-collapsed" type="button" data-deal-view="contract:' + esc(offer.id) + '"><strong class="t-label f12 g100">' + esc(contractLabel(offer).toUpperCase()) + ' FROM ' + esc(offer.fromPlayerName || "PLAYER") + '</strong><span class="t-micro ink-3">$' + Number(offer.amount || 0).toLocaleString() + ' ADVANCE' + interest + ' · ' + Number(offer.durationRounds || 0) + ' ROUNDS' + esc(contractOfferHybridHTML(offer)) + '</span><span class="t-micro g400">VIEW DEAL · ACCEPT OR NEGOTIATE</span></button>';
+function contractCounterpartyName(offer: FinanceContract, localServerId: RailSeatId) {
+  if (localServerId == null) return "PLAYER";
+  // A counteroffer does not swap the economic lender and borrower IDs.
+  const viewerIsLender = offer.fromPlayerId === localServerId;
+  if (!viewerIsLender && offer.toPlayerId !== localServerId) return "PLAYER";
+  const otherId = viewerIsLender ? offer.toPlayerId : offer.fromPlayerId;
+  const projectedName = viewerIsLender ? offer.toPlayerName : offer.fromPlayerName;
+  if (projectedName) return projectedName;
+  if (otherId == null) return "PLAYER";
+  return state.players.find(player => player.serverId === otherId)?.name || "PLAYER";
 }
 
-function contractOutgoingBlockHTML(outgoing: RailDeal) {
+function contractOfferBlockHTML(offer: RailDeal, localServerId: RailSeatId) {
+  if (!offer) return "";
+  const interest = ["loan", "hybrid"].includes(offer.kind || "loan") ? ' · ' + Number(offer.premiumRate || 0) + '% TOTAL INTEREST' : "";
+  return '<button class="player-contract-offer deal-collapsed" type="button" data-deal-view="contract:' + esc(offer.id) + '"><strong class="t-label f12 g100">' + esc(contractLabel(offer).toUpperCase()) + ' FROM ' + esc(contractCounterpartyName(offer, localServerId)) + '</strong><span class="t-micro ink-3">$' + Number(offer.amount || 0).toLocaleString() + ' ADVANCE' + interest + ' · ' + Number(offer.durationRounds || 0) + ' ROUNDS' + esc(contractOfferHybridHTML(offer)) + '</span><span class="t-micro g400">VIEW DEAL · ACCEPT OR NEGOTIATE</span></button>';
+}
+
+function contractOutgoingBlockHTML(outgoing: RailDeal, localServerId: RailSeatId) {
   if (!outgoing) return "";
-  return '<button class="player-contract-offer is-outgoing deal-collapsed" type="button" data-deal-view="contract:' + esc(outgoing.id) + '"><strong class="t-label f12 g100">CONTRACT SENT TO ' + esc(outgoing.toPlayerName || "PLAYER") + '</strong><span class="t-micro ink-3">' + esc(contractLabel(outgoing).toUpperCase()) + ' · AWAITING REVIEW</span><span class="t-micro g400">VIEW DEAL · ADJUST OR CANCEL</span></button>';
+  return '<button class="player-contract-offer is-outgoing deal-collapsed" type="button" data-deal-view="contract:' + esc(outgoing.id) + '"><strong class="t-label f12 g100">CONTRACT SENT TO ' + esc(contractCounterpartyName(outgoing, localServerId)) + '</strong><span class="t-micro ink-3">' + esc(contractLabel(outgoing).toUpperCase()) + ' · AWAITING REVIEW</span><span class="t-micro g400">VIEW DEAL · ADJUST OR CANCEL</span></button>';
 }
 
 function tradeRailPresentation(trade: NonNullable<Trade>, outgoing: boolean) {
@@ -618,7 +630,7 @@ function financeNeedsEmpty(offerHTML: string, rowsHTML: string) {
 }
 
 function financeNeedsZoneHTML(offer: RailDeal, dueDebts: readonly FinanceContract[], localServerId: RailSeatId) {
-  const offerHTML = contractOfferBlockHTML(offer);
+  const offerHTML = contractOfferBlockHTML(offer, localServerId);
   const rowsHTML = financeNeedsRowsHTML(dueDebts, localServerId);
   if (financeNeedsEmpty(offerHTML, rowsHTML)) return '<div class="player-contract-active"><span class="t-micro g400">NEEDS YOU</span><span class="t-micro ink-3">Nothing needs you.</span></div>';
   return '<div class="player-contract-active"><span class="t-micro g400">NEEDS YOU</span>' + offerHTML + rowsHTML + '</div>';
@@ -721,7 +733,7 @@ function financePositionsZoneHTML(ctx: RailContractContext, equityEntries: reado
   const owedBy = financeOwedByRowsHTML(ctx.active, ctx.localServerId);
   const owedTo = financeOwedToRowsHTML(ctx.active, ctx.localServerId);
   const equityRows = financeEquityRowsHTML(equityEntries);
-  const outgoingHTML = includeOutgoing ? contractOutgoingBlockHTML(ctx.outgoing) : "";
+  const outgoingHTML = includeOutgoing ? contractOutgoingBlockHTML(ctx.outgoing, ctx.localServerId) : "";
   const empty = includeOutgoing
     ? financePositionsGlobalEmpty(ctx.offer, ctx.outgoing, ctx.active, equityRows)
     : (!owedBy && !owedTo && !equityRows);
@@ -730,7 +742,7 @@ function financePositionsZoneHTML(ctx: RailContractContext, equityEntries: reado
 }
 
 function financeOutgoingZoneHTML(ctx: RailContractContext, trade: Trade) {
-  const contractHTML = contractOutgoingBlockHTML(ctx.outgoing);
+  const contractHTML = contractOutgoingBlockHTML(ctx.outgoing, ctx.localServerId);
   const tradeHTML = trade && trade.fromPlayerId === ctx.localServerId ? tradeRailBlockHTML(trade, ctx.localServerId) : "";
   if (!contractHTML && !tradeHTML) return '<div class="player-contract-active"><span class="t-micro g400">OUTGOING</span><span class="t-micro ink-3">No offers waiting for review.</span></div>';
   return '<div class="player-contract-active"><span class="t-micro g400">OUTGOING</span>' + (tradeHTML ? financeSubheadHTML("TRADE") + tradeHTML : "") + (contractHTML ? financeSubheadHTML("CONTRACT") + contractHTML : "") + '</div>';
