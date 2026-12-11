@@ -219,14 +219,24 @@ function roleCaption(role) {
         return "NEEDS YOU";
     return role === "proposer" ? "AWAITING REVIEW" : "OFFER DETAILS";
 }
-function contractOfferContext(contract) {
-    const role = viewerRole({ kind: "contract", deal: contract }, localServerId());
+function contractOfferContext(contract, self = localServerId()) {
+    const role = viewerRole({ kind: "contract", deal: contract }, self);
     const financeOn = playerFinanceEnabled(state.settings);
     const availability = contractAvailability(contract, financeOn);
     const notice = role
         ? participantNotice(contract, availability, financeOn)
         : spectatorNotice(availability, financeOn);
     return { role, notice, actions: offerActions(role, availability, notice) };
+}
+const CONTRACT_RAIL_ACTIONS = [
+    ["accept", "ACCEPT"], ["negotiate", "NEGOTIATE"], ["adjust", "ADJUST"],
+    ["cancel", "CANCEL"], ["decline", "DECLINE"],
+];
+export function contractOfferRailActionCopy(contract, viewerServerId) {
+    const enabled = new Set(contractOfferContext(contract, viewerServerId).actions
+        .filter(action => !action.reason).map(action => action.action));
+    const options = CONTRACT_RAIL_ACTIONS.filter(([key]) => enabled.has(key)).slice(0, 2).map(([, label]) => label);
+    return options.length ? `VIEW DEAL · ${options.join(" OR ")}` : "VIEW DEAL";
 }
 export function playerContractOfferModel(contract) {
     const context = contractOfferContext(contract);

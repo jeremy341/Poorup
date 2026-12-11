@@ -9,6 +9,7 @@ import { TILES } from "./clientBoardData.js";
 import { state as roomState } from "./clientState.js";
 import { playerFinanceEnabled, isRentShare, contractLabel, collateralCreditSummary } from "./clientFinanceRules.js";
 import { propertyRowHTML, propertyRowView } from "./clientDeedsRender.js";
+import { contractOfferRailActionCopy } from "./clientDealUi.js";
 import { MARKET_LABELS } from "./clientMarketCatalog.js";
 import { formatMoney } from "./clientMoney.js";
 // This adapter reads the existing room state at render time, not a second store.
@@ -465,12 +466,12 @@ function contractOfferBlockHTML(offer, localServerId) {
     if (!offer)
         return "";
     const interest = ["loan", "hybrid"].includes(offer.kind || "loan") ? ' · ' + Number(offer.premiumRate || 0) + '% TOTAL INTEREST' : "";
-    return '<button class="player-contract-offer deal-collapsed" type="button" data-deal-view="contract:' + esc(offer.id) + '"><strong class="t-label f12 g100">' + esc(contractLabel(offer).toUpperCase()) + ' FROM ' + esc(contractCounterpartyName(offer, localServerId)) + '</strong><span class="t-micro ink-3">$' + Number(offer.amount || 0).toLocaleString() + ' ADVANCE' + interest + ' · ' + Number(offer.durationRounds || 0) + ' ROUNDS' + esc(contractOfferHybridHTML(offer)) + '</span><span class="t-micro g400">VIEW DEAL · ACCEPT OR NEGOTIATE</span></button>';
+    return '<button class="player-contract-offer deal-collapsed" type="button" data-deal-view="contract:' + esc(offer.id) + '"><strong class="t-label f12 g100">' + esc(contractLabel(offer).toUpperCase()) + ' FROM ' + esc(contractCounterpartyName(offer, localServerId)) + '</strong><span class="t-micro ink-3">$' + Number(offer.amount || 0).toLocaleString() + ' ADVANCE' + interest + ' · ' + Number(offer.durationRounds || 0) + ' ROUNDS' + esc(contractOfferHybridHTML(offer)) + '</span><span class="t-micro g400">' + esc(contractOfferRailActionCopy(offer, localServerId ?? null)) + '</span></button>';
 }
 function contractOutgoingBlockHTML(outgoing, localServerId) {
     if (!outgoing)
         return "";
-    return '<button class="player-contract-offer is-outgoing deal-collapsed" type="button" data-deal-view="contract:' + esc(outgoing.id) + '"><strong class="t-label f12 g100">CONTRACT SENT TO ' + esc(contractCounterpartyName(outgoing, localServerId)) + '</strong><span class="t-micro ink-3">' + esc(contractLabel(outgoing).toUpperCase()) + ' · AWAITING REVIEW</span><span class="t-micro g400">VIEW DEAL · ADJUST OR CANCEL</span></button>';
+    return '<button class="player-contract-offer is-outgoing deal-collapsed" type="button" data-deal-view="contract:' + esc(outgoing.id) + '"><strong class="t-label f12 g100">CONTRACT SENT TO ' + esc(contractCounterpartyName(outgoing, localServerId)) + '</strong><span class="t-micro ink-3">' + esc(contractLabel(outgoing).toUpperCase()) + ' · AWAITING REVIEW</span><span class="t-micro g400">' + esc(contractOfferRailActionCopy(outgoing, localServerId ?? null)) + '</span></button>';
 }
 function tradeRailPresentation(trade, outgoing) {
     const other = outgoing ? trade.toPlayerName : trade.fromPlayerName;
