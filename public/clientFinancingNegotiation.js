@@ -5,7 +5,7 @@ import { TILES } from "./clientBoardData.js";
 import { boundedInteger, financingActiveContracts, financingCollateralDeedEligible, financingLoanTermError, financingPropertyTile, financingState, financingTileShares, isFinanceDeed } from "./clientFinancingState.js";
 import { $, esc } from "./clientDom.js";
 import { collateralPickerHTML, financingCollateralCreditCopy, updateCollateralPickerLabel } from "./clientFinancingPreview.js";
-import { contractLabel, playerFinanceEnabled, rentShareDisclosure } from "./clientFinanceRules.js";
+import { contractLabel, playerFinanceEnabled, playerLoanInterest, rentShareDisclosure } from "./clientFinanceRules.js";
 import { financingMyServerId, host } from "./clientDealHost.js";
 import { equityTransferControlValues, equityTransferControlsHTML } from "./clientFinancingTransfer.js";
 const state = roomState;
@@ -104,7 +104,7 @@ export function negotiationSlip(contract) {
     if (!terms)
         return null;
     const { amount, premiumRate: premium } = terms;
-    const total = amount + Math.ceil((amount * premium) / 100);
+    const total = amount + playerLoanInterest(amount, premium);
     const collateral = negotiationCollateralTiles(contract);
     return {
         title: collateral.length ? "SECURED LOAN COUNTER" : "UNSECURED LOAN COUNTER",

@@ -3,7 +3,7 @@
 import { baseRentOf, boundedInteger, financingAmount, financingAmountError, financingEligibleCollateralIndex, financingEligibleCollateralIndices, financingEquityDurationRounds, financingHasEligibleProperty, financingLoanErrors, financingLoanTerms, financingPropertyMissing, financingPropertyOptions, financingPropertyRequired, financingPropertyTile, financingRecipientCollateralDeeds, financingRecipientDeeds, financingRecipientId, financingRecipients, financingSendBlocked, financingState, recipientPlayer } from "./clientFinancingState.js";
 import { TILES } from "./clientBoardData.js";
 import { dropdownHTML } from "./clientParlorDropdown.js";
-import { collateralCreditSummary, rentShareDisclosure } from "./clientFinanceRules.js";
+import { playerLoanInterest, collateralCreditSummary, rentShareDisclosure } from "./clientFinanceRules.js";
 import { state } from "./clientState.js";
 import { $, esc } from "./clientDom.js";
 export function financingPreviewTile() {
@@ -62,7 +62,7 @@ export function equityPreviewCopy(tile, amount, rent) {
 }
 export function loanPreviewCopy(tile, amount) {
     const { premiumRate: rate, durationRounds: duration } = financingLoanTerms();
-    const premium = Math.ceil((amount * rate) / 100);
+    const premium = playerLoanInterest(amount, rate);
     const total = amount + premium;
     const collateral = financingEligibleCollateralIndices().map(index => financingPropertyTile(index)).filter(deed => deed !== null);
     const secured = collateral.length > 0;
