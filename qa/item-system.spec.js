@@ -258,6 +258,50 @@ test('an older loan can be negotiated into a current offer without moving cash b
 });
 
 for (const renderer of ['legacy', 'react']) {
+  test('loan negotiation does not submit different terms from invalid visible input in ' + renderer, async ({ page }) => {
+    const { game, owner: borrower, other: lender } = startedItemRoom({ host: 'borrower', guest: 'lender', rulesProfile: 'advanced' });
+    game.currentPlayerId = lender.id;
+    const proposed = game.proposePlayerContract('lender', { toPlayerId: borrower.id, kind: 'loan', amount: 100, premiumRate: 15, durationRounds: 3 });
+    expect(proposed.success).toBe(true);
+    const original = game.playerContractSummary(borrower.id).pending;
+    const before = [borrower.cash, lender.cash];
+    await page.exposeFunction('__validationCounter', payload => game.counterPlayerContract('borrower', payload));
+    await fixture(page, renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    await page.evaluate(({ original, borrowerId, lenderId }) => {
+      const f = window.__ipadModalCapture, s = f.state;
+      s.players[0].clientId = s.clientId;
+      s.players[0].serverId = borrowerId;
+      s.players[1].serverId = lenderId;
+      s.playerContractOffer = original;
+      f.deal.configureDealUi({ openFinancingNegotiation: (id, trigger) => f.trade.openFinancingNegotiation(id, trigger) });
+      f.trade.configureTradeUi({ emitServer: (_event, payload, ack) => window.__validationCounter(payload).then(ack),
+        createRequestId: () => 'loan-validation-counter', renderRightRail() {} });
+      f.deal.openDealDetails('contract', original.id);
+    }, { original, borrowerId: borrower.id, lenderId: lender.id });
+    await page.locator('#deal-detail-card [data-deal-action=negotiate]').click();
+    const amount = page.locator('#negotiation-amount'), duration = page.locator('#negotiation-duration');
+    const premium = page.locator('#negotiation-premium'), preview = page.locator('#negotiation-preview');
+    const send = page.locator('#financing-negotiate-send');
+    for (const [field, invalid, valid] of [[duration, '21', '4'], [amount, '', '120'], [amount, '100001', '120'], [premium, '12.5', '0']]) {
+      await field.fill(invalid);
+      await expect(field).toHaveValue(invalid);
+      await expect(send).toBeDisabled({ timeout: 1200 });
+      await expect(preview).toContainText('Enter valid loan terms');
+      expect(game.pendingPlayerContract.id).toBe(original.id);
+      await field.fill(valid);
+      await expect(send).toBeEnabled();
+    }
+    await expect(preview).toContainText('$120');
+    await expect(preview).toContainText('4 ROUNDS');
+    await send.click();
+    await expect.poll(() => game.pendingPlayerContract?.id).not.toBe(original.id);
+    expect(game.pendingPlayerContract).toMatchObject({ amount: 120, durationRounds: 4, premiumRate: 0 });
+    expect([borrower.cash, lender.cash]).toEqual(before);
+  });
+}
+
+for (const renderer of ['legacy', 'react']) {
   test('a late loan acknowledgement preserves a newer deal in ' + renderer, async ({ page }) => {
     const { game, owner: borrower, other: lender } = startedItemRoom({ host: 'borrower', guest: 'lender', rulesProfile: 'advanced' });
     const offer = amount => {

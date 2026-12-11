@@ -7,7 +7,7 @@ import { financingMyServerId, host } from "./clientDealHost.js";
 import { contractLabel, playerFinanceEnabled } from "./clientFinanceRules.js";
 import { state as roomState } from "./clientState.js";
 import { equityTransferFormValid, equityTransferPayload, equityTransferRequestId, setNodeDisabled } from "./clientFinancingTransfer.js";
-import { canNegotiateContract, currentNegotiationContract, findNegotiationContract, financingNegotiationHTML, loadNegotiationDraft, negotiationActionFor, negotiationFieldChanged, negotiationPayload } from "./clientFinancingNegotiation.js";
+import { canNegotiateContract, currentNegotiationContract, findNegotiationContract, financingNegotiationHTML, loadNegotiationDraft, negotiationActionFor, negotiationFieldChanged, negotiationPayload, negotiationValidationCopy } from "./clientFinancingNegotiation.js";
 import { financingDealViewHTML, financingMissingContractHTML } from "./clientFinancingDeal.js";
 import { bindCollateralPicker, financingBuilderHTML, onFinancingChange, onFinancingInput, refreshFinancingPreview, syncFinancingRanges } from "./clientFinancingPreview.js";
 import { emitIntent } from "./clientRequestController.js";
@@ -103,7 +103,13 @@ export function sendFinancingNegotiation(control = document.activeElement) {
     const contract = currentNegotiationContract();
     if (!canNegotiateContract(contract) || contract.id !== financingState.negotiationContractId || negotiationActionFor(contract) !== financingState.negotiationAction)
         return;
-    host.emitServer(financingState.negotiationAction === "adjust" ? "adjust-player-contract" : "counter-player-contract", negotiationPayload(contract), (response) => {
+    const payload = negotiationPayload(contract);
+    if (!payload) {
+        host.announceActionStatus(negotiationValidationCopy(contract), statusNode);
+        return;
+    }
+    const event = financingState.negotiationAction === "adjust" ? "adjust-player-contract" : "counter-player-contract";
+    host.emitServer(event, payload, (response) => {
         if (response?.success === false) {
             host.announceActionStatus(response.error || "The contract counteroffer could not be sent.", statusNode);
             return;
