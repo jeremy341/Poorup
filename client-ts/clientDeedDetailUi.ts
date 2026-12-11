@@ -24,6 +24,7 @@ type DeedControls = NonNullable<PropertyDeedModel["controls"]>;
 type SellControl = DeedControls["sell"];
 interface DeedResult { readonly success?: boolean; readonly error?: string }
 interface ManagePropertyContext {
+  readonly visitId: number;
   readonly tileIndex: number;
   readonly action: ManagePropertyAction;
   readonly trigger: Element | null;
@@ -43,20 +44,22 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.qu
 
 let host: DeedHooks = { emitServer: noop, say: noop, renderAll: noop, captureActionStatusNode: () => null, announceActionStatus: noop };
 
+let deedVisitId = 0;
 let deedNotice: { readonly tileIndex: number; readonly text: string } | null = null;
 
 function noop() {}
 
-function announceManagePropertyResult({ tileIndex, projected, statusNode }: ManagePropertyContext, response?: DeedResult) {
+function announceManagePropertyResult({ visitId, tileIndex, projected, statusNode }: ManagePropertyContext, response?: DeedResult) {
+  const ownsNotice = visitId === deedVisitId && state.deedDetail === tileIndex;
   if (response?.success === false) {
     const message = response.error || "Property action could not be completed.";
-    if (projected && state.deedDetail === tileIndex) deedNotice = { tileIndex, text: friendlyActionError(message) };
-    host.announceActionStatus(message, statusNode);
-  } else if (projected && deedNotice?.tileIndex === tileIndex) deedNotice = null;
+    if (projected && ownsNotice) deedNotice = { tileIndex, text: friendlyActionError(message) };
+    host.announceActionStatus(message, ownsNotice ? statusNode : null);
+  } else if (projected && ownsNotice && deedNotice?.tileIndex === tileIndex) deedNotice = null;
 }
 
-function restoreManagePropertyFocus({ tileIndex, action, triggerId }: ManagePropertyContext) {
-  if (state.deedDetail !== tileIndex || $("#deed-modal")?.classList.contains("is-hidden")) return;
+function restoreManagePropertyFocus({ visitId, tileIndex, action, triggerId }: ManagePropertyContext) {
+  if (visitId !== deedVisitId || state.deedDetail !== tileIndex || $("#deed-modal")?.classList.contains("is-hidden")) return;
   const target = triggerId && (document.getElementById(triggerId) as HTMLButtonElement | null);
   const nextSell = action === "sell-house" ? $<HTMLButtonElement>("#deed-detail-trade-deed") : null;
   const focusTarget = target && !target.disabled ? target : nextSell && !nextSell.disabled ? nextSell : $("#deed-detail-close");
@@ -76,7 +79,7 @@ function manageProperty(tileIndex: number, action: ManagePropertyAction, trigger
   // presents the same refusal inline, while the shared announcer speaks it.
   const projected = hasClientRenderer("propertyDeed") && TILES[tileIndex]?.kind === "property";
   const statusNode = projected ? null : host.captureActionStatusNode(trigger);
-  const context = { tileIndex, action, trigger, triggerId, projected, statusNode };
+  const context = { visitId: deedVisitId, tileIndex, action, trigger, triggerId, projected, statusNode };
   const payload = { tileIndex, action };
   host.emitServer("manage-property", payload, response => {
     completeManageProperty(context, response);
@@ -146,6 +149,7 @@ interface MortgageReasonContext {
 }
 
 function openDeedDetail(tileIdx: number, trigger: HTMLElement | null = null) {
+  deedVisitId += 1;
   deedNotice = null;
   state.deedDetail = tileIdx;
   renderDeedDetail();
@@ -153,6 +157,7 @@ function openDeedDetail(tileIdx: number, trigger: HTMLElement | null = null) {
 }
 
 function closeDeedDetail() {
+  deedVisitId += 1;
   deedNotice = null;
   state.deedDetail = null;
   closeSurface("#deed-modal");

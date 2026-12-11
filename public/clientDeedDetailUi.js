@@ -18,20 +18,22 @@ import { openTradeModalForDeed } from "./clientTradeUi.js";
 const state = roomState;
 const $ = (selector) => document.querySelector(selector);
 let host = { emitServer: noop, say: noop, renderAll: noop, captureActionStatusNode: () => null, announceActionStatus: noop };
+let deedVisitId = 0;
 let deedNotice = null;
 function noop() { }
-function announceManagePropertyResult({ tileIndex, projected, statusNode }, response) {
+function announceManagePropertyResult({ visitId, tileIndex, projected, statusNode }, response) {
+    const ownsNotice = visitId === deedVisitId && state.deedDetail === tileIndex;
     if (response?.success === false) {
         const message = response.error || "Property action could not be completed.";
-        if (projected && state.deedDetail === tileIndex)
+        if (projected && ownsNotice)
             deedNotice = { tileIndex, text: friendlyActionError(message) };
-        host.announceActionStatus(message, statusNode);
+        host.announceActionStatus(message, ownsNotice ? statusNode : null);
     }
-    else if (projected && deedNotice?.tileIndex === tileIndex)
+    else if (projected && ownsNotice && deedNotice?.tileIndex === tileIndex)
         deedNotice = null;
 }
-function restoreManagePropertyFocus({ tileIndex, action, triggerId }) {
-    if (state.deedDetail !== tileIndex || $("#deed-modal")?.classList.contains("is-hidden"))
+function restoreManagePropertyFocus({ visitId, tileIndex, action, triggerId }) {
+    if (visitId !== deedVisitId || state.deedDetail !== tileIndex || $("#deed-modal")?.classList.contains("is-hidden"))
         return;
     const target = triggerId && document.getElementById(triggerId);
     const nextSell = action === "sell-house" ? $("#deed-detail-trade-deed") : null;
@@ -51,7 +53,7 @@ function manageProperty(tileIndex, action, trigger = document.activeElement) {
     // presents the same refusal inline, while the shared announcer speaks it.
     const projected = hasClientRenderer("propertyDeed") && TILES[tileIndex]?.kind === "property";
     const statusNode = projected ? null : host.captureActionStatusNode(trigger);
-    const context = { tileIndex, action, trigger, triggerId, projected, statusNode };
+    const context = { visitId: deedVisitId, tileIndex, action, trigger, triggerId, projected, statusNode };
     const payload = { tileIndex, action };
     host.emitServer("manage-property", payload, response => {
         completeManageProperty(context, response);
@@ -102,12 +104,14 @@ function groupEvenOk(tile, targetLevel, selling) {
     return true;
 }
 function openDeedDetail(tileIdx, trigger = null) {
+    deedVisitId += 1;
     deedNotice = null;
     state.deedDetail = tileIdx;
     renderDeedDetail();
     openSurface("#deed-modal", "#deed-detail-close", { trigger });
 }
 function closeDeedDetail() {
+    deedVisitId += 1;
     deedNotice = null;
     state.deedDetail = null;
     closeSurface("#deed-modal");
