@@ -78,15 +78,16 @@ export function createBroadcastDomain(ctx, { readBotProviderStatus, getRoomForSo
         // Once the window has passed, a still-open request is checked at a slow pace.
         const delay = remaining > 0 ? remaining + 250 : 5_000;
         const entry = { sponsorship, handle: null };
-        entry.handle = setTimeoutFn(() => runRoomTimer('sponsorship-recheck', roomCode, () => {
-            if (ctx.sponsorshipRechecks.get(roomCode) !== entry)
-                return;
-            ctx.sponsorshipRechecks.delete(roomCode);
-            if (room.destroyed || room.game.pendingSponsoredPurchase !== sponsorship)
-                return;
-            emitRoomState(room);
-        }), delay);
+        entry.handle = setTimeoutFn(() => runRoomTimer('sponsorship-recheck', roomCode, () => finishSponsorshipRecheck(roomCode, room, sponsorship, entry)), delay);
         ctx.sponsorshipRechecks.set(roomCode, entry);
+    }
+    function finishSponsorshipRecheck(roomCode, room, sponsorship, entry) {
+        if (ctx.sponsorshipRechecks.get(roomCode) !== entry)
+            return;
+        ctx.sponsorshipRechecks.delete(roomCode);
+        if (room.destroyed || room.game.pendingSponsoredPurchase !== sponsorship)
+            return;
+        emitRoomState(room);
     }
     function emitRoomState(room, { alreadyCommitted = false } = {}) {
         if (!room || room.destroyed)
@@ -97,6 +98,9 @@ export function createBroadcastDomain(ctx, { readBotProviderStatus, getRoomForSo
             broadcastRoomState(room);
             return;
         }
+        publishSettledRoomState(room, alreadyCommitted);
+    }
+    function publishSettledRoomState(room, alreadyCommitted) {
         if (!alreadyCommitted)
             ctx.commitLiveRound?.(room);
         const settled = room.statsRecorded;

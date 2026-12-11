@@ -191,13 +191,16 @@ export function createBroadcastDomain(ctx: BroadcastContext, {
     // Once the window has passed, a still-open request is checked at a slow pace.
     const delay = remaining > 0 ? remaining + 250 : 5_000;
     const entry: Recheck = { sponsorship, handle: null };
-    entry.handle = setTimeoutFn(() => runRoomTimer('sponsorship-recheck', roomCode, () => {
-      if (ctx.sponsorshipRechecks.get(roomCode) !== entry) return;
-      ctx.sponsorshipRechecks.delete(roomCode);
-      if (room.destroyed || room.game.pendingSponsoredPurchase !== sponsorship) return;
-      emitRoomState(room);
-    }), delay);
+    entry.handle = setTimeoutFn(() => runRoomTimer('sponsorship-recheck', roomCode,
+      () => finishSponsorshipRecheck(roomCode, room, sponsorship, entry)), delay);
     ctx.sponsorshipRechecks.set(roomCode, entry);
+  }
+
+  function finishSponsorshipRecheck(roomCode: string, room: BroadcastRoom, sponsorship: Sponsorship, entry: Recheck) {
+    if (ctx.sponsorshipRechecks.get(roomCode) !== entry) return;
+    ctx.sponsorshipRechecks.delete(roomCode);
+    if (room.destroyed || room.game.pendingSponsoredPurchase !== sponsorship) return;
+    emitRoomState(room);
   }
 
   function emitRoomState(room?: BroadcastRoom | null, { alreadyCommitted = false } = {}) {
@@ -207,6 +210,10 @@ export function createBroadcastDomain(ctx: BroadcastContext, {
       broadcastRoomState(room);
       return;
     }
+    publishSettledRoomState(room, alreadyCommitted);
+  }
+
+  function publishSettledRoomState(room: BroadcastRoom, alreadyCommitted: boolean) {
     if (!alreadyCommitted) ctx.commitLiveRound?.(room);
     const settled = room.statsRecorded;
     if (room.game?.started) recordMatchStartTelemetry({ telemetryStore, room, telemetryVersions: roomTelemetryVersions(room) });
