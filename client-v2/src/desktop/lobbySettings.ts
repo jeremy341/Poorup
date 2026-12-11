@@ -236,17 +236,7 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
     return lobbySection("Advanced Systems", rows);
   }
 
-  function renderLobbyRailContent(settings: Settings, locked: boolean, hostLocked: boolean) {
-    const body = $("#lobby-settings-body");
-    const sections = [lobbyTableRules(settings), lobbyEconomy(settings), lobbyAdvancedSystems(settings)];
-    const rendered = renderClientSlot("lobbySettings", body, {
-      sections,
-      setupLocked: locked,
-      hostLocked,
-      onToggle: toggleLobbySetting,
-      onStep: stepLobbySetting,
-      onSelect: (key, value) => applyLobbySetting(key, value, undefined, "value"),
-    });
+  function renderLobbyReadinessAndStart(locked: boolean, hostLocked: boolean) {
     const view = readinessView(state.players, state);
     const copy = renderLobbyReadiness(host.getDocument(), view, locked);
     const waitingOnGuests = view.isHost && copy.startBlocked;
@@ -258,6 +248,20 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
         label.textContent = locked ? "Finish Setup First" : hostLocked ? "Host Starts Round" : (copy.startLabel || "Start Round");
       }
     }
+  }
+
+  function renderLobbyRailContent(settings: Settings, locked: boolean, hostLocked: boolean) {
+    const body = $("#lobby-settings-body");
+    const sections = [lobbyTableRules(settings), lobbyEconomy(settings), lobbyAdvancedSystems(settings)];
+    const rendered = renderClientSlot("lobbySettings", body, {
+      sections,
+      setupLocked: locked,
+      hostLocked,
+      onToggle: toggleLobbySetting,
+      onStep: stepLobbySetting,
+      onSelect: (key, value) => applyLobbySetting(key, value, undefined, "value"),
+    });
+    renderLobbyReadinessAndStart(locked, hostLocked);
     if (rendered || !body) return;
     body.innerHTML = lobbySetupNotice(locked, hostLocked) + sections.map(legacySection).join("");
     body.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("[data-setting], [data-step]").forEach(control => {

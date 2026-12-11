@@ -110,6 +110,20 @@ export function createProfileDesigns(host) {
         const style = fill ? `background-color:${fill};background-image:none` : "";
         return `<button type="button" class="face-cell" tabindex="${tabIndex}" data-x="${x}" data-y="${y}" style="${style}" aria-label="${faceCellLabel(cell)}"></button>`;
     }
+    function renderProfileFaceEditor(draft, redraw) {
+        renderProfilePalette("ink", draft.tool === "paint" ? draft.paintColor : null, redraw);
+        const faceColorPicker = $("#face-color-picker");
+        if (faceColorPicker)
+            faceColorPicker.value = draft.paintColor;
+        $("#face-tool-paint")?.classList.toggle("is-active", draft.tool === "paint");
+        $("#face-tool-erase")?.classList.toggle("is-active", draft.tool === "erase");
+        const canvas = $("#face-canvas");
+        if (canvas) {
+            const cells = draft.grid.flatMap((row, y) => row.map((fill, x) => ({ x, y, fill, tabIndex: x === faceFocus.x && y === faceFocus.y ? 0 : -1 })));
+            if (!host.renderClientSlot("profileFaceCanvas", canvas, { cells, revision: redraw }))
+                canvas.innerHTML = cells.map(faceCellHTML).join("");
+        }
+    }
     function renderProfileEditor() {
         const draft = state.profileDraft;
         if (!draft)
@@ -126,18 +140,7 @@ export function createProfileDesigns(host) {
             colorPicker.value = draft.color;
         if (name)
             name.value = draft.designName;
-        renderProfilePalette("ink", draft.tool === "paint" ? draft.paintColor : null, redraw);
-        const faceColorPicker = $("#face-color-picker");
-        if (faceColorPicker)
-            faceColorPicker.value = draft.paintColor;
-        $("#face-tool-paint")?.classList.toggle("is-active", draft.tool === "paint");
-        $("#face-tool-erase")?.classList.toggle("is-active", draft.tool === "erase");
-        const canvas = $("#face-canvas");
-        if (canvas) {
-            const cells = draft.grid.flatMap((row, y) => row.map((fill, x) => ({ x, y, fill, tabIndex: x === faceFocus.x && y === faceFocus.y ? 0 : -1 })));
-            if (!host.renderClientSlot("profileFaceCanvas", canvas, { cells, revision: redraw }))
-                canvas.innerHTML = cells.map(faceCellHTML).join("");
-        }
+        renderProfileFaceEditor(draft, redraw);
         updateProfilePreview();
         host.renderProfileSummary();
     }
