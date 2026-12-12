@@ -116,7 +116,7 @@ interface LobbyEntryBindings {
   schedule?(run: Step, delayMs: number): TimerId;
   cancel?(timer: TimerId): void;
   nextFrame?(callback: Step): void;
-  randomBytes?(bytes: Uint8Array): Uint8Array;
+  randomBytes?(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>;
 }
 interface SoloAutoStart {
   readonly roomCode: string;
@@ -137,7 +137,10 @@ export function createLobbyEntryController(bindings: LobbyEntryBindings) {
   const schedule = bindings.schedule ?? setTimeout;
   const cancel = bindings.cancel ?? clearTimeout;
   const nextFrame = bindings.nextFrame ?? (callback => requestAnimationFrame(callback));
-  const randomBytes = bindings.randomBytes ?? (bytes => crypto.getRandomValues(bytes));
+  const randomBytes: NonNullable<LobbyEntryBindings["randomBytes"]> = bindings.randomBytes ?? (bytes => {
+    crypto.getRandomValues(bytes);
+    return bytes;
+  });
   let quickTableFlow = false;
   let quickTableRetryCount = 0;
   let quickTableRequestId = 0;

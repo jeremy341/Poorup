@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 let playerCard, statisticsRoot;
 const writes = [];

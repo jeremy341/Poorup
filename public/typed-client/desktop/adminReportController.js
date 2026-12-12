@@ -1,6 +1,6 @@
 // Read-only operator reports and their shared request generation. Mutation
 // handlers continue to call the same read-back seam after the server responds.
-import { setSectionState, setSectionFailure, syncScrollCue, isUnauthorizedStatus } from "./adminPanelState.js";
+import { setSectionState, setSectionFailure, syncScrollCue, isUnauthorizedStatus, unrefPanelTimer } from "./adminPanelState.js";
 import { healthMarkup, roomsMarkup, botsMarkup, auditMarkup, auditHealthMarkup, formatClock } from "./adminReportMarkup.js";
 const CHIP_TABS = ["rooms", "bots", "release"];
 function find(root, selector) {
@@ -117,8 +117,7 @@ export function createAdminReports(host) {
                 await loadRooms({ silent: true });
             schedulePoll();
         }, pollMs);
-        if (typeof pollTimer === "object")
-            pollTimer?.unref?.();
+        unrefPanelTimer(pollTimer);
     }
     async function loadBots() {
         const outcome = await load("bots", "bots", "usage", {

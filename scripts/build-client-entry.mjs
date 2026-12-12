@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const optionsPath = join(root, 'client-entry/tsconfig.json');

@@ -1,5 +1,5 @@
 import { plainText } from './adminReportModel.js';
-import { isUnauthorizedStatus } from './adminPanelState.js';
+import { isUnauthorizedStatus, unrefPanelTimer } from './adminPanelState.js';
 import { formatClock, formatStamp } from './adminReportMarkup.js';
 import { releaseMarkup, releaseActions, RELEASE_COPY, LOCKOUT_COPY, lockoutView, formatCountdown } from './adminReleaseMarkup.js';
 import { buildMaintenanceRequest, buildLockoutRequest, isReleaseMode } from './adminReleaseRequest.js';
@@ -76,8 +76,7 @@ export function createAdminReleaseController(host) {
         if (!countdownTarget())
             return;
         countdownTimer = setInterval(tickCountdown, countdownTickMs);
-        if (typeof countdownTimer === 'object')
-            countdownTimer?.unref?.();
+        unrefPanelTimer(countdownTimer);
         tickCountdown();
     }
     function syncReleaseButtons(mode = host.getMode() || 'normal') {

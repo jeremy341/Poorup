@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dest = path.resolve(root, 'public/typed-client/gameplay');
-const compile = path.resolve(root, 'node_modules/typescript/lib/tsc.js');
+const compile = path.resolve(root, 'node_modules/typescript/bin/tsc');
 const config = path.resolve(root, 'client-v2/tsconfig.gameplay.json');
 const args = process.argv.slice(2);
 if (args.length > 1 || (args[0] !== undefined && args[0] !== '--check')) {
