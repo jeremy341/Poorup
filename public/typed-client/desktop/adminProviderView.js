@@ -39,28 +39,34 @@ export function readForm() {
     };
 }
 export function fillForm(profile) {
-    setField('label', profile?.label || '');
-    setField('model', profile?.model || '');
-    setField('baseUrl', profile?.baseUrl || '');
-    setField('protocol', profile?.protocol || 'auto');
+    const fields = profile ?? {};
+    setField('label', fields.label || '');
+    setField('model', fields.model || '');
+    setField('baseUrl', fields.baseUrl || '');
+    setField('protocol', fields.protocol || 'auto');
     setField('apiKey', '');
-    setField('timeoutMs', profile?.timeoutMs || 4000);
-    setField('maxDecisionsPerGame', profile?.maxDecisionsPerGame || 240);
+    setField('timeoutMs', fields.timeoutMs || 4000);
+    setField('maxDecisionsPerGame', fields.maxDecisionsPerGame || 240);
+    updateSaveState(Boolean(fields.readOnly));
+    updateKeyPlaceholder(fields);
+}
+function updateSaveState(readOnly) {
     const save = providerElement('[data-admin-provider-save]');
     const saveReason = providerElement('[data-admin-provider-save-reason]');
-    if (save)
-        save.disabled = Boolean(profile?.readOnly);
-    if (save) {
-        if (profile?.readOnly)
-            save.setAttribute('aria-describedby', 'admin-provider-save-reason');
-        else
-            save.removeAttribute('aria-describedby');
-    }
     if (saveReason)
-        saveReason.hidden = !profile?.readOnly;
+        saveReason.hidden = !readOnly;
+    if (!save)
+        return;
+    save.disabled = readOnly;
+    if (readOnly)
+        save.setAttribute('aria-describedby', 'admin-provider-save-reason');
+    else
+        save.removeAttribute('aria-describedby');
+}
+function updateKeyPlaceholder(profile) {
     const key = providerElement('[data-admin-provider-field="apiKey"]');
     if (key)
-        key.placeholder = profile?.readOnly ? 'Environment key is write-only' : profile?.keyConfigured ? 'Leave blank to keep the existing key' : 'Paste a server-side key';
+        key.placeholder = profile.readOnly ? 'Environment key is write-only' : profile.keyConfigured ? 'Leave blank to keep the existing key' : 'Paste a server-side key';
 }
 function createButton(label, action, profile, disabled = false, reasonId = '') {
     const button = globalThis.document.createElement('button');
@@ -75,25 +81,32 @@ function createButton(label, action, profile, disabled = false, reasonId = '') {
         button.setAttribute('aria-describedby', reasonId);
     return button;
 }
+function setActiveField(selector, value) {
+    const target = providerElement(selector);
+    if (target)
+        target.textContent = value;
+}
 export function renderActive(model) {
     const active = model.active;
-    const healthState = safeText(model.provider?.state || '', '', 40).toLowerCase();
     const verdict = providerBadge(active, model.provider);
     const badge = providerElement('[data-admin-provider-state]');
     if (badge) {
         badge.textContent = verdict.label;
         badge.dataset.state = verdict.state;
     }
-    const set = (selector, value) => { const target = providerElement(selector); if (target)
-        target.textContent = value; };
-    set('[data-admin-provider-active-label]', active?.label || 'NO PROFILE ACTIVE');
-    set('[data-admin-provider-active-model]', active?.model || '-');
-    set('[data-admin-provider-active-format]', active ? PROTOCOL_LABELS[active.detectedProtocol || active.protocol] : 'AUTO · UNTESTED');
-    set('[data-admin-provider-active-url]', active ? formatEndpoint(active.baseUrl) : '-');
-    set('[data-admin-provider-active-key]', active?.keyConfigured ? 'CONFIGURED · WRITE-ONLY' : 'NOT CONFIGURED');
+    setActiveField('[data-admin-provider-active-label]', active?.label || 'NO PROFILE ACTIVE');
+    setActiveField('[data-admin-provider-active-model]', active?.model || '-');
+    setActiveField('[data-admin-provider-active-format]', active ? PROTOCOL_LABELS[active.detectedProtocol || active.protocol] : 'AUTO · UNTESTED');
+    setActiveField('[data-admin-provider-active-url]', active ? formatEndpoint(active.baseUrl) : '-');
+    setActiveField('[data-admin-provider-active-key]', active?.keyConfigured ? 'CONFIGURED · WRITE-ONLY' : 'NOT CONFIGURED');
+    updateProviderNote(model, verdict.notInUse);
+}
+function updateProviderNote(model, notInUse) {
+    const active = model.active;
+    const healthState = safeText(model.provider?.state || '', '', 40).toLowerCase();
     const note = providerElement('[data-admin-provider-active-note]');
     if (note) {
-        if (verdict.notInUse)
+        if (notInUse)
             note.textContent = 'This profile is saved but the server is not using it (no usable key was loaded). Bots use the deterministic house brain.';
         else if (healthState === 'quota-exhausted')
             note.textContent = 'Credits are exhausted. AI requests are disabled until another provider is activated.';
