@@ -61,18 +61,12 @@ function readEvent(game: SnapshotGame, match: number): ObservedRoll {
   const record = game.presentation;
   if (!record) return { id: sequence, faces: game.lastDice, actorId: game.currentPlayerId, canonical: false };
   const id = positiveInteger(record.id) ? record.id : 0;
-  if (!id) return contradictoryEvent(sequence, id);
-  if (!sequenceMatchesEvent(sequence, id)) return contradictoryEvent(sequence, id);
-  if (!eventMatchesGame(record, match)) return contradictoryEvent(sequence, id);
+  const mismatched = sequence !== 0 && sequence !== id;
+  if (!id || mismatched || !eventMatchesGame(record, match)) {
+    // Contradictory canonical data advances the watermark without a synthetic throw.
+    return { id: Math.max(sequence, id) };
+  }
   return { id, faces: record.dice, actorId: record.actorId, canonical: true, startedAt: record.startedAt, readyAt: record.readyAt };
-}
-
-function contradictoryEvent(sequence: number, id: number): ObservedRoll {
-  return { id: Math.max(sequence, id) }; // Do not turn contradictory canonical data into a synthetic throw.
-}
-
-function sequenceMatchesEvent(sequence: number, id: number): boolean {
-  return sequence === 0 || sequence === id;
 }
 
 function eventMatchesGame(record: SnapshotRecord, match: number): boolean {
@@ -90,9 +84,11 @@ interface RollPresentation {
 }
 
 function clockElapsed(event: ObservedRoll, now: number | undefined): number | undefined {
-  if (!positiveInteger(event.startedAt) || !positiveInteger(event.readyAt) || !Number.isFinite(now)
-    || event.readyAt < event.startedAt + ROLL_LEAD_MS || (now as number) < event.startedAt - 90) return undefined;
-  return Math.max(0, (now as number) - event.startedAt);
+  if (!positiveInteger(event.startedAt) || !positiveInteger(event.readyAt)) return undefined;
+  if (now === undefined || !Number.isFinite(now)) return undefined;
+  if (event.readyAt < event.startedAt + ROLL_LEAD_MS) return undefined;
+  if (now < event.startedAt - 90) return undefined;
+  return Math.max(0, now - event.startedAt);
 }
 
 function presentRoll({ room, match, previous, event, faces, turnOrder, now }: RollPresentation) {
