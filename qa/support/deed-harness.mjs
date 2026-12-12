@@ -1,3 +1,4 @@
+import { openApp } from './open-app.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
@@ -80,7 +81,7 @@ export async function expectTradeFitsCard(page) {
 }
 
 export async function installClient(page, snapshot, propertyBridge = null) {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async ({ initialSnapshot, usePropertyBridge }) => {
     const [{ state }, sync, modals, deeds, board, popup, hud, rail, topNav, sprites, dom, trades] = await Promise.all([
       import('/clientState.js'), import('/clientStateSync.js'), import('/clientGameModalsUi.js'),

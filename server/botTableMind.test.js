@@ -9,6 +9,9 @@ import {
   allianceScore,
   coalitionAgainst,
   tickLedger,
+  tradePairKey,
+  coolOffTradePair,
+  tradePairCoolingOff,
   addGrudge,
   addGratitude,
   readMind,
@@ -84,6 +87,32 @@ check('alliance scores contracts, votes, and live offers', () => {
   assert.equal(allianceScore(game, 'H', 'H'), 0);
 });
 
+check('alliance evidence is symmetric and counts each live deal only once', () => {
+  const game = fakeGame({
+    playerContracts: [
+      { status: 'due', fromPlayerId: 'C', toPlayerId: 'H' },
+      { status: 'active', fromPlayerId: 'H', toPlayerId: 'C' },
+      { status: 'paid', fromPlayerId: 'H', toPlayerId: 'C' },
+    ],
+    pendingTrade: { fromPlayerId: 'C', toPlayerId: 'H' },
+    pendingSponsoredPurchase: { buyerId: 'H', contributions: [{ sponsorId: 'C' }, { sponsorId: 'C' }] },
+  });
+  game.players[1].coalitionTrade = true;
+  game.players[2].coalitionTrade = true;
+  assert.equal(allianceScore(game, 'H', 'C'), 8);
+  assert.equal(allianceScore(game, 'C', 'H'), 8);
+  assert.equal(allianceScore(game, 'H', 'H'), 0);
+});
+
+check('desperation and casino losses take precedence over the relationship ledger', () => {
+  const bot = { gratitude: { H: 2 }, grudge: { H: 4 } };
+  const game = fakeGame({ pendingPayment: { playerId: 'H' } });
+  assert.equal(emotionReadout(game, bot, { id: 'H', cash: 25, casinoNet: -800 }), 'desperate');
+  assert.equal(emotionReadout(game, bot, { id: 'H', cash: 800, casinoNet: -800 }), 'tilting');
+  assert.equal(emotionReadout(game, bot, { id: 'H', cash: 800 }), 'cooperative');
+  assert.equal(emotionReadout(game, { grudge: { H: 4 } }, { id: 'H', cash: 800 }), 'hostile');
+});
+
 check('coalition flags teaming pairs at threshold', () => {
   const game = fakeGame({
     playerContracts: [{ status: 'active', fromPlayerId: 'H', toPlayerId: 'C' }],
@@ -105,6 +134,25 @@ check('ledger decays per round and records both directions', () => {
   assert.equal(bot.grudge.H, 9); // same round: no double decay
   tickLedger(bot, 8);
   assert.equal(bot.grudge.H, 8);
+});
+
+check('only the exact deed pair cools off, until the first eligible round', () => {
+  const ledger = { grudge: { H: 10 } };
+  const key = tradePairKey('H', [3, '1', 3], [9]);
+  assert.equal(key, tradePairKey('H', [1, 3], ['9']));
+  assert.notEqual(key, tradePairKey('H', [9], [1, 3]));
+  const alternate = tradePairKey('H', [1, 4], [9]);
+  coolOffTradePair(ledger, key, 8);
+  coolOffTradePair(ledger, key, 6);
+  coolOffTradePair(ledger, alternate, 10);
+  tickLedger(ledger, 7);
+  assert.equal(tradePairCoolingOff(ledger, key, 7), true);
+  assert.equal(tradePairCoolingOff(ledger, key, 8), false);
+  tickLedger(ledger, 7);
+  assert.equal(ledger.grudge.H, 9);
+  tickLedger(ledger, 8);
+  assert.deepEqual(ledger.tradeCooldowns, { [alternate]: 10 });
+  assert.equal(tradePairCoolingOff(ledger, alternate, 8), true);
 });
 
 check('readMind composes the full readout', () => {

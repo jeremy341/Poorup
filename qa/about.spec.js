@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openApp } from './support/open-app.mjs';
 import { clickPageNav } from './page-nav-test-helper.js';
 
 test.describe('About in the parlor shell', () => {
@@ -34,7 +35,7 @@ test.describe('About in the parlor shell', () => {
 
   test('loads the public route in the saved theme and keeps information internally scrollable', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('poorup.theme.id.v2', 'winter'));
-    await page.goto('/about');
+    await openApp(page, '/about');
     await expect(page.locator('#view-about')).toBeVisible();
     await expect(page.locator('body')).toHaveAttribute('data-theme-id', 'winter');
     await expect(page.locator('#view-about .hdr')).toBeVisible();
@@ -124,7 +125,7 @@ test.describe('About in the parlor shell', () => {
   });
 
   test('shows a visible keyboard focus ring on the contents strip and the questions', async ({ page }) => {
-    await page.goto('/about');
+    await openApp(page, '/about');
     await page.locator('.about-contents a').first().focus();
     await page.keyboard.press('Tab');
     // Large desktops zoom the page 1.25 (like the shared header); computed lengths are

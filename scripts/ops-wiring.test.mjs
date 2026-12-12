@@ -118,10 +118,13 @@ function retryWithMissingNestArchive() {
   const bin = path.join(temp, 'bin');
   try {
     mkdirSync(path.join(release, 'admin', 'dist'), { recursive: true });
-    mkdirSync(path.join(release, 'server'));
+    mkdirSync(path.join(release, 'server', 'typed'), { recursive: true });
+    mkdirSync(path.join(release, 'public', 'client-v2-dist'), { recursive: true });
     mkdirSync(bin);
     writeFileSync(path.join(release, 'package.json'), '{}');
     writeFileSync(path.join(release, 'server', 'server.js'), '');
+    writeFileSync(path.join(release, 'server', 'typed', 'bootstrap.js'), '');
+    writeFileSync(path.join(release, 'public', 'client-v2-dist', 'entry.js'), '');
     writeFileSync(path.join(release, 'admin', 'dist', 'index.html'), 'already built');
     mkdirSync(path.join(release, 'scripts'));
     const installStart = deploy.indexOf('npm ci --omit=dev');
@@ -215,6 +218,18 @@ assert.match(campaign, /uses: actions\/upload-artifact@v6[\s\S]*path: campaign\.
 // a .dockerignore keeps live data and secrets out of the image, and the health
 // check uses readiness so a draining container is not reported healthy.
 const dockerfile = read('Dockerfile');
+const [adminStage, buildStage, runStage] = dockerfile.split(/^FROM /m).slice(1);
+assert.match(adminStage, / AS admin-build$/m, 'the independent Admin Desk compiler is named');
+assert.match(adminStage, /COPY admin\/package\.json admin\/package-lock\.json[\s\S]*RUN npm run build/, 'Admin Desk dependencies and build stay isolated');
+assert.match(buildStage, / AS parity-build$/m, 'the TypeScript/browser compiler is named');
+assert.match(runStage, /^COPY --from=admin-build \/admin\/dist \.\/admin\/dist$/m, 'the optional Desk shell is available in the runtime image');
+for (const directory of ['public', 'server', 'client-ts', 'client-v2', 'client-entry', 'scripts']) {
+  assert.ok(buildStage.indexOf(`COPY ${directory} ./${directory}\n`) >= 0, `the compiler receives ${directory}`);
+  assert.ok(buildStage.indexOf(`COPY ${directory} ./${directory}\n`) < buildStage.indexOf('RUN npm run build:server'), `${directory} is copied before compilation`);
+}
+assert.match(runStage, /^COPY --from=parity-build \/app\/public \.\/public$/m, 'the image serves the complete built browser tree');
+assert.doesNotMatch(runStage, /^COPY public \.\/public$/m, 'a stale raw browser tree cannot replace the built tree');
+
 assert.equal((dockerfile.match(/^VOLUME /gm) || []).length, 1, 'the Dockerfile declares one VOLUME');
 // Production refuses to boot without positive rate limits, so the image must
 // carry them (its first boot otherwise crash-loops).

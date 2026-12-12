@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import process from "node:process";
 
 globalThis.window = { matchMedia: () => ({ matches: false }) };
-const { bankLoanConfirmationHTML, configureBankLoanUi, openBankLoanOffer, bindBankLoanUi } = await import("./clientBankLoanUi.js");
+const { bankLoanConfirmationView, bankLoanConfirmationHTML, configureBankLoanUi, openBankLoanOffer, bindBankLoanUi } = await import("./clientBankLoanUi.js");
 
 const { state } = await import("./clientState.js");
 state.settings = { ...state.settings, rulesProfile: "advanced", bankLoans: true };
@@ -154,4 +154,18 @@ check("Standard permits enabled bank borrowing and the bank flag can disable it"
   assert.match(html, /no surplus cash/);
   const consequence = html.match(/bank-offer-consequence">([^<]+)/)?.[1] || "";
   assert.ok(consequence.trim().split(/\s+/).length <= 30, "default risk and deadline fit a compact note");
+});
+
+check("one read-only offer model preserves round fallbacks and literal printed-price disclosures", () => {
+  const name = "North & South Rail";
+  const terms = { ...offer, collateralName: name, dueRound: null, collateralCreditVersion: 1, collateralCreditQuotes: [{ name, value: 200 }] };
+  const frozen = structuredClone(terms);
+  const model = bankLoanConfirmationView(terms);
+  assert.equal(bankLoanConfirmationView({ available: false }), null);
+  assert.equal(model.collateral, name);
+  assert.equal(model.due, "-");
+  assert.equal(model.interestRate, "20%");
+  assert.ok(model.consequence.includes("Printed-price credit: North & South Rail $200."));
+  assert.ok(bankLoanConfirmationHTML(terms).includes("North &amp; South Rail $200."));
+  assert.deepEqual(terms, frozen);
 });

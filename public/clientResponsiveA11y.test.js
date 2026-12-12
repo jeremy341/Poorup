@@ -5,6 +5,8 @@ import { siteCss } from '../qa/support/siteSource.mjs';
 const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const styles = siteCss();
 const profileBindings = readFileSync(new URL("./clientProfileBindings.js", import.meta.url), "utf8");
+const typedProfileBindings = readFileSync(new URL("./typed-client/desktop/profileBindings.js", import.meta.url), "utf8");
+const profileEditor = readFileSync(new URL("./typed-client/desktop/profileEditor.js", import.meta.url), "utf8");
 
 const checks = [];
 function check(name, fn) {
@@ -99,7 +101,10 @@ check("static duplicate status nodes are removed", () => {
 });
 
 check("touch painting resolves the cell under the pointer", () => {
-  expectMatch(profileBindings, /elementFromPoint\(e\.clientX,\s*e\.clientY\)/, "pointer painting does not resolve under-pointer cell");
+  expectMatch(profileBindings, /from "\.\/typed-client\/desktop\/profileBindings\.js"/, "browser bindings do not import the checked composition");
+  expectMatch(profileBindings, /createProfileBindings\(/, "browser bindings do not use the checked composition");
+  expectMatch(typedProfileBindings, /createProfileEditor\(/, "checked bindings do not use the checked profile editor");
+  expectMatch(profileEditor, /elementFromPoint\(e\.clientX,\s*e\.clientY\)/, "pointer painting does not resolve under-pointer cell");
 });
 
 const failures = checks.filter((result) => !result.ok);

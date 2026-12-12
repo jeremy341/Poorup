@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
+import * as art from "./clientNightShiftArt.js";
 
 // The night-shift logic is split across three modules that share one vm
 // context, so their sources are concatenated after their imports are removed.
@@ -48,7 +49,7 @@ function fakeClassList() {
 
 function harness(sessionValues = new Map(), accountId = 'patrol-account', retryPendingSettlement = null, storageOptions = {}) {
   const source = NIGHT_SHIFT_MODULES.map(moduleSource).join('\n')
-    + '\n;globalThis.api = { configureNightShift, startNightShift, stopNightShift, nightShiftState, applyPatrolState, handlePatrolDisconnect: typeof handlePatrolDisconnect === "undefined" ? null : handlePatrolDisconnect, handlePatrolReconnect: typeof handlePatrolReconnect === "undefined" ? null : handlePatrolReconnect };';
+    + '\n;globalThis.api = { configureNightShift, startNightShift, stopNightShift, endNightShift, nightShiftState, applyPatrolState, handlePatrolDisconnect: typeof handlePatrolDisconnect === "undefined" ? null : handlePatrolDisconnect, handlePatrolReconnect: typeof handlePatrolReconnect === "undefined" ? null : handlePatrolReconnect };';
   const callbacks = [];
   const finishCallbacks = [];
   const finishPackets = [];
@@ -60,12 +61,52 @@ function harness(sessionValues = new Map(), accountId = 'patrol-account', retryP
   const localValues = storageOptions.localValues || new Map();
   const localStorage = fakeStorage(localValues, 'localStorage', storageOptions.localStorageUnavailable);
   const sessionStorage = fakeStorage(sessionValues, 'sessionStorage', storageOptions.sessionStorageUnavailable, { failingReads: true });
-  const context = { document, localStorage, sessionStorage, state: { phase: 'home', account: { account: { id: accountId } } }, $: () => null, REDUCED_MOTION: false, PARLOR_PATROL_ENABLED: true, hydrateSprites() {}, setTimeout, clearTimeout, setInterval() { intervals += 1; return 1; }, clearInterval() {}, Date, Math, Map };
+  const context = { document, localStorage, sessionStorage, state: { phase: 'home', account: { account: { id: accountId } } }, $: () => null, REDUCED_MOTION: false, PARLOR_PATROL_ENABLED: true, hydrateSprites() {}, setTimeout, clearTimeout, setInterval() { intervals += 1; return 1; }, clearInterval() {}, Date: storageOptions.clock || Date, Math, Map };
   vm.runInNewContext(source, context);
   const noop = () => {};
   context.api.configureNightShift({ emitServer(event, payload, callback) { if (event === 'start-patrol-run') callbacks.push(callback); if (event === 'finish-patrol-run') { finishCallbacks.push(callback); finishPackets.push(payload); } }, stopHomeHelicopter: noop, stopHomeClock: noop, renderPatrolHud: noop, startHomeClock: noop, scheduleHomeHelicopter: noop, parlorNotice: noop, unlockAchievement: noop, retryPendingSettlement: retryPendingSettlement || (() => context.api.handlePatrolReconnect()) });
   return { ...context.api, callbacks, finishCallbacks, finishPackets, timers, document, listeners, classes, storage: localStorage, sessionStorage, localValues, clientState: context.state, getIntervals: () => intervals };
 }
+
+test('guest result keeps its remaining visible time across tab switches', () => {
+  let now = 100000;
+  class Clock extends Date { static now() { return now; } }
+  const game = harness(new Map(), null, null, { clock: Clock });
+  game.clientState.account = null;
+  const shown = () => game.classes.contains('night-shift-open');
+  const currentTimer = () => game.timers.filter(timer => timer.active).at(-1);
+  const visibility = (hidden, elapsed) => {
+    now += elapsed;
+    game.document.hidden = hidden;
+    game.listeners.visibilitychange();
+  };
+  const completeGuestRun = () => {
+    game.startNightShift();
+    game.endNightShift('SHIFT LOST · NO HEARTS LEFT');
+  };
+  completeGuestRun();
+  assert.equal(currentTimer().delay, 2600);
+  visibility(true, 400);
+  visibility(false, 5000);
+  assert.equal(shown(), true);
+  assert.equal(currentTimer().delay, 2200);
+  visibility(true, 600);
+  visibility(false, 10000);
+  assert.equal(shown(), true);
+  assert.equal(currentTimer().delay, 1600);
+  assert.equal(game.nightShiftState.active, false);
+  const result = currentTimer();
+  result.active = false;
+  result.fn();
+  assert.equal(shown(), false);
+  completeGuestRun();
+  visibility(true, 400);
+  game.stopNightShift();
+  visibility(false, 10000);
+  assert.equal(shown(), false);
+  assert.equal(currentTimer(), undefined);
+  assert.equal(game.finishPackets.length, 0);
+});
 
 test('a delayed start response cannot attach its token to a newer run', () => {
   const game = harness();
@@ -287,6 +328,34 @@ test('a reloaded tab retries only the pending token for its signed-in account', 
 
   const settledTab = harness(sessionValues, 'account-a');
   assert.equal(settledTab.handlePatrolReconnect(), false, 'confirmed settlement clears the saved token');
+});
+
+test('pending settlement keeps the established encoded key and payload across reload', () => {
+  const accountId = 'account.a';
+  const runToken = 'run/a b';
+  const key = 'poorup.night-shift.pending.v1.account%2Ea.run%2Fa%20b';
+  const now = 100000;
+  class Clock extends Date { static now() { return now; } }
+  const sessionValues = new Map();
+  const localValues = new Map();
+  const storageOptions = { clock: Clock, localValues };
+  const original = harness(sessionValues, accountId, null, storageOptions);
+  original.startNightShift();
+  original.callbacks[0]({ success: true, runToken, revision: 1, serverTime: now, wave: 1, endsAt: now + 60000, score: 125, hearts: 3, misses: 0, targets: [], ended: false });
+  original.stopNightShift();
+
+  assert.deepEqual([...sessionValues.keys()], [key]);
+  assert.deepEqual(JSON.parse(sessionValues.get(key)), {
+    accountId, runToken, createdAt: now, expiresAt: now + 6 * 60000,
+  });
+  assert.equal(localValues.size, 0, 'session storage remains preferred');
+
+  const reloaded = harness(sessionValues, accountId, null, storageOptions);
+  assert.equal(reloaded.handlePatrolReconnect(), true);
+  assert.equal(reloaded.finishPackets.length, 1);
+  assert.equal(reloaded.finishPackets[0].runToken, runToken);
+  reloaded.finishCallbacks[0]({ success: true, score: 125, best: 125 });
+  assert.equal(sessionValues.has(key), false, 'acknowledgment removes the original key');
 });
 
 test('Shift+P preserves a pending token when the auth gate is not ready', () => {
@@ -555,4 +624,17 @@ test('hide then show before paused start acknowledgement resumes the server', ()
   requests[0].callback(visibilitySnapshot(2, false));
   assert.equal(game.classes.contains('night-shift-paused'), false);
   assert.equal(game.nightShiftState.hearts, 3);
+});
+test("the Night Shift crash visual resolves sprite, dimensions, and aircraft style together", () => {
+  assert.deepEqual(art.resolveImpactArt?.("airplane"), {
+    src: "/assets/parlor-patrol/airplane-explosion-10-frames.svg", size: [128, 112], variant: "aircraft",
+  });
+  assert.deepEqual(art.resolveImpactArt?.("drone"), {
+    src: "/assets/parlor-patrol/drone-explosion-10-frames.svg", size: [112, 112], variant: "aircraft",
+  });
+  for (const kind of ["beacon", "helicopter", "unknown", "toString"]) {
+    assert.deepEqual(art.resolveImpactArt?.(kind), {
+      src: "/assets/parlor-patrol/impact-8-frames.svg", size: [64, 64], variant: "impact",
+    });
+  }
 });

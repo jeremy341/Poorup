@@ -142,16 +142,16 @@ await check('the process-wide sink is inert until wired and keeps callers safe',
 // in the server fails this test instead of quietly moving a refusal into 'other'.
 await check('every join refusal message the classifier depends on is still emitted by the server, and classifies as expected', () => {
   const pins = [
-    ['serverSocketAccount.js', 'Room not found.', { error: 'Room not found.' }, 'not_found'],
-    ['serverSocketAccount.js', 'Too many join attempts. Try again shortly.', { error: 'Too many join attempts. Try again shortly.', code: 'RATE_LIMITED' }, 'rate_limited'],
-    ['serverSocketAccount.js', 'That private room code is already in use. Choose another.', { error: 'That private room code is already in use. Choose another.' }, 'wrong_code'],
-    ['serverSocketAccount.js', 'New rooms are paused for maintenance.', { error: 'New rooms are paused for maintenance.', code: 'MAINTENANCE_PAUSED' }, 'maintenance'],
-    ['rooms.js', 'Room is full.', { error: 'Room is full.' }, 'full'],
-    ['gameRounds.js', 'Game has already started.', { error: 'Game has already started.' }, 'started'],
-    ['socketRuntimeInvites.js', 'That round has already started.', { error: 'That round has already started.' }, 'started'],
-    ['socketRuntimeInvites.js', 'That room no longer exists.', { error: 'That room no longer exists.' }, 'not_found'],
-    ['socketRuntimeInvites.js', 'That room invite is no longer valid.', { error: 'That room invite is no longer valid.' }, 'not_found'],
-    ['accountRecovery.js', 'Account deletion is pending.', { error: 'Account deletion is pending.', code: 'ACCOUNT_DELETION_PENDING' }, 'blocked'],
+    ['typed-src/serverSocketAccount.ts', 'Room not found.', { error: 'Room not found.' }, 'not_found'],
+    ['typed-src/serverSocketAccount.ts', 'Too many join attempts. Try again shortly.', { error: 'Too many join attempts. Try again shortly.', code: 'RATE_LIMITED' }, 'rate_limited'],
+    ['typed-src/serverSocketAccount.ts', 'That private room code is already in use. Choose another.', { error: 'That private room code is already in use. Choose another.' }, 'wrong_code'],
+    ['typed-src/serverSocketAccount.ts', 'New rooms are paused for maintenance.', { error: 'New rooms are paused for maintenance.', code: 'MAINTENANCE_PAUSED' }, 'maintenance'],
+    ['typed-src/rooms.ts', 'Room is full.', { error: 'Room is full.' }, 'full'],
+    ['typed-src/gameRounds.ts', 'Game has already started.', { error: 'Game has already started.' }, 'started'],
+    ['typed-src/socketRuntimeInvites.ts', 'That round has already started.', { error: 'That round has already started.' }, 'started'],
+    ['typed-src/socketRuntimeInvites.ts', 'That room no longer exists.', { error: 'That room no longer exists.' }, 'not_found'],
+    ['typed-src/socketRuntimeInvites.ts', 'That room invite is no longer valid.', { error: 'That room invite is no longer valid.' }, 'not_found'],
+    ['typed-src/accountRecovery.ts', 'Account deletion is pending.', { error: 'Account deletion is pending.', code: 'ACCOUNT_DELETION_PENDING' }, 'blocked'],
   ];
   for (const [file, message, refusal, reason] of pins) {
     const source = fs.readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');

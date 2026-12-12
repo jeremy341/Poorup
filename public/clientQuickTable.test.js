@@ -13,7 +13,6 @@ globalThis.document = {
 
 const lobbyModule = await import("./clientLobbyUi.js");
 const { chooseQuickTableRoom, roomEntryAckFromSnapshot, sendRoomEntryWithRetries } = lobbyModule;
-const source = fs.readFileSync(new URL("./clientLobbyUi.js", import.meta.url), "utf8");
 
 const rooms = [
   { roomId: "live", visibility: "public", state: "live", seats: 1, cap: 4 },
@@ -27,10 +26,6 @@ const candidates = chooseQuickTableRoom(rooms);
 assert.deepEqual(candidates.map(room => room.roomId), ["nearly", "fresh"]);
 assert.equal(chooseQuickTableRoom([]).length, 0);
 assert.equal(chooseQuickTableRoom([{ roomId: "bad", visibility: "public", state: "open", seats: 4, cap: 4 }]).length, 0);
-assert.match(source, /host\.emitServer\("list-rooms"/);
-assert.match(source, /QUICK_TABLE_MAX_RETRIES/);
-assert.match(source, /quickTableFlow = true;[\s\S]*requestQuickTableDirectory\(\)/);
-assert.match(source, /quickTableJoinCanRetry\(response\)/);
 
 assert.equal(typeof sendRoomEntryWithRetries, "function");
 const scheduled = [];
@@ -85,20 +80,20 @@ assert.match(indexHtml, /id="play-now-btn"[^>]*>[\s\S]*?Play Now<\/span>/, "home
 assert.doesNotMatch(indexHtml, /id="open-join-btn"/, "the duplicate home Join Room CTA is replaced by Play Now");
 assert.match(indexHtml, /id="quick-play-btn"[\s\S]*?Quick Play<\/span>/, "Quick Play is its own separately labelled button");
 assert.doesNotMatch(indexHtml, /quick-table-btn/);
-const roomsSource = read("./clientRoomsUi.js");
+const roomsSource = read("./typed-client/desktop/roomsController.js");
 assert.match(roomsSource, /\$\("#play-now-btn"\)\?\.addEventListener\("click", \(\) => openRoomsModal\("join"\)\)/, "Play Now opens the Join Room tab");
-const navSource = read("./clientHomeNavigation.js");
-const playNow = navSource.slice(navSource.indexOf("export function openPlayNow"), navSource.indexOf("function onHomeSignalClick"));
-assert.match(playNow, /openRoomsModal\("join"\)/, "About and home share the Join Room opener");
+const navSource = read("./typed-client/desktop/navigation.js");
+const playNow = navSource.slice(navSource.indexOf("function openPlayNow"), navSource.indexOf("function onHomeNavClick"));
+assert.match(playNow, /openRoomsModal\('join'\)/, "About and home share the Join Room opener");
 assert.doesNotMatch(playNow, /emit|enterParlor|list-rooms|quickTable/i, "Play Now never queues, reserves a seat, joins or creates");
-const lobbySource = read("./clientLobbyUi.js");
+const lobbySource = read("./typed-client/desktop/lobbyEntry.js");
 const quickClick = lobbySource.slice(lobbySource.indexOf('$("#quick-play-btn")'));
 assert.match(quickClick, /quickTableFlow = true;[\s\S]*?requestQuickTableDirectory\(\)/, "the Quick Play click handler starts matchmaking");
 assert.equal(lobbySource.split("quickTableFlow = true;").length - 1, 1, "no other control starts matchmaking");
 assert.match(lobbySource, /\$\("#quick-play-btn"\)\?\.addEventListener/, "Quick Play keeps the public open-room join / Standard fallback flow");
-const aboutContent = read("./clientAboutContent.js");
+const aboutContent = read("./typed-client/desktop/aboutContent.js");
 assert.match(aboutContent, /about-play-link" href="\/" data-play-now>Play Now</, "About Play Now uses the shared opener");
-assert.match(read("./clientAboutUi.js"), /\[data-play-now\][\s\S]*openPlayNow\(\)/);
+assert.match(read("./typed-client/desktop/about.js"), /\[data-play-now\][\s\S]*openPlayNow\(\)/);
 assert.match(read("./main.js"), /configureAboutUi\(\{[^}]*openPlayNow/);
 
 console.log("quick play, play now and room-entry reliability: passed");

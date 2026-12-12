@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AchievementStore } from './achievementStore.js';
@@ -20,6 +21,12 @@ console.log('persona roster checks passed');
 const houseSeats = [0, 1, 2, 3].map(index => personaForSeat('house', index).name);
 assert.deepEqual(houseSeats, ['Dice Goblin', 'Mossy Roll', 'Penny Arcade', 'Coin Flip']);
 assert.equal(personaForSeat('nonsense', 0).difficulty, 'table');
+assert.equal(personaForSeat('EXPERT', 0), personaForSeat('table', 0), 'unknown names retain the table fallback');
+assert.equal(personaForSeat('expert', 5), personaForSeat('expert', 0), 'overflow seats cycle through the same records');
+assert.equal(personaForSeat('expert', -1), undefined);
+assert.equal(Object.isFrozen(BOT_PERSONAS), true);
+assert.equal(BOT_PERSONAS.every(Object.isFrozen), true);
+assert.equal(personasForDifficulty('expert')[0], BOT_PERSONAS[10], 'consumers share the same frozen persona object');
 console.log('persona seat checks passed');
 
 // Records start at zero, count only known personas, and never touch a file when no path is given.
@@ -97,3 +104,22 @@ const historyUnlocks = achievements.evaluateMatch(historyMatch, null, () => stor
 assert.ok(historyUnlocks.includes('treasure-map'), 'sixteen treasure cards across games earn Treasure Map');
 assert.ok(historyUnlocks.includes('event-tourist'), 'three headlines across games earn Event Tourist');
 console.log('persona history rule checks passed');
+
+const fixtureDirectory = mkdtempSync(path.join(os.tmpdir(), 'poorup-persona-persistence-'));
+try {
+  const file = path.join(fixtureDirectory, 'bot-personas.json');
+  const first = createBotPersonaStore(file);
+  first.recordGame('dice-goblin', true, 'fixture-match');
+  first.recordHistory('dice-goblin', { treasureCards: ['card-a', 'card-a'], events: ['BANK RUN'] });
+  assert.equal(first.recordAchievement('dice-goblin', unlock), true);
+
+  const reloaded = createBotPersonaStore(file);
+  reloaded.recordGame('dice-goblin', true, 'fixture-match');
+  assert.equal(reloaded.recordAchievement('dice-goblin', unlock), false);
+  assert.deepEqual(reloaded.statsFor('dice-goblin'), { gamesPlayed: 1, wins: 1, achievements: 1 });
+  assert.deepEqual(reloaded.historyFor('dice-goblin'), { treasureCards: ['card-a'], events: ['BANK RUN'] });
+  assert.deepEqual(reloaded.achievementsFor('dice-goblin'), [unlock]);
+  console.log('persona persistence and match deduplication checks passed');
+} finally {
+  rmSync(fixtureDirectory, { recursive: true, force: true });
+}

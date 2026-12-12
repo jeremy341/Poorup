@@ -16,12 +16,12 @@ function expectMatch(text, pattern, message) {
   assert.ok(pattern.test(text), message || `Expected pattern ${pattern}`);
 }
 
-const board = source("./clientBoardRender.js");
+const board = source("../client-v2/src/gameplay/boardRender.ts");
 const popup = source("./clientPopupUi.js");
 const deeds = source("./clientDeedsRender.js");
 const detail = source("./clientDeedDetailUi.js");
 const modals = source("./clientGameModalsUi.js");
-const sync = source("./clientStateSync.js");
+const sync = source("../client-v2/src/gameplay/stateSync.ts");
 const rail = source("./clientRailRender.js");
 const styles = siteCss();
 const deedStyles = styles;
@@ -31,13 +31,14 @@ globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-const [{ tileSupportsInspection }, boardData, popupUi, deedUi, clientState, clientSocket] = await Promise.all([
+const [{ tileSupportsInspection }, boardData, popupUi, deedUi, clientState, clientSocket, deedDetailUi] = await Promise.all([
   import("./clientTileInteraction.js"),
   import("./clientBoardData.js"),
   import("./clientPopupUi.js"),
   import("./clientDeedsRender.js"),
   import("./clientState.js"),
   import("./clientSocketListeners.js"),
+  import("./clientDeedDetailUi.js"),
 ]);
 const { state } = clientState;
 
@@ -65,8 +66,9 @@ check("tile inspection and deed management share the rent ladder", () => {
 });
 
 check("deed trade action closes its inspector before opening the trade dialog", () => {
-  const listener = detail.match(/\$\("#deed-detail-trade-deed"\)\?\.addEventListener\("click",\s*event\s*=>\s*\{([\s\S]*?)\n\s{2}\}\);/)?.[1] || "";
-  assert.ok(listener, "deed trade click handler exists");
+  const listener = detail.match(/trade:\s*tile\s*=>\s*\{([\s\S]*?)\n\s*\},/)?.[1] || "";
+  assert.ok(listener, "shared deed trade action exists");
+  assert.match(detail, /"deed-detail-trade-deed": "trade"/, "the legacy deed action reaches this controller");
   assert.ok(listener.indexOf("closeDeedDetail()") >= 0, "deed inspector closes");
   assert.ok(listener.indexOf("closeDeedDetail()") < listener.indexOf("openTradeModalForDeed("), "close happens before trade opens");
   assert.match(listener, /const\s+returnTrigger\s*=\s*document\.activeElement/);
@@ -74,9 +76,11 @@ check("deed trade action closes its inspector before opening the trade dialog", 
 });
 
 check("SELL DEED action fits beside mortgage without a redundant buyer sublabel", () => {
-  const action = detail.match(/export function tradeDeedActionHTML\([\s\S]*?\n\}/)?.[0] || "";
-  assert.match(action, /id="deed-detail-trade-deed"/);
-  assert.doesNotMatch(action, /AGREED WITH BUYER/);
+  for (const enabled of [true, false]) {
+    const action = deedDetailUi.tradeDeedActionHTML({ mine: true, action: { enabled } });
+    assert.match(action, /id="deed-detail-trade-deed"/);
+    assert.doesNotMatch(action, /AGREED WITH BUYER/);
+  }
 });
 
 check("trade card columns shrink around long deed names without clipping the body", () => {
@@ -147,7 +151,10 @@ check("trade offer dismissal persists by room and trade id and remains neutral",
   expectMatch(tradeDetail, /const self\s*=\s*localServerId\(\)/);
   expectMatch(tradeDetail, /trade\.toPlayerId\s*===\s*self/);
   expectMatch(tradeDetail, /self\s*&&\s*\(self\s*===\s*trade\.fromPlayerId\s*\|\|\s*self\s*===\s*trade\.toPlayerId\)/);
-  expectMatch(tradeDetail, /!participant\s*\?\s*""\s*:/);
+  expectMatch(tradeDetail, /!participant\s*\?\s*"spectator"\s*:/);
+  expectMatch(tradeDetail, /TRADE_PRESENTATIONS\[role\]/);
+  expectMatch(tradeDetail, /presentation\.actions\.map\(/);
+  expectMatch(dealUi, /spectator:\s*\{\s*caption:\s*"OFFER DETAILS",\s*actions:\s*\[\]\s*\}/);
   const closeHandler = modals.match(/function closeOfferWithoutResponse\(\)\s*\{[^}]*\}/)?.[0] || "";
   assert.ok(closeHandler, "neutral offer close handler exists");
   assert.doesNotMatch(closeHandler, /emitServer|respond-trade/);
@@ -205,6 +212,25 @@ check("responsive board rules preserve the previous Poorup font tokens", () => {
     const tag = buyTag(render(Object.fromEntries(brown.map(tile => [tile.i, "p1"]))));
     assert.match(tag, /cta-red/);
     assert.doesNotMatch(tag, / disabled(?: |>)/);
+  });
+  check("an airport deed does not disclose fee controls when flights are disabled", () => {
+    let markup = "";
+    const query = globalThis.document.querySelector;
+    const variant = boardData.boardVariant();
+    boardData.setBoardVariant("standard-40");
+    const airport = boardData.TILES.find(tile => tile.kind === "railroad");
+    const previous = { deedDetail: state.deedDetail, owners: state.owners, flights: state.flights };
+    globalThis.document.querySelector = () => ({ addEventListener() {}, querySelectorAll: () => [], set innerHTML(value) { markup = value; } });
+    try {
+      Object.assign(state, { deedDetail: airport.i, owners: { [airport.i]: "p1" }, flights: { enabled: false } });
+      deedDetailUi.renderDeedDetail();
+      assert.match(markup, /ACC AIRPORT/);
+      assert.doesNotMatch(markup, /Airport fees|data-airport-fee/);
+    } finally {
+      globalThis.document.querySelector = query;
+      boardData.setBoardVariant(variant);
+      Object.assign(state, previous);
+    }
   });
   check("mortgage is blocked until every building in the color set is sold", () => {
     const realQuery = globalThis.document.querySelector;

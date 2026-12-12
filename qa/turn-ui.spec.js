@@ -1,3 +1,4 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 
 async function installTurnFixture(page) {
@@ -34,7 +35,7 @@ async function installTurnFixture(page) {
 }
 
 test('HUD uses the local player cash, identifies the current turn, and gates presentation-time actions', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await installTurnFixture(page);
 
   await expect(page.locator('#hud-cash')).toHaveText('$95');
@@ -52,7 +53,7 @@ test('HUD uses the local player cash, identifies the current turn, and gates pre
 });
 
 test('event log is a nonmodal dock and preserves a reader position when new entries arrive', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const [{ state }, drawer, surfaces] = await Promise.all([
       import('/clientState.js'), import('/clientLogDrawer.js'), import('/clientSurfaces.js'),
@@ -92,7 +93,7 @@ test('event log remains reachable when the right rail is hidden, without changin
     localStorage.setItem('poorup-panel-visibility-v1', JSON.stringify({ players: true, chat: true, rightRail: false, hud: 'full' }));
   });
   for (let visit = 0; visit < 2; visit += 1) {
-    await page.goto('/');
+    await openApp(page, '/');
     await installTurnFixture(page);
     await page.evaluate(() => {
       document.querySelector('#view-home').classList.add('is-hidden');
@@ -114,7 +115,7 @@ test('event log remains reachable when the right rail is hidden, without changin
 });
 
 test('a debtor can reopen a dismissed payment dialog and confirm bankruptcy after trying holdings', async ({ page }, testInfo) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await installTurnFixture(page);
   await page.evaluate(async () => {
     const [sync, modals, surfaces] = await Promise.all([
@@ -174,7 +175,7 @@ test('a debtor can reopen a dismissed payment dialog and confirm bankruptcy afte
 });
 
 test('holdings list shows owned properties as one flat list, most valuable first', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await installTurnFixture(page);
   await page.evaluate(() => {
     const { state, renderRightRail } = window.__turnUi;
@@ -185,7 +186,7 @@ test('holdings list shows owned properties as one flat list, most valuable first
 });
 
 test('sidebar cash follows presentation cash when the local player is not taking a turn', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await installTurnFixture(page);
   await page.evaluate(() => {
     const { state, renderRightRail, tradePlayerRowHTML } = window.__turnUi;
@@ -202,7 +203,7 @@ test('sidebar cash follows presentation cash when the local player is not taking
 });
 
 test('deed manager leaves cash out of its readout while build affordability stays tied to authoritative cash', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await installTurnFixture(page);
   await page.evaluate(() => {
     const { state, openDeedDetail } = window.__turnUi;
@@ -219,7 +220,7 @@ test('deed manager leaves cash out of its readout while build affordability stay
 });
 
 test('deed manager explains cash reserved for the current auction bid', async ({ page }, testInfo) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await installTurnFixture(page);
   await page.evaluate(() => {
     const { state, openDeedDetail } = window.__turnUi;

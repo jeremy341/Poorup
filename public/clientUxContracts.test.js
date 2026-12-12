@@ -10,14 +10,26 @@ globalThis.sessionStorage = { getItem: () => null, setItem: () => {} };
 
 const { socialGuestGateHTML, renderRulesSurface } = await import("./clientSocialSurfaces.js");
 const { normalizeSettingValue } = await import("./clientLobbyUi.js");
+const { serverPlayerView } = await import("./clientStateSync.js");
 
 const index = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const main = fs.readFileSync(new URL("./main.js", import.meta.url), "utf8");
 const panelMenu = fs.readFileSync(new URL("./clientPanelMenu.js", import.meta.url), "utf8");
-const lobby = fs.readFileSync(new URL("./clientLobbyUi.js", import.meta.url), "utf8");
-const roomsUi = fs.readFileSync(new URL("./clientRoomsUi.js", import.meta.url), "utf8");
+const browserSource = name => fs.readFileSync(new URL("./" + name, import.meta.url), "utf8");
+const lobbyEntry = browserSource("clientLobbyUi.js");
+const lobbyComposition = browserSource("typed-client/desktop/lobbyUi.js");
+assert.match(lobbyEntry, /createLobbyUi\(\{/);
+assert.match(lobbyComposition, /createLobbyEntryController\(\{/);
+const lobby = lobbyEntry + lobbyComposition + ["lobbyEntry.ts", "lobbySettings.ts"].map(name =>
+  fs.readFileSync(new URL("../client-v2/src/desktop/" + name, import.meta.url), "utf8")
+).join("\n");
+const roomsEntry = browserSource("clientRoomsUi.js");
+const roomsComposition = browserSource("typed-client/desktop/roomsUi.js");
+assert.match(roomsEntry, /createRoomsUi\(\{/);
+assert.match(roomsComposition, /createRoomsController\(\{/);
+const roomsUi = roomsEntry + roomsComposition + fs.readFileSync(new URL("../client-v2/src/desktop/roomsController.ts", import.meta.url), "utf8");
 const state = fs.readFileSync(new URL("./clientState.js", import.meta.url), "utf8");
-const stateSync = fs.readFileSync(new URL("./clientStateSync.js", import.meta.url), "utf8");
+const stateSync = fs.readFileSync(new URL("../client-v2/src/gameplay/stateSync.ts", import.meta.url), "utf8");
 // Rule copy lives either in the renderer or the shared data module (rulesSections.js).
 const rules = fs.readFileSync(new URL("./clientSocialSurfaces.js", import.meta.url), "utf8")
   + fs.readFileSync(new URL("./rulesSections.js", import.meta.url), "utf8");
@@ -25,6 +37,8 @@ const gameModalsSource = fs.readFileSync(new URL("./clientGameModalsUi.js", impo
 const styles = siteCss();
 const { state: liveState } = await import("./clientState.js");
 const { turnTagText } = await import("./clientTopNavRender.js");
+const { configurePlayerRail, renderPlayers } = await import("./clientPlayerRail.js");
+const { createTableSettingsBridge } = await import("./typed-client/gameplay/tableSettingsBridge.js");
 
 let passed = 0;
 let failed = 0;
@@ -50,9 +64,43 @@ check("lobby player preview does not manufacture bot rows", () => {
   assert.equal(lobby.includes("const botPreviews = buildBotPreviewPlayers"), false);
   assert.equal(lobby.includes("bot-preview-"), false);
   assert.match(lobby, /state\.players\s*=\s*buildPlayers\(activeAppearance\(\), state\.alias\)\.slice\(0, 1\)/);
-  assert.match(stateSync, /isHost:\s*Boolean\(player\.isHost\)/);
   assert.equal(lobby.includes("Players At Table"), false, "the settings rail no longer lists players");
-  assert.match(main, /player-row-tag-host/);
+  // Project real snapshot seats through the public adapter. Test the true
+  // wire flag and the independent room host ID fallback through actual markup.
+  const owner = { id: "seat-a", clientId: liveState.clientId, nickname: "HOST SEAT", isHost: true };
+  const visitor = { id: "seat-b", clientId: "other-lobby-client", nickname: "GUEST SEAT" };
+  const projectedOwner = serverPlayerView(owner);
+  const projectedVisitor = serverPlayerView(visitor);
+  assert.equal(projectedOwner.isHost, true);
+  assert.equal(projectedVisitor.isHost, false);
+  assert.equal(serverPlayerView({ ...owner, isHost: 1 }).isHost, true, "the wire flag is normalized to a boolean");
+  assert.equal(serverPlayerView({ ...owner, isHost: 0 }).isHost, false);
+  const list = { innerHTML: "", firstChild: null, lastChild: null, querySelector: () => null };
+  const query = document.querySelector;
+  const previous = { players: liveState.players, hostId: liveState.hostId, phase: liveState.phase, settings: liveState.settings };
+  try {
+    document.querySelector = selector => selector === "#player-list" ? list : null;
+    Object.assign(liveState, {
+      hostId: null, phase: "lobby", settings: { ...liveState.settings, maxPlayers: 4 },
+      players: [projectedOwner, projectedVisitor],
+    });
+    configurePlayerRail({ currentServerTime: () => 1_000 });
+    const checkLobbyRows = () => {
+      renderPlayers();
+      assert.equal((list.innerHTML.match(/data-player-id=/g) || []).length, 2);
+      assert.equal((list.innerHTML.match(/player-row-tag-host/g) || []).length, 1);
+      const hostRow = list.innerHTML.match(/data-player-id="seat-a"[^>]*>[\s\S]*?<\/button>/)?.[0];
+      assert.match(hostRow, /player-row-tag-host t-micro">HOST</);
+      assert.doesNotMatch(list.innerHTML, /player-row-tag-computer/);
+    };
+    checkLobbyRows();
+    liveState.hostId = owner.id;
+    liveState.players[0] = serverPlayerView({ ...owner, isHost: false });
+    checkLobbyRows();
+  } finally {
+    document.querySelector = query;
+    Object.assign(liveState, previous);
+  }
 });
 
 check("guest social gate gives a clear account message and inert content contract", () => {
@@ -83,10 +131,22 @@ check("room creation carries a bounded idempotency key", () => {
 });
 
 check("rejected host settings visibly roll back the optimistic client state", () => {
-  assert.match(main, /const previousSettings =/);
-  assert.match(main, /settingResult\?\.success !== false/);
-  assert.match(main, /state\.settings\[key\] = previousSettings\[key\]/);
+  assert.match(main, /createTableSettingsBridge\(state, \{/);
   assert.match(main, /parlorNotice\("TABLE SETTINGS"/);
+  const table = { settings: { boardVariant: "standard-40" }, boardVariant: "standard-40", ruleset: null };
+  let ack;
+  const visible = [];
+  const update = createTableSettingsBridge(table, {
+    emit: (_event, _packet, receive) => { ack = receive; },
+    notice: message => visible.push(message),
+    renderLobbyRail: () => visible.push(table.settings.boardVariant),
+  });
+  update("boardVariant", "metro-52");
+  assert.equal(table.settings.boardVariant, "metro-52");
+  table.boardVariant = "metro-52";
+  ack({ success: false, error: "The table has started." });
+  assert.equal(table.boardVariant, "standard-40");
+  assert.deepEqual(visible, ["The table has started.", "standard-40"]);
 });
 
 check("bot brain exposes only AI/no-AI and a global exhausted notice", () => {

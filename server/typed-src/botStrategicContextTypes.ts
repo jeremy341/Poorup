@@ -1,0 +1,213 @@
+// Inputs read by the strategic view. They are in-memory table/seat records;
+// the public-safe output is constructed field by field by the projection.
+type Monetary = number | string | null;
+export type ContextSeatId = string | number;
+export type SeatIdentity = { id?: ContextSeatId | null };
+export type SeatIndex = { players?: readonly SeatIdentity[] };
+type TileIndex = number | string | null | undefined;
+export type ContextTile = {
+  index: number;
+  tileId?: string | null;
+  type: string;
+  name?: string;
+  group?: string | null;
+  ownerId?: ContextSeatId | null;
+  price?: Monetary;
+  rent?: Monetary;
+  houseCount?: Monetary;
+  amount?: Monetary;
+  mortgaged?: boolean;
+  equityShares?: readonly unknown[];
+};
+export type MarketPosition = { quantity?: Monetary; averageCost?: Monetary; realizedPnl?: Monetary };
+type ShortPosition = { quantity?: Monetary; entryQuote?: Monetary; collateral?: Monetary; borrowFee?: Monetary };
+export type ContextOption = {
+  id?: string;
+  instrumentId?: string;
+  side?: string;
+  role?: string;
+  quantity?: Monetary;
+  strike?: Monetary;
+  premium?: Monetary;
+  reserveHeld?: Monetary;
+  maxPayout?: Monetary;
+  expiryRound?: Monetary;
+  status?: string;
+  exercised?: boolean;
+};
+type ContextLoan = {
+  status?: string;
+  principal?: Monetary;
+  remaining?: Monetary;
+  dueRound?: Monetary;
+  cureRound?: Monetary;
+  collateralTileIndex?: number | null;
+  severity?: string;
+};
+export type ContextSeat = SeatIdentity & {
+  isBot?: boolean;
+  cash?: Monetary;
+  position?: number;
+  properties?: readonly number[];
+  marginBalance?: Monetary;
+  marginMaintenance?: Monetary;
+  marginCollateral?: Monetary;
+  marginPositions?: Readonly<Record<string, MarketPosition | null | undefined>>;
+  marketPositions?: Readonly<Record<string, MarketPosition | null | undefined>>;
+  shortPositions?: Readonly<Record<string, ShortPosition | null | undefined>>;
+  shortDefaultDebt?: Monetary;
+  optionPositions?: readonly ContextOption[];
+  casinoNet?: Monetary;
+  casinoLedger?: readonly unknown[];
+  casinoBetsThisRound?: number;
+  casinoAllIn?: boolean;
+  casinoOneDollar?: boolean;
+  buildActionsThisTurn?: number;
+  jailFreeCards?: number;
+  jailTurns?: number;
+  inJail?: boolean;
+  bankrupt?: boolean;
+  disconnected?: boolean;
+  lastVoteChoice?: string | null;
+  bankLoan?: ContextLoan | null;
+};
+
+export type ContextParticipant = { fromPlayerId?: ContextSeatId | null; toPlayerId?: ContextSeatId | null };
+type Trade = ContextParticipant & {
+  giveCash?: Monetary;
+  requestCash?: Monetary;
+  givePropertyIndexes?: readonly number[];
+  requestPropertyIndexes?: readonly number[];
+  counterDepth?: number;
+};
+type ContextContract = ContextParticipant & {
+  id?: string;
+  kind: string;
+  status?: string;
+  rulesVersion?: number | null;
+  rentShareVersion?: number | null;
+  expiresRound?: number | null;
+  amount?: Monetary;
+  remaining?: Monetary;
+  premiumRate?: Monetary;
+  durationRounds?: Monetary;
+  dueRound?: Monetary;
+  propertyIndex?: number | null;
+  collateralTileIndex?: number | null;
+  equityShare?: Monetary;
+  equityControl?: string | null;
+  conversionShare?: Monetary;
+};
+export type ActiveContextContract = ContextContract & { status: string };
+type ContextPayment = { playerId?: ContextSeatId | null; creditorId?: ContextSeatId | null; amountRemaining?: Monetary };
+type ContextPurchase = { playerId?: ContextSeatId | null; tileIndex?: number | null };
+type ContextSponsorship = {
+  buyerId?: ContextSeatId | null; tileIndex?: number | null; price?: Monetary; contributions?: readonly { amount?: Monetary }[];
+};
+type ContextAuction = { propertyTile?: ContextTile | null; highestBid?: Monetary; highestBidderId?: ContextSeatId | null; participants?: readonly unknown[] };
+
+type TraceEntry = {
+  botId?: ContextSeatId | null;
+  sequence?: number | null;
+  decisionSequence?: number;
+  phase?: string;
+  actionId?: string | null;
+  fallback?: boolean;
+  success?: boolean;
+  strategicScore?: Monetary;
+  reasonCode?: string | null;
+};
+export type DecisionRate = { attempts: number; successes: number };
+type ContextEventEffects = Readonly<Record<string, unknown>> & { tradingEnabled?: boolean };
+type ContextEvent = {
+  id?: string;
+  title?: string;
+  category?: string;
+  phase?: string;
+  startedRound?: number;
+  roundsRemaining?: number;
+  durationRounds?: number;
+  effects?: ContextEventEffects;
+  targetPlayerId?: ContextSeatId | null;
+  resolvedChoice?: string | null;
+  choices?: readonly { id: string; label?: string; description?: string }[] | null;
+};
+type ContextSettings = {
+  startingCash?: Monetary;
+  rulesProfile?: string;
+  boardVariant?: string;
+  rulesetRevision?: number;
+  playerFinance?: boolean;
+  market?: boolean;
+  marketComplexity?: string;
+  doubleGo?: boolean;
+  doubleRent?: boolean;
+  evenBuild?: boolean;
+  noRentWhileInPrison?: boolean;
+  auction?: boolean;
+  trading?: boolean;
+  bankLoans?: boolean;
+  bankLoanSeverity?: string;
+  casino?: boolean;
+  globalEvents?: boolean;
+};
+type MarketPoint = { round: number; quotes: Record<string, number>; eventId: string | null };
+
+export interface ContextGame {
+  players?: readonly ContextSeat[];
+  tiles?: readonly ContextTile[];
+  settings?: ContextSettings;
+  ruleset?: { rulesetRevision?: number };
+  rulesetDigest?: string | null;
+  boardVariant?: string;
+  turnOrder?: readonly (ContextSeatId | null | undefined)[];
+  currentPlayerId?: ContextSeatId | null;
+  hasRolled?: boolean;
+  awaitingEndTurn?: boolean;
+  extraRollPending?: boolean;
+  lastDice?: readonly number[];
+  roundNumber?: number;
+  botDecisionTrace?: readonly TraceEntry[];
+  publicActionHistory?: unknown;
+  playerContracts?: readonly ActiveContextContract[];
+  pendingPayment?: ContextPayment | null;
+  pendingPurchaseOffer?: ContextPurchase | null;
+  pendingSponsoredPurchase?: ContextSponsorship | null;
+  auction?: ContextAuction | null;
+  pendingTrade?: Trade | null;
+  pendingPlayerContract?: ContextContract | null;
+  marketShortInventory?: Readonly<Record<string, number>>;
+  marketQuotes?: Record<string, number>;
+  marketQuoteHistory?: readonly MarketPoint[];
+  globalEvent?: ContextEvent | null;
+  getTile?(index: TileIndex): ContextTile | null | undefined;
+  getGroupTiles?(group: string): readonly ContextTile[] | null | undefined;
+  playerGroups?(player: ContextSeat): readonly string[];
+  hasFullSet?(playerId: SeatIdentity['id'], group: string): boolean;
+  buildingsForMaintenance?(player: ContextSeat): number;
+  activeEventEffects?(): ContextEventEffects;
+  casinoLimits?(): { entryFee?: number };
+}
+
+export type ContextCard = { action: string; amount?: Monetary; tileId?: string | null; tileIndex?: number | null; steps?: Monetary; multiplier?: Monetary };
+type PublicActionProfile = {
+  status: string;
+  effectiveSampleWeight: number;
+  confidence: number;
+  actionFrequencies: Readonly<Record<string, number>> | null;
+};
+export interface StrategicContextDependencies {
+  playerFinanceEnabled(game: ContextGame): boolean;
+  rentShareConstructionAllowed(game: ContextGame, tile: ContextTile): boolean;
+  JAIL_FINE: number;
+  JAIL_MAX_TURNS: number;
+  START_PASS_CASH: number;
+  START_TILE_INDEX: number;
+  decksForVariant(variant?: string): { surprise: readonly ContextCard[]; treasure: readonly ContextCard[] };
+  MARKET_FEE_RATE: number;
+  marketQuoteHistorySnapshot(game: ContextGame): readonly MarketPoint[];
+  COMPLEXITY_RANK: Readonly<{ margin: number; shorting: number; derivatives: number } & Record<string, number | undefined>>;
+  MARGIN_MAINTENANCE_RATE: number;
+  summarizePublicActionProfile(history: unknown, seatIndex: number, currentRound: number | undefined): PublicActionProfile;
+  PUBLIC_ACTION_PROFILE_PRODUCTION_ENABLED: boolean;
+}

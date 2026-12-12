@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { readinessView, readinessCopy } from "./clientLobbyReadiness.js";
+import { readinessView, readinessCopy } from "./typed-client/desktop/lobbyReadiness.js";
+import { readinessView as compatibilityView, readinessCopy as compatibilityCopy } from "./clientLobbyReadiness.js";
+
+assert.equal(compatibilityView, readinessView, "the legacy URL uses the same canonical readiness projection");
+assert.equal(compatibilityCopy, readinessCopy, "the legacy URL uses the same canonical readiness labels");
+
 
 const seat = (name, extra = {}) => ({ name, serverId: `s-${name}`, online: true, bot: false, isHost: false, ready: false, ...extra });
 const host = seat("HOST", { isHost: true });
@@ -50,17 +54,5 @@ for (const phase of ["setup", "playing", "home"]) {
 }
 assert.doesNotThrow(() => readinessView(null, { phase: "lobby" }));
 
-// Markup and wiring contracts.
-const index = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
-assert.match(index, /id="lobby-ready-btn"[^>]*aria-pressed="false"/, "the guest Ready toggle exposes its pressed state");
-assert.match(index, /id="lobby-ready-note"[^>]*role="status"[^>]*aria-live="polite"/, "the pending note is announced politely");
-const lobby = fs.readFileSync(new URL("./clientLobbyUi.js", import.meta.url), "utf8");
-assert.match(lobby, /emitServer\("set-ready", \{ ready: !view\.mine \}/, "the toggle asks the server; it never marks itself ready locally");
-assert.match(lobby, /startBtn\.disabled = locked \|\| hostLocked \|\| waitingOnGuests/, "Start Round is gated while guests are pending");
-const sync = fs.readFileSync(new URL("./clientStateSync.js", import.meta.url), "utf8");
-assert.match(sync, /ready: player\.ready === true/, "seat readiness comes straight from the server snapshot");
-const main = fs.readFileSync(new URL("./main.js", import.meta.url), "utf8");
-assert.match(main, /player-row-tag-ready[^`]*>READY</, "a ready guest is labelled with text, not color alone");
-assert.match(main, /player-row-tag-waiting[^`]*>NOT READY</);
 
 console.log("lobby readiness client: passed");

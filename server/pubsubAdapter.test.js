@@ -41,4 +41,32 @@ assert.equal(bus.publish('room-state', {}).success, false);
   assert.equal(adapter.subscribe(`${prefix}-other`, () => {}) instanceof Function, true);
   assert.equal(adapter.topicCount(), 2, 'an over-long subscription registers nothing');
 }
-console.log('pubsub adapter: 5 passed, 0 failed');
+// Delivery copies and failures stay local to each subscriber.
+{
+  const adapter = createPubSubAdapter();
+  const values = [];
+  adapter.subscribe('updates', payload => {
+    payload.counter.value = 99;
+    throw new Error('test subscriber failed');
+  });
+  adapter.subscribe('updates', payload => values.push(payload));
+  const original = { counter: { value: 1 } };
+  assert.deepEqual(adapter.publish('updates', original), { success: true, delivered: 1 });
+  assert.deepEqual(values, [{ counter: { value: 1 } }]);
+  assert.deepEqual(original, { counter: { value: 1 } });
+}
+
+// Oversized payloads don't deliver; closing drops every subscription.
+{
+  const adapter = createPubSubAdapter();
+  const seen = [];
+  adapter.subscribe('updates', payload => seen.push(payload));
+  assert.equal(adapter.publish('updates', 'x'.repeat(100_001)).success, false);
+  assert.deepEqual(seen, []);
+  adapter.close();
+  adapter.close();
+  assert.equal(adapter.topicCount(), 0);
+  assert.equal(adapter.publish('updates', null).success, false);
+}
+
+console.log('pubsub adapter: 7 passed, 0 failed');

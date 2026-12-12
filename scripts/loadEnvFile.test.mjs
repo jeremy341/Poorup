@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
 // The ecosystem file and the deploy scripts must read the host env file the
 // same way: the scripts `source` it under bash, the ecosystem parses it here.
 const require = createRequire(import.meta.url);
-const { loadEnvFile, parseEnvText } = require('./loadEnvFile.cjs');
+const entry = require('./loadEnvFile.cjs');
+assert.equal(entry, require('../server/typed/loadEnvFile.cjs'), 'PM2 and other CommonJS consumers receive the generated loader');
+assert.deepEqual(Reflect.ownKeys(entry), ['loadEnvFile', 'parseEnvText']);
+const { loadEnvFile, parseEnvText } = entry;
 
 const parse = text => parseEnvText(text, { source: 'poorup.env' });
 
@@ -100,25 +104,40 @@ try {
 // an inline comment turned TRUST_PROXY_HOPS into NaN and `export` lines were
 // dropped (maintenance endpoint 404).
 const ecosystemScratch = mkdtempSync(path.join(os.tmpdir(), 'poorup-ecosystem-env-'));
-const previousSharedEnv = process.env.POORUP_SHARED_ENV_FILE;
+function ecosystemFixtureEnv(sharedEnv) {
+  const script = `
+    const env = require(process.argv[1]).apps[0].env;
+    process.stdout.write(JSON.stringify({
+      NODE_ENV: env.NODE_ENV,
+      POORUP_ALLOWED_ORIGINS: env.POORUP_ALLOWED_ORIGINS,
+      POORUP_TRUST_PROXY_HOPS: env.POORUP_TRUST_PROXY_HOPS,
+      POORUP_FIXTURE_NOTE: env.POORUP_FIXTURE_NOTE
+    }));
+  `;
+  return JSON.parse(execFileSync(process.execPath, ['-e', script, require.resolve('../ecosystem.config.cjs')], {
+    encoding: 'utf8',
+    env: { POORUP_SHARED_ENV_FILE: sharedEnv, NODE_ENV: 'fixture-parent-mode', POORUP_FIXTURE_NOTE: 'fixture-parent-note' }
+  }));
+}
 try {
-  const sharedEnv = path.join(ecosystemScratch, 'poorup.env');
-  writeFileSync(sharedEnv, [
-    'POORUP_ALLOWED_ORIGINS="https://poorup.tech"',
+  const sharedEnv = path.join(ecosystemScratch, 'synthetic.env');
+  const body = [
+    'POORUP_ALLOWED_ORIGINS="https://poorup.example"',
     'POORUP_TRUST_PROXY_HOPS=1 # behind Caddy',
-    'export POORUP_MAINTENANCE_TOKEN=test-token',
+    'export POORUP_FIXTURE_NOTE="file note"',
     ''
-  ].join('\n'));
-  process.env.POORUP_SHARED_ENV_FILE = sharedEnv;
-  const ecosystem = require('../ecosystem.config.cjs');
-  const env = ecosystem.apps[0].env;
-  assert.equal(env.NODE_ENV, 'production');
-  assert.equal(env.POORUP_ALLOWED_ORIGINS, 'https://poorup.tech');
-  assert.equal(env.POORUP_TRUST_PROXY_HOPS, '1');
-  assert.equal(env.POORUP_MAINTENANCE_TOKEN, 'test-token');
+  ].join('\n');
+  writeFileSync(sharedEnv, body);
+  const projected = {
+    NODE_ENV: 'production',
+    POORUP_ALLOWED_ORIGINS: 'https://poorup.example',
+    POORUP_TRUST_PROXY_HOPS: '1',
+    POORUP_FIXTURE_NOTE: 'file note'
+  };
+  assert.deepEqual(ecosystemFixtureEnv(sharedEnv), projected);
+  writeFileSync(sharedEnv, body + 'NODE_ENV=fixture-file-mode\n');
+  assert.deepEqual(ecosystemFixtureEnv(sharedEnv), { ...projected, NODE_ENV: 'fixture-file-mode' });
 } finally {
-  if (previousSharedEnv === undefined) delete process.env.POORUP_SHARED_ENV_FILE;
-  else process.env.POORUP_SHARED_ENV_FILE = previousSharedEnv;
   rmSync(ecosystemScratch, { recursive: true, force: true });
 }
 

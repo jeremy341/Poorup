@@ -1,7 +1,10 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 
 test('room directory announces completed searches and filters without repeating unchanged updates', async ({ page }) => {
-  await page.goto('/');
+  // Keep other tests' live directory broadcasts out of this synthetic directory.
+  await page.route(url => url.pathname === '/socket.io/', route => route.abort());
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const rooms = await import('/clientRoomsUi.js');
     rooms.configureRoomsUi({ emitServer: (_event, _payload, cb) => queueMicrotask(() => cb({ success: true, rooms: [

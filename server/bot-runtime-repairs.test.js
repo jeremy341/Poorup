@@ -12,7 +12,7 @@ import { RoomManager } from './gameLogic.js';
 import { AiAdvisor, DeterministicAdvisor, createBotAdvisor } from './botAdvisor.js';
 import { allowPrivateEndpointsFromEnv } from './aiProviderConfig.js';
 import { createRuntime } from './socketRuntime.js';
-import { getBotChoiceCandidates } from './advisorLogic.js';
+import { getBotChoiceCandidates, PHASE_EXECUTORS, runPaymentChoice } from './advisorLogic.js';
 import { classifyBotTurnPhase, resolvePurchaseOffer, runBotTurn, selectBotTurnTarget } from './botLogic.js';
 import { debtMortgageCandidates, debtSellCandidates } from './botCandidates.js';
 import { isSponsorshipActor, sponsorshipBuyerShouldCancel, sponsorshipContributionAmount } from './sponsorshipLogic.js';
@@ -95,6 +95,39 @@ check('debt mortgage and sale candidates skip properties in an open offer', () =
   const choiceIds = getBotChoiceCandidates(game, bot, 'payment').map(candidate => candidate.id);
   assert.equal(choiceIds.includes(`debt:mortgage:${inTrade.index}`), false, 'the payment choice never names the blocked deed');
   assert.ok(choiceIds.includes('debt:bankruptcy'), 'bankruptcy stays the terminal rescue');
+});
+
+check('debt inventory choices preserve preferred action, order and request identity', () => {
+  const { room, game, bot } = debtWithOpenTrade();
+  const items = [
+    { itemId: 'bond-1', catalogId: 'parlor-bond', name: 'Bond', canUse: true, canSell: true },
+    { itemId: 'keepsake-2', catalogId: 'keepsake', name: 'Keepsake', canUse: false, canSell: true },
+    { itemId: 'closed-3', catalogId: 'parlor-bond', name: 'Unmatured Bond', canUse: false, canSell: false }
+  ];
+  game.summaryItems = (owner, viewer) => {
+    assert.equal(owner, bot);
+    assert.equal(viewer, bot.id);
+    return items;
+  };
+  const choices = getBotChoiceCandidates(game, bot, 'payment');
+  assert.deepEqual(choices.slice(0, 2).map(({ id, score, label }) => ({ id, score, label })), [
+    { id: 'debt:item:use:bond-1', score: 40, label: 'REDEEM Bond' },
+    { id: 'debt:item:sell:keepsake-2', score: 40, label: 'SELL Keepsake' }
+  ]);
+  assert.equal(choices.some(choice => choice.id.includes('closed-3')), false);
+
+  const calls = [];
+  room.useItem = (actor, payload) => { calls.push(['use', actor, payload]); return { success: true }; };
+  room.sellItem = (actor, payload) => { calls.push(['sell', actor, payload]); return { success: true }; };
+  const result = PHASE_EXECUTORS.payment(room, bot, game);
+  assert.equal(result.botDecision.fallbackReason, 'item-rescue');
+  assert.deepEqual(result.botDecision.candidateIds, ['debt:item:use:bond-1']);
+  assert.deepEqual(runPaymentChoice(room, bot, game, choices[1]), { success: true });
+  assert.equal(calls[0][1], calls[1][1], 'both room actions use the same synthetic bot actor');
+  assert.deepEqual(calls.map(([kind, , payload]) => ({ kind, ...payload })), [
+    { kind: 'use', itemId: 'bond-1', requestId: 'bot-use:bond-1' },
+    { kind: 'sell', itemId: 'keepsake-2', requestId: 'bot-sell:keepsake-2' }
+  ]);
 });
 
 await checkAsync('a rejected advisor rescue falls through to the next rescue instead of freezing', async () => {

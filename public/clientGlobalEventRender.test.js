@@ -4,6 +4,8 @@ import { siteCss } from '../qa/support/siteSource.mjs';
 
 globalThis.window = { matchMedia: () => ({ matches: false }), addEventListener() {} };
 const renderer = await import("./clientGlobalEventRender.js");
+const { observeGlobalEventAnnouncement: observeCheckedAnnouncement } = await import("./typed-client/gameplay/globalEvent.js");
+assert.equal(renderer.observeGlobalEventAnnouncement, observeCheckedAnnouncement, "the public announcement export retains the checked owner");
 const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const styles = siteCss();
 const presentationStyles = siteCss();
@@ -89,7 +91,7 @@ check("reducedMotionRendersStaticEquivalent", () => {
 });
 
 check("warningUsesTheExistingOneShotTitleAndThenExpandedDetails", () => {
-  const source = readFileSync(new URL("./clientGlobalEventRender.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../client-v2/src/gameplay/globalEvent.ts", import.meta.url), "utf8");
   expectMatch(source, /banner\.dataset\.phase\s*=\s*String\(event\.phase\s*\|\|\s*""\)/, "the current event phase is not exposed for precise styling");
   expectMatch(source, /textContent\s*=\s*title/, "announcement must use the event's supplied title");
   expectMatch(source, /delayedBannerKey\s*=\s*alreadyVisible\s*\|\|\s*focusInsideBanner\s*\?\s*""\s*:\s*key/, "existing delayed-detail and focus behavior must remain in place");

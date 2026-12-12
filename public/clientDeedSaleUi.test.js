@@ -77,6 +77,8 @@ state.houses = {};
 state.mortgaged = { [property.i]: true };
 state.serverTiles = [{ index: property.i, houseCount: 0, propertyActions: { unmortgage: { enabled: true, cost: 33 }, tradeDeed: { enabled: true } } }];
 renderDeedDetail();
+assert.doesNotMatch(markup, /deed-detail-row is-current/);
+assert.doesNotMatch(popupCardHTML({ tile: property, owner, buyable: true, unowned: false, level: 0 }), /deed-detail-row is-current/);
 assert.match(markup, /deed-detail-is-mortgaged/);
 assert.match(markup, /deed-detail-mortgage-status[\s\S]*<svg[\s\S]*MORTGAGED · RENT PAUSED/, "mortgage state carries a lock shape and explicit status");
 assert.match(markup, /deed-detail-redeem/);
@@ -86,5 +88,63 @@ state.serverTiles = [{ index: property.i, houseCount: 5, propertyActions: { sell
 renderDeedDetail();
 assert.match(markup, />HOTEL BUILT</);
 assert.match(markup, />SELL HOTEL</);
+assert.match(markup, /deed-detail-row is-current/);
 assert.doesNotMatch(markup, /deed-detail-mortgage-status|deed-detail-redeem/);
 console.log("airport fee and deed state regressions passed");
+
+const buildReason = "Build is blocked <until reviewed>.";
+const tradeReason = "Trade is blocked <until reviewed>.";
+const mortgageReason = "Mortgage is blocked <until reviewed>.";
+state.owners = { [property.i]: "p1" };
+state.houses = { [property.i]: 2 };
+state.mortgaged = {};
+state.serverTiles = [{
+  index: property.i,
+  houseCount: 0,
+  propertyActions: {
+    buildHouse: { enabled: false, reason: buildReason },
+    tradeDeed: { enabled: false, reason: tradeReason },
+    mortgage: { enabled: false, reason: mortgageReason },
+  },
+}];
+state.deedDetail = property.i;
+renderDeedDetail();
+assert.match(markup, /id="deed-detail-buy" disabled/);
+assert.match(markup, /Build is blocked &lt;until reviewed&gt;\./, "server build refusal is escaped in the legacy markup");
+assert.match(markup, /id="deed-detail-trade-deed" disabled/);
+assert.match(markup, /Trade is blocked &lt;until reviewed&gt;\./, "server trade refusal is escaped in the legacy markup");
+assert.doesNotMatch(markup, /id="deed-detail-sell"/, "server building count overrides stale local houses before selecting deed trade");
+assert.match(markup, /id="deed-detail-mortgage" disabled/);
+assert.match(markup, /Mortgage is blocked &lt;until reviewed&gt;\./, "server mortgage refusal is escaped in the legacy markup");
+assert.doesNotMatch(markup, /<until reviewed>/, "server reasons never become markup");
+console.log("server deed authority and escaped refusal regressions passed");
+
+
+// Players opening My Deeds on Metro must be able to see the last two
+// ownership tiers and which tier is current, just as on Standard.
+const { setBoardVariant } = await import("./clientBoardData.js");
+delete globalThis.document;
+for (const [variant, kind, expectedRents] of [
+  ["standard-40", "utility", ["4× DICE", "10× DICE"]],
+  ["standard-40", "railroad", ["$25", "$50", "$100", "$200"]],
+  ["metro-52", "utility", ["4× DICE", "10× DICE", "14× DICE", "18× DICE"]],
+  ["metro-52", "railroad", ["$25", "$50", "$100", "$200", "$300", "$400"]],
+]) {
+  const tiles = setBoardVariant(variant).filter(tile => tile.kind === kind);
+  assert.equal(tiles.length, expectedRents.length);
+  globalThis.document = {
+    querySelector: () => ({ addEventListener() {}, querySelectorAll: () => [], set innerHTML(value) { markup = value; } }),
+  };
+  state.flights = { enabled: false };
+  state.serverTiles = [];
+  state.deedDetail = tiles[0].i;
+  for (let owned = 1; owned <= tiles.length; owned++) {
+    state.owners = Object.fromEntries(tiles.slice(0, owned).map(tile => [tile.i, "p1"]));
+    renderDeedDetail();
+    const rentRows = [...markup.matchAll(/class="deed-detail-row( is-current)?"[^]*?class="deed-detail-row-rent">([^<]+)</g)];
+    assert.deepEqual(rentRows.map(row => row[2]), expectedRents, variant + " " + kind + " full schedule");
+    assert.deepEqual(rentRows.filter(row => row[1]).map(row => row[2]), [expectedRents[owned - 1]], variant + " " + kind + " current tier");
+  }
+  delete globalThis.document;
+}
+console.log("Standard and Metro deed group rent ladder checks passed");

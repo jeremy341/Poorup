@@ -70,21 +70,24 @@ function raw(base, pathname, { encoding, method = 'GET', headers = {} } = {}) {
   });
 }
 
-const serverSource = fs.readFileSync(path.join(process.cwd(), 'server/server.js'), 'utf8');
+const accountLifecycleSource = fs.readFileSync(path.join(process.cwd(), 'server/typed-src/runtimeAccountLifecycle.ts'), 'utf8');
 await check('account erasure is wired to the recovery-token store', () => {
-  assert.match(serverSource, /createAccountDeletionCoordinator\(\{[^}]*stores: \[accountRecovery\]/s);
+  assert.match(accountLifecycleSource, /createAccountDeletionCoordinator\(\{[^}]*stores: \[accountRecovery\]/s);
 });
 
 await check('the Admin Desk routes mount before the metadata router, and the readiness sampler starts only once the server listens', () => {
-  const desk = serverSource.indexOf('registerAdminAppRoutes(app, {');
-  const metadata = serverSource.indexOf('app.use(createMetadataRouter(');
+  const runtime = fs.readFileSync(path.join(process.cwd(), 'server/typed-src/runtimeMain.ts'), 'utf8');
+  const pages = fs.readFileSync(path.join(process.cwd(), 'server/typed-src/publicPageRoutes.ts'), 'utf8');
+  const desk = runtime.indexOf('registerAdminAppRoutes(app, {');
+  const metadata = runtime.indexOf('registerPublicPageRoutes(app, {');
+  assert.match(pages, /app\.use\(createMetadataRouter\(/, 'the public page composition mounts metadata');
   assert.ok(desk > 0 && metadata > 0, 'both mounts exist');
   assert.ok(desk < metadata, 'the desk shell is registered before the metadata router');
   // express.static is mounted earlier than the desk routes, and that is safe because public/ has no admin tree to shadow them.
   assert.equal(fs.existsSync(path.join(process.cwd(), 'public/admin')), false, 'no public/admin tree exists for express.static to shadow');
-  const listen = serverSource.indexOf('server.listen(PORT');
-  const sampler = serverSource.indexOf('readinessHistory.start()');
-  assert.ok(listen > 0 && sampler > listen, 'the readiness sampler starts inside the listen callback, not at import');
+  assert.match(runtime, /listen: \(port, ready\) => server\.listen\(port, \(\) => \{ readinessHistory\.start\(\); ready\(\); \}\)/, 'the sampler starts inside the listen callback, not at import');
+  const shutdown = fs.readFileSync(path.join(process.cwd(), 'server/typed-src/runtimeFinalBindings.ts'), 'utf8');
+  assert.match(shutdown, /dispose: \(\) => \{[\s\S]*stopReadinessHistory\?\.\(\)/, 'the sampler stops when the server disposes');
 });
 
 const plain = await start({ POORUP_MAINTENANCE_TOKEN: '' });

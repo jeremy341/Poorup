@@ -5,10 +5,10 @@ import path from 'node:path';
 import { RoomManager } from '../server/gameLogic.js';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 
-async function fixture(page) {
+async function fixture(page, renderer) {
   const source = await readFile(new URL('./visual-capture/ipad-modal-fixture.browser.js', import.meta.url), 'utf8');
   await page.route('**/qa/items-fixture.js', route => route.fulfill({ contentType: 'text/javascript', body: source }));
-  await page.goto('/');
+  await page.goto(renderer ? '/?client=' + renderer : '/');
   await page.evaluate(async () => {
     const { state } = await import('/clientState.js');
     state.players = [{ id: 'p1', serverId: 'visual-host', clientId: state.clientId, name: 'HOST', cash: 1500, color: '#d74438', textColor: '#d74438' }, { id: 'p2', serverId: 'visual-guest', clientId: 'other', name: 'GUEST', cash: 1200, color: '#286ea1', textColor: '#286ea1' }];
@@ -60,6 +60,89 @@ test('a host can enable item rewards independently and preserve the choice betwe
   await profile.selectOption('advanced'); await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await profile.selectOption('standard'); await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await shot(page, info, 'item-setting', 'Item rewards can be independently enabled', '#right-rail-lobby'); await noPageOverflow(page);
+});
+
+for (const renderer of ['legacy', 'react']) {
+  test('wallet restores item focus and scroll through a refresh in ' + renderer, async ({ page }) => {
+    await fixture(page, renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    await page.evaluate(() => {
+      const f = window.__ipadModalCapture;
+      f.state.players[0].items = Array.from({ length: 35 }, (_, index) => ({
+        itemId: 'focus-' + index, catalogId: 'silver-keepsake', name: 'Silver Keepsake',
+        description: 'A collectible.', quantity: 1, sellValue: 600, canUse: false, canSell: true,
+      }));
+      f.wallet.configureWalletUi({
+        emitServer: (event, payload, acknowledge) => acknowledge({ success: false, error: 'Sale declined.' }),
+        renderRightRail() {}, renderHud() {}, refreshWalletSnapshot() {},
+      });
+      f.openWallet('items');
+      f.wallet.submitWalletItemAction('sell', 'focus-0');
+    });
+    const card = page.locator('#wallet-card');
+    await expect(card.getByRole('status')).toHaveText('Sale declined.');
+    const list = card.locator('.wallet-items-list');
+    const sell = card.locator('[data-wallet-item-action="sell"][data-wallet-item-id="focus-10"]');
+    const scroll = await list.evaluate((element) => {
+      element.scrollTop = 200;
+      return element.scrollTop;
+    });
+    expect(scroll).toBeGreaterThan(0);
+    await sell.evaluate(button => button.focus({ preventScroll: true }));
+    await page.evaluate(() => window.__ipadModalCapture.wallet.renderWalletModalIfOpen());
+    await expect(sell).toBeFocused();
+    expect(await list.evaluate(element => element.scrollTop)).toBe(scroll);
+
+    await page.evaluate(() => {
+      const { state, wallet } = window.__ipadModalCapture;
+      state.players[0].items = state.players[0].items.filter(item => item.itemId !== 'focus-10');
+      wallet.renderWalletModalIfOpen();
+    });
+    await expect(sell).toHaveCount(0);
+    await expect(card.getByRole('status')).toBeFocused();
+    expect(await list.evaluate(element => element.scrollTop)).toBe(scroll);
+  });
+}
+
+test('a timed-out item sale shares its receipt with retry and retires it after acknowledgment', async ({ page }) => {
+  await page.clock.install();
+  await fixture(page, 'react');
+  await page.evaluate(() => {
+    const { state, wallet, openWallet } = window.__ipadModalCapture;
+    const item = { itemId: 'retry-item', catalogId: 'silver-keepsake', name: 'Silver Keepsake',
+      description: 'A collectible.', quantity: 2, sellValue: 600, canUse: false, canSell: true };
+    state.players[0].items = [item];
+    const receipts = [];
+    let serial = 0;
+    window.__walletRetryReceipts = receipts;
+    wallet.configureWalletUi({
+      createRequestId: () => `wallet-receipt-${++serial}`,
+      emitServer(event, payload, acknowledge) {
+        receipts.push([event, payload.itemId, payload.requestId]);
+        if (receipts.length > 1) {
+          item.quantity--;
+          acknowledge({ success: true, cashReceived: 600 });
+        }
+      },
+      renderRightRail() {}, renderHud() {}, refreshWalletSnapshot() {},
+    });
+    openWallet('items');
+  });
+  const card = page.locator('#wallet-card');
+  const sell = card.locator('[data-wallet-item-action="sell"][data-wallet-item-id="retry-item"]');
+  await sell.click();
+  await expect(card.getByRole('status')).toHaveText('PROCESSING…');
+  await page.clock.fastForward(8_100);
+  await expect(card.getByRole('status')).toContainText('Retry to check the same request.');
+  await sell.click();
+  await expect(card.getByRole('status')).toHaveText('Sold for $600.');
+  await sell.click();
+  const receipts = await page.evaluate(() => window.__walletRetryReceipts);
+  expect(receipts).toEqual([
+    ['sell-item', 'retry-item', 'wallet-receipt-1'],
+    ['sell-item', 'retry-item', 'wallet-receipt-1'],
+    ['sell-item', 'retry-item', 'wallet-receipt-2'],
+  ]);
 });
 
 test('real catalog items show their value and exercise server-owned effects', async ({ page }, info) => {
@@ -174,6 +257,132 @@ test('an older loan can be negotiated into a current offer without moving cash b
   expect([borrower.cash, lender.cash]).toEqual([before[0] + 120, before[1] - 120]); await noPageOverflow(page);
 });
 
+for (const renderer of ['legacy', 'react']) {
+  test('loan negotiation does not submit different terms from invalid visible input in ' + renderer, async ({ page }) => {
+    const { game, owner: borrower, other: lender } = startedItemRoom({ host: 'borrower', guest: 'lender', rulesProfile: 'advanced' });
+    game.currentPlayerId = lender.id;
+    const proposed = game.proposePlayerContract('lender', { toPlayerId: borrower.id, kind: 'loan', amount: 100, premiumRate: 15, durationRounds: 3 });
+    expect(proposed.success).toBe(true);
+    const original = game.playerContractSummary(borrower.id).pending;
+    const before = [borrower.cash, lender.cash];
+    await page.exposeFunction('__validationCounter', payload => game.counterPlayerContract('borrower', payload));
+    await fixture(page, renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    await page.evaluate(({ original, borrowerId, lenderId }) => {
+      const f = window.__ipadModalCapture, s = f.state;
+      s.players[0].clientId = s.clientId;
+      s.players[0].serverId = borrowerId;
+      s.players[1].serverId = lenderId;
+      s.playerContractOffer = original;
+      f.deal.configureDealUi({ openFinancingNegotiation: (id, trigger) => f.trade.openFinancingNegotiation(id, trigger) });
+      f.trade.configureTradeUi({ emitServer: (_event, payload, ack) => window.__validationCounter(payload).then(ack),
+        createRequestId: () => 'loan-validation-counter', renderRightRail() {} });
+      f.deal.openDealDetails('contract', original.id);
+    }, { original, borrowerId: borrower.id, lenderId: lender.id });
+    await page.locator('#deal-detail-card [data-deal-action=negotiate]').click();
+    const amount = page.locator('#negotiation-amount'), duration = page.locator('#negotiation-duration');
+    const premium = page.locator('#negotiation-premium'), preview = page.locator('#negotiation-preview');
+    const send = page.locator('#financing-negotiate-send');
+    for (const [field, invalid, valid] of [[duration, '21', '4'], [amount, '', '120'], [amount, '100001', '120'], [premium, '12.5', '0']]) {
+      await field.fill(invalid);
+      await expect(field).toHaveValue(invalid);
+      await expect(send).toBeDisabled({ timeout: 1200 });
+      await expect(preview).toContainText('Enter valid loan terms');
+      expect(game.pendingPlayerContract.id).toBe(original.id);
+      await field.fill(valid);
+      await expect(send).toBeEnabled();
+    }
+    await expect(preview).toContainText('$120');
+    await expect(preview).toContainText('4 ROUNDS');
+    await send.click();
+    await expect.poll(() => game.pendingPlayerContract?.id).not.toBe(original.id);
+    expect(game.pendingPlayerContract).toMatchObject({ amount: 120, durationRounds: 4, premiumRate: 0 });
+    expect([borrower.cash, lender.cash]).toEqual(before);
+  });
+}
+
+for (const renderer of ['legacy', 'react']) {
+  test('a late loan acknowledgement preserves a newer deal in ' + renderer, async ({ page }) => {
+    const { game, owner: borrower, other: lender } = startedItemRoom({ host: 'borrower', guest: 'lender', rulesProfile: 'advanced' });
+    const offer = amount => {
+      const proposed = game.proposePlayerContract('lender', { toPlayerId: borrower.id, kind: 'loan', amount, premiumRate: 10, durationRounds: 3 });
+      expect(proposed.success).toBe(true);
+      return game.playerContractSummary(borrower.id).pending;
+    };
+    const first = offer(100);
+    await page.exposeFunction('__acceptLoanForAck', ({ accept, requestId, contractId }) => game.respondPlayerContract('borrower', accept, requestId, contractId));
+    await fixture(page, renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
+    await page.evaluate(async ({ borrowerId, lenderId }) => {
+      const { state, deal } = window.__ipadModalCapture;
+      const { renderRightRail } = await import('/clientRailRender.js');
+      document.querySelector('#view-home').classList.add('is-hidden');
+      document.querySelector('#view-game').classList.remove('is-hidden');
+      state.phase = 'playing';
+      state.tab = 'deals';
+      state.players[0].serverId = borrowerId;
+      state.players[1].serverId = lenderId;
+      deal.configureDealUi({
+        emitServer: async (event, payload, acknowledge) => {
+          if (event !== 'respond-player-contract') throw new Error('Unexpected deal event: ' + event);
+          const response = await window.__acceptLoanForAck(payload);
+          window.__releaseLoanAck = () => acknowledge(response);
+        },
+        renderRightRail,
+      });
+    }, { borrowerId: borrower.id, lenderId: lender.id });
+    const showInRail = pending => page.evaluate(async pending => {
+      const { state } = window.__ipadModalCapture;
+      state.playerContractOffer = pending;
+      state.playerContracts = { ...state.playerContracts, pending };
+      const { renderRightRail } = await import('/clientRailRender.js');
+      renderRightRail();
+    }, pending);
+    await showInRail(first);
+    await page.locator('[data-deal-view="contract:' + first.id + '"]').click();
+    const modal = page.locator('#deal-detail-modal');
+    const card = modal.locator('#deal-detail-card');
+    await card.locator('[data-deal-action=accept]').click();
+    await expect.poll(() => page.evaluate(() => typeof window.__releaseLoanAck)).toBe('function');
+    expect(game.pendingPlayerContract).toBeNull();
+
+    await card.locator('#deal-detail-close').click();
+    await expect(modal).toBeHidden();
+    const second = offer(200);
+    await showInRail(second);
+    await page.locator('[data-deal-view="contract:' + second.id + '"]').click();
+    const negotiate = card.locator('[data-deal-action=negotiate]');
+    await expect(card).toContainText('$200 ADVANCE');
+    await expect(card.locator('#deal-detail-close')).toBeFocused();
+    await negotiate.focus();
+
+    await page.evaluate(() => window.__releaseLoanAck());
+    await expect(modal).toBeVisible();
+    await expect(card).toContainText('$200 ADVANCE');
+    await expect(negotiate).toBeFocused();
+  });
+}
+
+test('an older loan at its counter limit remains dismissible but cannot be updated', async ({ page }) => {
+  await fixture(page, 'react');
+  await page.evaluate(() => {
+    const { state, deal } = window.__ipadModalCapture;
+    state.players[0].clientId = state.clientId;
+    state.settings.playerFinance = true;
+    state.playerContractOffer = {
+      id: 'legacy-capped', kind: 'loan', counterDepth: '2', lastProposerId: 'visual-guest',
+      fromPlayerId: 'visual-guest', toPlayerId: 'visual-host',
+      fromPlayerName: 'GUEST', toPlayerName: 'HOST', amount: 100, durationRounds: 3,
+    };
+    deal.openDealDetails('contract', 'legacy-capped');
+  });
+  const card = page.locator('#deal-detail-card');
+  await expect(card).toContainText('This earlier-rules offer has reached the negotiation limit.');
+  await expect(card.locator('[data-deal-action=accept], [data-deal-action=negotiate]')).toHaveCount(0);
+  await expect(card.locator('[data-deal-action=decline]')).toBeEnabled();
+});
+
 test('an offer with Player Finance disabled explains unavailable actions and keeps a red Decline', async ({ page }, info) => {
   await fixture(page);
   await page.evaluate(() => { const f = window.__ipadModalCapture, s = f.state; s.players[0].clientId = s.clientId; s.settings.playerFinance = false; s.playerContractOffer = { id: 'disabled-offer', kind: 'loan', rulesVersion: 2, status: 'pending', fromPlayerId: 'visual-guest', toPlayerId: 'visual-host', fromPlayerName: 'GUEST', toPlayerName: 'HOST', amount: 100, premiumRate: 15, durationRounds: 3 }; f.deal.openDealDetails('contract', 'disabled-offer'); });
@@ -210,6 +419,69 @@ test('stale offer controls cannot act after finance or ownership changes', async
   expect(await page.evaluate(() => window.__dealCalls)).toEqual([]);
   await card.locator('[data-deal-action=accept]').click();
   expect(await page.evaluate(() => window.__dealCalls)).toEqual([]);
+});
+
+test('pending equity transfers show the share purchase to both participants', async ({ page }) => {
+  const room = new RoomManager().createRoom({ socketId: 'seller', clientId: 'seller', nickname: 'SELLER', rulesProfile: 'advanced' });
+  room.addOrReconnectPlayer({ socketId: 'owner', clientId: 'owner', nickname: 'OWNER' });
+  room.addOrReconnectPlayer({ socketId: 'buyer', clientId: 'buyer', nickname: 'BUYER' });
+  room.setRoomSetting('playerFinance', true);
+  expect(room.startGame().success).toBe(true);
+  const game = room.game, [seller, owner, buyer] = game.players, tile = game.getTile(1);
+  tile.ownerId = owner.id; owner.properties.push(tile.index);
+  seller.cash = buyer.cash = 500;
+  const source = {
+    id: 'source-equity', kind: 'equity', fromPlayerId: seller.id, toPlayerId: owner.id,
+    propertyIndex: tile.index, equityShare: 40, equityControl: 'passive', permanent: false,
+    expiresRound: 5, amount: 100, status: 'active', createdRound: game.roundNumber,
+  };
+  game.playerContracts.push(source);
+  seller.playerContractIds.push(source.id); owner.playerContractIds.push(source.id);
+  tile.equityShares = [{ holderId: seller.id, share: 40, contractId: source.id, control: 'passive' }];
+  game.currentPlayerId = seller.id;
+  const proposal = game.proposeEquityShareTransfer('seller', {
+    fromPlayerId: seller.id, toPlayerId: buyer.id, contractId: source.id,
+    sharePct: 15, price: 60, requestId: 'equity-transfer-ui',
+  });
+  expect(proposal.success).toBe(true);
+  await page.exposeFunction('__acceptEquityTransfer', ({ accept, requestId, contractId }) =>
+    game.respondPlayerContract('buyer', accept, requestId, contractId));
+  await fixture(page, 'react');
+  const card = page.locator('#deal-detail-card');
+  for (const [participant, status, expectedActions] of [
+    [seller, 'AWAITING REVIEW', ['cancel', 'adjust']],
+    [buyer, 'NEEDS YOU', ['decline', 'negotiate', 'accept']],
+  ]) {
+    const offer = game.playerContractSummary(participant.id).pending;
+    await page.evaluate(({ viewerId, offer }) => {
+      const { state, deal } = window.__ipadModalCapture;
+      state.players[0].clientId = state.clientId; state.players[0].serverId = viewerId;
+      state.settings.playerFinance = true;
+      state.playerContractOffer = offer;
+      state.playerContracts = { ...state.playerContracts, pending: offer };
+      deal.configureDealUi({ emitServer: (event, payload, ack) => {
+        window.__dealWire = { event, payload };
+        window.__acceptEquityTransfer(payload).then(ack);
+      } });
+      deal.openDealDetails('contract', offer.id);
+    }, { viewerId: participant.id, offer });
+    await expect(card).toContainText('EQUITY TRANSFER · ' + status);
+    for (const term of ['15% PASSIVE EQUITY SHARE', 'PROPERTY · SALVADOR', '$60 TRANSFER PRICE', 'SHARE EXPIRES AT START OF ROUND 5']) {
+      await expect(card).toContainText(term);
+    }
+    await expect(card).not.toContainText(/ADVANCE|0 ROUNDS/);
+    expect(await dealActionNames(card.locator('[data-deal-action]'))).toEqual(expectedActions);
+    if (participant === seller) await card.locator('#deal-detail-close').click();
+  }
+  await card.locator('[data-deal-action=accept]').click();
+  await expect.poll(() => [buyer.cash, seller.cash]).toEqual([440, 560]);
+  expect(source.equityShare).toBe(25);
+  expect(game.playerContracts.find(contract => contract.kind === 'equity' && contract.fromPlayerId === buyer.id))
+    .toMatchObject({ equityShare: 15, expiresRound: 5 });
+  expect(await page.evaluate(() => window.__dealWire)).toEqual({
+    event: 'respond-player-contract',
+    payload: { contractId: proposal.transfer.id, accept: true, requestId: 'accept-' + proposal.transfer.id },
+  });
 });
 
 test('trade actions put the primary action on the right for both roles', async ({ page }) => {

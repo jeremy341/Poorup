@@ -73,6 +73,16 @@ openSurface("#bank-loan-modal", "#bank-loan-cancel", { trigger: bankTrigger });
 assert.equal(document.activeElement, bankCancel);
 assert.ok(visibleSurfaces().includes(bankSurface));
 assert.deepEqual(surfaceFocusable(bankSurface), [bankCancel, bankConfirm]);
+// A room update may close an already-hidden secondary dialog. If a
+// reconciled control still has focus inside the visible modal, retain it.
+bankConfirm.closest = selector => selector === '[data-client-renderer="react"]' ? bankSurface : null;
+bankConfirm.focus();
+closeSurface("#trade-modal");
+assert.equal(document.activeElement, bankConfirm, "resolving a hidden surface does not steal focus");
+openSurface("#trade-modal", "#trade-close", { trigger: bankConfirm });
+assert.equal(document.activeElement, close, "opening a real nested modal still focuses it");
+closeSurface("#trade-modal");
+assert.equal(document.activeElement, bankCancel, "closing a visible nested modal keeps the normal fallback");
 closeSurface("#bank-loan-modal");
 assert.equal(document.activeElement, bankTrigger);
 closeAllSurfaces();

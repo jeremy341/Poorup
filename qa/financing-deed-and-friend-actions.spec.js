@@ -1,11 +1,12 @@
 /* global window, document, getComputedStyle */
+import { openApp } from './support/open-app.mjs';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 
 async function installFixture(page) {
   const fixture=await readFile(new URL('./visual-capture/ipad-modal-fixture.browser.js',import.meta.url),'utf8');
   await page.route('**/qa/financing-actions-fixture.js',route=>route.fulfill({status:200,contentType:'text/javascript',body:fixture}));
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async()=>{
     const {state}=await import('/clientState.js');
     state.players=[{id:'p1',serverId:'visual-host',name:'HOST',cash:1450,pos:5,color:'#d74438',textColor:'#d74438'},{id:'p2',serverId:'visual-guest',name:'GUEST',cash:1200,pos:0,color:'#286ea1',textColor:'#286ea1'}];

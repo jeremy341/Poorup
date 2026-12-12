@@ -1,4 +1,25 @@
 import assert from 'node:assert/strict';
+import * as catalog from './itemCatalog.js';
+
+// Keep the public module's complete metadata contract and declaration order.
+assert.deepEqual(Object.keys(catalog), ['ITEM_CATALOG']);
+assert.equal((await import('./itemCatalog.js')).ITEM_CATALOG, catalog.ITEM_CATALOG);
+assert.ok(Object.isFrozen(catalog.ITEM_CATALOG));
+assert.deepEqual(Object.entries(catalog.ITEM_CATALOG), [
+  ['prison-key', {
+    id: 'prison-key', name: 'Prison Key', description: 'Leave prison before rolling using one Get Out of Prison card.',
+    bankSellValue: 25, redeemValue: 0, actionLabel: 'Use', maturityRounds: 0
+  }],
+  ['parlor-bond', {
+    id: 'parlor-bond', name: 'Parlor Bond', description: 'Redeem for $800 after two rounds, or sell to the bank for $400.',
+    bankSellValue: 400, redeemValue: 800, actionLabel: 'Redeem', maturityRounds: 2
+  }],
+  ['silver-keepsake', {
+    id: 'silver-keepsake', name: 'Silver Keepsake', description: 'A collectible worth $600 when sold to the bank.',
+    bankSellValue: 600, redeemValue: 0, actionLabel: null, maturityRounds: 0
+  }]
+]);
+for (const item of Object.values(catalog.ITEM_CATALOG)) assert.ok(Object.isFrozen(item));
 
 globalThis.window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
 const { state } = await import('./clientState.js');
@@ -194,6 +215,24 @@ assert.deepEqual(actionOrder(disabledSenderHTML), ['adjust', 'cancel']);
 assert.match(disabledSenderHTML, /data-deal-action="adjust"[^>]*disabled/);
 assert.match(disabledSenderHTML, /class="cta-red"[^>]*data-deal-action="cancel"/);
 assert.doesNotMatch(disabledFinanceHTML, /ask the host to enable/i);
+state.settings.playerFinance = true;
+const rentOffer = {
+  id: 'rent-share', kind: 'equity', rentShareVersion: 1, rulesVersion: 2,
+  fromPlayerId: 'p2', toPlayerId: 'p1', counterDepth: 1,
+  amount: 300, durationRounds: 3, equityShare: 20, status: 'pending',
+};
+const model = deal.playerContractOfferModel(rentOffer);
+assert.equal(model.status, 'RENT SHARE · AWAITING REVIEW', 'the first counter makes the recipient the current proposer');
+assert.deepEqual(model.actions, [
+  { action: 'cancel', label: 'CANCEL OFFER', primary: false, reason: '' },
+  { action: 'adjust', label: 'ADJUST', primary: true, reason: '' },
+]);
+assert.deepEqual(model.terms, ['$300 ADVANCE', '20% RENT SHARE', '3 ROUNDS FROM ACCEPTANCE']);
+assert.match(model.disclosure, /no capital refund/i);
+const overriddenProposer = deal.playerContractOfferModel({ ...rentOffer, lastProposerId: 'p2' });
+assert.equal(overriddenProposer.status, 'RENT SHARE · NEEDS YOU');
+assert.deepEqual(overriddenProposer.actions.map(action => action.action), ['decline', 'negotiate', 'accept']);
+
 console.log('real item rows, lifecycle, eligibility, replay retry and unavailable offer checks passed');
 
 const { renderLobbyRail } = await import('./clientLobbyUi.js');

@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { siteCss } from '../qa/support/siteSource.mjs';
 
-const render = ["./clientProfileRender.js", "./clientProfileHistory.js", "./clientProfileHistoryDetails.js"].map(file => readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
-const bindings = readFileSync(new URL("./clientProfileBindings.js", import.meta.url), "utf8");
+const sourceOf = file => readFileSync(new URL(file, import.meta.url), "utf8");
+const profileHistory = sourceOf("./clientProfileHistory.js");
+const historyOwner = profileHistory.includes('"./typed-client/desktop/profileHistory.js"')
+  ? sourceOf("./typed-client/desktop/profileHistory.js") : "";
+const render = ["./clientProfileRender.js", "./typed-client/desktop/profileOverview.js", "./clientProfileHistoryDetails.js"].map(sourceOf).join("\n") + profileHistory + historyOwner;
+const bindings = sourceOf("./clientProfileBindings.js") + historyOwner + sourceOf("./typed-client/desktop/profileEditor.js");
 const styles = siteCss();
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
@@ -11,6 +15,7 @@ globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem
 globalThis.document = { querySelector: () => null };
 const {
   profileHistoryRowHTML, profileStatisticsHTML, profileHistoryToggleAccessibleName,
+  setProfileHistoryExpanded, selectProfileHistoryDetailTab,
   profileHistorySummary, filterProfileHistory, profileHistoryCountLabel, historyPanelHTML, setProfileHistoryFilter, historyNetWorthChartSpec,
 } = await import("./clientProfileRender.js");
 const checks = [];
@@ -143,8 +148,8 @@ check("detailTabsRankPlayersMarkYouAndSignMoney", () => {
 check("openHistoryRowsSurviveRerender", () => {
   assert.match(render, /const openHistoryRows = new Map\(\)/);
   assert.match(render, /restoreOpenHistoryRows\(root\)/);
-  assert.match(render, /export function setProfileHistoryExpanded/);
-  assert.match(render, /export function selectProfileHistoryDetailTab/);
+  assert.equal(typeof setProfileHistoryExpanded, "function");
+  assert.equal(typeof selectProfileHistoryDetailTab, "function");
   assert.match(bindings, /setProfileHistoryExpanded\(toggle, expanded\)/);
   assert.match(bindings, /selectProfileHistoryDetailTab\(tab\)/);
 });

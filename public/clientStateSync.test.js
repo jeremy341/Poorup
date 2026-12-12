@@ -287,7 +287,7 @@ Date.now = realNow;
 }
 
 console.log("client state sync and landing-prompt tests: passed");
-const syncSource = readFileSync(new URL("./clientStateSync.js", import.meta.url), "utf8");
+const syncSource = readFileSync(new URL("../client-v2/src/gameplay/stateSync.ts", import.meta.url), "utf8");
 assert.doesNotMatch(syncSource, /state\.turnDeadline\s*=/);
 assert.doesNotMatch(syncSource, /maybeStartCountdown|startTurnCountdown/);
 

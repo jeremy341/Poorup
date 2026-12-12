@@ -1,0 +1,255 @@
+import { plainText } from './adminReportModel.js';
+import { isUnauthorizedStatus, unrefPanelTimer } from './adminPanelState.js';
+import { formatClock, formatStamp } from './adminReportMarkup.js';
+import { releaseMarkup, releaseActions, RELEASE_COPY, LOCKOUT_COPY, lockoutView, formatCountdown } from './adminReleaseMarkup.js';
+import { buildMaintenanceRequest, buildLockoutRequest, isReleaseMode } from './adminReleaseRequest.js';
+const AUDIT_UNSAVED = 'Done, but the audit log could not be saved. Check the audit log file.';
+function find(root, selector) {
+    return root?.querySelector?.(selector) || null;
+}
+export function createAdminReleaseController(host) {
+    const { root, clock, fetcher, countdownTickMs } = host;
+    let countdownTimer = null;
+    let releaseBusy = false;
+    let lockoutAction = null;
+    const cleanups = [];
+    // ---- Release ---------------------------------------------------------------
+    function renderRelease(model) {
+        const maintenance = model.maintenance;
+        const summary = find(root, '[data-release-summary]');
+        if (summary)
+            summary.innerHTML = releaseMarkup(maintenance, clock());
+        renderLockout(maintenance);
+        syncReleaseButtons(maintenance.mode);
+        startCountdown();
+    }
+    // The public maintenance panel switch. It shows what the server reports and offers the one
+    // change that makes sense next; nothing is optimistic.
+    function renderLockout(maintenance) {
+        const view = lockoutView(maintenance);
+        lockoutAction = view.action;
+        const badge = find(root, '[data-lockout-badge]');
+        if (badge) {
+            badge.textContent = view.state;
+            badge.setAttribute('data-lockout-state', view.locked ? 'on' : 'off');
+        }
+        const note = find(root, '[data-lockout-note]');
+        if (note)
+            note.textContent = view.note;
+        const button = find(root, '[data-lockout-action]');
+        if (button) {
+            button.setAttribute('data-lockout-action', view.action);
+            const label = find(button, '[data-lockout-label]');
+            if (label)
+                label.textContent = LOCKOUT_COPY[view.action].label;
+            button.setAttribute('aria-pressed', String(view.locked));
+        }
+    }
+    // The drain countdown reads its target from the markup, so it only counts a deadline the
+    // server reported. At zero it reads the state back once. The server ends the drain itself, and
+    // a read that still says draining is drawn without a countdown, which stops this from looping.
+    function stopCountdown() { if (countdownTimer !== null) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+    } }
+    function countdownTarget() {
+        if (host.isDestroyed() || host.getActiveTab() !== 'release')
+            return null;
+        return find(find(root, '[data-release-summary]'), '[data-release-countdown]');
+    }
+    function tickCountdown() {
+        const target = countdownTarget();
+        const deadline = Date.parse(target?.getAttribute('data-deadline') || '');
+        if (!target || !Number.isFinite(deadline)) {
+            stopCountdown();
+            return;
+        }
+        const remaining = deadline - clock();
+        target.textContent = formatCountdown(remaining);
+        if (remaining > 0)
+            return;
+        stopCountdown();
+        void loadRelease();
+    }
+    function startCountdown() {
+        stopCountdown();
+        if (!countdownTarget())
+            return;
+        countdownTimer = setInterval(tickCountdown, countdownTickMs);
+        unrefPanelTimer(countdownTimer);
+        tickCountdown();
+    }
+    function syncReleaseButtons(mode = host.getMode() || 'normal') {
+        const allowed = releaseActions(mode);
+        root.querySelectorAll?.('[data-release-action]').forEach(button => {
+            const action = button.getAttribute('data-release-action');
+            button.disabled = releaseBusy || !isReleaseMode(action) || !allowed[action];
+        });
+        const lockout = find(root, '[data-lockout-action]');
+        if (lockout)
+            lockout.disabled = releaseBusy || lockoutAction === null;
+    }
+    function releaseStatus(text, tone = '') {
+        const target = find(root, '[data-release-status]');
+        if (!target)
+            return;
+        target.textContent = text;
+        target.classList.remove('green', 'warning');
+        if (tone)
+            target.classList.add(tone);
+        target.setAttribute('role', tone === 'warning' ? 'alert' : 'status');
+    }
+    async function loadRelease() {
+        const outcome = await host.readStatus(renderRelease, () => { void loadRelease(); });
+        if (!outcome)
+            return;
+        if (outcome.failed)
+            host.chip(isUnauthorizedStatus(outcome.status) ? 'ADMIN ACCESS REQUIRED' : 'RELEASE STATE UNAVAILABLE · RETRY', 'warning');
+        else
+            host.chip(`SYNCED · ${formatClock(outcome.model.generatedAt)}`, 'green', outcome.model.generatedAt);
+    }
+    // Returns false when a release action is already running or the panel has been torn down.
+    function beginReleaseAction() {
+        if (host.isDestroyed() || releaseBusy)
+            return false;
+        releaseBusy = true;
+        syncReleaseButtons();
+        releaseStatus('APPLYING…');
+        return true;
+    }
+    // Puts the server verdict in the status line. An unaudited change still counts as applied, but says so.
+    function showVerdict(result, appliedText) {
+        if (!result.ok)
+            releaseStatus(`NOT APPLIED · ${isUnauthorizedStatus(result.status) ? 'ADMIN ACCESS REQUIRED' : result.error}`, 'warning');
+        else if (result.audited === false)
+            releaseStatus(AUDIT_UNSAVED, 'warning');
+        else
+            releaseStatus(appliedText, 'green');
+    }
+    // Moves focus to the fallback control when the focused one was removed or disabled by the refresh.
+    function restoreFocusAfterRelease(fallbackSelector) {
+        const active = globalThis.document?.activeElement;
+        if (!active || active === globalThis.document.body || active.disabled)
+            find(root, fallbackSelector)?.focus?.();
+    }
+    // Shared tail of both release actions: shows the verdict, then reads the state back from the server.
+    async function settleRelease(result, { appliedText, announcement, fallbackSelector }) {
+        releaseBusy = false;
+        if (host.isDestroyed())
+            return;
+        showVerdict(result, appliedText);
+        if (result.ok)
+            host.announce(announcement);
+        // Read the state back from the server either way.
+        await Promise.all([loadRelease(), host.readAudit()]);
+        restoreFocusAfterRelease(fallbackSelector);
+    }
+    async function applyMode(mode) {
+        if (!beginReleaseAction())
+            return;
+        // Read the fields again now: "minutes from now" counts from the moment of the change, not from the click.
+        const request = buildMaintenanceRequest({ mode, ...readReleaseFields() }, clock());
+        if (!request.ok) {
+            releaseBusy = false;
+            syncReleaseButtons();
+            markInvalid(request);
+            return;
+        }
+        const result = await host.postMaintenance({ mode, message: request.body.message, releaseId: request.body.releaseId, deadline: request.body.deadline }, { fetcher });
+        await settleRelease(result, {
+            appliedText: `${RELEASE_COPY[mode].label} APPLIED · CONFIRMED BY SERVER`,
+            announcement: 'Release mode changed.',
+            fallbackSelector: '[data-release-summary]',
+        });
+    }
+    const RELEASE_FIELDS = Object.freeze({
+        releaseId: '[data-release-id]',
+        deadlineMinutes: '[data-release-minutes]',
+        deadlineAt: '[data-release-at]',
+    });
+    function readReleaseFields() {
+        const value = (selector) => String(find(root, selector)?.value ?? '');
+        return {
+            message: plainText(value('[data-release-message]'), 200),
+            releaseId: value(RELEASE_FIELDS.releaseId),
+            deadlineMinutes: value(RELEASE_FIELDS.deadlineMinutes),
+            deadlineAt: value(RELEASE_FIELDS.deadlineAt),
+        };
+    }
+    function clearInvalid() {
+        Object.values(RELEASE_FIELDS).forEach(selector => find(root, selector)?.removeAttribute?.('aria-invalid'));
+    }
+    // Names the field, says why in the status line and puts the cursor there. Nothing was sent.
+    function markInvalid(refusal) {
+        clearInvalid();
+        const field = refusal.field === 'mode' || refusal.field === 'enabled' ? null : find(root, RELEASE_FIELDS[refusal.field]);
+        field?.setAttribute?.('aria-invalid', 'true');
+        releaseStatus(`NOT APPLIED · ${refusal.error}`, 'warning');
+        field?.focus?.();
+    }
+    // The confirmation spells out what will be sent, so the operator sees the id and the deadline.
+    function confirmDetail(body) {
+        return [
+            body.releaseId ? `Release ${body.releaseId}.` : '',
+            body.deadline ? `Maintenance starts by itself at ${formatStamp(body.deadline)} UTC if rounds are still running.` : '',
+        ].filter(Boolean).join(' ');
+    }
+    function requestMode(mode) {
+        if (!isReleaseMode(mode) || releaseBusy)
+            return;
+        const request = buildMaintenanceRequest({ mode, ...readReleaseFields() }, clock());
+        if (!request.ok) {
+            markInvalid(request);
+            return;
+        }
+        clearInvalid();
+        const copy = RELEASE_COPY[mode];
+        const detail = confirmDetail(request.body);
+        // Cancel closes the dialog and does nothing; only the accept button reaches applyMode.
+        void host.confirm({ title: copy.title, message: detail ? `${copy.message} ${detail}` : copy.message, confirmLabel: copy.confirm, onConfirm: () => { void applyMode(mode); } });
+    }
+    // ---- Public maintenance panel -------------------------------------------------
+    // The request body for the public maintenance panel: "on" carries the message, "off" reopens the site.
+    function lockoutPayload(action, fields) {
+        return action === 'on' ? { enabled: true, message: fields.message, releaseId: fields.releaseId } : { enabled: false, reopen: true };
+    }
+    async function applyLockout(action) {
+        if (!beginReleaseAction())
+            return;
+        const result = await host.postLockout(lockoutPayload(action, readReleaseFields()), { fetcher });
+        await settleRelease(result, {
+            appliedText: LOCKOUT_COPY[action].applied,
+            announcement: action === 'on' ? 'Maintenance panel is on.' : 'Maintenance panel is off. The site is open.',
+            fallbackSelector: '[data-lockout-action]',
+        });
+    }
+    function requestLockout() {
+        if (releaseBusy || lockoutAction === null)
+            return;
+        const action = lockoutAction;
+        const request = buildLockoutRequest(lockoutPayload(action, readReleaseFields()));
+        if (!request.ok) {
+            markInvalid(request);
+            return;
+        }
+        clearInvalid();
+        const copy = LOCKOUT_COPY[action];
+        const detail = [request.body.enabled && request.body.releaseId ? `Release ${request.body.releaseId}.` : '', request.body.enabled && request.body.message ? `Visitors read: ${request.body.message}` : ''].filter(Boolean).join(' ');
+        void host.confirm({ title: copy.title, message: detail ? `${copy.message} ${detail}` : copy.message, confirmLabel: copy.confirm, onConfirm: () => { void applyLockout(action); } });
+    }
+    function listen(button, handler) {
+        button.addEventListener?.('click', handler);
+        cleanups.push(() => button.removeEventListener?.('click', handler));
+    }
+    root.querySelectorAll?.('[data-release-action]').forEach(button => {
+        listen(button, () => requestMode(button.getAttribute('data-release-action')));
+    });
+    const lockoutButton = find(root, '[data-lockout-action]');
+    if (lockoutButton)
+        listen(lockoutButton, requestLockout);
+    function destroy() {
+        stopCountdown();
+        cleanups.splice(0).forEach(remove => remove());
+    }
+    return { loadRelease, stopCountdown, destroy };
+}

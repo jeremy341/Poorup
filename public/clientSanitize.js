@@ -1,406 +1,408 @@
+// Generated from client-entry/clientSanitize.ts. Run npm run build:typed-clients.
 // CLIENT SANITIZE: profile / account / preference storage layer.
 // Pure localStorage readers and writers; runtime state lives in
 // clientState.js, which consumes these helpers at boot.
 import { FACE_SIZE } from "./clientSprites.js";
-const PROFILE_KEY = "poorup.profile.v1";   // legacy single profile
-const LIBRARY_KEY = "poorup.profiles.v1";  // array of saved profiles
+const PROFILE_KEY = "poorup.profile.v1"; // legacy single profile
+const LIBRARY_KEY = "poorup.profiles.v1"; // array of saved profiles
 const ACCOUNT_SESSION_KEY = "poorup.account.session.v1";
 const GUEST_ALIAS_KEY = "poorup.guest.alias.v1";
 const ACTIVE_DESIGN_KEY = "poorup.active-design.v1";
 const SOUND_KEY = "poorup.sound.enabled.v1";
 const MUSIC_KEY = "poorup.music.enabled.v1";
 const POORUP_STORAGE_PREFIX = "poorup.";
-
 const APPEARANCES = [
-  { label: "CRIMSON", baseName: "MARLOWE", color: "#d74438", textColor: "#d74438" },
-  { label: "COBALT", baseName: "VESPER", color: "#286ea1", textColor: "#3c8bc3" },
-  { label: "AMBER", baseName: "SOLOMON", color: "#d9a62f", textColor: "#d9a62f" },
-  { label: "VERDANT", baseName: "JUNIPER", color: "#35a653", textColor: "#35a653" },
+    { label: "CRIMSON", baseName: "MARLOWE", color: "#d74438", textColor: "#d74438" },
+    { label: "COBALT", baseName: "VESPER", color: "#286ea1", textColor: "#3c8bc3" },
+    { label: "AMBER", baseName: "SOLOMON", color: "#d9a62f", textColor: "#d9a62f" },
+    { label: "VERDANT", baseName: "JUNIPER", color: "#35a653", textColor: "#35a653" },
 ];
-
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
-
-function isHexColor(color) {
-  return HEX_COLOR.test(String(color || ""));
+function hexColor(value) {
+    const color = String(value || "");
+    return HEX_COLOR.test(color) ? color : null;
 }
-
 function cleanDesignName(source) {
-  const raw = source.designName || source.name || "PLAYER";
-  return String(raw).toUpperCase().slice(0, 12) || "PLAYER";
+    const raw = source.designName || source.name || "PLAYER";
+    return String(raw).toUpperCase().slice(0, 12) || "PLAYER";
 }
-
 function hasValidGridRows(grid) {
-  if (!Array.isArray(grid)) return false;
-  return grid.every((row) => Array.isArray(row));
+    if (!Array.isArray(grid))
+        return false;
+    return grid.every((row) => Array.isArray(row));
 }
-
 function sanitizeGridCell(row, x) {
-  const value = row?.[x];
-  if (typeof value !== "string") return null;
-  return isHexColor(value) ? value : null;
+    const value = row?.[x];
+    if (typeof value !== "string")
+        return null;
+    return hexColor(value);
 }
-
 function buildFaceGrid(rows) {
-  return Array.from({ length: FACE_SIZE }, (_, y) =>
-    Array.from({ length: FACE_SIZE }, (_, x) => sanitizeGridCell(rows[y], x)),
-  );
+    return Array.from({ length: FACE_SIZE }, (_, y) => Array.from({ length: FACE_SIZE }, (_, x) => sanitizeGridCell(rows[y], x)));
 }
-
 // Profile ids are written into markup attributes, so only the shape this
 // client mints (pf_ plus a short base-36 suffix) is kept; anything else gets a fresh id.
 const PROFILE_ID_RE = /^pf_[a-z0-9]{1,24}$/;
 function cleanProfileId(id) {
-  if (typeof id === "string" && PROFILE_ID_RE.test(id)) return id;
-  return `pf_${Math.random().toString(36).slice(2, 9)}`;
+    if (typeof id === "string" && PROFILE_ID_RE.test(id))
+        return id;
+    return `pf_${Math.random().toString(36).slice(2, 9)}`;
 }
-
 function sanitizeProfile(p) {
-  if (!p || typeof p !== "object") return null;
-  if (!isHexColor(p.color)) return null;
-  if (!hasValidGridRows(p.avatarGrid)) return null;
-  return {
-    id: cleanProfileId(p.id),
-    designName: cleanDesignName(p),
-    color: p.color,
-    avatarGrid: buildFaceGrid(p.avatarGrid),
-  };
+    if (!isRecord(p))
+        return null;
+    const color = hexColor(p.color);
+    if (!color)
+        return null;
+    if (!hasValidGridRows(p.avatarGrid))
+        return null;
+    return {
+        id: cleanProfileId(p.id),
+        designName: cleanDesignName(p),
+        color,
+        avatarGrid: buildFaceGrid(p.avatarGrid),
+    };
 }
-
 function profileDesignName(profile) {
-  return String(profile?.designName || profile?.name || "PLAYER").trim().toUpperCase().slice(0, 12) || "PLAYER";
+    const source = asFields(profile);
+    return String(source?.designName || source?.name || "PLAYER").trim().toUpperCase().slice(0, 12) || "PLAYER";
 }
-
 function parseStoredLibrary(raw) {
-  if (!raw) return [];
-  const arr = JSON.parse(raw);
-  if (!Array.isArray(arr)) return [];
-  return arr.map(sanitizeProfile).filter(Boolean);
+    if (!raw)
+        return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr))
+        return [];
+    const rows = arr;
+    return rows.map(sanitizeProfile).filter(profile => profile !== null);
 }
-
 function migrateLegacyProfile() {
-  try {
-    const legacy = sanitizeProfile(JSON.parse(localStorage.getItem(PROFILE_KEY) || "null"));
-    if (!legacy) return [];
-    saveProfilesToStorage([legacy]);
-    localStorage.removeItem(PROFILE_KEY);
-    return [legacy];
-  } catch { /* ignore */ }
-  return [];
+    try {
+        const legacy = sanitizeProfile(JSON.parse(localStorage.getItem(PROFILE_KEY) || "null"));
+        if (!legacy)
+            return [];
+        saveProfilesToStorage([legacy]);
+        localStorage.removeItem(PROFILE_KEY);
+        return [legacy];
+    }
+    catch { /* ignore */ }
+    return [];
 }
-
 function loadProfiles() {
-  let library = [];
-  try {
-    library = parseStoredLibrary(localStorage.getItem(LIBRARY_KEY));
-  } catch { /* ignore */ }
-  if (library.length) return library;
-  return migrateLegacyProfile();
+    let library = [];
+    try {
+        library = parseStoredLibrary(localStorage.getItem(LIBRARY_KEY));
+    }
+    catch { /* ignore */ }
+    if (library.length)
+        return library;
+    return migrateLegacyProfile();
 }
-
 function presetDesignIndex(raw) {
-  if (!/^\d+$/.test(raw)) return -1;
-  const preset = Number(raw);
-  if (preset < 0 || preset >= APPEARANCES.length) return -1;
-  return preset;
+    if (!/^\d+$/.test(raw))
+        return -1;
+    const preset = Number(raw);
+    if (preset < 0 || preset >= APPEARANCES.length)
+        return -1;
+    return preset;
 }
-
 function loadActiveDesignId(profiles = []) {
-  let raw = "";
-  try { raw = String(localStorage.getItem(ACTIVE_DESIGN_KEY) || ""); } catch { /* storage unavailable */ }
-  const preset = presetDesignIndex(raw);
-  if (preset >= 0) return preset;
-  if (raw && profiles.some((profile) => profile.id === raw)) return raw;
-  return profiles[0]?.id || 0;
+    let raw = "";
+    try {
+        raw = String(localStorage.getItem(ACTIVE_DESIGN_KEY) || "");
+    }
+    catch { /* storage unavailable */ }
+    const preset = presetDesignIndex(raw);
+    if (preset >= 0)
+        return preset;
+    if (raw && profiles.some((profile) => profile.id === raw))
+        return raw;
+    return profiles[0]?.id || 0;
 }
-
 function saveActiveDesignId(choice) {
-  try { localStorage.setItem(ACTIVE_DESIGN_KEY, String(choice)); } catch { /* storage unavailable */ }
+    try {
+        localStorage.setItem(ACTIVE_DESIGN_KEY, String(choice));
+    }
+    catch { /* storage unavailable */ }
 }
-
 // A design counts as saved once the player has confirmed one as their active design.
 function hasSavedActiveDesign(profiles = []) {
-  let raw = "";
-  try { raw = String(localStorage.getItem(ACTIVE_DESIGN_KEY) || ""); } catch { /* storage unavailable */ }
-  if (presetDesignIndex(raw) >= 0) return true;
-  return Boolean(raw) && profiles.some((profile) => profile.id === raw);
+    let raw = "";
+    try {
+        raw = String(localStorage.getItem(ACTIVE_DESIGN_KEY) || "");
+    }
+    catch { /* storage unavailable */ }
+    if (presetDesignIndex(raw) >= 0)
+        return true;
+    return Boolean(raw) && profiles.some((profile) => profile.id === raw);
 }
-
 function loadSoundPreference() {
-  try { return localStorage.getItem(SOUND_KEY) === "1"; } catch { return false; }
+    try {
+        return localStorage.getItem(SOUND_KEY) === "1";
+    }
+    catch {
+        return false;
+    }
 }
-
 function saveSoundPreference(enabled) {
-  try { localStorage.setItem(SOUND_KEY, enabled ? "1" : "0"); } catch { /* storage unavailable */ }
+    try {
+        localStorage.setItem(SOUND_KEY, enabled ? "1" : "0");
+    }
+    catch { /* storage unavailable */ }
 }
-
 function loadMusicPreference() {
-  try { return localStorage.getItem(MUSIC_KEY) === "1"; } catch { return false; }
+    try {
+        return localStorage.getItem(MUSIC_KEY) === "1";
+    }
+    catch {
+        return false;
+    }
 }
-
 function saveMusicPreference(enabled) {
-  try { localStorage.setItem(MUSIC_KEY, enabled ? "1" : "0"); } catch { /* storage unavailable */ }
+    try {
+        localStorage.setItem(MUSIC_KEY, enabled ? "1" : "0");
+    }
+    catch { /* storage unavailable */ }
 }
-
 function loadGuestAlias() {
-  try {
-    return String(localStorage.getItem(GUEST_ALIAS_KEY) || "").trim().toUpperCase().slice(0, 12);
-  } catch {
-    return "";
-  }
+    try {
+        return String(localStorage.getItem(GUEST_ALIAS_KEY) || "").trim().toUpperCase().slice(0, 12);
+    }
+    catch {
+        return "";
+    }
 }
-
 function saveGuestAlias(alias) {
-  const value = String(alias || "").trim().toUpperCase().slice(0, 12);
-  try {
-    if (value) localStorage.setItem(GUEST_ALIAS_KEY, value);
-    else localStorage.removeItem(GUEST_ALIAS_KEY);
-  } catch { /* storage unavailable */ }
-  return value;
+    const value = String(alias || "").trim().toUpperCase().slice(0, 12);
+    try {
+        if (value)
+            localStorage.setItem(GUEST_ALIAS_KEY, value);
+        else
+            localStorage.removeItem(GUEST_ALIAS_KEY);
+    }
+    catch { /* storage unavailable */ }
+    return value;
 }
-
 const ACCOUNT_FALLBACK_COLOR = "#d74438";
 const HISTORY_VISIBILITY = ["public", "friends", "private"];
 const REQUEST_VISIBILITY = ["everyone", "friends", "nobody"];
-
 function isRecord(value) {
-  if (!value) return false;
-  return typeof value === "object";
+    return value !== null && typeof value === "object";
 }
-
+function asFields(value) {
+    return isRecord(value) ? value : undefined;
+}
 function statCount(source, key) {
-  return Number(source?.[key]) || 0;
+    return Number(source?.[key]) || 0;
 }
-
-function cleanAccountStats(stats) {
-  return {
-    gamesPlayed: statCount(stats, "gamesPlayed"),
-    wins: statCount(stats, "wins"),
-    bankruptcies: statCount(stats, "bankruptcies"),
-    auctionWins: statCount(stats, "auctionWins"),
-    rentCollected: statCount(stats, "rentCollected"),
-    eventSurvival: statCount(stats, "eventSurvival"),
-    casinoNet: statCount(stats, "casinoNet"),
-    marketProfit: statCount(stats, "marketProfit"),
-    playerLoansGiven: statCount(stats, "playerLoansGiven"),
-    playerLoansRepaid: statCount(stats, "playerLoansRepaid"),
-    playerLoanDefaults: statCount(stats, "playerLoanDefaults"),
-    equityDeals: statCount(stats, "equityDeals"),
-    bankLoansTaken: statCount(stats, "bankLoansTaken"),
-    bankLoanRepayments: statCount(stats, "bankLoanRepayments"),
-    bankLoanDefaults: statCount(stats, "bankLoanDefaults"),
-    patrolBest: statCount(stats, "patrolBest"),
-    patrolAceRuns: statCount(stats, "patrolAceRuns"),
-    patrolVerifiedBest: statCount(stats, "patrolVerifiedBest"),
-    patrolVerifiedAceRuns: statCount(stats, "patrolVerifiedAceRuns"),
-  };
+function cleanAccountStats(raw) {
+    const stats = asFields(raw);
+    return {
+        gamesPlayed: statCount(stats, "gamesPlayed"),
+        wins: statCount(stats, "wins"),
+        bankruptcies: statCount(stats, "bankruptcies"),
+        auctionWins: statCount(stats, "auctionWins"),
+        rentCollected: statCount(stats, "rentCollected"),
+        eventSurvival: statCount(stats, "eventSurvival"),
+        casinoNet: statCount(stats, "casinoNet"),
+        marketProfit: statCount(stats, "marketProfit"),
+        playerLoansGiven: statCount(stats, "playerLoansGiven"),
+        playerLoansRepaid: statCount(stats, "playerLoansRepaid"),
+        playerLoanDefaults: statCount(stats, "playerLoanDefaults"),
+        equityDeals: statCount(stats, "equityDeals"),
+        bankLoansTaken: statCount(stats, "bankLoansTaken"),
+        bankLoanRepayments: statCount(stats, "bankLoanRepayments"),
+        bankLoanDefaults: statCount(stats, "bankLoanDefaults"),
+        patrolBest: statCount(stats, "patrolBest"),
+        patrolAceRuns: statCount(stats, "patrolAceRuns"),
+        patrolVerifiedBest: statCount(stats, "patrolVerifiedBest"),
+        patrolVerifiedAceRuns: statCount(stats, "patrolVerifiedAceRuns"),
+    };
 }
-
 function historyPlayedAt(entry) {
-  if (typeof entry.playedAt === "string") return entry.playedAt;
-  return null;
-}
-
-function historyResult(entry) {
-  if (entry.result === "WIN") return "WIN";
-  return "ROUND";
-}
-
-function historyWon(entry) {
-  if (entry.won === true) return true;
-  return entry.result === "WIN";
-}
-
-function historyCount(value) {
-  return Math.max(0, Number(value) || 0);
-}
-
-function cleanHistoryEntry(entry) {
-  return {
-    playedAt: historyPlayedAt(entry),
-    result: historyResult(entry),
-    won: historyWon(entry),
-    endingCash: historyCount(entry.endingCash),
-    properties: historyCount(entry.properties),
-  };
-}
-
-function cleanAccountHistory(history) {
-  if (!Array.isArray(history)) return [];
-  return history.filter(isRecord).slice(0, 50).map(cleanHistoryEntry);
-}
-
-function cleanMatchHistory(history) {
-  if (!Array.isArray(history)) return [];
-  return history.filter(isRecord).slice(0, 50);
-}
-
-function isAchievementEntry(entry) {
-  if (!entry) return false;
-  return typeof entry.id === "string";
-}
-
-function cleanAchievementEntry(entry) {
-  return {
-    id: entry.id,
-    unlockedAt: typeof entry.unlockedAt === "string" ? entry.unlockedAt : null,
-  };
-}
-
-function cleanAccountAchievements(achievements) {
-  if (!Array.isArray(achievements)) return [];
-  return achievements.filter(isAchievementEntry).slice(0, 100).map(cleanAchievementEntry);
-}
-
-function privacyHistory(privacy) {
-  const value = privacy?.history;
-  if (HISTORY_VISIBILITY.includes(value)) return value;
-  return "friends";
-}
-
-function privacyAchievements(privacy) {
-  if (privacy?.achievements === "private") return "private";
-  return "friends";
-}
-
-function privacyRequests(privacy) {
-  const value = privacy?.friendRequests;
-  if (REQUEST_VISIBILITY.includes(value)) return value;
-  return "everyone";
-}
-
-function privacyInvites(privacy) {
-  if (privacy?.roomInvites === "nobody") return "nobody";
-  return "friends";
-}
-
-function cleanAccountPrivacy(privacy) {
-  return {
-    history: privacyHistory(privacy),
-    achievements: privacyAchievements(privacy),
-    friendRequests: privacyRequests(privacy),
-    roomInvites: privacyInvites(privacy),
-  };
-}
-
-function accountDisplayName(account) {
-  const raw = account.displayName || account.username;
-  // Counted by code point so a cut never leaves half of a surrogate pair.
-  return Array.from(String(raw)).slice(0, 18).join("");
-}
-
-function cleanCreatedAt(value) {
-  if (typeof value !== "string") return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-function accountAvatarGrid(grid) {
-  if (!Array.isArray(grid)) return null;
-  const clean = grid.map(row => Array.isArray(row)
-    ? row.map(cell => (typeof cell === "string" && /^#[0-9a-f]{6}$/i.test(cell) ? cell.toLowerCase() : null))
-    : null);
-  return clean.some(row => row === null) ? null : clean;
-}
-
-function sanitizedAccount(account) {
-  return {
-    id: account.id,
-    username: account.username,
-    displayName: accountDisplayName(account),
-    createdAt: cleanCreatedAt(account.createdAt),
-    color: isHexColor(account.color) ? account.color : ACCOUNT_FALLBACK_COLOR,
-    avatarGrid: accountAvatarGrid(account.avatarGrid),
-    stats: cleanAccountStats(account.stats),
-    history: cleanAccountHistory(account.history),
-    matchHistory: cleanMatchHistory(account.matchHistory),
-    achievements: cleanAccountAchievements(account.achievements),
-    privacy: cleanAccountPrivacy(account.privacy),
-    isAdmin: account.isAdmin === true,
-    accountDeactivated: account.accountDeactivated === true,
-    deletionRequestedAt: cleanCreatedAt(account.deletionRequestedAt),
-    deletionDueAt: cleanCreatedAt(account.deletionDueAt),
-    deletionRequestId: typeof account.deletionRequestId === "string" ? account.deletionRequestId.slice(0, 100) : null,
-    recoveryEmailVerified: account.recoveryEmailVerified === true,
-  };
-}
-
-function sanitizeAccountSession(value) {
-  if (!value) return null;
-  if (typeof value !== "object") return null;
-  if (value.sessionToken !== undefined && typeof value.sessionToken !== "string") return null;
-  const account = value.account;
-  if (!account) return null;
-  if (typeof account.id !== "string") return null;
-  if (typeof account.username !== "string") return null;
-  return { sessionToken: typeof value.sessionToken === "string" ? value.sessionToken : "", account: sanitizedAccount(account) };
-}
-
-function persistAccountSession(session) {
-  try {
-    const sanitized = sanitizeAccountSession(session);
-    if (sanitized) localStorage.setItem(ACCOUNT_SESSION_KEY, JSON.stringify({ account: sanitized.account }));
-    else localStorage.removeItem(ACCOUNT_SESSION_KEY);
-  } catch { /* storage unavailable */ }
-}
-
-function loadAccountSession() {
-  try {
-    const session = sanitizeAccountSession(JSON.parse(localStorage.getItem(ACCOUNT_SESSION_KEY) || "null"));
-    if (!session) return null;
-    const cookieSession = { sessionToken: "", account: session.account };
-    // Migrate legacy snapshots and keep only the non-secret account view.
-    persistAccountSession(cookieSession);
-    return cookieSession;
-  } catch {
+    if (typeof entry.playedAt === "string")
+        return entry.playedAt;
     return null;
-  }
 }
-
+function historyResult(entry) {
+    if (entry.result === "WIN")
+        return "WIN";
+    return "ROUND";
+}
+function historyWon(entry) {
+    if (entry.won === true)
+        return true;
+    return entry.result === "WIN";
+}
+function historyCount(value) {
+    return Math.max(0, Number(value) || 0);
+}
+function cleanHistoryEntry(entry) {
+    return {
+        playedAt: historyPlayedAt(entry),
+        result: historyResult(entry),
+        won: historyWon(entry),
+        endingCash: historyCount(entry.endingCash),
+        properties: historyCount(entry.properties),
+    };
+}
+function cleanAccountHistory(history) {
+    if (!Array.isArray(history))
+        return [];
+    const rows = history;
+    return rows.filter(isRecord).slice(0, 50).map(cleanHistoryEntry);
+}
+function cleanMatchHistory(history) {
+    if (!Array.isArray(history))
+        return [];
+    const rows = history;
+    return rows.filter(isRecord).slice(0, 50);
+}
+function isAchievementEntry(entry) {
+    return isRecord(entry) && typeof entry.id === "string";
+}
+function cleanAchievementEntry(entry) {
+    return {
+        id: entry.id,
+        unlockedAt: typeof entry.unlockedAt === "string" ? entry.unlockedAt : null,
+    };
+}
+function cleanAccountAchievements(achievements) {
+    if (!Array.isArray(achievements))
+        return [];
+    const rows = achievements;
+    return rows.filter(isAchievementEntry).slice(0, 100).map(cleanAchievementEntry);
+}
+function privacyHistory(privacy) {
+    return HISTORY_VISIBILITY.find(value => value === privacy?.history) ?? "friends";
+}
+function privacyAchievements(privacy) {
+    if (privacy?.achievements === "private")
+        return "private";
+    return "friends";
+}
+function privacyRequests(privacy) {
+    return REQUEST_VISIBILITY.find(value => value === privacy?.friendRequests) ?? "everyone";
+}
+function privacyInvites(privacy) {
+    if (privacy?.roomInvites === "nobody")
+        return "nobody";
+    return "friends";
+}
+function cleanAccountPrivacy(raw) {
+    const privacy = asFields(raw);
+    return {
+        history: privacyHistory(privacy),
+        achievements: privacyAchievements(privacy),
+        friendRequests: privacyRequests(privacy),
+        roomInvites: privacyInvites(privacy),
+    };
+}
+function accountDisplayName(account) {
+    const raw = account.displayName || account.username;
+    // Counted by code point so a cut never leaves half of a surrogate pair.
+    return Array.from(String(raw)).slice(0, 18).join("");
+}
+function cleanCreatedAt(value) {
+    if (typeof value !== "string")
+        return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+function accountAvatarGrid(grid) {
+    if (!hasValidGridRows(grid))
+        return null;
+    return grid.map(row => row.map(cell => typeof cell === "string" ? hexColor(cell)?.toLowerCase() ?? null : null));
+}
+function sanitizedAccount(account) {
+    return {
+        id: account.id,
+        username: account.username,
+        displayName: accountDisplayName(account),
+        createdAt: cleanCreatedAt(account.createdAt),
+        color: hexColor(account.color) ?? ACCOUNT_FALLBACK_COLOR,
+        avatarGrid: accountAvatarGrid(account.avatarGrid),
+        stats: cleanAccountStats(account.stats),
+        history: cleanAccountHistory(account.history),
+        matchHistory: cleanMatchHistory(account.matchHistory),
+        achievements: cleanAccountAchievements(account.achievements),
+        privacy: cleanAccountPrivacy(account.privacy),
+        isAdmin: account.isAdmin === true,
+        accountDeactivated: account.accountDeactivated === true,
+        deletionRequestedAt: cleanCreatedAt(account.deletionRequestedAt),
+        deletionDueAt: cleanCreatedAt(account.deletionDueAt),
+        deletionRequestId: typeof account.deletionRequestId === "string" ? account.deletionRequestId.slice(0, 100) : null,
+        recoveryEmailVerified: account.recoveryEmailVerified === true,
+    };
+}
+function hasAccountIdentity(value) {
+    return isRecord(value) && typeof value.id === "string" && typeof value.username === "string";
+}
+function sanitizeAccountSession(value) {
+    if (!isRecord(value))
+        return null;
+    if (value.sessionToken !== undefined && typeof value.sessionToken !== "string")
+        return null;
+    const account = value.account;
+    if (!hasAccountIdentity(account))
+        return null;
+    return { sessionToken: typeof value.sessionToken === "string" ? value.sessionToken : "", account: sanitizedAccount(account) };
+}
+function persistAccountSession(session) {
+    try {
+        const sanitized = sanitizeAccountSession(session);
+        if (sanitized)
+            localStorage.setItem(ACCOUNT_SESSION_KEY, JSON.stringify({ account: sanitized.account }));
+        else
+            localStorage.removeItem(ACCOUNT_SESSION_KEY);
+    }
+    catch { /* storage unavailable */ }
+}
+function loadAccountSession() {
+    try {
+        const session = sanitizeAccountSession(JSON.parse(localStorage.getItem(ACCOUNT_SESSION_KEY) || "null"));
+        if (!session)
+            return null;
+        const cookieSession = { sessionToken: "", account: session.account };
+        // Migrate legacy snapshots and keep only the non-secret account view.
+        persistAccountSession(cookieSession);
+        return cookieSession;
+    }
+    catch {
+        return null;
+    }
+}
 function saveProfilesToStorage(library) {
-  try {
-    localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
-  } catch { /* ignore */ }
+    try {
+        localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
+    }
+    catch { /* ignore */ }
 }
-
 /** Remove only keys owned by Poorup. Unrelated applications sharing the same
  * origin retain their storage entries. */
 export function clearLocalPlayerData(storage = globalThis.localStorage) {
-  if (!storage || typeof storage.length !== "number") return [];
-  const removed = [];
-  for (let index = storage.length - 1; index >= 0; index -= 1) {
-    let key;
-    try { key = storage.key(index); } catch { continue; }
-    if (typeof key !== "string" || !key.startsWith(POORUP_STORAGE_PREFIX)) continue;
-    try {
-      storage.removeItem(key);
-      removed.push(key);
-    } catch {
-      // Storage can be disabled or quota-bound. Keep clearing other keys.
+    if (!storage || typeof storage.length !== "number")
+        return [];
+    const removed = [];
+    for (let index = storage.length - 1; index >= 0; index -= 1) {
+        let key;
+        try {
+            key = storage.key(index);
+        }
+        catch {
+            continue;
+        }
+        if (typeof key !== "string" || !key.startsWith(POORUP_STORAGE_PREFIX))
+            continue;
+        try {
+            storage.removeItem(key);
+            removed.push(key);
+        }
+        catch {
+            // Storage can be disabled or quota-bound. Keep clearing other keys.
+        }
     }
-  }
-  return removed;
+    return removed;
 }
-
 const MAX_PROFILES = 4;
-
-export {
-  APPEARANCES,
-  ACCOUNT_SESSION_KEY,
-  sanitizeProfile,
-  profileDesignName,
-  loadProfiles,
-  saveProfilesToStorage,
-  loadActiveDesignId,
-  saveActiveDesignId,
-  hasSavedActiveDesign,
-  loadSoundPreference,
-  saveSoundPreference,
-  loadMusicPreference,
-  saveMusicPreference,
-  loadGuestAlias,
-  saveGuestAlias,
-  sanitizeAccountSession,
-  loadAccountSession,
-  persistAccountSession,
-  MAX_PROFILES,
-};
+export { APPEARANCES, ACCOUNT_SESSION_KEY, sanitizeProfile, profileDesignName, loadProfiles, saveProfilesToStorage, loadActiveDesignId, saveActiveDesignId, hasSavedActiveDesign, loadSoundPreference, saveSoundPreference, loadMusicPreference, saveMusicPreference, loadGuestAlias, saveGuestAlias, sanitizeAccountSession, loadAccountSession, persistAccountSession, MAX_PROFILES, };

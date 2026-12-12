@@ -1,0 +1,91 @@
+/* Keep the current board geometry and tile text. Change the art only. */
+[data-poorup-preview="parlor"] #board-grid[data-parlor-board-art] :is(.tile-plate-start, .tile-district-plate, [data-sprite="board-tax"]) {
+  display: none;
+}
+
+/* The pre-plate GO tile stacked the heading and reward in the centre. */
+[data-poorup-preview="parlor"] #view-game #board-grid .tile.is-corner:has(> .go-big) {
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+}
+[data-poorup-preview="parlor"] #view-game #board-grid .tile > .go-big {
+  position: static;
+  display: block;
+  font-size: 26px;
+}
+[data-poorup-preview="parlor"] #view-game #board-grid .tile:has(> .go-big) > .tile-name {
+  font-size: clamp(11px, 1.2cqw, 13px);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+[data-poorup-preview="parlor"] #view-game #board-grid .tile:has(> .go-big) > .tile-price {
+  margin-top: 2px;
+  font-size: clamp(10px, 1.2cqw, 14px);
+  line-height: 1;
+}
+[data-poorup-preview="parlor"] #view-game #board-grid .tile.is-corner[data-parlor-go-occupied] {
+  padding-block: 29px 2px;
+  gap: 1px;
+}
+[data-poorup-preview="parlor"] #view-game #board-grid[data-board-variant="metro-52"] .tile.is-corner[data-parlor-go-occupied] {
+  /* The desktop token box is 30px; Metro has the shorter Start corner. */
+  padding-block: 31px 1px;
+  gap: 0;
+}
+[data-poorup-preview="parlor"] #view-game #board-grid[data-board-variant="metro-52"] [data-parlor-go-occupied] > .go-big {
+  line-height: 24px;
+}
+[data-poorup-preview="parlor"] #view-game #board-grid[data-board-variant="metro-52"] [data-parlor-go-occupied] > :is(.tile-name, .tile-price) {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1;
+}
+
+[data-poorup-preview="parlor"] #board-grid .tile-plate[data-parlor-art] {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+[data-poorup-preview="parlor"] #board-grid [data-parlor-art] > .board-icon-mark {
+  width: clamp(24px, 5cqw, 42px);
+}
+[data-poorup-preview="parlor"] #board-grid .tile-plate[data-parlor-art="board-airport"] {
+  width: clamp(14px, 2.8cqw, 24px);
+  min-width: 0;
+  flex-shrink: 1;
+}
+[data-poorup-preview="parlor"] #board-grid [data-parlor-art] > .airport-mark {
+  width: 100%;
+}
+[data-poorup-preview="parlor"] #board-grid [data-parlor-art="board-power"] > svg { width: 15px; }
+[data-poorup-preview="parlor"] #board-grid [data-parlor-art="board-water"] > svg { width: 18px; }
+[data-poorup-preview="parlor"] #board-grid [data-parlor-art="board-vacation"] > svg { width: 28px; }
+[data-poorup-preview="parlor"] #board-grid [data-parlor-art="board-prison"] > svg { width: clamp(24px, 4cqw, 34px); }
+
+[data-poorup-preview="parlor"] #board-grid [data-parlor-art="board-passing"],
+[data-poorup-preview="parlor"] #board-grid .parlor-passing-by-bars {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: fill;
+  image-rendering: pixelated;
+}
+
+/* Original square avatar chips. Keep the current position and motion rules. */
+[data-poorup-preview="parlor"] #token-layer .piece[data-parlor-piece="classic-avatar"] {
+  background: var(--surface-inset);
+  border: 2px solid var(--piece-color);
+  border-radius: 2px;
+  box-shadow: 0 2px 0 rgb(0 0 0 / 70%), 0 0 0 1px #01070a;
+}
+[data-poorup-preview="parlor"] #token-layer .piece[data-parlor-piece="classic-avatar"] > svg {
+  max-width: 100%;
+  max-height: 100%;
+  filter: none;
+}
+[data-poorup-preview="parlor"] #token-layer .piece[data-parlor-piece="classic-avatar"].is-active {
+  box-shadow: 0 0 0 2px var(--gold-400), 0 3px 0 rgb(0 0 0 / 70%);
+}

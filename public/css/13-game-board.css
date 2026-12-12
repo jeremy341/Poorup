@@ -135,13 +135,25 @@
   color: var(--gold-300);
   font-variant-numeric: tabular-nums;
 }
-.tile-icon { margin-top: 2px; display: flex; align-items: center; justify-content: center; }
+.tile-icon { margin-top: 2px; display: flex; align-items: center; justify-content: center; min-width: 0; max-width: 100%; }
 .airport-mark {
   display: block;
   width: clamp(16px, 4cqw, 36px);
+  max-width: 100%;
   height: auto;
   image-rendering: pixelated;
 }
+.tile-icon-large { min-width: 0; max-width: 100%; }
+.tile-icon-large > svg { width: 32px; height: 32px; }
+.jail-bars { width: 52%; }
+.passing-by-bars-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  image-rendering: pixelated;
+}
+.tile-artwork-fragment { display: contents; }
 .airport-mark-card { width: 26px; }
 .airport-mark-popup { width: 52px; }
 .tile-owner {
@@ -176,12 +188,15 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.tile-meta { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; }
+.tile-meta { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; max-width: 100%; }
 .tile-face-tax .tile-price { flex: 0 1 auto; }
-.board-icon-mark { display: block; height: auto; image-rendering: pixelated; }
+.board-icon-mark { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
 .board-icon-chest { width: clamp(26px, 7cqw, 84px); }
 .board-icon-surprise { width: clamp(26px, 7cqw, 84px); }
 .tile-icon-large .board-icon-mark { width: clamp(26px, 7cqw, 84px); }
+@container (max-width: 1050px) {
+  #view-game .tile:is(.side-left, .side-right) .tile-face-chest .board-icon-chest { width: clamp(26px, 4.8cqw, 47px); }
+}
 .tile.is-corner:has(.go-big) { justify-content: flex-end; padding-block-end: clamp(2px, .8cqw, 8px); }
 .go-big {
   position: absolute; top: 3px; left: 3px;

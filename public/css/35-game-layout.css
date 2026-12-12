@@ -482,3 +482,6 @@
 #market-modal .market-desk-summary { grid-template-columns: minmax(0, 1fr); }
 /* The computer-player button adds a row inside this card, which otherwise crowds the Patrol hint above it at 1280x720. */
 #view-home .home-entry-desk { margin-top: 13px; }
+
+.player-row-tag-ready { color: var(--green-status, #35a653); border-color: currentColor; }
+.player-row-tag-waiting { color: var(--text-muted, #a99b7c); border-color: var(--line-subtle, #4a4331); }

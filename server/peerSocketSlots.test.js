@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { reservePeerSocketSlot } from './typed/peerSocketSlots.js';
+const counts = new Map();
+const a = new EventEmitter(); a.conn = new EventEmitter();
+const b = new EventEmitter(); b.conn = new EventEmitter();
+reservePeerSocketSlot(a, 'peer', counts);
+reservePeerSocketSlot(b, 'peer', counts);
+assert.equal(counts.get('peer'), 2);
+a.conn.emit('close'); a.emit('disconnect');
+assert.equal(counts.get('peer'), 1, 'disconnect and close release only one slot');
+b.emit('disconnect'); b.conn.emit('close');
+assert.equal(counts.has('peer'), false, 'final slot removed');
+const c = new EventEmitter();
+reservePeerSocketSlot(c, 'peer', counts);
+c.emit('disconnect');
+assert.equal(counts.size, 0, 'socket with no transport releases normally');
+console.log('peer socket slot lifecycle passed');

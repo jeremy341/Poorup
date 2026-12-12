@@ -1,0 +1,19 @@
+{
+  "files": ["dice/motion.ts", "dice/die-geometry.ts", "dice/renderer.ts", "dice/legacy-preview.ts", "dice/entry.ts", "clientParlorPatrolFlag.ts", "playerRailMarks.ts"],
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "rootDirs": [".", "../public"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "allowJs": true,
+    "skipLibCheck": true
+  },
+  "include": ["clientBankLoanUi.ts", "clientWalletUi.ts", "clientMarketUi.ts", "clientFinancingPreview.ts", "clientDealUi.ts", "clientSponsorshipUi.ts", "clientTradeModal.ts", "clientFinancingUi.ts", "clientTradeUi.ts", "clientFinanceRules.ts", "clientFinancingTransfer.ts", "clientFinancePresentation.ts", "clientDealHost.ts", "clientFinancingState.ts", "clientFinancingDeal.ts", "clientFinancingNegotiation.ts", "clientFinancingModal.ts", "clientTradeOfferDismissal.ts", "clientMarketCatalog.ts", "clientAuctionUi.ts", "clientDeedDetailUi.ts", "clientDeedRules.ts", "clientDeedsRender.ts", "clientFlightUi.ts", "clientCasinoUi.ts", "clientCasinoReel.ts", "clientGameModalsUi.ts", "clientDebtDecision.ts", "clientCardsRender.ts", "clientRailRender.ts", "clientRailEvents.ts", "clientRailBindings.ts", "clientMusicData.ts", "clientMusicPlayer.ts", "clientMaintenance.ts", "clientAccountRights.ts", "clientSurfaces.ts", "clientKeyboard.ts", "clientRequestController.ts", "clientShortcutPrefs.ts", "clientAnnouncer.ts", "clientCloseButton.ts", "clientThemeData.ts", "clientThemeRender.ts", "clientTheme.ts", "clientBoardFeed.ts", "clientChatDock.ts", "clientSharedSurfaceBits.ts", "clientLogDrawer.ts", "clientNightShiftState.ts", "clientNightShiftArt.ts", "clientNightShiftEffects.ts", "clientNightShift.ts", "clientNightShiftPending.ts", "clientNightShiftSettlement.ts", "clientNightShiftServer.ts", "clientPopupUi.ts", "clientPanelMenu.ts", "clientSprites.ts", "clientAudioControls.ts", "clientSfx.ts", "dice/identity.ts", "design-v2/parlor-board-art.ts", "design-v2/parlor-player-pieces.ts", "design-v2/preview-loader.ts", "client-v2-loader.ts", "rulesSections.ts", "clientSocialControllers.ts", "clientResponsiveSocialSurfaces.ts", "clientSocialData.ts", "clientSocialToast.ts", "itemCatalog.ts", "clientParlorDropdown.ts", "clientRenderer.ts", "clientActionErrorCopy.ts", "clientMoney.ts", "clientPlayerRail.ts", "clientAdminConsole.ts", "clientAdminOps.ts", "clientAdminAiProvider.ts", "clientSocialSurfaces.ts", "clientTileInteraction.ts"]
+}

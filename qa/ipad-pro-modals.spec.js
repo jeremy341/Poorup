@@ -121,9 +121,13 @@ function captureContext(page, testInfo, outputDir) {
 async function captureSurface(context, surface) {
   const { page, testInfo, outputDir, capturedGameSurfaceIds } = context;
   const [filename, selector, openMethod, args, closeMethod] = surface;
-  // Live room sync can reset these opt-in settings while the page is busy; re-apply them before each surface opens.
-  await page.evaluate(() => { Object.assign(window.__ipadModalCapture.state.settings, { playerFinance: true, bankLoans: true }); });
-  await page.evaluate(({ method, parameters }) => window.__ipadModalCapture[method](...parameters), { method: openMethod, parameters: args });
+  // A room snapshot can arrive between browser calls. Set the visual fixture's
+  // opt-ins and open its surface in the same browser task.
+  await page.evaluate(({ method, parameters }) => {
+    const fixture = window.__ipadModalCapture;
+    Object.assign(fixture.state.settings, { playerFinance: true, bankLoans: true });
+    return fixture[method](...parameters);
+  }, { method: openMethod, parameters: args });
   await assertSurfaceOpen(page, selector);
   await assertPlayerCardBounds(page, selector);
   const surfaceId = filename.replace(/^\d+-/, '').replace(/\.png$/, '');
