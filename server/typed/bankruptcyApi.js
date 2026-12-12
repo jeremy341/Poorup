@@ -7,6 +7,59 @@ import { MARKET_FEE_RATE } from './marketLogic.js';
 import { LOAN_OUTSTANDING_STATUSES, seizeLoanCollateral, defaultBankLoan } from './loanLogic.js';
 import { liquidateAllMarketPositions as liquidateExpandedMarketPositions } from './marketExpansion.js';
 import { bankruptcyRefusal, clearQuitObligations, handlePlayerLoanDefault, outstandingDebtFor, settleDefaultClaims } from './bankruptcyLogic.js';
+function collateralBankLoanForExit(player) {
+    const loan = player.bankLoan;
+    if (!loan || !usesCollateralCredit(loan))
+        return null;
+    if (!LOAN_OUTSTANDING_STATUSES.includes(loan.status))
+        return null;
+    return loan;
+}
+function collateralContractsForExit(game, borrowerId) {
+    return (game.playerContracts || []).filter(contract => {
+        if (contract.kind !== 'loan')
+            return false;
+        if (contract.toPlayerId !== borrowerId)
+            return false;
+        if (!usesCollateralCredit(contract))
+            return false;
+        return LOAN_OUTSTANDING_STATUSES.includes(contract.status);
+    });
+}
+function settleCollateralForExit(game, player, bankLoan, contracts) {
+    const agreement = bankLoan || contracts[0];
+    if (!agreement)
+        return true;
+    return settleCollateralAtomically(game, agreement, () => {
+        if (bankLoan && defaultBankLoan(game, player, { allowBankruptCollateral: true }) === false) {
+            throw new Error('Bank collateral settlement failed.');
+        }
+        for (const contract of contracts) {
+            if (handlePlayerLoanDefault(game, contract, { allowBankruptCollateral: true }) === false) {
+                throw new Error('Player collateral settlement failed.');
+            }
+        }
+    });
+}
+function collateralIndices(contract) {
+    return Array.isArray(contract.collateralTileIndices) && contract.collateralTileIndices.length
+        ? contract.collateralTileIndices
+        : contract.collateralTileIndex == null ? [] : [contract.collateralTileIndex];
+}
+function writeOffDefaultedBankLoan(game, player, loan) {
+    const written = Math.max(0, Math.floor(Number(loan.remaining) || 0));
+    if (usesCollateralCredit(loan)) {
+        if (written > 0 && loan.residualWrittenOff == null) {
+            loan.residualWrittenOff = written;
+            game.feedMessage(`${player.nickname}'s $${written} residual bank loan debt was written off on exit.`);
+        }
+        return;
+    }
+    if (written <= 0)
+        return;
+    loan.remaining = 0;
+    game.feedMessage(`${player.nickname}'s $${written} bank loan balance was written off.`);
+}
 const bankruptcyApi = {
     // Bankruptcy is the player's decision, not the server's verdict. With a
     // debt it hands assets to the creditor; without one it is a voluntary
@@ -50,30 +103,14 @@ const bankruptcyApi = {
     // or distributing the general estate. A failed second agreement must restore the first one's transfers and claims.
     // Room-owned seat exits call this same seam before their irreversible steps.
     prepareCollateralForExit(player) {
-        const bankLoan = usesCollateralCredit(player.bankLoan) && LOAN_OUTSTANDING_STATUSES.includes(player.bankLoan.status)
-            ? player.bankLoan : null;
-        const contracts = (this.playerContracts || []).filter(contract => contract.kind === 'loan'
-            && contract.toPlayerId === player.id && usesCollateralCredit(contract)
-            && LOAN_OUTSTANDING_STATUSES.includes(contract.status));
-        const agreement = bankLoan || contracts[0];
-        if (!agreement)
+        const bankLoan = collateralBankLoanForExit(player);
+        const contracts = collateralContractsForExit(this, player.id);
+        if (settleCollateralForExit(this, player, bankLoan, contracts))
             return { success: true };
-        const settled = settleCollateralAtomically(this, agreement, () => {
-            if (bankLoan && defaultBankLoan(this, player, { allowBankruptCollateral: true }) === false) {
-                throw new Error('Bank collateral settlement failed.');
-            }
-            for (const contract of contracts) {
-                if (handlePlayerLoanDefault(this, contract, { allowBankruptCollateral: true }) === false) {
-                    throw new Error('Player collateral settlement failed.');
-                }
-            }
-        });
-        if (!settled)
-            return {
-                success: false, retryable: true,
-                error: 'Secured loan settlement could not be completed. No assets moved; retry this exit.'
-            };
-        return { success: true };
+        return {
+            success: false, retryable: true,
+            error: 'Secured loan settlement could not be completed. No assets moved; retry this exit.'
+        };
     },
     handleDebtBankruptcy(player, creditor) {
         // Kept as a compatibility seam for older callers. A declared bankruptcy
@@ -309,9 +346,7 @@ const bankruptcyApi = {
     },
     seizeCollateralForLender(player, contract) {
         const lender = this.getPlayerById(contract.fromPlayerId);
-        const indices = Array.isArray(contract.collateralTileIndices) && contract.collateralTileIndices.length
-            ? contract.collateralTileIndices
-            : contract.collateralTileIndex == null ? [] : [contract.collateralTileIndex];
+        const indices = collateralIndices(contract);
         if (lender) {
             for (const index of indices) {
                 const collateral = this.getTile(Number(index));
@@ -400,18 +435,7 @@ const bankruptcyApi = {
         // The departing seat's queued claims were written off (or the head cleared) before this step, so nothing
         // is left to collect: the loan stays terminal ('defaulted') with no balance.
         if (loan.status === 'defaulted') {
-            const written = Math.max(0, Math.floor(Number(loan.remaining) || 0));
-            if (usesCollateralCredit(loan)) {
-                if (written > 0 && loan.residualWrittenOff == null) {
-                    loan.residualWrittenOff = written;
-                    this.feedMessage(`${player.nickname}'s $${written} residual bank loan debt was written off on exit.`);
-                }
-                return;
-            }
-            if (written <= 0)
-                return;
-            loan.remaining = 0;
-            this.feedMessage(`${player.nickname}'s $${written} bank loan balance was written off.`);
+            writeOffDefaultedBankLoan(this, player, loan);
             return;
         }
         if (!LOAN_OUTSTANDING_STATUSES.includes(loan.status))
