@@ -78,7 +78,7 @@ export function createHudRenderer(runtime: HudRuntime) {
     cashFx.tweenTimer = undefined;
   }
 
-  function resetCashFx(owner: string | null, value: number): void {
+  function resetCashFx({ owner, value }: ReturnType<typeof cashDisplay>): void {
     stopCashTween();
     cashFx.owner = owner;
     cashFx.shown = value;
@@ -119,13 +119,17 @@ export function createHudRenderer(runtime: HudRuntime) {
     window.setTimeout(() => chip.remove(), CASH_CHIP_MS);
   }
 
+  function cashDisplay(me: HudPlayer | null) {
+    if (!me) return { owner: null, value: 0 };
+    return { owner: me.id ?? null, value: Number(me.visualCash ?? me.cash ?? 0) };
+  }
+
   function renderHudCash(me: HudPlayer | null, waiting: boolean): void {
     const el = get('hud-cash');
     if (!el) return;
-    const value = waiting ? 0 : Number(me?.visualCash ?? me?.cash ?? 0);
-    const owner = waiting ? null : me?.id ?? null;
+    const { owner, value } = cashDisplay(waiting ? null : me);
     if (owner === null || owner !== cashFx.owner) {
-      resetCashFx(owner, value);
+      resetCashFx({ owner, value });
       setText(el, formatCash(value));
       return;
     }
@@ -137,7 +141,7 @@ export function createHudRenderer(runtime: HudRuntime) {
     cashFx.target = value;
     hudSound(delta > 0 ? 'cash' : 'spend');
     if (runtime.reducedMotion()) {
-      resetCashFx(owner, value);
+      resetCashFx({ owner, value });
       setText(el, formatCash(value));
       return;
     }
@@ -195,16 +199,13 @@ export function createHudRenderer(runtime: HudRuntime) {
     }
   }
 
-  function renderReactActions(view: HudActionView): boolean {
-    if (!runtime.hasReactActions() || !hudControls) return false;
-    const host = get('hud-primary-actions');
-    if (!host) return false;
+  function actionMount(host: HTMLElement) {
     let mount = get('react-hud-actions');
     const rebuilding = !mount;
     let rollWasHidden = false;
     if (!mount) {
       const originalRoll = button('roll-btn');
-      if (!originalRoll) return false;
+      if (!originalRoll) return null;
       mount = document.createElement('div');
       mount.id = 'react-hud-actions';
       mount.style.display = 'contents';
@@ -213,6 +214,16 @@ export function createHudRenderer(runtime: HudRuntime) {
       originalRoll.remove();
       host.append(mount);
     }
+    return { mount, rollWasHidden, rebuilding };
+  }
+
+  function renderReactActions(view: HudActionView): boolean {
+    if (!runtime.hasReactActions() || !hudControls) return false;
+    const host = get('hud-primary-actions');
+    if (!host) return false;
+    const target = actionMount(host);
+    if (!target) return false;
+    const { mount, rollWasHidden, rebuilding } = target;
     const rendered = runtime.renderActions(mount, { ...view, ...hudControls });
     // The acquisition UI independently hides/restores this control. It never
     // owns the text, actual click handler or disabled state.
@@ -270,7 +281,7 @@ export function createHudRenderer(runtime: HudRuntime) {
     heading?.removeAttribute('aria-label');
     setText(name, 'Configure');
     if (name) name.style.color = GOLD;
-    resetCashFx(null, 0);
+    resetCashFx({ owner: null, value: 0 });
     setText(get('hud-cash'), formatCash(state.settings.startingCash));
     if (wallet) wallet.disabled = true;
     setText(get('hud-pool'), '$0');

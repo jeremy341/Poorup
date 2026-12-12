@@ -25,8 +25,9 @@ export function primaryIntent(state) {
     return { kind: state.turnStage === 'end' ? 'end-turn' : 'roll' };
 }
 function readyHudStage(state) {
-    const locked = needsAcquisitionDecision(state);
-    if (!isLocalTurn(state) || locked || state.busy || state.presentationBusy)
+    if (state.busy || state.presentationBusy)
+        return null;
+    if (!isLocalTurn(state) || needsAcquisitionDecision(state))
         return null;
     const stage = state.turnStage;
     return stage === 'roll' || stage === 'end' ? stage : null;

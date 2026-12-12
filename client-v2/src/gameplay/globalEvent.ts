@@ -74,7 +74,8 @@ export function observeGlobalEventAnnouncement(
   clientState.globalEventAnnouncementRoomCode = normalizedRoom;
   clientState.globalEventAnnouncementGameStarted = Boolean(gameStarted);
 
-  if (!event || (event.phase !== "voting" && event.phase !== "warning") || !event.id) {
+  if (!event || !event.id) return { announce: false, key: "" };
+  if (event.phase !== "voting" && event.phase !== "warning") {
     return { announce: false, key: "" };
   }
   const eventRound = event.startedRound ?? event.voteRound ?? null;
@@ -268,6 +269,27 @@ export function createGlobalEventController(env: EventEnvironment) {
     banner?.classList.remove("is-delayed");
   }
 
+  function scheduleBannerReveal(ribbon: HTMLElement, banner: HTMLElement, key: string) {
+    // On a newly opened banner, let the rare announcement land first. If an
+    // existing vote choice owns focus, keep its container rendered in place.
+    const alreadyVisible = !banner.classList.contains("is-hidden");
+    const focusInsideBanner = banner.contains(env.document()?.activeElement ?? null);
+    delayedBannerKey = alreadyVisible || focusInsideBanner ? "" : key;
+    banner.classList.toggle("is-delayed", Boolean(delayedBannerKey));
+    ribbonTimer = setTimeout(() => {
+      if (ribbonEventKey !== key) return;
+      ribbon.classList.add("is-hidden");
+      ribbon.classList.remove("is-visible");
+      if (delayedBannerKey === key) {
+        delayedBannerKey = "";
+        banner.classList.remove("is-delayed");
+        renderGlobalEvent();
+      }
+      ribbonTimer = null;
+      ribbonEventKey = "";
+    }, 1250);
+  }
+
   function showEventRibbon(event: GlobalEventView, key: string): void {
     const ribbon = $("#global-event-ribbon");
     const banner = $("#global-event-banner");
@@ -287,24 +309,7 @@ export function createGlobalEventController(env: EventEnvironment) {
     ribbon.classList.remove("is-hidden");
     ribbon.classList.add("is-visible");
 
-    // On a newly opened banner, let the rare announcement land first. If an
-    // existing vote choice owns focus, keep its container rendered in place.
-    const alreadyVisible = !banner.classList.contains("is-hidden");
-    const focusInsideBanner = banner.contains(env.document()?.activeElement ?? null);
-    delayedBannerKey = alreadyVisible || focusInsideBanner ? "" : key;
-    banner.classList.toggle("is-delayed", Boolean(delayedBannerKey));
-    ribbonTimer = setTimeout(() => {
-      if (ribbonEventKey !== key) return;
-      ribbon?.classList.add("is-hidden");
-      ribbon?.classList.remove("is-visible");
-      if (delayedBannerKey === key) {
-        delayedBannerKey = "";
-        banner?.classList.remove("is-delayed");
-        renderGlobalEvent();
-      }
-      ribbonTimer = null;
-      ribbonEventKey = "";
-    }, 1250);
+    scheduleBannerReveal(ribbon, banner, key);
   }
 
   function voterHasVoted(event: GlobalEventView): boolean {

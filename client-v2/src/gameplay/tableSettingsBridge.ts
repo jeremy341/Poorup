@@ -29,8 +29,7 @@ export function createTableSettingsBridge<Ruleset, Variant>(state: {
   notice(message: string): void;
   renderLobbyRail(): void;
 }) {
-  return function updateServerSetting(key: string, value: unknown, onResult?: (response: Result) => void): void {
-    const settled = typeof onResult === 'function' ? onResult : null;
+  function snapshotSettings() {
     const previousSettings: Settings = {
       ...state.settings,
       rulesetOverrides: Array.isArray(state.settings.rulesetOverrides)
@@ -38,6 +37,12 @@ export function createTableSettingsBridge<Ruleset, Variant>(state: {
     };
     const previousRuleset = state.ruleset;
     const previousBoardVariant = state.boardVariant;
+    return { previousSettings, previousRuleset, previousBoardVariant };
+  }
+
+  return function updateServerSetting(key: string, value: unknown, onResult?: (response: Result) => void): void {
+    const settled = typeof onResult === 'function' ? onResult : null;
+    const previous = snapshotSettings();
     state.settings[key] = value;
 
     if (!isServerSetting(key)) {
@@ -47,6 +52,7 @@ export function createTableSettingsBridge<Ruleset, Variant>(state: {
     hooks.emit('set-setting', { key: SERVER_SETTING_KEYS[key], value }, settingResult => {
       const currentSettings: Record<string, unknown> = state.settings;
       if (settingResult?.success === false && Object.is(currentSettings[key], value)) {
+        const { previousSettings, previousRuleset, previousBoardVariant } = previous;
         currentSettings[key] = previousSettings[key];
         if (key === 'rulesetOverrides') {
           state.settings.rulesetOverrides = previousSettings.rulesetOverrides;

@@ -56,6 +56,16 @@ export function createTableSocketEffects(env) {
             routeActivityNotice(text);
         env.host().renderAll();
     }
+    function purchaseView(base, tileIndex, serverTile, offer) {
+        return {
+            ...base,
+            i: tileIndex,
+            name: serverTile?.name || offer?.name || base.name,
+            price: serverTile?.price ?? offer?.price ?? base.price,
+            canAfford: offer?.canAfford,
+            canSeekSponsorship: offer?.canSeekSponsorship !== false,
+        };
+    }
     function onPurchaseOffer(offer) {
         const tileIndex = Number(offer?.tileIndex);
         const tiles = env.tiles();
@@ -64,14 +74,7 @@ export function createTableSocketEffects(env) {
             return;
         const serverTile = env.serverTileFor(offer?.tileIndex);
         state.pendingBuyTile = tileIndex;
-        const surface = {
-            ...base,
-            i: tileIndex,
-            name: serverTile?.name || offer?.name || base.name,
-            price: serverTile?.price ?? offer?.price ?? base.price,
-            canAfford: offer?.canAfford,
-            canSeekSponsorship: offer?.canSeekSponsorship !== false,
-        };
+        const surface = purchaseView(base, tileIndex, serverTile, offer);
         void env.afterPieceMovement(() => {
             if (state.pendingBuyTile !== tileIndex)
                 return;
@@ -80,7 +83,9 @@ export function createTableSocketEffects(env) {
     }
     function onCardReveal(reveal) {
         const tile = env.tiles()[Number(reveal?.tileIndex) % env.tileCount()];
-        if (!tile || !reveal || (tile.kind !== 'chance' && tile.kind !== 'chest'))
+        if (!tile || !reveal)
+            return;
+        if (tile.kind !== 'chance' && tile.kind !== 'chest')
             return;
         const event = { text: reveal.text || 'Card resolved.', action: reveal.action, cash: Number(reveal.cash) || 0 };
         const roomCode = state.roomCode;
