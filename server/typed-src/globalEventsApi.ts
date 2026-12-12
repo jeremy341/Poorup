@@ -184,6 +184,16 @@ interface GlobalEventEngine {
 }
 export interface GlobalEventGame extends GlobalEventDependencies, GlobalEventEngine {}
 
+function runActivationHooks(game: GlobalEventGame, eventId: string, combo: MaybeCombination) {
+  // Every headline that went into the event runs its activation hook, not
+  // just the half that happened to fire the combination.
+  const componentIds = new Set([eventId, ...(combo?.required || [])]);
+  componentIds.forEach(componentId => {
+    const onActivate = GLOBAL_EVENT_ACTIVATION_HOOKS[componentId];
+    if (onActivate) onActivate(game);
+  });
+}
+
 const globalEventsApi: GlobalEventEngine & ThisType<GlobalEventGame> = {
   globalEventDefinition(id) {
     return GLOBAL_EVENT_DEFINITIONS.find(event => event.id === id) || null;
@@ -469,13 +479,7 @@ const globalEventsApi: GlobalEventEngine & ThisType<GlobalEventGame> = {
     this.globalEvent = this.buildGlobalEvent(definition, combo);
     this.globalEvent.comboId = combo?.id || null;
     if (combo) this.activePlayers().forEach(player => { player.comboExperienced = true; });
-    // Every headline that went into the event runs its activation hook, not
-    // just the half that happened to fire the combination.
-    const componentIds = new Set([definition.id, ...(combo?.required || [])]);
-    componentIds.forEach(componentId => {
-      const onActivate = GLOBAL_EVENT_ACTIVATION_HOOKS[componentId];
-      if (onActivate) onActivate(this);
-    });
+    runActivationHooks(this, definition.id, combo);
     this.activePlayers().forEach(player => {
       player.globalEventsExperienced = (player.globalEventsExperienced || 0) + 1;
     });

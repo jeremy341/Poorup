@@ -96,7 +96,8 @@ function normalizeOrigin(value: unknown) {
   try {
     const url = new URL(raw);
     if (!["http:", "https:"].includes(url.protocol)) return "";
-    if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) return "";
+    if (url.pathname !== "/" || url.search || url.hash) return "";
+    if (url.username || url.password) return "";
     return url.origin;
   } catch {
     return "";
@@ -244,16 +245,21 @@ function structuredData(meta: ReturnType<typeof metadataConfig>) {
   return JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
 }
 
-export function renderMetadata(options: MetadataOptions = {}) {
-  // Re-normalize at the renderer boundary. Callers may pass a precomputed
-  // object, but its origin and absolute URLs are still untrusted input.
-  const meta = metadataConfig(options);
+function pageDirectives(meta: ReturnType<typeof metadataConfig>) {
   // Wider image previews and snippets apply while a page is indexable, so a page
   // that may be indexed keeps a richer robots directive than a noindex one.
   const robots = meta.indexPolicy === "index,follow"
     ? `${meta.indexPolicy}, max-image-preview:large, max-snippet:-1`
     : meta.indexPolicy;
   const ogType = meta.path === "/rules" ? "article" : "website";
+  return { robots, ogType };
+}
+
+export function renderMetadata(options: MetadataOptions = {}) {
+  // Re-normalize at the renderer boundary. Callers may pass a precomputed
+  // object, but its origin and absolute URLs are still untrusted input.
+  const meta = metadataConfig(options);
+  const { robots, ogType } = pageDirectives(meta);
   const tags = [
     `<meta name="robots" content="${escapeAttribute(robots)}">`,
     `<meta name="description" content="${escapeAttribute(meta.description || "")}">`,

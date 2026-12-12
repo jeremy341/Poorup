@@ -38,6 +38,18 @@ function validLobbySeat(seat) {
     };
 }
 // Returns a normalized snapshot, or null for anything that is not a well-formed lobby. Restore never trusts the file.
+function snapshotSeats(players) {
+    if (!Array.isArray(players))
+        return null;
+    const seats = players.slice(0, LOBBY_SNAPSHOT_MAX_SEATS).map(validLobbySeat).filter((seat) => Boolean(seat));
+    const clientIds = new Set(seats.map(seat => seat.clientId));
+    if (!seats.length || clientIds.size !== seats.length)
+        return null;
+    return seats;
+}
+function isLobbySettings(settings) {
+    return typeof settings === 'object' && settings !== null && !Array.isArray(settings);
+}
 export function validLobbySnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== 'object')
         return null;
@@ -48,13 +60,10 @@ export function validLobbySnapshot(snapshot) {
     const publicId = snapshotString(snap.publicId, 90);
     if (!LOBBY_ROOM_CODE.test(roomCode) || !LOBBY_PUBLIC_ID.test(publicId))
         return null;
-    if (!snap.settings || typeof snap.settings !== 'object' || Array.isArray(snap.settings))
+    if (!isLobbySettings(snap.settings))
         return null;
-    if (!Array.isArray(snap.players))
-        return null;
-    const seats = snap.players.slice(0, LOBBY_SNAPSHOT_MAX_SEATS).map(validLobbySeat).filter((seat) => Boolean(seat));
-    const clientIds = new Set(seats.map(seat => seat.clientId));
-    if (!seats.length || clientIds.size !== seats.length)
+    const seats = snapshotSeats(snap.players);
+    if (!seats)
         return null;
     return {
         roomCode,

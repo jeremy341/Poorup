@@ -249,18 +249,24 @@ export class Player implements RoomPlayer, SeatMarket {
 
 // The host seat belongs to a connected, solvent human: bots never host, and a bankrupt host keeps the seat only while no solvent human
 // is connected. Every seat change that can leave the room hostless calls this, so a lobby or rematch never waits on a seat that cannot start it.
-export function ensureRoomHost(room: HostRoom, excludedPlayerId: string | null = null) {
+function selectRoomHost(room: HostRoom, excludedPlayerId: string | null) {
   const players = room.game.players;
   const connectedHuman = (player: HostSeat) => player.id !== excludedPlayerId && !player.isBot && !player.disconnected;
   const solvent = (player: HostSeat) => connectedHuman(player) && !player.bankrupt && !player.inDebt;
   const current = players.find(player => player.id === room.hostId);
-  if (!current || !solvent(current)) {
-    const keptSpectator = current && connectedHuman(current) && current.bankrupt ? current : null;
-    const replacement = players.find(solvent)
-      || keptSpectator
-      || players.find(player => connectedHuman(player) && player.bankrupt);
-    room.hostId = replacement?.id || null;
-  }
-  players.forEach(player => { player.isHost = player.id === room.hostId; });
+  if (current && solvent(current)) return current;
+  const successor = players.find(solvent);
+  if (successor) return successor;
+  return spectatorHost(players, current, connectedHuman);
+}
+
+function spectatorHost(players: readonly HostSeat[], current: HostSeat | undefined, eligible: (player: HostSeat) => boolean) {
+  if (current && eligible(current) && current.bankrupt) return current;
+  return players.find(player => eligible(player) && player.bankrupt);
+}
+
+export function ensureRoomHost(room: HostRoom, excludedPlayerId: string | null = null) {
+  room.hostId = selectRoomHost(room, excludedPlayerId)?.id || null;
+  room.game.players.forEach(player => { player.isHost = player.id === room.hostId; });
   return room.hostId;
 }
