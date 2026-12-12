@@ -57,15 +57,16 @@ const { createChatSender } = await import('./clientChatSend.js');
 function chatHarness(respond) {
   const input = { value: '  hello table  ' };
   const sent = [];
-  let acks = [];
+  const acks = [];
+  const deadlines = [];
   const sender = createChatSender({
     getInput: () => input,
     canSend: () => true,
     send: (text, done) => { sent.push(text); if (respond) done(respond); else acks.push(done); },
-    schedule: () => 1,
+    schedule: run => deadlines.push(run),
     cancel: () => {},
   });
-  return { input, sent, acks, sender, submit: () => sender({ preventDefault() {} }) };
+  return { input, sent, acks, deadlines, sender, submit: () => sender({ preventDefault() {} }) };
 }
 {
   const failed = chatHarness({ success: false, error: 'Please wait before sending another message.' });
@@ -82,6 +83,17 @@ function chatHarness(respond) {
   pending.input.value = 'something newer';
   pending.acks[0]({ success: true });
   assert.equal(pending.input.value, 'something newer', 'newer typing is never wiped by an old ack');
+}
+{
+  const retry = chatHarness(null);
+  retry.submit();
+  retry.deadlines[0]();
+  assert.equal(retry.submit(), true, 'timeout permits a retry');
+  retry.acks[0]({ success: true });
+  assert.equal(retry.input.value, '  hello table  ', 'an expired ACK cannot clear the retry');
+  assert.equal(retry.submit(), false, 'the retry stays locked until its own ACK');
+  retry.acks[1]({ success: true });
+  assert.equal(retry.input.value, '');
 }
 assert.match(communications, /createChatSender\(\{/);
 assert.doesNotMatch(source, /input\.value = "";\s*emitWithChatError\("send-chat"/);

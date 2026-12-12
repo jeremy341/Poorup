@@ -64,6 +64,14 @@ type TimerId = ReturnType<typeof setTimeout>;
 type ChatInput = { value: string };
 type ChatReply = (response: OptionalActionReply) => void;
 
+function chatDraft(input: ChatInput): string {
+  return String(input.value || '').trim();
+}
+
+function acknowledgeChat(input: ChatInput, text: string, response: OptionalActionReply) {
+  if (response?.success !== false && chatDraft(input) === text) input.value = '';
+}
+
 export function createChatSender({
   getInput, canSend = () => true, send, schedule = setTimeout, cancel = clearTimeout, releaseMs = 8000,
 }: {
@@ -74,23 +82,30 @@ export function createChatSender({
   cancel?: (timer: TimerId) => void;
   releaseMs?: number;
 }): (event?: Pick<Event, 'preventDefault'>) => boolean {
-  let pending = false;
-  const draft = (input: ChatInput | null): string => input ? String(input.value || '').trim() : '';
+  let pending: symbol | null = null;
+
+  function submit(input: ChatInput, text: string) {
+    // A timed-out acknowledgement must never release or clear a newer send.
+    const request = Symbol();
+    pending = request;
+    const release = schedule(() => {
+      if (pending === request) pending = null;
+    }, releaseMs);
+    send(text, response => {
+      if (pending !== request) return;
+      cancel(release);
+      pending = null;
+      acknowledgeChat(input, text, response);
+    });
+  }
 
   return function onChatFormSubmit(event) {
     event?.preventDefault?.();
     const input = getInput();
-    const text = draft(input);
-    if (!input || pending || !text || !canSend()) return false;
-    pending = true;
-    // A missing ACK does not keep the composer locked; an explicit rejection
-    // or a newer draft is never erased by an earlier submission.
-    const release = schedule(() => { pending = false; }, releaseMs);
-    send(text, response => {
-      cancel(release);
-      pending = false;
-      if (response?.success !== false && draft(input) === text) input.value = '';
-    });
+    if (!input || pending) return false;
+    const text = chatDraft(input);
+    if (!text || !canSend()) return false;
+    submit(input, text);
     return true;
   };
 }

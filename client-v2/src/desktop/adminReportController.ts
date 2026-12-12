@@ -5,6 +5,7 @@ import { healthMarkup, roomsMarkup, botsMarkup, auditMarkup, auditHealthMarkup, 
 import type { AdminReportModels } from "./adminReportModel.js";
 
 type Kind = keyof AdminReportModels;
+type ReportKey = Kind | "health" | "release" | "audit-bots" | "audit-release";
 type Fetcher = (path: string, init?: RequestInit) => unknown;
 export type AdminFreshness = (text: string, tone?: string, title?: string) => void;
 
@@ -44,8 +45,8 @@ export function refreshScrollCues(root: ParentNode | null | undefined) {
 
 export function createAdminReports(host: AdminReportsHost) {
   const { root, pollMs, fetcher } = host;
-  const generations = new Map<string, number>();
-  const aborts = new Map<string, AbortController | null>();
+  const generations = new Map<ReportKey, number>();
+  const aborts = new Map<ReportKey, AbortController | null>();
   const models: Partial<AdminReportModels> = {};
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -56,7 +57,7 @@ export function createAdminReports(host: AdminReportsHost) {
     if (CHIP_TABS.some(tab => tab === host.getActiveTab())) host.setFreshness(text, tone, title);
   }
 
-  function begin(key: string) {
+  function begin(key: ReportKey) {
     const generation = (generations.get(key) || 0) + 1;
     generations.set(key, generation);
     aborts.get(key)?.abort();
@@ -73,13 +74,14 @@ export function createAdminReports(host: AdminReportsHost) {
     }
   }
 
-  async function load<K extends Kind>(key: string, kind: K, sectionName: string, {
+  async function load<K extends Kind>(key: ReportKey, kind: K, sectionName: string, {
     retry, onModel, isEmpty = () => false, emptyText, silent = false, extra = {},
   }: ReportOptions<K>) {
     const { generation, signal } = begin(key);
     if (!silent) setSectionState(section(sectionName), "loading", { message: "LOADING…" });
     const result = await host.fetchOps(kind, { signal, fetcher, ...extra });
-    if ((!result.ok && result.aborted) || host.isDestroyed() || generations.get(key) !== generation) return null;
+    if (!result.ok && result.aborted) return null;
+    if (host.isDestroyed() || generations.get(key) !== generation) return null;
     if (!result.ok) {
       setSectionFailure(section(sectionName), result.status, retry);
       refreshScrollCues(root);

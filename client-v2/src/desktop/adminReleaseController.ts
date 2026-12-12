@@ -78,10 +78,15 @@ export function createAdminReleaseController(host: ReleaseHost) {
   // a read that still says draining is drawn without a countdown, which stops this from looping.
   function stopCountdown() { if (countdownTimer !== null) { clearInterval(countdownTimer); countdownTimer = null; } }
 
+  function countdownTarget() {
+    if (host.isDestroyed() || host.getActiveTab() !== 'release') return null;
+    return find(find(root, '[data-release-summary]'), '[data-release-countdown]');
+  }
+
   function tickCountdown() {
-    const target = find(find(root, '[data-release-summary]'), '[data-release-countdown]');
+    const target = countdownTarget();
     const deadline = Date.parse(target?.getAttribute('data-deadline') || '');
-    if (!target || host.isDestroyed() || host.getActiveTab() !== 'release' || !Number.isFinite(deadline)) { stopCountdown(); return; }
+    if (!target || !Number.isFinite(deadline)) { stopCountdown(); return; }
     const remaining = deadline - clock();
     target.textContent = formatCountdown(remaining);
     if (remaining > 0) return;
@@ -91,8 +96,7 @@ export function createAdminReleaseController(host: ReleaseHost) {
 
   function startCountdown() {
     stopCountdown();
-    if (host.isDestroyed() || host.getActiveTab() !== 'release') return;
-    if (!find(find(root, '[data-release-summary]'), '[data-release-countdown]')) return;
+    if (!countdownTarget()) return;
     countdownTimer = setInterval(tickCountdown, countdownTickMs);
     if (typeof countdownTimer === 'object') countdownTimer?.unref?.();
     tickCountdown();

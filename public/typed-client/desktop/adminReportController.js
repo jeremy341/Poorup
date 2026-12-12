@@ -41,7 +41,9 @@ export function createAdminReports(host) {
         if (!silent)
             setSectionState(section(sectionName), "loading", { message: "LOADING…" });
         const result = await host.fetchOps(kind, { signal, fetcher, ...extra });
-        if ((!result.ok && result.aborted) || host.isDestroyed() || generations.get(key) !== generation)
+        if (!result.ok && result.aborted)
+            return null;
+        if (host.isDestroyed() || generations.get(key) !== generation)
             return null;
         if (!result.ok) {
             setSectionFailure(section(sectionName), result.status, retry);

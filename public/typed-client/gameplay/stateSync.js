@@ -79,20 +79,26 @@ export function createGameplayStateSync(env) {
     function previousPositionsOf() {
         return new Map(state.players.map((player) => [player.id, num(player.pos)]));
     }
-    function syncRoom(room, game = null) {
-        const nextVariant = room?.board?.variant || room?.ruleset?.boardVariant || room?.settings?.boardVariant || game?.boardVariant || "standard-40";
-        const changed = state.boardVariant !== nextVariant;
-        if (Object.prototype.hasOwnProperty.call(room, "roomCode")) {
-            const roomCode = orDefault(room.roomCode, "");
-            if (state.activityRoomCode !== roomCode) {
-                state.offers = [];
-                state.activityRoomCode = roomCode;
-                state.activityNotices = [];
-                state.lastGameFeed = [];
-                env.resetMarketHistory();
-            }
-            state.roomCode = roomCode;
+    function boardVariantFor(room, game) {
+        return room.board?.variant || room.ruleset?.boardVariant || room.settings?.boardVariant || game?.boardVariant || "standard-40";
+    }
+    function syncRoomCode(room) {
+        if (!Object.hasOwn(room, "roomCode"))
+            return;
+        const roomCode = orDefault(room.roomCode, "");
+        if (state.activityRoomCode !== roomCode) {
+            state.offers = [];
+            state.activityRoomCode = roomCode;
+            state.activityNotices = [];
+            state.lastGameFeed = [];
+            env.resetMarketHistory();
         }
+        state.roomCode = roomCode;
+    }
+    function syncRoom(room, game = null) {
+        const nextVariant = boardVariantFor(room, game);
+        const changed = state.boardVariant !== nextVariant;
+        syncRoomCode(room);
         state.roomVisibility = orDefault(room.visibility === "public" ? "public" : null, "private");
         state.hostId = room.hostId || null;
         state.boardVariant = nextVariant;
@@ -112,6 +118,20 @@ export function createGameplayStateSync(env) {
     function isStartedTransition(game, previousState = state) {
         return Boolean(game?.started) && (!previousState.gameStarted || previousState.phase !== "playing");
     }
+    function syncTradeOffers(game) {
+        state.pendingTrade = orNull(game.pendingTrade);
+        const pendingTradeId = state.pendingTrade?.id || null;
+        if (Object.hasOwn(game, "pendingTrade")) {
+            env.reconcileTradeOfferDismissal(state.roomCode, pendingTradeId);
+        }
+        // Race grace: an offer that just arrived via socket may precede the
+        // snapshot carrying it. Keep fresh arrivals 15s instead of wiping the
+        // inbox (and the open modal) out from under them.
+        const now = Date.now();
+        state.offers = pendingTradeId
+            ? (state.offers || []).filter(offer => offer?.id === pendingTradeId)
+            : (state.offers || []).filter(offer => now - (Number(offer?.receivedAt) || 0) < 15000);
+    }
     function syncRoundFlags(game) {
         const nextRoundNumber = num(game.roundNumber);
         const nextGameStarted = Boolean(game.started);
@@ -126,18 +146,7 @@ export function createGameplayStateSync(env) {
         state.roundNumber = nextRoundNumber;
         state.globalEvent = orNull(game.globalEvent);
         state.playerContracts = orDefault(game.playerContracts, { pending: null, active: [] });
-        state.pendingTrade = orNull(game.pendingTrade);
-        const pendingTradeId = state.pendingTrade?.id || null;
-        if (Object.hasOwn(game, "pendingTrade")) {
-            env.reconcileTradeOfferDismissal(state.roomCode, pendingTradeId);
-        }
-        // Race grace: an offer that just arrived via socket may precede the
-        // snapshot carrying it. Keep fresh arrivals 15s instead of wiping the
-        // inbox (and the open modal) out from under them.
-        const now = Date.now();
-        state.offers = pendingTradeId
-            ? (state.offers || []).filter(offer => offer?.id === pendingTradeId)
-            : (state.offers || []).filter(offer => now - (Number(offer?.receivedAt) || 0) < 15000);
+        syncTradeOffers(game);
     }
     function diceOf(game) {
         if (Array.isArray(game.lastDice))
@@ -339,15 +348,7 @@ export function createGameplayStateSync(env) {
     function syncActionLockFromSnapshot() {
         reconcileTurnLock(state);
     }
-    function applyServerState(snapshot, host, core = null) {
-        if (!snapshotIsPlayable(snapshot))
-            return;
-        syncClock(snapshot);
-        if (state.suppressRoomUpdates)
-            return;
-        const previousPositions = previousPositionsOf();
-        host.setConnectionStatus("online");
-        const { room, game } = snapshot;
+    function syncBoard(room, game, host) {
         if (state.roomCode !== room.roomCode)
             state.debtRescueDismissed = false;
         const boardChanged = syncRoom(room, game);
@@ -363,15 +364,16 @@ export function createGameplayStateSync(env) {
             env.setBoardVariant(state.boardVariant);
             host.rebuildBoard?.();
         }
-        syncServerTiles(game);
-        const { players, remote, turnIndex } = projectSeatOrder(game, room, state.clientId, core);
-        state.players = players;
-        state.turnIndex = turnIndex;
-        syncRoundFlags(game);
-        syncContractOffer(host);
-        env.syncEconomy(game);
-        syncFlights(game);
-        state.pool = num(game.vacationPool);
+    }
+    function syncPresentation(game, host) {
+        presentationHost = host;
+        syncingPresentation = true;
+        state.hasPresentationRecord = Boolean(game.presentation);
+        presentationQueue.receive(state.roomCode, game.presentation, game.startedAt ?? game.presentation?.gameStartedAt ?? 0);
+        applyPresentationProjection();
+        syncingPresentation = false;
+    }
+    function syncHoldings(remote, core) {
         if (core) {
             state.owners = { ...core.owners };
             state.houses = { ...core.houses };
@@ -385,6 +387,32 @@ export function createGameplayStateSync(env) {
             state.owners = deeds.owners;
             state.jail = projectJail(remote, state.clientId);
         }
+    }
+    function syncPurchaseOptions(game, core) {
+        state.pendingBuyTile = core ? core.pendingBuyTile : projectPendingPurchase(game, localServerId());
+        state.sponsorship = game.pendingSponsoredPurchase || null;
+        syncAuction(game);
+    }
+    function applyServerState(snapshot, host, core = null) {
+        if (!snapshotIsPlayable(snapshot))
+            return;
+        syncClock(snapshot);
+        if (state.suppressRoomUpdates)
+            return;
+        const previousPositions = previousPositionsOf();
+        host.setConnectionStatus("online");
+        const { room, game } = snapshot;
+        syncBoard(room, game, host);
+        syncServerTiles(game);
+        const { players, remote, turnIndex } = projectSeatOrder(game, room, state.clientId, core);
+        state.players = players;
+        state.turnIndex = turnIndex;
+        syncRoundFlags(game);
+        syncContractOffer(host);
+        env.syncEconomy(game);
+        syncFlights(game);
+        state.pool = num(game.vacationPool);
+        syncHoldings(remote, core);
         state.phase = phaseOf(game);
         const movementPlans = state.phase === "playing"
             ? planTableWalks(state.players, previousPositions, game.lastFlight || null, env.tileCount()) : [];
@@ -392,15 +420,8 @@ export function createGameplayStateSync(env) {
         syncActionLockFromSnapshot();
         syncLog(game);
         syncRoomSettings(room);
-        state.pendingBuyTile = core ? core.pendingBuyTile : projectPendingPurchase(game, localServerId());
-        state.sponsorship = game.pendingSponsoredPurchase || null;
-        syncAuction(game);
-        presentationHost = host;
-        syncingPresentation = true;
-        state.hasPresentationRecord = Boolean(game.presentation);
-        presentationQueue.receive(state.roomCode, game.presentation, game.startedAt ?? game.presentation?.gameStartedAt ?? 0);
-        applyPresentationProjection();
-        syncingPresentation = false;
+        syncPurchaseOptions(game, core);
+        syncPresentation(game, host);
         // Snapshots update data unconditionally but must not hijack the page:
         // only re-assert the game view while the player is mid-room-session and
         // the parlor is the surface actually on screen.

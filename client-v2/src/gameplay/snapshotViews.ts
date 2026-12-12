@@ -21,7 +21,8 @@ const timestamp = (value: unknown): number | null => finiteNatural(value) ? valu
 export function projectVoteKick(value: unknown) {
   const vote = fields(value);
   const status = voteStatus(vote?.status);
-  if (!vote || !status || typeof vote.voteId !== 'string' || typeof vote.targetPlayerId !== 'string') return null;
+  if (!vote || !status) return null;
+  if (typeof vote.voteId !== 'string' || typeof vote.targetPlayerId !== 'string') return null;
   return {
     voteId: vote.voteId,
     targetPlayerId: vote.targetPlayerId,
