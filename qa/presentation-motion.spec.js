@@ -1,3 +1,4 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect, devices } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -6,7 +7,7 @@ const captureRoot = path.resolve('qa-artifacts/turn-presentation');
 
 async function installRenderedFixture(page, pageErrors = []) {
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const [{ state }, hud, rail, board, modals] = await Promise.all([
       import('/clientState.js'), import('/clientHudRender.js'), import('/clientRailRender.js'),
@@ -88,7 +89,7 @@ async function createRollScenario(browser, reducedMotion = 'no-preference') {
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') });
   await page.clock.pauseAt(new Date('2026-01-01T12:00:00Z'));
-  await page.goto(process.env.POORUP_QA_BASE_URL || 'http://127.0.0.1:8080');
+  await openApp(page, process.env.POORUP_QA_BASE_URL || 'http://127.0.0.1:8080');
   await page.emulateMedia({ reducedMotion });
   const setup = await page.evaluate(async () => {
     const [{ state }, { buildBoard, startPieceWalk, placePieces, tileCenter }, { applyServerState }, { renderHud }, diceEffect] = await Promise.all([

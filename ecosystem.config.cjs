@@ -12,7 +12,7 @@ const SHARED_ENV_FILE = (typeof process !== 'undefined' && process.env.POORUP_SH
 module.exports = {
   apps: [{
     name: 'poorup',
-    script: '/srv/poorup/current/server/server.js',
+    script: '/srv/poorup/current/server/typed/bootstrap.js',
     cwd: '/srv/poorup/current',
     instances: 1,
     exec_mode: 'fork',

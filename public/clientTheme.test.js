@@ -156,7 +156,7 @@ check("original page surface lifts its dark skyline so home art shows behind oth
   assert.match(themeSceneMarkup(original, "page"), /themes\/original\/scene\.svg/);
   // The renderer paints the drifting house track into the page layer too.
   const renderer = readFileSync(join(root, "clientThemeRender.js"), "utf8");
-  assert.match(renderer, /paintSkyline\(skyline, theme\.skyline\.home, theme\.palette\)/);
+  assert.match(renderer, /paintSkyline\(skyline, theme\.skyline\.home, \{\s*far: theme\.palette\.far/);
   assert.match(renderer, /surface === "page" && theme\.id === DEFAULT_THEME_ID/);
   assert.match(renderer, /home-house-drift theme-house-drift/);
   assert.match(css, /body\[data-theme-id="original"\] \.theme-page-world \.theme-house-drift\s*\{[^}]*opacity:\s*0\.56/);

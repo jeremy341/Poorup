@@ -32,4 +32,21 @@ assert.equal(botMovementSettleDelayMs(new Map([['bot-one', 10]]), {
   tiles: Array.from({ length: 40 }),
   players: [{ id: 'bot-one', position: 30 }]
 }), 0, 'teleport-like moves outside the animated forward path do not stall the bot scheduler');
+const activePresentation = {
+  tiles: Array.from({ length: 52 }),
+  players: [{ id: 'bot-one', position: 11 }],
+  presentation: { readyAt: 1_731 }
+};
+const beforeMetroWalk = new Map([['bot-one', 4]]);
+assert.equal(botMovementSettleDelayMs(beforeMetroWalk, activePresentation, 1_500), 231, 'the shared presentation clock takes priority over positional movement');
+assert.equal(botMovementSettleDelayMs(beforeMetroWalk, activePresentation, 2_000), 0, 'an expired shared presentation never restarts the positional wait');
+assert.equal(botMovementSettleDelayMs(null, activePresentation, 1_700), 31, 'only the presentation clock is needed on the shared path');
+
+const handle = { id: 'existing-timer-handle' };
+assert.equal(scheduleBotTimer((scheduled, delay) => {
+  assert.equal(scheduled, callback);
+  assert.equal(delay, 750);
+  return handle;
+}, callback, 'auction', '750.8'), handle, 'the scheduler floors finite delays and returns the original timer handle');
+
 console.log('bot timing: ordinary turns 300 ms, auctions 450 ms, movement pacing bounded and deterministic');

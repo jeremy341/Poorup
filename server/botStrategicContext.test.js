@@ -2,7 +2,7 @@
 // observable context shape and privacy, not the projection's helper layout.
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
-import { buildBotStrategicContext, BOT_CONTEXT_VERSION, BOT_RULE_VERSION } from './botStrategicContext.js';
+import { buildBotStrategicContext, BOT_CONTEXT_VERSION, BOT_RULE_VERSION, seatOf } from './botStrategicContext.js';
 import { freshMarketQuotes } from './marketLogic.js';
 
 const manager = new RoomManager();
@@ -152,3 +152,33 @@ const awayTable = buildBotStrategicContext(game, bot, 'pre-roll', 14);
 assert.equal(awayTable.table.seats, 1, 'a disconnected seat is not counted either');
 assert.deepEqual(awayTable.table.outOfPlaySeats, ['opponent-1']);
 human.disconnected = false;
+
+// Equal worth stays in original seat order, and a pending deal between two
+// other seats exposes only its minimal existing role marker.
+const thirdPartyRoom = manager.createRoom({
+  socketId: 'third-host', clientId: 'third-host', nickname: 'Third Host', rulesProfile: 'advanced',
+});
+thirdPartyRoom.addOrReconnectPlayer({ socketId: 'third-guest', clientId: 'third-guest', nickname: 'Third Guest' });
+thirdPartyRoom.setRoomSetting('boardVariant', 'metro-52');
+thirdPartyRoom.setRoomSetting('bots', 1);
+thirdPartyRoom.setRoomSetting('randomizePlayerOrder', false);
+assert.equal(thirdPartyRoom.startGame().success, true);
+const thirdGame = thirdPartyRoom.game;
+const [firstSeat, secondSeat, observingBot] = thirdGame.players;
+assert.equal(observingBot.isBot, true);
+assert.equal(seatOf(thirdGame, observingBot, firstSeat.id), 'opponent-1');
+assert.equal(seatOf(thirdGame, observingBot, secondSeat.id), 'opponent-2');
+assert.equal(seatOf(thirdGame, firstSeat, observingBot.id), 'opponent-2');
+thirdGame.pendingPlayerContract = {
+  id: 'opaque-fixture-deal', kind: 'loan', status: 'pending', fromPlayerId: firstSeat.id,
+  toPlayerId: secondSeat.id, amount: 311, premiumRate: 13,
+};
+const observingContext = buildBotStrategicContext(thirdGame, observingBot, 'contract', 1);
+assert.deepEqual(observingContext.opponents.map(opponent => opponent.seat), ['opponent-1', 'opponent-2']);
+assert.equal(observingContext.table.rank, 1, 'self stays first when all cash ranks are tied');
+assert.deepEqual(observingContext.obligations.contract, { role: 'other', kind: 'loan', status: 'pending' });
+const participatingContext = buildBotStrategicContext(thirdGame, firstSeat, 'contract', 2);
+assert.equal(participatingContext.obligations.contract.role, 'sender');
+assert.equal(participatingContext.obligations.contract.amount, 311);
+assert.equal(Object.hasOwn(participatingContext.obligations.contract, 'id'), false);
+assert.equal(observingContext.rulesDigest.boardSize, 52);

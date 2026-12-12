@@ -24,6 +24,9 @@ dist-ssr
 # serve it without a build step; only other dist/ directories stay ignored.
 !public/dist/
 !public/dist/**
+# Nest installs production dependencies from source archives; ship the built client.
+!public/client-v2-dist/
+!public/client-v2-dist/**
 *.local
 coverage/
 qa-artifacts/

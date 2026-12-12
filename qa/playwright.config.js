@@ -4,7 +4,8 @@ import { playwrightUse, supportedViewports } from './visual-capture/viewports.mj
 
 export default defineConfig({
   testDir: './',
-  // The admin desk specs need the desk shell and run from admin-desk.playwright.config.js (npm run test:admin-desk).
+  testMatch: /\.spec\.[cm]?[jt]s$/,
+  // The Desk specs have their own gated browser shard and run against the Desk shell.
   testIgnore: ['admin-desk*.spec.js'],
   timeout: 30_000,
   fullyParallel: true,

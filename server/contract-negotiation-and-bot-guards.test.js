@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
 import { contractSettlementRejection } from './bankruptcyLogic.js';
 import { contractLastProposerId, contractResponderId } from './contractLogic.js';
+import { FINANCE_DISABLED_ERROR, LEGACY_PENDING_ERROR } from './rentShareRules.js';
 import { buildBotStrategicContext } from './botStrategicContext.js';
 import { expansionCandidates } from './marketExpansion.js';
 import { rentFactsFromGame, calculateRentFromFacts } from './botRentForecast.js';
@@ -452,6 +453,33 @@ check('a lender cannot accept the contract they adjusted themselves', () => {
   assert.equal(accepted.contract.totalDue, 1600);
   assert.equal(lender.cash, 1500 - 800);
   assert.equal(borrower.cash, 1500 + 800);
+});
+
+check('acceptance checks finance before legacy terms without mutating the offer', () => {
+  const room = startedRoom();
+  const game = room.game;
+  const [lender, borrower] = game.players;
+  const proposed = room.proposePlayerContract('a', {
+    toPlayerId: borrower.id, kind: 'loan', amount: 50, premiumRate: 0, durationRounds: 2,
+  });
+  assert.equal(proposed.success, true, proposed.error);
+  const pending = game.pendingPlayerContract;
+  const balances = [lender.cash, borrower.cash];
+  pending.rulesVersion = -1;
+  game.settings.playerFinance = false;
+  assert.deepEqual(room.respondPlayerContract('b', true, 'guard-priority', pending.id), {
+    success: false, error: FINANCE_DISABLED_ERROR,
+  });
+  game.settings.playerFinance = true;
+  assert.deepEqual(room.respondPlayerContract('b', true, 'guard-priority', pending.id), {
+    success: false, error: LEGACY_PENDING_ERROR,
+  });
+  assert.equal(game.pendingPlayerContract, pending);
+  assert.deepEqual([lender.cash, borrower.cash], balances);
+  assert.deepEqual(room.respondPlayerContract('b', false, 'guard-priority', pending.id), {
+    success: true, accepted: false,
+  });
+  assert.equal(game.pendingPlayerContract, null);
 });
 
 check('a replayed response requestId cannot settle a different contract', () => {

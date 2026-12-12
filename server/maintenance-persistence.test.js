@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { io } from 'socket.io-client';
 
 const serverEntry = fileURLToPath(new URL('./server.js', import.meta.url));
+const productionEntry = fileURLToPath(new URL('./typed/bootstrap.js', import.meta.url));
 const TOKEN = 'maintenance-persistence-token';
 let nextPort = 9100 + (process.pid % 100);
 
@@ -17,9 +18,9 @@ function wait(ms) {
 }
 
 function childEnv(extra) {
-  const env = { ...process.env, ...extra };
+  const env = { ...process.env };
   for (const key of ['POORUP_MAINTENANCE_MODE', 'POORUP_RELEASE_ID', 'POORUP_BACKUP_DIR', 'NODE_ENV']) delete env[key];
-  return env;
+  return { ...env, ...extra };
 }
 
 function spawnServer({ dataDir, extraEnv = {}, entry = [serverEntry] }) {
@@ -151,6 +152,64 @@ record('operator drain is persisted and still applies after restart', async () =
     }
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+record('the production entry persists a drain deadline and reopens only on the operator request', async () => {
+  const root = tempDataDir('production');
+  const dataDir = path.join(root, 'data');
+  const backupDir = path.join(root, 'backups');
+  fs.mkdirSync(dataDir);
+  fs.mkdirSync(backupDir);
+  const production = {
+    dataDir,
+    entry: [productionEntry],
+    extraEnv: {
+      NODE_ENV: 'production',
+      POORUP_BACKUP_DIR: backupDir,
+      POORUP_ALLOWED_ORIGINS: 'https://poorup.example',
+      POORUP_PUBLIC_ORIGIN: 'https://poorup.example',
+      POORUP_DIRECT_INTERNET: 'true',
+    },
+  };
+  async function setMode(server, input) {
+    const response = await fetch(`${server.base}/internal/maintenance`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-poorup-maintenance-token': TOKEN },
+      body: JSON.stringify(input),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  let server;
+  try {
+    server = await startServer(production);
+    assert.equal((await readyz(server)).status, 200);
+    const deadline = new Date(Date.now() + 1_000).toISOString();
+    const drain = await setMode(server, { mode: 'draining', deadline, releaseId: 'fixture-production-release' });
+    assert.equal(drain.maintenance.mode, 'draining');
+    assert.equal(drain.maintenance.drainDeadline, deadline);
+    const giveUpAt = Date.now() + 10_000;
+    while (persistedMaintenance(dataDir)?.mode !== 'maintenance' && Date.now() < giveUpAt) await wait(50);
+    const forced = persistedMaintenance(dataDir);
+    assert.equal(forced?.mode, 'maintenance');
+    assert.equal(forced?.releaseId, 'fixture-production-release');
+    assert.equal(forced?.drainDeadline, deadline);
+    assert.equal(forced?.lockout, false);
+    await stopServer(server);
+
+    server = await startServer(production);
+    const held = await readyz(server);
+    assert.equal(held.status, 503);
+    assert.equal(held.body.acceptingNewRounds, false);
+    assert.deepEqual(persistedMaintenance(dataDir), forced);
+
+    assert.equal((await setMode(server, { mode: 'normal' })).maintenance.mode, 'normal');
+    assert.equal((await readyz(server)).status, 200);
+    assert.equal(persistedMaintenance(dataDir)?.mode, 'normal');
+  } finally {
+    if (server) await stopServer(server);
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

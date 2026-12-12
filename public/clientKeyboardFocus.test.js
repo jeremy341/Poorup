@@ -314,6 +314,10 @@ const gameoverIds =() => document.querySelector("#gameover-card").children.map((
 assert.equal(gameoverIds().includes("go-rematch"), true, "all results keep the same Rematch position");
 assert.match(document.querySelector("#gameover-card").innerHTML, /id="go-rematch"[^>]*disabled/, "non-host Rematch stays disabled");
 assert.equal(document.activeElement.id, "go-home");
+const resultsEscape = press("Escape");
+assert.equal(resultsEscape.defaultPrevented, true, "Results consumes Escape");
+assert.equal(hidden(gameoverModal), false, "Escape never dismisses Results");
+assert.equal(rematchStarts, 0, "Escape sends no rematch action");
 document.querySelector("#go-rematch").click();
 assert.equal(rematchStarts, 0, "even a synthetic activation cannot start a non-host rematch");
 reset();
@@ -387,6 +391,35 @@ assert.equal(bidEmits.length, 1, "aria-disabled bid ignores a second activation"
 bidEmits[0]({ success: true });
 auctionUi.stopAuctionTimer();
 
+/* An unsynced countdown still updates the bid, but leaves timed controls and roster alone. */
+const originalAuctionNow = Date.now;
+try {
+  const now = 1_800_000_000_000;
+  Date.now = () => now;
+  state.serverTimeOffset = 0;
+  state.players = [
+    { id: "p1", cash: 130, name: "ME", textColor: "#fff", color: "#fff" },
+    { id: "p2", cash: 600, name: "RIVAL", textColor: "#faa", color: "#faa" },
+  ];
+  Object.assign(state.auction, { bid: 125, leaderId: "p2", deadline: null });
+  auctionUi.renderAuction();
+  assert.equal(document.querySelector("#auction-timer").textContent, "SYNCING");
+  assert.equal(document.querySelector("#auction-status").textContent, "Auction update: RIVAL leads with $125.");
+  assert.equal(document.querySelector("#auction-bid").textContent, "125");
+  assert.doesNotMatch(document.querySelector("#auction-players").innerHTML, /RIVAL/);
+  assert.equal(bidButtons[1].getAttribute("aria-disabled"), "false");
+
+  state.auction.deadline = now + 1800;
+  auctionUi.renderAuction();
+  assert.equal(document.querySelector("#auction-timer").textContent, "1.8s");
+  assert.equal(document.querySelector("#auction-bar").style.transform, "scaleX(0.36)");
+  assert.equal(document.querySelector("#auction-bar").classList.contains("is-low"), true);
+  assert.match(document.querySelector("#auction-players").innerHTML, /RIVAL/);
+  assert.equal(bidButtons[1].getAttribute("aria-disabled"), "true");
+} finally {
+  Date.now = originalAuctionNow;
+}
+
 /* The KEYS switch and its stored preference are gone from every generated and static header. */
 const { renderPageHeaders } = await import("./clientPageHeader.js");
 const renderHeader = (view) => renderPageHeaders(`<header data-page-header="${view}"></header>`);
@@ -397,11 +430,11 @@ assert.doesNotMatch(renderHeader("home"), /data-about-link/, "About is not a top
 assert.doesNotMatch(renderHeader("about"), /data-about-link/, "the About page header carries no About tab either");
 assert.doesNotMatch(renderHeader("home"), /data-settings-toggle|data-settings-menu|home-menu-icon|home-menu-wrap/,
   "the shared header no longer renders the settings trigger or popover");
-const { readFileSync: readIndex, existsSync } = await import("node:fs");
+const { readFileSync: readIndex } = await import("node:fs");
 const indexMarkup = readIndex(new URL("./index.html", import.meta.url), "utf8");
 assert.match(indexMarkup, /class="ticker-link" href="\/about"/, "About stays reachable from the footer ticker");
 assert.doesNotMatch(indexMarkup, /data-shortcut-toggle|KEYS: O|press \[B\]|Event log \[L\]|\[H\]"/, "static markup advertises no single-key shortcut");
-assert.equal(existsSync(new URL("./clientShortcutPrefs.js", import.meta.url)), false, "the preference module is removed");
+assert.deepEqual(Object.keys(await import("./clientShortcutPrefs.js")), ["retireShortcutPreference"], "only the obsolete preference cleanup remains");
 
 /* The skip link to the HUD action is the first focusable element of the game view. */
 const { skipToGameAction } = await import("./clientKeyboard.js");

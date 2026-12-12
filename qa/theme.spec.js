@@ -1,3 +1,4 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from "@playwright/test";
 import { clickPageNav } from './page-nav-test-helper.js';
 import { mkdirSync } from "node:fs";
@@ -6,7 +7,7 @@ import { resolve } from "node:path";
 const themeIds = ["original", "spring", "summer", "autumn", "winter", "light"];
 
 async function openThemeChooser(page) {
-  await page.goto("/");
+  await openApp(page, "/");
   await clickPageNav(page.locator("#home-profile-tab"));
   await page.locator("#profile-tab-account").click();
   await expect(page.locator("#theme-choice-grid")).toBeVisible();
@@ -15,7 +16,7 @@ async function openThemeChooser(page) {
 test.describe("Poorup seasonal worlds", () => {
   test("original houses remain visible and drift, then freeze for reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/");
+    await openApp(page, "/");
     const houses = page.locator("#view-home .home-house-drift");
     const track = houses.locator(".home-house-drift-track");
     await expect(houses).toBeVisible();
@@ -60,10 +61,64 @@ test.describe("Poorup seasonal worlds", () => {
     await expect(page.locator("#theme-music-title")).toContainText("SPRING soundtrack");
   });
 
+  test("keeps keyboard focus on the chosen theme when its radio moves during a theme change", async ({ page }) => {
+    await openThemeChooser(page);
+    await page.evaluate(async () => {
+      const { configureThemeUi } = await import("/clientTheme.js");
+      const { renderTheme } = await import("/clientThemeRender.js");
+      configureThemeUi({
+        applyTheme(id, options) {
+          renderTheme(id, options);
+          if (id === "spring") {
+            const grid = document.querySelector("#theme-choice-grid");
+            grid?.append(grid.querySelector('[data-theme-choice-label="spring"]'));
+          }
+        },
+      });
+    });
+    const grid = page.locator("#theme-choice-grid");
+    await grid.locator('[data-theme-choice="original"]').focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(grid.locator('[data-theme-choice="spring"]')).toBeChecked();
+    await expect(grid.locator('[data-theme-choice="spring"]')).toBeFocused({ timeout: 1_000 });
+  });
+
+  test("restores the chosen world's colors without keeping tokens from a previous world", async ({ page }) => {
+    await openThemeChooser(page);
+    const colors = () => page.evaluate(() => {
+      const { style } = document.body;
+      const css = getComputedStyle(document.body);
+      const tokens = ["--cta-label", "--cta-label-muted", "--cta-label-disabled", "--line-control", "--button-dark-label"];
+      return {
+        themeInline: tokens.map(name => style.getPropertyValue(name)),
+        themeComputed: tokens.map(name => css.getPropertyValue(name).trim()),
+        music: style.getPropertyValue("--music-text"),
+        unrelated: style.getPropertyValue("--unrelated-theme-test"),
+      };
+    });
+    const choose = async (id) => {
+      await page.locator(`[data-theme-choice-label="${id}"]`).click();
+      await expect(page.locator("body")).toHaveAttribute("data-theme-id", id);
+    };
+    await page.evaluate(() => document.body.style.setProperty("--unrelated-theme-test", "kept"));
+    const original = await colors();
+    expect(original.music).not.toBe("");
+    await choose("winter");
+    const winter = await colors();
+    await choose("autumn");
+    expect((await colors()).themeComputed[4]).toBe("#e39a55");
+    await choose("original");
+    const restoredOriginal = await colors();
+    await choose("autumn");
+    await choose("winter");
+    expect.soft(await colors()).toEqual(winter);
+    expect(restoredOriginal).toEqual(original);
+  });
+
   test("applies a themed scene without changing the shell geometry", async ({ page }) => {
     // Every theme is applied and checked in turn, which is slow on 4K screens under load.
     test.setTimeout(120_000);
-    await page.goto("/");
+    await openApp(page, "/");
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await clickPageNav(page.locator("#home-profile-tab"));
     await page.locator("#profile-tab-account").click();
@@ -126,12 +181,12 @@ test.describe("Poorup seasonal worlds", () => {
   });
 
   test("persists a sanitized preference and synchronizes another tab", async ({ page, context }) => {
-    await page.goto("/");
+    await openApp(page, "/");
     await page.evaluate(() => localStorage.setItem("poorup.theme.id.v2", "not-valid"));
     await page.reload();
     await expect(page.locator("body")).toHaveAttribute("data-theme-id", "original");
     const peer = await context.newPage();
-    await peer.goto("/");
+    await openApp(peer, "/");
     await page.evaluate(() => localStorage.setItem("poorup.theme.id.v2", "winter"));
     await expect(peer.locator("body")).toHaveAttribute("data-theme-id", "winter");
     await peer.close();
@@ -161,7 +216,7 @@ test.describe("Poorup seasonal worlds", () => {
 
   test("isolates ambient theme layers below semantic home content and releases paused compositor hints", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/");
+    await openApp(page, "/");
 
     const layers = await page.evaluate(() => {
       const style = (selector) => getComputedStyle(document.querySelector(selector));

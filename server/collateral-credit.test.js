@@ -75,6 +75,32 @@ check('player credit uses locked server quotes and records only residual claim',
   assert.equal(contract.residualDebt, 150);
   assert.equal(contract.remaining, 150);
 });
+check('default claim rejects invalid, reserved, and debt-blocked payments before moving money', () => {
+  const ctx = fixture(), contract = loan(ctx);
+  mature(ctx);
+  const { game, borrower, lender } = ctx;
+  const claim = game.defaultClaims[0];
+  const balances = [borrower.cash, lender.cash, claim.remaining];
+  game.pendingPayment = { playerId: borrower.id, creditorId: ctx.other.id, amountRemaining: 40, reason: 'older claim' };
+  game.spendableCash = () => 20;
+  assert.deepEqual(settleDefaultClaim(game, contract.id, 0), {
+    success: false, error: 'Default-claim repayment must be a positive whole amount.'
+  });
+  assert.deepEqual(settleDefaultClaim(game, contract.id, 30), {
+    success: false, error: 'You do not have enough cash to settle the default claim.'
+  });
+  game.spendableCash = () => borrower.cash;
+  assert.deepEqual(settleDefaultClaim(game, contract.id, 30), {
+    success: false, error: 'Settle your pending payment before a default claim.'
+  });
+  assert.deepEqual([borrower.cash, lender.cash, claim.remaining], balances);
+  game.pendingPayment = null;
+  assert.deepEqual(settleDefaultClaim(game, contract.id, 30.75), {
+    success: true, contractId: contract.id, paid: 30, remaining: balances[2] - 30, status: 'open'
+  });
+  assert.deepEqual([borrower.cash, lender.cash], [balances[0] - 30, balances[1] + 30]);
+  assert.equal(contract.residualDebt, claim.remaining);
+});
 check('fully covered player debt seizes only enough deeds and pays no excess', () => {
   const ctx = fixture(), contract = loan(ctx, 50);
   const cash = [ctx.borrower.cash, ctx.lender.cash];

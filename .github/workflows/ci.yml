@@ -82,8 +82,16 @@ jobs:
         if: steps.node-modules.outputs.cache-hit != 'true'
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
+      - name: Verify typed source and checked runtime outputs
+        run: npm run typecheck:server && npm run check:server-build && npm run check:typed-clients
+      - name: Verify the browser bundle shipped in source archives
+        run: npm run check:client-build
       - run: npm run lint
       - run: npm run lint:client
+      - name: Run TypeScript client and dice contracts in Node
+        run: |
+          npm run test:client-parity
+          node --experimental-strip-types --test qa/v2-dice/*.test.mjs
       - name: Verify generated shared browser modules
         run: npm run check:shared-browser
       - name: Validate the unique test manifest
@@ -320,7 +328,7 @@ jobs:
     # libraries, so a shard skips the browser download and the apt install.
     # The tag must match the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
       options: --user root
     strategy:
       fail-fast: false

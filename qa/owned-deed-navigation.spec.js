@@ -1,10 +1,11 @@
 /* global window, document, process */
+import { openApp } from './support/open-app.mjs';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
-async function prepareBoard(page) {
-  await page.goto('/');
+async function prepareBoard(page, mode) {
+  await openApp(page, mode ? '/?client=' + mode : '/');
   await page.evaluate(async () => {
     const [{ state }, data, board, popup, deeds] = await Promise.all([
       import('/clientState.js'), import('/clientBoardData.js'), import('/clientBoardRender.js'),
@@ -114,4 +115,62 @@ test('owned board deeds open management directly and return focus without an int
   await expect(page.locator('#deed-modal')).toBeHidden();
   await expect(page.locator('#popup')).toBeHidden();
   expect(pageErrors).toEqual([]);
+});
+
+for (const mode of ['legacy', 'react']) test(`${mode}: deed replies do not change a reopened card's notice or focus`, async ({ page }) => {
+  await prepareBoard(page, mode);
+  await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
+  await page.evaluate(async () => {
+    const deeds = await import('/clientDeedDetailUi.js');
+    const requests = [];
+    const announcements = [];
+    deeds.configureDeedDetail({
+      emitServer: (event, payload, respond) => requests.push({ event, payload, respond }),
+      announceActionStatus: message => announcements.push(message),
+      renderAll: deeds.renderDeedDetail,
+    });
+    window.__deedAcknowledgements = { requests, announcements };
+  });
+  const modal = page.locator('#deed-modal');
+  const mortgage = page.locator('#deed-detail-mortgage');
+  const close = page.locator('#deed-detail-close');
+  const notice = modal.locator('.action-status[aria-live="off"]');
+  const open = async () => {
+    await activateOwnedTile(page, 1, 'click');
+    await expect(modal).toBeVisible();
+    await expect(close).toBeFocused();
+  };
+  const submit = async count => {
+    await mortgage.click();
+    expect(await page.evaluate(() => window.__deedAcknowledgements.requests.map(({ event, payload }) => ({ event, payload }))))
+      .toEqual(Array(count).fill({ event: 'manage-property', payload: { tileIndex: 1, action: 'mortgage' } }));
+  };
+  const reply = (index, response) => page.evaluate(({ index, response }) => {
+    window.__deedAcknowledgements.requests[index].respond(response);
+  }, { index, response });
+
+  await open();
+  await submit(1);
+  await close.click();
+  await open();
+  // Model the moment after a rerender dropped focus, while the new visit is open.
+  await close.blur();
+  await reply(0, { success: false, error: 'Prior deed action refused.' });
+  if (mode === 'react') await expect(notice).toHaveCount(0, { timeout: 1000 });
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  expect(await page.evaluate(() => window.__deedAcknowledgements.announcements)).toEqual(['Prior deed action refused.']);
+
+  await submit(2);
+  await reply(1, { success: false, error: 'Current deed action refused.' });
+  await expect(mortgage).toBeFocused();
+  if (mode === 'react') await expect(notice).toHaveText('Current deed action refused.');
+  expect(await page.evaluate(() => window.__deedAcknowledgements.announcements.at(-1))).toBe('Current deed action refused.');
+
+  await submit(3);
+  await close.click();
+  await open();
+  await submit(4);
+  await reply(3, { success: false, error: 'New visit action refused.' });
+  await reply(2, { success: true });
+  if (mode === 'react') await expect(notice).toHaveText('New visit action refused.');
 });

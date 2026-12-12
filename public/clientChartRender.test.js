@@ -38,6 +38,32 @@ check("normalizeClampsSeriesPointsAndMarkersAndDropsNonFiniteValues", () => {
   assert.equal(spec.markers[1].label.length, 60);
 });
 
+check("markersKeepInputOrderAndClampSeriesUntilTheValidCountLimit", () => {
+  const longLabel = "round mark ".repeat(12);
+  const labels = ["OPEN", "TRADE", "EXIT"];
+  const markers = [
+    null, "marker", { index: "1" }, { index: -1 }, { index: 3 }, { index: 1.2 }, { index: Infinity },
+    { index: 2, series: 80, kind: "sell", label: longLabel },
+    { index: 0, series: -4, kind: "event", label: "First round" },
+    { index: 2, series: "1", kind: "purchase", label: 27 },
+    ...Array.from({ length: 57 }, (_, index) => ({ index: 1, series: 1, kind: "buy", label: `Mark ${index}` })),
+  ];
+  let extraRead = false;
+  markers.push({ get index() { extraRead = true; return 0; } });
+  const spec = normalizeChartSpec({ labels, series: [{ values: [1, 2, 3] }, { values: [4, 5, 6] }], markers });
+  assert.equal(extraRead, false, "processing stops once 60 valid markers are collected");
+  assert.equal(spec.markers.length, 60);
+  assert.deepEqual(spec.markers.slice(0, 3), [
+    { index: 2, kind: "sell", label: longLabel.slice(0, 60), series: 1 },
+    { index: 0, kind: "event", label: "First round", series: 0 },
+    { index: 2, kind: "note", label: "27", series: 0 },
+  ]);
+  assert.deepEqual(spec.markers[59], { index: 1, kind: "buy", label: "Mark 56", series: 1 });
+  assert.match(readoutText(spec, 2), /round mark.*27$/);
+  assert.deepEqual(normalizeChartSpec({ labels, markers: [{ index: 1, series: 23.5 }, { index: 1, series: 23 }] }).markers,
+    [{ index: 1, kind: "note", label: "", series: 0 }, { index: 1, kind: "note", label: "", series: 0 }]);
+});
+
 check("normalizeScalesZeroToOneSharesToPercentButKeepsRawForReadouts", () => {
   const spec = normalizeChartSpec({ kind: "bar", unit: "percent", labels: ["a", "b"], series: [{ values: [0.08, 0.5] }] });
   assert.deepEqual(spec.series[0].values, [8, 50]);

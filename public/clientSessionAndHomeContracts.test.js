@@ -4,14 +4,20 @@ import { siteCss } from '../qa/support/siteSource.mjs';
 
 const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const styles = siteCss();
-const analytics = readFileSync(new URL("./clientAnalytics.js", import.meta.url), "utf8");
+const analytics = [
+  "./clientAnalytics.js",
+  "../client-v2/src/desktop/analyticsReportController.ts",
+  "../client-v2/src/desktop/analyticsReportView.ts",
+  "../client-v2/src/desktop/analyticsKpis.ts",
+  "../client-v2/src/desktop/analyticsCatalog.ts",
+].map(file => readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
 const auction = readFileSync(new URL("./clientAuctionUi.js", import.meta.url), "utf8");
 const gameModals = readFileSync(new URL("./clientGameModalsUi.js", import.meta.url), "utf8");
 const surfaces = readFileSync(new URL("./clientSurfaces.js", import.meta.url), "utf8");
 const socket = readFileSync(new URL("./clientSocketListeners.js", import.meta.url), "utf8");
 const sanitize = readFileSync(new URL("./clientSanitize.js", import.meta.url), "utf8");
-const home = readFileSync(new URL("./clientHomeEntryBindings.js", import.meta.url), "utf8");
-const stateSync = readFileSync(new URL("./clientStateSync.js", import.meta.url), "utf8");
+const home = readFileSync(new URL("./typed-client/desktop/homeEntry.js", import.meta.url), "utf8");
+const stateSync = readFileSync(new URL("../client-v2/src/gameplay/stateSync.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("./main.js", import.meta.url), "utf8");
 
 const ticker = index.match(/<div class="ticker">([\s\S]*?)<\/div>/i)?.[1] || "";

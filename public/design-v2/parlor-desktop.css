@@ -1,0 +1,116 @@
+@import './parlor-board-art.css';
+
+/* Off-by-default visual experiment. Nothing matches without the bench flag. */
+html[data-poorup-preview] {
+  /* Use the shipped Poorup fonts rather than overriding the game with system UI. */
+  --pr-ui: var(--font-ui);
+  --pr-label: color-mix(in srgb, var(--text-primary) 82%, var(--text-muted));
+  --pr-separator: color-mix(in srgb, var(--text-primary) 21%, var(--surface-panel));
+  --pr-deep: color-mix(in srgb, var(--surface-panel) 54%, var(--surface-panel-deep));
+  --pr-radius-action: 2px;
+  --pr-radius-panel: 4px;
+}
+[data-poorup-preview] body:has(#view-game:not(.is-hidden)) .scanlines { opacity: 0; }
+[data-poorup-preview] :is(#view-game .rail-left, #view-game .right-rail, .popup-card, .setup-card) .noise::after,
+[data-poorup-preview] :is(.popup-card, .setup-card, #view-game .rail-left > .panel, #view-game .right-rail).noise::after { opacity: 0; }
+[data-poorup-preview] :is(#view-game, #view-home, #view-social, #view-profile, #view-rankings, #view-rules, .popup) .t-micro {
+  letter-spacing: .035em;
+}
+[data-poorup-preview] :is(.numeric, .num, #hud-cash, .player-row-cash, .market-current-price-value) {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+[data-poorup-preview] :is(.btn-dark, .field, .setting-select, .surface-close, .cta-red, .room-badge) {
+  border-radius: var(--pr-radius-action);
+}
+[data-poorup-preview] :is(.btn-dark, .field, .setting-select, .surface-close):focus-visible {
+  outline: 2px solid var(--theme-focus);
+  outline-offset: 3px;
+}
+[data-poorup-preview] .cta-red .cta-text {
+  font-size: clamp(1rem, 2vw, 1.2rem);
+  text-shadow: none;
+}
+[data-poorup-preview] .cta-red { text-shadow: none; }
+[data-poorup-preview] #view-game .topnav {
+  background: var(--bg-chrome);
+  border-color: var(--pr-separator);
+}
+[data-poorup-preview] #view-game .topnav .t-label {
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+[data-poorup-preview] #view-game .topnav-wordmark { font-family: var(--font-brand); }
+[data-poorup-preview] :is(#view-game .rail-left > .panel, #view-game .right-rail, .popup-card, .setup-card) {
+  background: var(--surface-panel);
+  border-color: var(--pr-separator);
+  border-radius: var(--pr-radius-panel);
+  box-shadow: none;
+}
+[data-poorup-preview] #view-game .board-frame {
+  border-color: var(--line-board);
+  border-radius: 2px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+}
+[data-poorup-preview] #view-game .center-field .hud-name {
+  color: var(--text-primary);
+}
+[data-poorup-preview] #view-game .center-field .hud-roll,
+[data-poorup-preview] #view-game .center-field .hud-choice-btn { min-height: 44px; }
+[data-poorup-preview] #view-game .rail-left :is(.section-title .t-section, .chat-title),
+[data-poorup-preview] #view-game .right-rail-head .t-section {
+  color: var(--text-primary);
+  font: 700 1rem / 1.35 var(--font-display);
+  letter-spacing: 0;
+  text-transform: none;
+}
+[data-poorup-preview] #view-game .player-row {
+  border: 1px solid transparent;
+  background: var(--pr-deep);
+  border-radius: var(--pr-radius-action);
+  box-shadow: none;
+}
+[data-poorup-preview] #view-game .player-row.is-active {
+  background: var(--surface-active);
+  border-color: var(--line-active);
+}
+[data-poorup-preview] #view-game .player-row-name {
+  font: 680 .9rem / 1.35 var(--pr-ui);
+  letter-spacing: 0;
+  color: var(--text-primary);
+}
+[data-poorup-preview] #view-game .player-row-cash {
+  font-size: .86rem;
+  color: var(--pr-label);
+}
+[data-poorup-preview] #view-game .rail-wallet,
+[data-poorup-preview] #view-game .rail-trade {
+  border-color: var(--pr-separator);
+  border-radius: var(--pr-radius-action);
+  box-shadow: none;
+}
+[data-poorup-preview] #view-game .turn-coach {
+  background: var(--pr-deep);
+  border-color: var(--pr-separator);
+  border-radius: var(--pr-radius-action);
+  box-shadow: none;
+}
+[data-poorup-preview] #view-game .turn-coach-text {
+  font-size: .875rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+[data-poorup-preview] #view-game .right-rail-body { font-family: var(--pr-ui); }
+[data-poorup-preview] #view-game .prop-name { font: 620 .875rem / 1.35 var(--pr-ui); }
+[data-poorup-preview] #view-game .tab .t-label { font-size: .75rem; }
+[data-poorup-preview] #view-game .chat-line { font: 500 .875rem / 1.45 var(--pr-ui); }
+[data-poorup-preview] #view-game .hud-roll:disabled,
+[data-poorup-preview] .pr-mobile-dock #roll-btn:disabled {
+  color: var(--text-primary);
+  background: var(--surface-button-dark);
+  border: 1px solid var(--pr-separator);
+  box-shadow: none;
+  opacity: 1;
+}
+[data-poorup-preview] #view-game .hud-roll:disabled .cta-text { color: var(--pr-label); }
+[data-poorup-preview] #view-game .hud-roll:disabled > [data-sprite] { display: none; }

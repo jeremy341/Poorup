@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import { RoomManager } from './gameLogic.js';
-import { registerGameSocketHandlers } from './serverSocketGame.js';
+import { GAME_ACTION_CATALOG, registerGameSocketHandlers } from './serverSocketGame.js';
+
+// The catalog is used by startup admission; a renamed or duplicate event
+// must not silently disappear from the actual registered handlers.
+const installedEvents = [];
+registerGameSocketHandlers((event, handler) => {
+  assert.equal(typeof handler, 'function');
+  installedEvents.push(event);
+}, { id: 'catalog-only' }, {});
+const catalogEvents = GAME_ACTION_CATALOG.map(entry => entry.event);
+assert.equal(new Set(installedEvents).size, installedEvents.length);
+assert.deepEqual([...installedEvents].sort(), [...catalogEvents].sort());
+assert.ok(Object.isFrozen(GAME_ACTION_CATALOG));
+assert.ok(GAME_ACTION_CATALOG.every(Object.isFrozen));
+assert.deepEqual(GAME_ACTION_CATALOG.find(entry => entry.event === 'roll-dice'),
+  { event: 'roll-dice', verb: null, registration: 'direct-socket', surface: 'dynamic' });
+console.log('PASS game action catalog matches every registered handler');
 
 function fakeSocket(id) {
   return { id, emitted: [], emit(event, payload) { this.emitted.push({ event, payload }); } };
@@ -219,7 +235,9 @@ console.log('PASS counterProposerCanCancelOwnOffer');
 // the handler must arm its finish like every other auction-opening verb.
 const flightAuction = relayRoom('relay-fly-a', 'relay-fly-b', 'relay-fly-a-client', 'relay-fly-b-client');
 flightAuction.room.flyToAirport = () => ({ success: true, auctionStarted: true, fare: 0, basis: 'test' });
-assert.equal(invoke(flightAuction.hostHandlers.get('fly-to-airport'), { tileIndex: 5 }).success, true);
+const flightAck = invoke(flightAuction.hostHandlers.get('fly-to-airport'), { tileIndex: 5 });
+assert.deepEqual(flightAck, { success: true, error: undefined, fare: 0, basis: 'test' });
+assert.deepEqual(Object.keys(flightAck), ['success', 'error', 'fare', 'basis']);
 assert.equal(flightAuction.getScheduledAuctions(), 1, 'fly-to-airport arms the auction finish');
 console.log('PASS flightIntoAuctionArmsFinish');
 
@@ -232,4 +250,4 @@ assert.equal(invoke(bankruptAuction.hostHandlers.get('declare-bankruptcy'), {}).
 assert.equal(bankruptAuction.getScheduledAuctions(), 1, 'declare-bankruptcy re-arms the finish of an auction that stays open');
 console.log('PASS bankruptcyDuringAuctionRearmsFinish');
 
-console.log('server socket game relay and activity deduplication: 10 scenarios passed, 0 failed');
+console.log('server socket game relay and activity deduplication: 11 scenarios passed, 0 failed');

@@ -1,0 +1,498 @@
+// Shared deterministic forecast scoring. The room snapshot is read-only;
+// candidate mutations and movement forecasts only see the projected copy.
+import { clamp, finiteNumber, nonNegativeWhole } from './numberUtils.js';
+import type {
+  LandedState, NetWorthState, PlannerCandidate, PlannerSnapshot, PlannerTile, ProjectionOptions,
+  ProjectionState, ProjectionStatus, ScoringDependencies, ScoringOptions,
+} from './botPlannerScoringTypes.js';
+
+type ScoredOutcome = {
+  projectionStatus: 'projected'; strategic: number; state: LandedState; afterGroups: number;
+  estimatedNetWorthDelta: number; expectedMarketEdge: number;
+};
+type Outcome = ScoredOutcome | { projectionStatus: Exclude<ProjectionStatus, 'projected'>; strategic?: never };
+
+export const NO_AI_POLICY_VERSION = 'no-ai-outcome-v2';
+// A deed, house or unmortgage keeps paying long after the 0-3 turn dice horizon, so its extra rent is credited over an
+// investment horizon: House 8 rounds (it under-invests), Table 16, Expert 32. Measured on unseen seeds (2001-2100),
+// Expert won 44.3% of 300 mixed three-seat games (House 23.0%, Table 32.7%). With one shared horizon: 36.0 / 32.7 / 31.3%.
+export const INVESTMENT_ROUNDS_BY_DIFFICULTY = Object.freeze({ house: 8, table: 16, expert: 32 });
+export const INVESTMENT_ROUNDS = INVESTMENT_ROUNDS_BY_DIFFICULTY.table;
+
+export function createBotPlannerScoring(deps: ScoringDependencies) {
+  const {
+    PROPERTY_HOUSE_COST_BY_GROUP, forecastMarketOrder, leveragedHoldingCost, leveragedNetWorth,
+    bestGainGroup, dynamicReserve, trafficPercent, ALLOWED_ROLLOUT_BUDGETS,
+    boardSignature, landingRent, tileFor, liveOpponents, marketQuote, applyCandidate,
+  } = deps;
+  const expectedLandingValue: ScoringDependencies['expectedLandingValue'] = deps.expectedLandingValue;
+
+  const PLANNING_HORIZONS = { house: 0, table: 1, expert: 3 };
+  const NO_AI_OUTCOME_WEIGHTS = Object.freeze({
+    survival: 1,
+    netWorth: 1,
+    liquidity: 1,
+    rentRisk: -0.5,
+    cardCash: 0.35,
+    passStartCash: 0.25,
+    rentIncome: 0.5,
+    investmentRent: 1,
+    groupPotential: 1,
+    setCompletion: 90,
+    concentration: 1,
+    eventExposure: 1,
+    debtRisk: -1,
+    marketExposure: -1,
+    opportunityCost: -0.05,
+    // A jail fine is cash the seat hands over, not rent it collects: it is
+    // worth its full amount, so it carries its own weight.
+    jailFine: -1
+  });
+  const MAX_HORIZON = 3;
+  const INVESTMENT_DISCOUNT = 0.6;
+  function normalizeRolloutBudget(value: unknown, fallback: unknown = 0) {
+    const parsed = Number(value);
+    if (ALLOWED_ROLLOUT_BUDGETS.has(parsed)) return parsed;
+    return ALLOWED_ROLLOUT_BUDGETS.has(Number(fallback)) ? Number(fallback) : 0;
+  }
+
+  function boardClone(snapshot: PlannerSnapshot): PlannerTile[] {
+    return (snapshot.board || []).map(tile => ({ ...tile }));
+  }
+
+  function stateClone(snapshot: PlannerSnapshot): ProjectionState {
+    const bot = snapshot.botState || {};
+    return {
+      cash: nonNegativeWhole(bot.cash),
+      position: nonNegativeWhole(bot.position),
+      properties: (bot.properties || []).map(tile => ({ ...tile })),
+      board: boardClone(snapshot),
+      marketPositions: JSON.parse(JSON.stringify(bot.marketPositions || {})) as ProjectionState['marketPositions'],
+      marketQuotes: { ...(snapshot.marketQuotes || {}) },
+      marketExpansion: JSON.parse(JSON.stringify(bot.marketExpansion || {})) as ProjectionState['marketExpansion'],
+      shortDefaultDebt: nonNegativeWhole(bot.marketExpansion?.shortDefaultDebt),
+      bankLoan: bot.bankLoan ? { ...bot.bankLoan } : null,
+      contracts: (bot.contracts || []).map(contract => ({ ...contract })),
+      casinoNet: finiteNumber(bot.casino?.net),
+      inJail: bot.inJail === true,
+      jailTurns: nonNegativeWhole(bot.jailTurns),
+      jailFreeCards: nonNegativeWhole(bot.jailFreeCards),
+      expectedRent: 0,
+      expectedRisk: 0,
+      expectedCashFlow: 0,
+      expectedFine: 0
+    };
+  }
+
+  // Full-set size per group is a property of the snapshot board (its groups never change), so it is counted once per snapshot board.
+  const TARGET_COUNTS = new WeakMap<PlannerSnapshot, { board: PlannerSnapshot['board']; target: Map<string, number> }>();
+
+  function targetCounts(snapshot: PlannerSnapshot) {
+    const cached = TARGET_COUNTS.get(snapshot);
+    if (cached && cached.board === snapshot.board) return cached.target;
+    const target = new Map<string, number>();
+    for (const tile of snapshot.board || []) {
+      if (tile.group) target.set(tile.group, (target.get(tile.group) || 0) + 1);
+    }
+    TARGET_COUNTS.set(snapshot, { board: snapshot.board, target });
+    return target;
+  }
+
+  // One pass over the projected board: owned deeds per group, plus the snapshot's full-set sizes and the distinct groups in board order.
+  function groupCounts(snapshot: PlannerSnapshot, state: ProjectionState) {
+    const owned = new Map<string, number>();
+    for (const tile of state.board) {
+      if (tile.group && tile.ownerSeat === 'self') owned.set(tile.group, (owned.get(tile.group) || 0) + 1);
+    }
+    const target = targetCounts(snapshot);
+    const groups = [...new Set(state.board.map(tile => tile.group).filter((group): group is string => Boolean(group)))];
+    return { owned, target, groups };
+  }
+
+  function completeGroupCount(snapshot: PlannerSnapshot, state: ProjectionState) {
+    const { owned, target, groups } = groupCounts(snapshot, state);
+    let complete = 0;
+    for (const group of groups) {
+      if ((owned.get(group) || 0) >= (target.get(group) || 0)) complete += 1;
+    }
+    return complete;
+  }
+
+  // Liquidity target: the static purchase floor or the dynamic reserve (live opponent hit plus one house), whichever is higher.
+  // The dynamic reserve follows development as hotels go up; half a hit capped at $400 did not. The snapshot travels with the
+  // board so the reserve covers rent as the engine would charge it, event modifiers included.
+  function currentReserve(snapshot: PlannerSnapshot) {
+    const staticReserve = Math.max(120, finiteNumber(snapshot.rulesDigest?.purchaseReserve, 120));
+    return Math.max(staticReserve, dynamicReserve(snapshot.board, 100, snapshot));
+  }
+
+  function groupPotential(snapshot: PlannerSnapshot, state: ProjectionState) {
+    const { owned, target, groups } = groupCounts(snapshot, state);
+    let complete = 0;
+    let partial = 0;
+    for (const group of groups) {
+      const have = owned.get(group) || 0;
+      const need = target.get(group) || 0;
+      if (have >= need) complete += 1;
+      partial += Math.min(have, need) / Math.max(1, need);
+    }
+    return complete * 80 + partial * 8;
+  }
+
+  function liquidityValue(snapshot: PlannerSnapshot, state: ProjectionState) {
+    const reserve = currentReserve(snapshot);
+    const buffer = state.cash - reserve;
+    if (buffer >= 0) return Math.min(60, buffer / 10);
+    return buffer * 1.8;
+  }
+
+  function debtRisk(state: ProjectionState) {
+    const bank = state.bankLoan ? finiteNumber(state.bankLoan.remaining) * 0.12 : 0;
+    const margin = finiteNumber(state.marketExpansion?.margin?.balance) * 0.12;
+    const short = finiteNumber(state.shortDefaultDebt) * 0.2;
+    return bank + margin + short;
+  }
+
+  // Houses count at resale (sale rate x house cost), so a build is only the
+  // part of its cost that is actually lost and a sale at resale is neutral.
+  function houseSaleRate(snapshot: PlannerSnapshot | null | undefined) {
+    const rate = Number(snapshot?.rulesDigest?.globalEvents?.activeEffects?.buildingSaleMultiplier);
+    return Number.isFinite(rate) && rate >= 0 ? rate : 0.5;
+  }
+
+  // The engine builds at getPropertyHouseCost: the group's base cost times the event's buildingCostMultiplier.
+  // A house bought while a cost-raising event runs is worth more when sold back, so the static table alone under-values it.
+  function houseCostFor(snapshot: PlannerSnapshot | null | undefined, tile: PlannerTile) {
+    const base = finiteNumber(PROPERTY_HOUSE_COST_BY_GROUP[tile?.group!]);
+    const multiplier = Number(snapshot?.rulesDigest?.globalEvents?.activeEffects?.buildingCostMultiplier);
+    if (!Number.isFinite(multiplier) || multiplier <= 0) return base;
+    return Math.max(1, Math.ceil(base * multiplier));
+  }
+
+  function houseResaleValue(snapshot: PlannerSnapshot | null, tile: PlannerTile, saleRate: number) {
+    return Math.floor(houseCostFor(snapshot, tile) * saleRate);
+  }
+
+  function deedNetWorth(snapshot: PlannerSnapshot | null, tile: PlannerTile, saleRate: number) {
+    if (tile.ownerSeat !== 'self') return 0;
+    const faceValue = nonNegativeWhole(tile.price);
+    const deedValue = tile.mortgaged ? Math.floor(faceValue / 2) : faceValue;
+    return deedValue + nonNegativeWhole(tile.houseCount) * houseResaleValue(snapshot, tile, saleRate);
+  }
+
+  // Equity contracts carry no principal: they are a share of a property's
+  // rent, not a loan. The canonical net worth (netWorth.js) values only loan
+  // and hybrid contracts, so an equity leg is neither an asset nor a debt.
+  function contractNetWorth(contract: NetWorthState['contracts'][number]) {
+    if (!['loan', 'hybrid'].includes(contract.kind)) return 0;
+    if (!['active', 'due', 'pending'].includes(contract.status)) return 0;
+    const exposure = nonNegativeWhole(contract.remaining || contract.amount);
+    return contract.role === 'lender' ? exposure : -exposure;
+  }
+
+  // A held option is an asset: the canonical net worth (netWorth.js) carries
+  // an open, unexpired holder option at its intrinsic value, capped by the
+  // reserve it holds. Without it, exercising an option looks like free money.
+  function optionNetWorth(state: NetWorthState, snapshot: PlannerSnapshot | null) {
+    const options = state.marketExpansion?.options || [];
+    const round = finiteNumber(snapshot?.roundNumber, 0);
+    return options.reduce((sum, option) => {
+      if (!option || option.status !== 'open' || option.role === 'writer') return sum;
+      if (Number.isFinite(Number(option.expiryRound)) && round > Number(option.expiryRound)) return sum;
+      const quote = marketQuote(snapshot!, option.instrumentId) ?? nonNegativeWhole(option.strike);
+      const strike = finiteNumber(option.strike);
+      const intrinsic = option.side === 'put' ? Math.max(0, strike - quote) : Math.max(0, quote - strike);
+      return sum + Math.min(Math.floor(intrinsic * nonNegativeWhole(option.quantity)), nonNegativeWhole(option.reserveHeld));
+    }, 0);
+  }
+
+  function bankDebtNetWorth(state: NetWorthState) {
+    if (!state.bankLoan) return 0;
+    // A defaulted bank loan keeps its balance until the bank is actually paid (loanLogic.defaultUnsecuredBankLoan),
+    // so only a paid loan leaves the books. The canonical net worth (netWorth.bankLoanDebt) reads it the same way.
+    if (state.bankLoan.status === 'paid') return 0;
+    return -nonNegativeWhole(state.bankLoan.remaining);
+  }
+
+  // A defaulted contract leaves contractNetWorth (its status is terminal), but the principal it still owes does not vanish.
+  // The canonical net worth counts it through the claim ledger (netWorth.defaultClaimValue). Until the snapshot ships claims,
+  // the planner reads the defaulted contract for the owing seat only. When claims are shipped, the ledger wins so nothing is counted twice.
+  function defaultedContractDebt(state: NetWorthState, snapshot: PlannerSnapshot | null) {
+    if (Array.isArray(snapshot?.botState?.defaultClaims)) return 0;
+    return state.contracts.reduce((sum, contract) => {
+      if (!contract || contract.status !== 'defaulted' || contract.role === 'lender') return sum;
+      return sum - nonNegativeWhole(contract.remaining || contract.amount);
+    }, 0);
+  }
+
+  // The planner's own net worth, kept in step with the canonical server definition (netWorth.js): deeds at face value,
+  // houses at resale, market positions at quote, held options at intrinsic value, loan and hybrid contracts as
+  // receivables or debts, and the bank loan and short-default debt owed.
+  function estimatedNetWorth(state: NetWorthState, saleRate = 0.5, snapshot: PlannerSnapshot | null = null) {
+    const deedValue = state.board.reduce((sum, tile) => sum + deedNetWorth(snapshot, tile, saleRate), 0);
+    const marketValue = Object.entries(state.marketPositions || {}).reduce((sum, [instrumentId, position]) => {
+      const quantity = nonNegativeWhole(position?.quantity);
+      const quote = Number(state.marketQuotes?.[instrumentId]);
+      const averageCost = Number(position?.averageCost);
+      const mark = Number.isFinite(quote) && quote > 0
+        ? quote
+        : Number.isFinite(averageCost) && averageCost > 0 ? averageCost : 0;
+      return sum + quantity * mark;
+    }, 0);
+    const contractValue = state.contracts.reduce((sum, contract) => sum + contractNetWorth(contract), 0);
+    const optionValue = optionNetWorth(state, snapshot);
+    const defaultedDebt = defaultedContractDebt(state, snapshot);
+    const shortDebt = nonNegativeWhole(state.shortDefaultDebt);
+    // Margin and short books at the quote (botMarketPositions.js): collateral and units
+    // are assets, the loan, the units owed and the borrow fee are liabilities.
+    return state.cash + deedValue + marketValue + contractValue + optionValue + defaultedDebt + bankDebtNetWorth(state) + leveragedNetWorth(state) - shortDebt;
+  }
+
+  // Expected rent the opponents pay this bot over one round on the projected board.
+  // Memoised per snapshot and board signature: every candidate that leaves the board
+  // as it is (and the stand-still baseline) shares one enumeration.
+  const ROUND_RENT_CACHE = new WeakMap<PlannerSnapshot, Map<string, number>>();
+
+  // Long-run rent per round: each opponent lands on a given tile about once every boardLength turns, scaled by the group's
+  // traffic tier (botTradeValuation). A single-turn dice projection misses every tile out of reach this turn, which would
+  // make a deed or house look worthless depending on where the pawns stand.
+  function stationaryRentPerRound(snapshot: PlannerSnapshot, state: ProjectionState) {
+    const opponents = liveOpponents(snapshot).length;
+    if (!opponents) return 0;
+    const boardLength = Math.max(1, (snapshot.board || []).length || 40);
+    return state.board.reduce((sum, tile) => {
+      if (tile.ownerSeat !== 'self' || tile.mortgaged) return sum;
+      return sum + landingRent(snapshot, state.board, tile, 7) * trafficPercent(tile.group) / 100 / boardLength * opponents;
+    }, 0);
+  }
+
+  function rentPerRound(snapshot: PlannerSnapshot, state: ProjectionState) {
+    let cache = ROUND_RENT_CACHE.get(snapshot);
+    if (!cache) { cache = new Map(); ROUND_RENT_CACHE.set(snapshot, cache); }
+    const key = boardSignature(state);
+    if (cache.has(key)) return cache.get(key)!;
+    const value = stationaryRentPerRound(snapshot, state);
+    cache.set(key, value);
+    return value;
+  }
+
+  // Rent is convex in houses (x1, x5, x15, x45): the first house of a plan pays little and the third pays most.
+  // A build is credited with the average rent gain per step up to three houses, so a bot does not stall at the cheap,
+  // low-yield first step of a plan that pays back well.
+  const PATH_HOUSES = 3;
+
+  function buildPathRentGain(snapshot: PlannerSnapshot, state: ProjectionState, candidate: PlannerCandidate) {
+    const target = state.board.find(tile => tile.index === candidate?.tileIndex);
+    if (!target) return null;
+    const level = nonNegativeWhole(target.houseCount) - 1;
+    const steps = PATH_HOUSES - level;
+    if (steps <= 1) return null;
+    const path = stateClone(snapshot);
+    const pathTarget = path.board.find(tile => tile.index === target.index);
+    if (!pathTarget) return null;
+    pathTarget.houseCount = PATH_HOUSES;
+    return (rentPerRound(snapshot, path) - rentPerRound(snapshot, state)) / steps;
+  }
+
+  // The stand-still board is the snapshot board, so its memo key is read straight from the snapshot: a hit clones nothing.
+  // boardSignature of a stateClone equals boardSignature of its source board, so the key matches what rentPerRound stores.
+  function baselineRentPerRound(snapshot: PlannerSnapshot) {
+    const cache = ROUND_RENT_CACHE.get(snapshot);
+    const key = boardSignature({ board: snapshot.board || [] });
+    if (cache?.has(key)) return cache.get(key)!;
+    return rentPerRound(snapshot, stateClone(snapshot));
+  }
+
+  function marketForecastFor(snapshot: PlannerSnapshot, { instrumentId, quote, quantity, side }: Pick<Parameters<ScoringDependencies['forecastMarketOrder']>[0], 'instrumentId' | 'quote' | 'quantity' | 'side'>) {
+    return forecastMarketOrder({
+      instrumentId,
+      quote,
+      quantity,
+      side,
+      history: snapshot.marketQuoteHistory,
+      marketVolatility: snapshot.rulesDigest?.globalEvents?.activeEffects?.marketVolatility,
+      activeEventId: snapshot.activeEvent?.phase === 'active' ? snapshot.activeEvent.id : null,
+      activeEventStartedRound: snapshot.activeEvent?.startedRound,
+      eventPriceMultiplier: snapshot.rulesDigest?.globalEvents?.activeEffects?.marketPriceMultiplier
+    });
+  }
+
+  // Orders that take or shed price exposure the way a spot order does: a margin long
+  // buys, a short sells, a cover buys back.
+  const LEVERAGED_EDGE_SIDES: Partial<Record<string, 'buy' | 'sell'>> = { 'open-margin': 'buy', 'open-short': 'sell', 'cover-short': 'buy' };
+
+  function marketDecisionEdge(snapshot: PlannerSnapshot, candidate: PlannerCandidate | null | undefined) {
+    const side = candidate?.kind === 'market' ? candidate.side : LEVERAGED_EDGE_SIDES[candidate?.kind!];
+    if (!side) return 0;
+    const forecast = marketForecastFor(snapshot, {
+      instrumentId: candidate!.instrumentId,
+      quote: snapshot.marketQuotes?.[candidate!.instrumentId!],
+      quantity: candidate!.quantity || 1,
+      side
+    });
+    if (!forecast.supported) return 0;
+    // The fee is already in cash (applyMarketCandidate). Risk is not charged on
+    // the order: heldMarketRisk prices every unit held after it, so a buy pays
+    // for the exposure it adds and a sale is credited for the exposure it sheds.
+    return forecast.expectedMove;
+  }
+
+  // Exposure carried by the held market units after the projected action. Each
+  // position is priced as if bought today at its quote, so the baseline (holding)
+  // is charged its risk and an exit is credited the risk it removes.
+  function heldMarketRisk(snapshot: PlannerSnapshot, state: ProjectionState) {
+    const reserveFor = (instrumentId: string, quantity: number | undefined) => {
+      const forecast = marketForecastFor(snapshot, {
+        instrumentId,
+        quote: snapshot.marketQuotes?.[instrumentId],
+        quantity,
+        side: 'buy'
+      });
+      return forecast.supported ? forecast.riskReserve : 0;
+    };
+    const spot = Object.entries(state.marketPositions || {}).reduce((sum, [instrumentId, position]) => (
+      sum + reserveFor(instrumentId, position?.quantity)
+    ), 0);
+    return spot + leveragedHoldingCost(state, reserveFor);
+  }
+
+  function eventHedgeValue(snapshot: PlannerSnapshot, state: ProjectionState) {
+    const effects = snapshot.rulesDigest?.globalEvents?.activeEffects || {};
+    const penalties = [
+      effects.constructionBlocked ? state.properties.reduce((sum, tile) => sum + nonNegativeWhole(tile.houseCount), 0) * 2 : 0,
+      effects.rentMultiplier && finiteNumber(effects.rentMultiplier) < 1 ? state.expectedRisk * 0.15 : 0,
+      effects.buildingCostMultiplier && finiteNumber(effects.buildingCostMultiplier) > 1 ? state.properties.length * 2 : 0
+    ];
+    return -penalties.reduce((sum, penalty) => sum + penalty, 0);
+  }
+
+  function planningHorizon(difficulty?: string | null) {
+    return PLANNING_HORIZONS[difficulty as keyof typeof PLANNING_HORIZONS] ?? PLANNING_HORIZONS.table;
+  }
+
+  function investmentRounds(difficulty?: string | null) {
+    return INVESTMENT_ROUNDS_BY_DIFFICULTY[difficulty as keyof typeof INVESTMENT_ROUNDS_BY_DIFFICULTY] ?? INVESTMENT_ROUNDS;
+  }
+
+  const STAND_STILL_CANDIDATE = Object.freeze({ id: 'stand-still', kind: 'roll' });
+
+  function projectionOptions({ difficulty = 'table', seed = 'poorup', rolloutBudget = 0 }: ScoringOptions = {}): ProjectionOptions {
+    return { seed, horizon: clamp(planningHorizon(difficulty), 0, MAX_HORIZON), rolloutBudget: normalizeRolloutBudget(rolloutBudget), investmentRounds: investmentRounds(difficulty) };
+  }
+
+  // Absolute strategic value of one projected outcome. evaluateCandidate scores a
+  // candidate by its marginal value over the same projection of standing still.
+  function projectOutcome(snapshot: PlannerSnapshot, candidate: PlannerCandidate | null | undefined, options: ProjectionOptions): Outcome {
+    const state = stateClone(snapshot);
+    const saleRate = houseSaleRate(snapshot);
+    const beforeGroups = completeGroupCount(snapshot, state);
+    const beforeNetWorth = estimatedNetWorth(state, saleRate, snapshot);
+    const beforeCash = state.cash;
+    const projectionStatus = applyCandidate(snapshot, state, candidate);
+    if (projectionStatus !== 'projected') return { projectionStatus };
+    expectedLandingValue(snapshot, state, options.horizon, options);
+    const afterGroups = completeGroupCount(snapshot, state);
+    const estimatedNetWorthDelta = estimatedNetWorth(state, saleRate, snapshot) - beforeNetWorth;
+    const expectedMarketEdge = marketDecisionEdge(snapshot, candidate);
+    // Concentration bonus (bounded +8): develop the single highest-gain
+    // group first instead of spreading houses. Needs no cost data; the
+    // candidate's own cost gate still applies downstream.
+    let concentration = 0;
+    if (candidate?.kind === 'build' && candidate?.tileIndex != null) {
+      const built = tileFor(snapshot, candidate.tileIndex);
+      const best = bestGainGroup(snapshot.board);
+      if (built?.group && best && built.group === best.group) concentration = 8;
+    }
+    // Heads-up survival: with exactly two seats, damp risky plays so the
+    // bot preserves winning lines instead of gambling them. Skipped when
+    // the snapshot carries no opponent list (fixtures stay pinned).
+    const survival = liveOpponents(snapshot).length === 1
+      ? -Math.max(0, Number(candidate?.risk) || 0) * 10
+      : 0;
+    const weights = NO_AI_OUTCOME_WEIGHTS;
+    // Cash that turns into net worth (a deed at face, half of a house) is not lost, so
+    // only the part of a spend that leaves net worth carries an opportunity cost.
+    const opportunityCost = Math.min(Math.max(0, beforeCash - state.cash), Math.max(0, -estimatedNetWorthDelta));
+    const stepGain = rentPerRound(snapshot, state) - baselineRentPerRound(snapshot);
+    const pathGain = candidate?.kind === 'build' ? buildPathRentGain(snapshot, state, candidate) : null;
+    const investmentRent = Math.max(stepGain, pathGain ?? stepGain) * (options.investmentRounds ?? INVESTMENT_ROUNDS) * INVESTMENT_DISCOUNT;
+    const strategic = survival * weights.survival
+      + estimatedNetWorthDelta * weights.netWorth
+      + liquidityValue(snapshot, state) * weights.liquidity
+      + state.expectedRisk * weights.rentRisk
+      + state.expectedCardDelta * weights.cardCash
+      + state.expectedCashFlow * weights.passStartCash
+      + state.expectedFine * weights.jailFine
+      + state.expectedRent * weights.rentIncome
+      + investmentRent * weights.investmentRent
+      + groupPotential(snapshot, state) * weights.groupPotential
+      + (afterGroups - beforeGroups) * weights.setCompletion
+      + concentration * weights.concentration
+      + eventHedgeValue(snapshot, state) * weights.eventExposure
+      + debtRisk(state) * weights.debtRisk
+      + opportunityCost * weights.opportunityCost
+      + heldMarketRisk(snapshot, state) * weights.marketExposure
+      + expectedMarketEdge
+      + 0;
+    return { projectionStatus, strategic, state, afterGroups, estimatedNetWorthDelta, expectedMarketEdge };
+  }
+
+  // Scores a candidate by its marginal value against the stand-still baseline (a roll that changes nothing, projected
+  // under the same seed and dice). Anything leaving the position as it is, such as the neutral end-turn, scores 0,
+  // so an action must add value over doing nothing to be preferred.
+  function evaluateCandidate(snapshot: PlannerSnapshot, candidate: PlannerCandidate | null | undefined, { difficulty = 'table', seed = 'poorup', rolloutBudget = 0 }: ScoringOptions = {}, standStill: { strategic?: number } | null = null) {
+    const horizon = clamp(planningHorizon(difficulty), 0, MAX_HORIZON);
+    const safeRolloutBudget = normalizeRolloutBudget(rolloutBudget);
+    const options = { seed, horizon, rolloutBudget: safeRolloutBudget, investmentRounds: investmentRounds(difficulty) };
+    const outcome = projectOutcome(snapshot, candidate, options);
+    if (outcome.projectionStatus !== 'projected') {
+      return {
+        score: 0,
+        horizon,
+        policyVersion: NO_AI_POLICY_VERSION,
+        rolloutBudget: safeRolloutBudget,
+        expectedRent: 0,
+        expectedRisk: 0,
+        expectedCardDelta: 0,
+        expectedCashFlow: 0,
+        expectedFine: 0,
+        profileAdjustment: 0,
+        liquidity: null,
+        completeGroups: null,
+        projectionStatus: outcome.projectionStatus
+      };
+    }
+    const baseline = standStill || projectOutcome(snapshot, STAND_STILL_CANDIDATE, options);
+    const { state } = outcome;
+    return {
+      score: outcome.strategic - baseline.strategic!,
+      horizon,
+      policyVersion: NO_AI_POLICY_VERSION,
+      estimatedNetWorthDelta: outcome.estimatedNetWorthDelta,
+      expectedRent: state.expectedRent,
+      expectedRisk: state.expectedRisk,
+      expectedCardDelta: state.expectedCardDelta,
+      expectedCashFlow: state.expectedCashFlow,
+      expectedFine: state.expectedFine,
+      expectedMarketEdge: outcome.expectedMarketEdge,
+      profileAdjustment: 0,
+      liquidity: state.cash,
+      completeGroups: outcome.afterGroups,
+      projectionStatus: outcome.projectionStatus,
+      rolloutBudget: safeRolloutBudget
+    };
+  }
+  function rankCandidates<C extends PlannerCandidate>(snapshot: PlannerSnapshot, candidates: readonly C[] = [], options: ScoringOptions = {}) {
+    if (!candidates.length) return [];
+    // Standing still is the same for every candidate in one decision, so it is projected once.
+    const standStill = projectOutcome(snapshot, STAND_STILL_CANDIDATE, projectionOptions(options));
+    return candidates.map((candidate, index) => {
+      const evaluation = evaluateCandidate(snapshot, candidate, options, standStill);
+      return { candidate, index, evaluation, projectionStatus: evaluation.projectionStatus, policyVersion: evaluation.policyVersion };
+    }).sort((a, b) => b.evaluation.score - a.evaluation.score || Number(a.candidate.risk || 0) - Number(b.candidate.risk || 0) || a.index - b.index);
+  }
+  return {
+    normalizeRolloutBudget, currentReserve, estimatedNetWorth, planningHorizon, investmentRounds,
+    evaluateCandidate, rankCandidates,
+  };
+}

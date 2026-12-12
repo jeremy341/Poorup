@@ -131,6 +131,78 @@ assert.equal(lobbyLeave.room.game.feed.some(entry => entry.text === 'Guest left 
 assert.equal(lobbyLeave.delivered.filter(entry => entry.event === 'system-message').length, 1, 'lobby departure keeps its only notice');
 console.log('PASS leaveRoomUsesFeedOnceInStartedGameAndNoticeInLobby');
 
+{
+  const { roomManager, guest, room } = accountRoomScenario('LEAVEORDER');
+  const handlerMap = new Map();
+  const trace = [];
+  const clientId = 'LEAVEORDER-guest-client';
+  const player = room.game.getPlayerByClient(clientId);
+  const refusal = { success: false, code: 'DEBT_OPEN', error: 'Resolve your debt first.' };
+  const realLeave = roomManager.leaveRoomByClient.bind(roomManager);
+  let exitDecision = refusal;
+  roomManager.leaveRoomByClient = (id, socketId, targetRoom) => {
+    assert.deepEqual([id, socketId, targetRoom], [clientId, guest.id, room]);
+    trace.push('remove seat');
+    return realLeave(id, socketId, targetRoom);
+  };
+  guest.leave = code => { assert.equal(code, room.roomCode); trace.push('leave socket room'); };
+  registerAccountSocketHandlers((event, handler) => handlerMap.set(event, handler), guest, {
+    accountStore: {},
+    roomManager,
+    social: {
+      accountForSocket(sender, payload) {
+        assert.equal(sender, guest);
+        assert.equal(payload.clientId, clientId);
+        trace.push('resolve account');
+        return null;
+      }
+    },
+    resolveSeatExitObligations(targetRoom, departing, reason) {
+      assert.equal(targetRoom, room);
+      assert.equal(departing, player);
+      assert.equal(reason, 'leaving the table');
+      trace.push('resolve obligations');
+      return exitDecision;
+    },
+    clearDisconnectTimer(id, targetRoom) {
+      assert.equal(id, clientId);
+      assert.equal(targetRoom, room);
+      trace.push('clear timer');
+    },
+    reassignHostIfNeeded(targetRoom, departedId) {
+      assert.equal(targetRoom, room);
+      assert.equal(departedId, player.id);
+      trace.push('reassign host');
+    },
+    emitRoomState(targetRoom) { assert.equal(targetRoom, room); trace.push('emit room state'); },
+    io: { in(code) {
+      assert.equal(code, room.roomCode);
+      return { emit(event, payload) { trace.push([event, payload]); } };
+    } },
+    scheduleRoomsUpdated() { trace.push('schedule list'); }
+  });
+  const leave = () => handlerMap.get('leave-room')({ clientId }, response => trace.push(['ack', response]));
+
+  room.recoveringUntil = Date.now() + 1_000;
+  leave();
+  assert.deepEqual(trace.splice(0), ['resolve account', ['ack', {
+    success: false, code: 'ROUND_RECOVERING', error: 'Wait for the table to finish reconnecting before leaving.'
+  }]]);
+  room.recoveringUntil = null;
+
+  leave();
+  assert.deepEqual(trace.splice(0), ['resolve account', 'resolve obligations', ['ack', refusal]]);
+  assert.equal(room.game.getPlayerByClient(clientId), player, 'a refused departure keeps the seat');
+
+  exitDecision = { success: true };
+  leave();
+  assert.deepEqual(trace, [
+    'resolve account', 'resolve obligations', 'remove seat', 'clear timer', 'reassign host', 'leave socket room',
+    'emit room state', ['system-message', { text: 'Guest left the room.' }], ['ack', { success: true }]
+  ]);
+}
+
+
 const gameStart = accountRoomScenario('START');
 const startHandlers = registerRoomHarness(gameStart.roomManager, gameStart.host, gameStart.snapshots, gameStart.delivered);
 startHandlers.get('start-game')({}, response => {
@@ -194,6 +266,7 @@ assert.deepEqual(conflictAck, {
   error: 'That create-room request ID was already used with different details.'
 });
 assert.equal(replayManager.rooms.size, 1, 'request-id payload conflicts must not mutate rooms');
+
 
 // The create response is lost, then the public table passes to a guest when
 // the creator's connection drops. A retry must not overwrite the new host.

@@ -12,6 +12,11 @@ const read = (name) => fs.readFileSync(new URL(`./${name}`, import.meta.url), "u
 const ui = await import("./clientFinancingUi.js");
 const trade = await import("./clientTradeUi.js");
 const { state } = await import("./clientState.js");
+const { financingState } = await import("./clientFinancingState.js");
+const { financeSurfaceModel } = await import("./clientFinancePresentation.js");
+const { host } = await import("./clientDealHost.js");
+const negotiation = await import("./clientFinancingNegotiation.js");
+const { RoomManager } = await import("../server/gameLogic.js");
 
 let passed = 0;
 let failed = 0;
@@ -114,6 +119,119 @@ check("equity transfer payload and controls keep their wire shape", () => {
   assert.match(controls, /name="sharePct" min="5" max="20"/);
   assert.match(controls, /name="price" min="1" step="1" value="1"/);
   assert.equal(ui.equityTransferControlsHTML(4), "");
+});
+
+check("equity-transfer adjustment and counter edit share and price without changing loan or rent-share fields", () => {
+  const room = new RoomManager().createRoom({ socketId: "seller", clientId: "seller", nickname: "SELLER", rulesProfile: "advanced" });
+  room.addOrReconnectPlayer({ socketId: "owner", clientId: "owner", nickname: "OWNER" });
+  room.addOrReconnectPlayer({ socketId: "buyer", clientId: "buyer", nickname: "BUYER" });
+  room.setRoomSetting("playerFinance", true);
+  assert.equal(room.startGame().success, true);
+  const game = room.game, [seller, owner, buyer] = game.players, tile = game.getTile(1);
+  tile.ownerId = owner.id; owner.properties.push(tile.index);
+  seller.cash = buyer.cash = 500;
+  const source = {
+    id: "source-equity-negotiation", kind: "equity", fromPlayerId: seller.id, toPlayerId: owner.id,
+    propertyIndex: tile.index, equityShare: 40, equityControl: "passive", permanent: false,
+    expiresRound: game.roundNumber + 4, amount: 100, status: "active", createdRound: game.roundNumber,
+  };
+  game.playerContracts.push(source);
+  seller.playerContractIds.push(source.id); owner.playerContractIds.push(source.id);
+  tile.equityShares = [{ holderId: seller.id, share: 40, contractId: source.id, control: "passive" }];
+  const proposal = game.proposeEquityShareTransfer("seller", {
+    fromPlayerId: seller.id, toPlayerId: buyer.id, contractId: source.id,
+    sharePct: 15, price: 60, requestId: "equity-transfer-negotiation",
+  });
+  assert.equal(proposal.success, true);
+  state.settings = { ...state.settings, playerFinance: true, rulesProfile: "advanced" };
+  state.owners = { [tile.index]: owner.id };
+  state.mortgaged = {};
+  state.houses = {};
+  state.players = [seller, owner, buyer].map(player => ({ id: player.id, serverId: player.id, name: player.nickname }));
+
+  const setNegotiationFields = (viewer, action, changes) => {
+    const summary = game.playerContractSummary(viewer.id);
+    state.serverTiles = game.getGameSummary(viewer.id).tiles;
+    assert.ok(!Object.hasOwn(state.serverTiles[tile.index].equityShares[0], "contractId"));
+    const expectedMax = viewer.id === seller.id ? 40 : 100;
+    state.players = [viewer, ...[seller, owner, buyer].filter(player => player.id !== viewer.id)]
+      .map(player => ({ id: player.id, serverId: player.id, name: player.nickname }));
+    state.playerContracts = summary;
+    state.playerContractOffer = summary.pending;
+    financingState.negotiationAction = action;
+    financingState.negotiationContractId = summary.pending.id;
+    state.negotiationContractId = summary.pending.id;
+    financingState.previewMode = summary.pending.kind;
+    financingState.view = "negotiate";
+    negotiation.loadNegotiationDraft(summary.pending);
+    const panel = financeSurfaceModel(1);
+    assert.equal(panel.kind, "negotiate");
+    assert.equal(panel.title, "Negotiate a EQUITY TRANSFER deal");
+    assert.equal(panel.data.kind, "equity-transfer");
+    assert.equal(panel.data.label, "Equity transfer");
+    assert.equal(panel.data.transferShare, summary.pending.transferSharePct);
+    assert.equal(panel.data.transferPrice, summary.pending.transferPrice);
+    assert.equal(panel.data.transferMaxShare, expectedMax);
+    const fields = negotiation.negotiationFieldsHTML(summary.pending);
+    assert.match(fields, /SHARE TO TRANSFER \(%\)/);
+    assert.match(fields, /PRICE \(\$\)/);
+    assert.match(fields, /name="sharePct"[^>]*value="\d+"/);
+    assert.match(fields, /name="price"[^>]*value="\d+"/);
+    assert.ok(fields.includes(`name="sharePct" min="5" max="${expectedMax}" step="1" value="${summary.pending.transferSharePct}"`));
+    assert.ok(fields.includes(`name="price" min="1" step="1" value="${summary.pending.transferPrice}"`));
+    for (const [field, value] of Object.entries(changes)) {
+      negotiation.negotiationFieldChanged({ target: { dataset: { negotiationField: field }, type: "number", value: String(value) } }, () => true);
+    }
+    return { summary, payload: negotiation.negotiationPayload(summary.pending) };
+  };
+
+  const previousCreateRequestId = host.createRequestId;
+  try {
+    trade.configureTradeUi({ createRequestId: () => "transfer-adjust-ui" });
+    const sellerEdit = setNegotiationFields(seller, "adjust", {
+      "negotiation-transfer-share": 20,
+      "negotiation-transfer-price": 80,
+    });
+    assert.deepEqual(sellerEdit.payload, {
+      contractId: proposal.transfer.id, kind: "equity-transfer", sharePct: 20, price: 80, requestId: "transfer-adjust-ui",
+    });
+    const adjusted = game.adjustPlayerContract("seller", sellerEdit.payload);
+    assert.equal(adjusted.success, true);
+    assert.equal(adjusted.adjusted, true);
+    assert.deepEqual([adjusted.contract.transferSharePct, adjusted.contract.transferPrice], [20, 80]);
+
+    trade.configureTradeUi({ createRequestId: () => "transfer-counter-too-large" });
+    const oversized = setNegotiationFields(buyer, "counter", { "negotiation-transfer-share": 45 });
+    assert.equal(oversized.payload.sharePct, 45, "the buyer UI must not silently trim a counter");
+    assert.deepEqual(game.counterPlayerContract("buyer", oversized.payload), { success: false, error: "Enter a valid share amount." });
+    assert.deepEqual([game.pendingPlayerContract.transferSharePct, game.pendingPlayerContract.transferPrice, game.pendingPlayerContract.counterDepth], [20, 80, 1]);
+
+    trade.configureTradeUi({ createRequestId: () => "transfer-counter-ui" });
+    const buyerEdit = setNegotiationFields(buyer, "counter", {
+      "negotiation-transfer-share": 25,
+      "negotiation-transfer-price": 90,
+    });
+    assert.deepEqual(buyerEdit.payload, {
+      contractId: proposal.transfer.id, kind: "equity-transfer", sharePct: 25, price: 90, requestId: "transfer-counter-ui",
+    });
+    const countered = game.counterPlayerContract("buyer", buyerEdit.payload);
+    assert.equal(countered.success, true);
+    assert.equal(countered.countered, true);
+    assert.deepEqual([countered.contract.transferSharePct, countered.contract.transferPrice], [25, 90]);
+    assert.equal(countered.contract.counterDepth, 2);
+
+    const highPriceEdit = setNegotiationFields(buyer, "counter", { "negotiation-transfer-price": 100001 });
+    assert.equal(highPriceEdit.payload.price, 100001, "the editor preserves the existing transfer form's unbounded whole-dollar price");
+  } finally {
+    trade.configureTradeUi({ createRequestId: previousCreateRequestId });
+  }
+
+  const loanFields = negotiation.negotiationFieldsHTML({ id: "loan-ui", kind: "loan", amount: 100, rulesVersion: 2 });
+  assert.match(loanFields, /Total interest %/);
+  assert.doesNotMatch(loanFields, /SHARE TO TRANSFER|PRICE \(\$\)/);
+  const rentShareFields = negotiation.negotiationFieldsHTML({ id: "rent-ui", kind: "equity", amount: 100, rulesVersion: 2, rentShareVersion: 1 });
+  assert.match(rentShareFields, /Share of collected rent %/);
+  assert.doesNotMatch(rentShareFields, /SHARE TO TRANSFER|PRICE \(\$\)/);
 });
 
 check("active contract detail keeps its rendered output", () => {

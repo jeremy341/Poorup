@@ -1,5 +1,6 @@
 // Unit tests for multi-turn development planning math.
 import assert from 'node:assert/strict';
+import { createDevelopmentReserve } from './typed/botDevelopmentForecast.js';
 import {
   rentAtLevel,
   houseDeltaPerCircuit,
@@ -106,6 +107,53 @@ check('the reserve covers the rent the engine would actually charge', () => {
   };
   assert.equal(forecastMaxHit(hitBoard, boosted), 1012, 'the event rent modifier raises the covered hit');
   assert.equal(dynamicReserve(hitBoard, 100, capped), 370);
+});
+
+check('the same snapshot reprices a changed projected board', () => {
+  const tile = { index: 39, type: 'property', group: 'Dark Blue', ownerSeat: 'opponent-1', rent: 50, houseCount: 1 };
+  const board = [tile];
+  const snapshot = { board, rulesDigest: { globalEvents: { activeEffects: { rentCap: 500 } } } };
+  assert.equal(forecastMaxHit(board, snapshot), 225);
+  assert.equal(forecastMaxHit(board, snapshot), 225);
+  assert.equal(forecastMaxHit([{ ...tile, houseCount: 2 }], snapshot), 450);
+  assert.equal(forecastMaxHit(board, snapshot), 225);
+  tile.mortgaged = true;
+  assert.equal(forecastMaxHit(board, snapshot), 0);
+});
+
+check('cost callbacks follow board order and skip deeds already at three houses', () => {
+  const board = BOARD.filter(tile => tile.group === 'Orange').map((tile, index) => ({ ...tile, houseCount: index === 1 ? 3 : 0 }));
+  const priced = [];
+  const cost = tile => { priced.push(tile.index); return 100; };
+  assert.equal(groupBuildPlan(board, 'Orange', cost).cost, 600);
+  assert.deepEqual(priced, [16, 19]);
+  priced.length = 0;
+  board[1].constructionBlocked = true;
+  assert.equal(groupBuildPlan(board, 'Orange', cost), null);
+  assert.deepEqual(priced, [16], 'an unavailable deed stops pricing the rest of the group');
+});
+
+check('table stage ignores ungrouped hotels and leaves bank-owned sets incomplete', () => {
+  const ungrouped = { group: '', ownerSeat: 'self', houseCount: 5 };
+  const bank = { group: 'Brown', ownerSeat: 'bank', houseCount: 0 };
+  assert.equal(developmentStage([ungrouped, bank]), 'early');
+  assert.equal(developmentStage([bank, { ...bank, houseCount: 3 }]), 'mid');
+  const groups = ['Brown', 'Orange', 'Dark Blue'].map(group => ({ group, ownerSeat: 'self', houseCount: 0 }));
+  assert.equal(developmentStage(groups), 'late');
+});
+
+check('forecast memo invalidates when a rent tile changes kind', () => {
+  const dice = [];
+  const { forecastMaxHit: forecast } = createDevelopmentReserve((_snapshot, _tile, diceTotal) => {
+    dice.push(diceTotal);
+    return diceTotal * 10;
+  });
+  const snapshot = {};
+  const tile = { type: 'railroad', group: 'Brown', ownerSeat: 'opponent-1', rent: 10 };
+  assert.equal(forecast([tile], snapshot), 66);
+  assert.equal(forecast([{ ...tile }], snapshot), 66);
+  assert.equal(forecast([{ ...tile, type: 'utility' }], snapshot), 114);
+  assert.deepEqual(dice, [7, 12]);
 });
 
 console.log(`botDevelopmentForecast tests: ${passed} passed, 0 failed`);

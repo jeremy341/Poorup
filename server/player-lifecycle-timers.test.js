@@ -261,6 +261,33 @@ check('a reconnect makes the previous disconnect callback harmless', () => {
   assert.equal(player.socketId, 'socket-a-new');
 });
 
+check('an earlier disconnect callback leaves the renewed reconnect timer in charge', () => {
+  const ctx = makeFixture({ started: true, players: 2 });
+  const player = ctx.seats[0];
+  const firstDeadline = ctx.clock.now() + 120_000;
+  ctx.runtime.handleSocketDisconnect(ctx.sockets.get(player.socketId));
+  const firstExpiry = ctx.clock.records.find(timer => timer.dueAt === firstDeadline);
+  assert.ok(firstExpiry, 'the first drop should schedule its grace deadline');
+
+  ctx.clock.advanceBy(30_000);
+  const renewedSocket = new FakeSocket('socket-a-renewed', ctx.room.roomCode);
+  assert.equal(ctx.manager.restoreConnection(player.clientId, renewedSocket.id), ctx.room);
+  ctx.runtime.clearDisconnectTimer(player.clientId, ctx.room);
+  ctx.runtime.handleSocketDisconnect(renewedSocket);
+  const renewedDeadline = ctx.clock.now() + 120_000;
+  const renewedExpiry = ctx.clock.records.find(timer => timer.dueAt === renewedDeadline);
+  assert.ok(renewedExpiry, 'the renewed drop should own its own grace deadline');
+
+  ctx.clock.invokeEvenIfCancelled(firstExpiry);
+  assert.equal(ctx.clock.pending.get(renewedExpiry.id), renewedExpiry, 'the old callback must not remove the newer timer registration');
+  assert.equal(player.disconnectDeadline, renewedDeadline, 'the newer drop keeps its published deadline');
+
+  ctx.clock.advanceBy(119_999);
+  assert.equal(ctx.room.game.getPlayerByClient(player.clientId), player, 'the seat remains through the renewed grace period');
+  ctx.clock.advanceBy(1);
+  assert.equal(ctx.room.game.getPlayerByClient(player.clientId), undefined, 'the renewed timer expires at its own deadline');
+});
+
 check('an old disconnect callback cannot remove a new seat with the same client id', () => {
   // Only a started game expires a dropped seat (a lobby seat's grace window
   // restarts instead), so the original seat must really be removed here.

@@ -1,7 +1,8 @@
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 
-async function showOffer(page) {
-  await page.goto('/');
+async function showOffer(page, renderer) {
+  await openApp(page, renderer ? '/?client=' + renderer : '/');
   await page.evaluate(async () => {
     const [{ state }, modals, socket] = await Promise.all([
       import('/clientState.js'), import('/clientGameModalsUi.js'), import('/clientSocketListeners.js'),
@@ -21,10 +22,12 @@ async function showOffer(page) {
       giveCash: 300, requestCash: 100, givePropertyIndexes: [1], requestPropertyIndexes: [3],
     }), receivedAt: Date.now() };
     state.offers = [offer]; state.pendingTrade = offer;
+    window.__offerRequests = [];
     modals.configureGameModals({
       emitServer(event, payload, ack) {
         window.__offerRequest = { event, payload };
-        ack({ success: false, error: 'The sender no longer owns this deed.' });
+        window.__offerRequests.push(window.__offerRequest);
+        ack(window.__offerResponses?.shift() ?? { success: false, error: 'The sender no longer owns this deed.' });
       },
       announceActionStatus(message) { window.__offerStatus = message; },
       openTradeNegotiation(value) { window.__negotiatedOffer = value; },
@@ -54,8 +57,30 @@ test('trade review discloses both cash and deed legs before acceptance', async (
   expect(await page.evaluate(() => window.__negotiatedOffer)).toMatchObject({ giveCash: 300, requestCash: 100, givePropertyIndexes: [1], requestPropertyIndexes: [3] });
 });
 
+for (const renderer of ['legacy', 'react']) {
+  test('trade decline keeps the offer usable after a rejection in ' + renderer, async ({ page }) => {
+    await showOffer(page, renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    await page.evaluate(() => {
+      window.__offerResponses = [{ success: false, error: 'Trade decline rejected.' }, { success: true }];
+    });
+
+    const offer = page.locator('#offer-modal');
+    const decline = offer.getByRole('button', { name: 'Decline' });
+    await decline.click();
+    await expect(offer).toBeVisible();
+    await expect(offer.getByRole('status')).toHaveText('Trade decline rejected.');
+    await expect(decline).toBeFocused();
+
+    await decline.click();
+    await expect(offer).toBeHidden();
+    const request = { event: 'respond-trade', payload: { tradeId: 'review-both-legs', accept: false } };
+    expect(await page.evaluate(() => window.__offerRequests)).toEqual([request, request]);
+  });
+}
+
 test('emergency credit presents the complete bank terms and returns focus on cancel', async ({ page }, testInfo) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     const [{ state }, bank, surfaces] = await Promise.all([
       import('/clientState.js'), import('/clientBankLoanUi.js'), import('/clientSurfaces.js'),
@@ -105,7 +130,7 @@ async function createRound(page, browser, boardVariant) {
   const guestContext = await browser.newContext();
   const guest = await guestContext.newPage();
   const code = `U${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-  await page.goto('/');
+  await openApp(page, '/');
   await page.locator('#home-alias').fill('LAYOUT HOST');
   await page.locator('#open-create-btn').click();
   await page.locator('#room-create-visibility-selector [data-vis="private"]').click();
@@ -113,13 +138,17 @@ async function createRound(page, browser, boardVariant) {
   await page.locator('#room-create-btn').click();
   await page.locator('#setup-start-btn').click();
   await page.locator('[data-setting="boardVariant"]').selectOption(boardVariant);
-  await guest.goto(new URL('/', page.url()).href);
+  await openApp(guest, new URL('/', page.url()).href);
   await guest.locator('#play-now-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('LAYOUT GUEST');
   await guest.locator('#join-room-submit').click();
-  await guest.waitForFunction(() => [...document.querySelectorAll('#setup-wrap, #lobby-start-btn')].some(el => el.getClientRects().length > 0));
-  if (await guest.locator('#setup-start-btn').isVisible()) await guest.locator('#setup-start-btn').click();
+  // The setup panel can appear before the join acknowledgement. Wait for a
+  // usable setup action or the lobby itself, not just the transient panel.
+  const enterParlor = guest.locator('#setup-start-btn:enabled');
+  const ready = guest.locator('#lobby-ready-btn');
+  await expect(enterParlor.or(ready).filter({ visible: true })).toBeVisible();
+  if (await enterParlor.isVisible()) await enterParlor.click();
   await expect(page.locator('#player-list .player-row')).toHaveCount(2);
   await guest.locator('#lobby-ready-btn').click();
   await page.locator('#lobby-start-btn').click();
@@ -153,7 +182,7 @@ test('short desktop home reserves space for clock and wordmark', async ({ page }
   // The full suite includes 1440x900; reduced PR QA includes 1920x1080.
   test.skip(!['desktop-1440x900', 'desktop-1920x1080'].includes(testInfo.project.name), 'desktop zoom regression in full and PR QA');
   await page.setViewportSize({ width: 960, height: 540 });
-  await page.goto('/');
+  await openApp(page, '/');
   const overlap = await page.evaluate(() => {
     const clock = document.querySelector('#home-local-time').getBoundingClientRect();
     const title = document.querySelector('#view-home .wm-hero').getBoundingClientRect();

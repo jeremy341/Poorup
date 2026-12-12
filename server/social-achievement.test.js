@@ -340,6 +340,44 @@ console.log('social achievement event contract: 1 passed, 0 failed');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// Mirror retries back off without player input, then stop after recovery.
+{
+  const owner = { id: 'mirror-retry-fixture' };
+  const award = { achievementId: 'first-deed', unlockedAt: '2026-10-28T00:00:00.000Z' };
+  const timers = [];
+  const writes = [];
+  const outcomes = [{ success: false }, { success: false }, { success: true, created: true }];
+  const api = createSocialApi({
+    io: { sockets: { sockets: new Map() } },
+    accountStore: {
+      listAccounts: () => [owner],
+      getAccountById: () => owner,
+      recordAchievement(accountId, data) {
+        writes.push({ accountId, ...data });
+        return outcomes.shift();
+      }
+    },
+    achievementStore: { listForAccount: () => [award] },
+    socialStore: {},
+    setTimeoutFn(callback, delay) {
+      const timer = { callback, delay, unref() {} };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeoutFn() {}
+  });
+  assert.deepEqual(api.reconcileAchievementMirrors(), { scanned: 1, repaired: 0, failed: 1 });
+  assert.deepEqual(timers.map(timer => timer.delay), [1000]);
+  timers[0].callback();
+  assert.deepEqual(timers.map(timer => timer.delay), [1000, 5000]);
+  timers[1].callback();
+  assert.deepEqual(timers.map(timer => timer.delay), [1000, 5000], 'success does not schedule another retry');
+  assert.deepEqual(writes, Array.from({ length: 3 }, () => ({
+    accountId: owner.id, id: award.achievementId, unlockedAt: award.unlockedAt
+  })));
+  api.dispose();
+}
+
 // A periodic pass must retry durable intent after an outage even without a
 // second player action or server restart.
 if (PARLOR_PATROL_ENABLED) {
@@ -379,7 +417,12 @@ if (PARLOR_PATROL_ENABLED) {
   const accounts = new AccountStore(accountsPath);
   const owner = accounts.register({ username: 'historyrecover', displayName: 'History', password: 'history-recovery-pass' });
   const account = accounts.getAccountById(owner.account.id);
-  account.matchHistory = [{ matchId: 'history-only', roomVisibility: 'private', completedAt: '2026-10-01T12:00:00.000Z', participants: [{ accountId: account.id, achievementsUnlocked: ['null-player'] }] }];
+  const older = { matchId: 'history-only', roomVisibility: 'private', completedAt: '2026-10-01T12:00:00.000Z' };
+  const newer = { matchId: 'newer-history', roomVisibility: 'private', completedAt: '2026-10-02T12:00:00.000Z' };
+  account.matchHistory = [
+    { ...newer, participants: [{ accountId: account.id, achievementsUnlocked: ['airport-hopper'] }] },
+    { ...older, participants: [{ accountId: account.id, achievementsUnlocked: ['first-deed', 'null-player'] }] }
+  ];
   accounts.persist();
   const restored = new AccountStore(accountsPath);
   const awards = new AchievementStore(path.join(dir, 'awards.json'));
@@ -387,13 +430,60 @@ if (PARLOR_PATROL_ENABLED) {
     io: { sockets: { sockets: new Map() }, emit() { throw new Error('private recovery must not broadcast'); } },
     accountStore: restored,
     socialStore: { addNotification() {}, listFor: () => ({ friends: [], requests: [], outgoing: [], invites: [], notifications: [] }), areBlocked: () => false, friendshipBetween: () => null },
-    matchStore: { listAll: () => [{ matchId: 'history-only', roomVisibility: 'private', participants: [{ accountId: account.id, achievementsUnlocked: ['first-deed'] }] }] },
+    matchStore: { listAll: () => [{ ...older, participants: [{ accountId: account.id, achievementsUnlocked: ['first-deed'] }] }] },
     achievementStore: awards
   });
-  assert.equal(api.reconcileAchievementMirrors().failed, 0);
-  assert.deepEqual(awards.listForAccount(account.id).map(entry => entry.achievementId).sort(), ['first-deed', 'null-player']);
+  assert.deepEqual(api.reconcileAchievementMirrors(), { scanned: 3, repaired: 3, failed: 0 });
+  assert.deepEqual(awards.listForAccount(account.id).map(entry => entry.achievementId).sort(), ['airport-hopper', 'first-deed', 'null-player']);
+  assert.equal(restored.getAccountById(account.id).achievements[0]?.id, 'airport-hopper', 'the newer recovered award stays first');
+  assert.equal(api.reconcileAchievementMirrors().repaired, 0, 'a repeated pass does not recreate awards');
   api.dispose();
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// Inherited journal entries with no pending awards still complete independently,
+// in account/journal order, when the preceding journal write fails.
+{
+  const account = { id: 'journal-owner' };
+  const accounts = [account, { id: 'deactivated', accountDeactivated: true }, { id: 'pending-deletion', deletionRequestedAt: 'pending' }];
+  const pending = new Map(['retry', 'throw', 'finish'].map(id => [id, { id, score: 0, cleanRun: false, aceRuns: 0 }]));
+  const writes = [];
+  let writable = false;
+  const api = createSocialApi({
+    io: { sockets: { sockets: new Map() } },
+    accountStore: {
+      listAccounts: () => accounts,
+      getAccountById: id => accounts.find(item => item.id === id),
+      getPendingPatrolAchievementSettlements(id) {
+        assert.equal(id, account.id, 'inactive accounts are not reconciled');
+        return [...pending.values()];
+      },
+      completePatrolAchievementSettlement(id, settlementId) {
+        assert.equal(id, account.id);
+        writes.push(settlementId);
+        if (!writable && settlementId === 'retry') return { success: false };
+        if (!writable && settlementId === 'throw') throw new Error('fixture journal error');
+        return { success: true, completed: pending.delete(settlementId) };
+      }
+    },
+    achievementStore: { listForAccount() { throw new Error('no award lookups for an empty candidate list'); } }
+  });
+  const originalError = console.error;
+  const errors = [];
+  console.error = (...error) => { errors.push(error); };
+  try {
+    assert.deepEqual(api.reconcilePendingPatrolAchievementSettlements(), { scanned: 0, repaired: 1, failed: 2 });
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(errors, [['Patrol achievement journal cleanup failed:', 'fixture journal error']]);
+  assert.deepEqual(writes, ['retry', 'throw', 'finish']);
+  assert.deepEqual([...pending.keys()], ['retry', 'throw']);
+  writable = true;
+  assert.deepEqual(api.reconcilePendingPatrolAchievementSettlements(account.id), { scanned: 0, repaired: 2, failed: 0 });
+  assert.deepEqual(api.reconcilePendingPatrolAchievementSettlements(account.id), { scanned: 0, repaired: 0, failed: 0 });
+  assert.deepEqual(writes, ['retry', 'throw', 'finish', 'retry', 'throw']);
+  api.dispose();
 }
 
 // If the achievement-store write fails before any unlock is durable, the

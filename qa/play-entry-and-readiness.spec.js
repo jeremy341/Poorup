@@ -84,10 +84,11 @@ test.describe('Lobby readiness', () => {
     if (await guest.locator('#setup-start-btn').isVisible()) await guest.locator('#setup-start-btn').click();
 
     // Host: Start Round is gated and the pending guest is named, as text.
-    await expect(page.locator('#player-list')).toContainText('RDYGUEST');
+    const guestSeat = page.locator('#player-list .player-row').filter({ has: page.getByText('RDYGUEST', { exact: true }) });
+    await expect(guestSeat).toBeVisible();
     await expect(page.locator('#lobby-start-btn')).toBeDisabled();
     await expect(page.locator('#lobby-ready-note')).toContainText('WAITING FOR READY: RDYGUEST');
-    await expect(page.locator('#player-list')).toContainText('NOT READY');
+    await expect(guestSeat.getByText('NOT READY', { exact: true })).toBeVisible();
 
     // Guest: a labelled toggle with a pressed state, and a note.
     const ready = guest.locator('#lobby-ready-btn');
@@ -105,7 +106,7 @@ test.describe('Lobby readiness', () => {
     await ready.click();
     await expect(page.locator('#lobby-start-btn')).toBeEnabled();
     await expect(page.locator('#lobby-ready-note')).toContainText('ALL PLAYERS READY');
-    await expect(page.locator('#player-list')).toContainText(/\bREADY\b/);
+    await expect(guestSeat.getByText('READY', { exact: true })).toBeVisible();
 
     await page.locator('#lobby-start-btn').click();
     await expect(page.locator('#view-game')).toBeVisible();

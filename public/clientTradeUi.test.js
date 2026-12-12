@@ -10,6 +10,7 @@ globalThis.sessionStorage = storage;
 
 const { equityTransferControlsHTML, equityTransferPayload, tradeDeedRowHTML, beginTradeFromDeed, financingActiveContractDetailHTML } = await import("./clientTradeUi.js");
 const { state } = await import("./clientState.js");
+const { financingDealTermRows } = await import("./clientFinancingDeal.js");
 const tradeUiSource = (await Promise.all(["./clientFinancingUi.js", "./clientFinancingState.js", "./clientFinancingPreview.js", "./clientFinancingTransfer.js", "./clientFinancingDeal.js", "./clientFinancingNegotiation.js", "./clientFinancingModal.js", "./clientTradeModal.js"].map((name) => readFile(new URL(name, import.meta.url), "utf8")))).join("\n");
 const economyStyles = siteCss();
 
@@ -108,8 +109,9 @@ test("financing composer reserves a footer while terms and preview scroll intern
 });
 
 test("active loan details expose actual terms and an honestly empty payment track", () => {
-  assert.match(functionSource("financingDealTermsHTML"), /Total interest/);
-  assert.match(functionSource("financingDealTermsHTML"), /Collateral/);
+  const terms = financingDealTermRows({kind:"loan", amount:100, totalDue:110, premiumRate:10, dueRound:3});
+  assert.deepEqual(terms.find(([label]) => label === "Total interest"), ["Total interest", "$10 (10%)"]);
+  assert.deepEqual(terms.find(([label]) => label === "Collateral"), ["Collateral", "None"]);
   assert.match(functionSource("financingDealProgressBarHTML"), /role="progressbar"/);
   assert.match(functionSource("financingDealProgressBarHTML"), /width:\$\{progress\.pct\}%/);
   assert.match(functionSource("financingContractRepayHTML"), /REPAY CONTRACT/);

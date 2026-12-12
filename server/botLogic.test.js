@@ -1,6 +1,7 @@
 // Characterization suite for botLogic.js: every decision table, threshold and phase ordering extracted from the original
 // scheduleBotTurn inline chain is pinned with boundary values. Each assertion is checked against the pre-refactor
 // expression it replaces (trade factor 1.1/0.8, contract 1.25/0.8, auction step/reserve/comfort, purchase reserve 120, build buffer 200).
+import { botStatusPayload } from './botStatus.js';
 import fs from 'node:fs';
 import assert from 'assert';
 import { RoomManager } from './gameLogic.js';
@@ -120,6 +121,19 @@ check('auction shadow comparison stays out of persisted decision and reaches eva
 });
 
 const CHOICES = [{ id: 'low-tax' }, { id: 'public-works' }, { id: 'bank-first' }];
+
+check('event preferences keep the first equal-scoring option and return the original choice', () => {
+  const unknown = { id: 'legacy-event', choices: [{ id: 'A', label: 'first' }, { id: 'B', label: 'second' }] };
+  const bot = { id: 'legacy-bot', cash: 1000, properties: [] };
+  const game = { settings: { botDifficulty: 'house' }, tiles: [] };
+  assert.equal(globalEventPolicyUtility(unknown, unknown.choices[0], game, bot), 0);
+  assert.equal(globalEventPolicyUtility(unknown, unknown.choices[1], game, bot), 0);
+  assert.equal(selectGlobalEventPolicy(unknown, game, bot), unknown.choices[0]);
+  const favored = { id: 'low-tax', label: 'legacy default' };
+  unknown.choices.push(favored);
+  assert.equal(selectGlobalEventPolicy(unknown, game, bot), favored);
+  assert.equal(selectGlobalEventPolicy(unknown), favored);
+});
 
 check('event vote uses one policy preference independent of legacy archetypes', () => {
   assert.strictEqual(selectGlobalEventPolicy({ choices: CHOICES }).id, 'low-tax');
@@ -303,6 +317,33 @@ check('candidateAction maps kind to room action or roll fallback', () => {
   assert.strictEqual(candidateAction({ kind: 'roll' }, bot).type, 'roll');
   assert.strictEqual(candidateAction(null, bot).type, 'roll');
   assert.strictEqual(candidateAction({ kind: 'mystery' }, bot).type, 'roll');
+});
+
+check('bot candidate dispatch preserves the same replay identity for finance and inventory actions', () => {
+  const calls = [];
+  const room = {
+    game: { roundNumber: 8 }, roomCode: 'DISPATCH',
+    runBotAction(id, act) { return act(`bot:${id}`); },
+    settleShortDefault(...args) { calls.push(['short', ...args]); return { success: true }; },
+    repayBankLoan(...args) { calls.push(['bank', ...args]); return { success: true }; },
+    repayPlayerContract(...args) { calls.push(['contract', ...args]); return { success: true }; },
+    useItem(...args) { calls.push(['item', ...args]); return { success: true }; },
+  };
+  const bot = { id: 'B', shortDefaultDebt: 93 };
+  const repay = { amount: 25, loanCount: 0, issuedRound: 3, dueRound: 9, remaining: 150 };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    CANDIDATE_RUNNERS['settle-short-default'](room, bot, { amount: 40 });
+    CANDIDATE_RUNNERS['bank-repay'](room, bot, repay);
+    CANDIDATE_RUNNERS.repay(room, bot, { contractId: 'loan-1', amount: 35, remaining: 210 });
+    CANDIDATE_RUNNERS['item-use'](room, bot, { itemId: 'bond-1' });
+  }
+  assert.deepEqual(calls.slice(4), calls.slice(0, 4));
+  assert.deepEqual(calls.slice(0, 4), [
+    ['short', 'bot:B', 40, 'bot-short-settle-DISPATCH-8-40-93'],
+    ['bank', 'bot:B', { amount: 25, requestId: 'bot-bank-repay-DISPATCH-3-9-150' }],
+    ['contract', 'bot:B', { contractId: 'loan-1', amount: 35, requestId: 'bot-repay-DISPATCH-8-loan-1-210' }],
+    ['item', 'bot:B', { itemId: 'bond-1', requestId: 'bot-use:bond-1' }],
+  ]);
 });
 
 check('auction bid decision starts at the +1 button and preserves legal cash access', () => {
@@ -680,6 +721,26 @@ check('AI advisor abandons a trade decision when the offer changes mid-thought',
   assert.equal(result.noEmit, true);
   assert.equal(result.botDecision.reasonCode, 'offer-changed');
   assert.equal(room.game.pendingTrade.id, 'trade-new');
+});
+
+check('a trade reply cannot be carried into a rematch with the same seats and offer', async () => {
+  const calls = [];
+  const room = fakeRoom(calls);
+  room.game.startedAt = 10;
+  room.game.pendingTrade = { id: 'same-trade', toPlayerId: 'b1', fromPlayerId: 'lender', giveCash: 200, requestCash: 0 };
+  const advisor = {
+    supportsChoicePhases: true,
+    async chooseAction() {
+      await Promise.resolve();
+      room.game.startedAt = 11;
+      return { actionId: 'trade:accept', provider: 'fixture', fallback: false };
+    },
+  };
+  const result = await runBotTurn(room, bot1, advisor);
+  assert.equal(result.noEmit, true);
+  assert.equal(result.botDecision.reasonCode, 'game-changed');
+  assert.equal(result.botDecision.actionId, null);
+  assert.deepEqual(calls, [], 'no action reaches the room after the generation changed');
 });
 
 check('choice revalidation rejects same-id trade moved to another responding seat', async () => {
@@ -1539,6 +1600,76 @@ check('event votes weigh the seat they are about, not the first option', () => {
   const crisisGame = { settings, globalEvent: crisis };
   assert.equal(selectGlobalEventPolicy(crisis, crisisGame, { id: 'strained', cash: 300 }).id, 'bury-audit', 'a strained seat takes the quiet exit');
   assert.equal(selectGlobalEventPolicy(crisis, crisisGame, { id: 'rich', cash: 2000 }).id, 'publish-audit', 'a solvent seat keeps the books clean');
+});
+
+check('bot actions temporarily use the bot socket key and restore the seat even when a nested action throws', () => {
+  const manager = new RoomManager();
+  const room = manager.createRoom({ socketId: 'mixed-host', clientId: 'mixed-host', nickname: 'Host' });
+  assert.equal(room.setRoomSetting('bots', 1).rejected, false);
+  assert.equal(room.startGame().success, true);
+  const { game } = room;
+  const bot = game.players.find(player => player.isBot);
+  const originalSocketId = bot.socketId;
+  assert.equal(game.runBotAction(bot.id, actor => game.getPlayerBySocket(actor)), bot);
+  assert.equal(bot.socketId, originalSocketId);
+  const cause = new Error('ordinary fixture action failure');
+  assert.throws(() => game.runBotAction(bot.id, actor => {
+    assert.equal(bot.socketId, actor);
+    assert.equal(game.runBotAction(bot.id, nestedActor => nestedActor), actor);
+    assert.equal(bot.socketId, actor, 'the nested call must restore the outer impersonation');
+    throw cause;
+  }), error => error === cause);
+  assert.equal(bot.socketId, originalSocketId);
+  assert.deepEqual(game.runBotAction(game.players.find(player => !player.isBot).id, () => assert.fail()), {
+    success: false, error: 'Bot not found.',
+  });
+  bot.disconnected = true;
+  assert.deepEqual(game.runBotAction(bot.id, () => assert.fail()), { success: false, error: 'Bot is unavailable.' });
+});
+
+check('bot game traces retain only the last 200 normalized records', () => {
+  const manager = new RoomManager();
+  const { game } = manager.createRoom({ socketId: 'trace-host', clientId: 'trace-host', nickname: 'Host' });
+  game.botDecisionTrace = null;
+  let latest;
+  for (let sequence = 1; sequence <= 204; sequence++) {
+    latest = game.recordBotDecisionTrace({
+      decisionSequence: sequence, candidateIds: ['roll', false], provider: 'deterministic',
+      credentialFixture: 'not for the trace',
+    });
+  }
+  assert.equal(game.botDecisionTrace.length, 200);
+  assert.equal(game.botDecisionTrace[0].sequence, 5);
+  assert.equal(game.botDecisionTrace.at(-1), latest);
+  assert.equal(latest.sequence, 204);
+  assert.deepEqual(latest.candidateIds, ['roll']);
+  assert.equal(latest.brain, 'ai');
+  assert.equal(Object.hasOwn(latest, 'credentialFixture'), false);
+});
+
+check('public bot fallback is generic but the bounded private trace keeps its diagnostic category', () => {
+  const { game } = new RoomManager().createRoom({ socketId: 'status-host', clientId: 'status-host', nickname: 'Host' });
+  const fallbackReason = 'fixture-provider-diagnostic-' + 'x'.repeat(60);
+  const candidates = Array.from({ length: 28 }, (_, index) => `action-${index}-` + 'x'.repeat(110));
+  const trace = game.recordBotDecisionTrace({
+    decisionSequence: 4.7, fallback: true, fallbackReason, actionId: candidates[0], candidateIds: [null, ...candidates],
+    shadowConfidence: 4, planningHorizon: 50, latencyMs: -11, fixtureCredential: 'not for either payload'
+  });
+  const status = botStatusPayload({ getHealth: () => ({ state: 'open', fixtureCredential: 'private' }) },
+    { settings: game.settings }, { id: 'fixture-seat', nickname: 'Fixture Bot' }, 'chosen', trace);
+  assert.equal(trace.fallbackReason, fallbackReason.slice(0, 40));
+  assert.equal(trace.candidateIds.length, 24);
+  assert.equal(trace.candidateIds[0], candidates[0].slice(0, 100));
+  assert.equal(trace.actionId, candidates[0].slice(0, 100));
+  assert.equal(trace.planningHorizon, 3);
+  assert.equal(trace.shadowConfidence, 1);
+  assert.equal(status.fallbackReason, 'provider-unavailable');
+  assert.equal(status.decisionSequence, 4);
+  assert.equal(status.healthState, 'fallback');
+  for (const field of ['candidateIds', 'shadowConfidence', 'fixtureCredential', 'recordedAt']) {
+    assert.equal(Object.hasOwn(status, field), false);
+  }
+  assert.equal(Object.hasOwn(trace, 'fixtureCredential'), false);
 });
 
 await Promise.all(pending);

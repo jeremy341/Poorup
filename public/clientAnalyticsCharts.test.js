@@ -149,6 +149,45 @@ check('disposeEmptiesEveryEngineSlot', () => {
   assert.doesNotThrow(() => disposeAnalyticsChart(null));
 });
 
+check('forcedColorsUpdatesAndReleasesBothMediaListenerKinds', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  try {
+    for (const legacy of [false, true]) {
+      const current = new Set();
+      const figure = fakeElement();
+      const container = fakeAnalyticsContainer();
+      const originalQuery = container.querySelector;
+      container.querySelector = selector => selector === '.analytics-chart' ? figure : originalQuery(selector);
+      const media = { matches: false };
+      if (legacy) {
+        media.addListener = handler => current.add(handler);
+        media.removeListener = handler => current.delete(handler);
+      } else {
+        media.addEventListener = (name, handler) => { assert.equal(name, 'change'); current.add(handler); };
+        media.removeEventListener = (name, handler) => { assert.equal(name, 'change'); current.delete(handler); };
+      }
+      Object.defineProperty(globalThis, 'matchMedia', { value: query => query === '(forced-colors: active)' ? media : { matches: false }, configurable: true });
+      const draw = () => renderAnalyticsChart(container, [{ label: 'A', value: 1 }], { mode: 'bar' });
+
+      draw();
+      assert.equal(current.size, 1);
+      const firstHandler = [...current][0];
+      firstHandler({ matches: true });
+      assert.equal(figure.getAttribute('data-forced-colors'), 'active');
+      firstHandler({ matches: false });
+      assert.equal(figure.getAttribute('data-forced-colors'), 'off');
+      draw();
+      assert.equal(current.size, 1);
+      assert.equal(current.has(firstHandler), false);
+      disposeAnalyticsChart(container);
+      assert.equal(current.size, 0);
+    }
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'matchMedia', descriptor);
+    else delete globalThis.matchMedia;
+  }
+});
+
 check('boardMetricMapStaysATableAndSaysItShowsAssociationOnly', () => {
   const container = fakeAnalyticsContainer();
   const result = renderBoardMetricMap(container, { variant: 'standard-40', tiles: [{ index: 0, value: 5 }] }, {});
@@ -158,7 +197,8 @@ check('boardMetricMapStaysATableAndSaysItShowsAssociationOnly', () => {
 });
 
 check('noChartEngineLibraryIsReferencedAnywhereInTheFacade', () => {
-  const source = fs.readFileSync(new URL('./clientAnalyticsCharts.js', import.meta.url), 'utf8');
+  const source = ['./clientAnalyticsCharts.js', '../client-v2/src/desktop/analyticsCharts.ts']
+    .map(file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
   assert.doesNotMatch(source, /\b(?:uPlot|uplot|echarts)\b|createElement\(.script/);
   assert.doesNotMatch(source, /function\s+geometry\s*\(/);
 });

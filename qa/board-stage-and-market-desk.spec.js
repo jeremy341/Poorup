@@ -1,11 +1,12 @@
 /* global window, document, getComputedStyle, process */
+import { openApp } from './support/open-app.mjs';
 import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 
 test('dice total typography follows the available board stage width', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     document.body.innerHTML = '<div id="view-game"><main class="board-area" style="width:60vw;height:70vh"><div class="dice-roll-total is-visible">10</div></main></div>';
   });
@@ -20,7 +21,7 @@ test('dice total typography follows the available board stage width', async ({ p
 test('desktop board stage stays square and the supported minimum gets a compact HUD', async ({ page }) => {
   const viewport = page.viewportSize();
   test.skip(viewport.width < 1400);
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     document.body.innerHTML = `<div class="view" id="view-game">
       <header class="hdr"></header>
@@ -93,7 +94,7 @@ test('2560 desktop scales in-game modal families while keeping the player card c
   const isRegressionTier = (viewport.width === 1440 && viewport.height === 900)
     || (viewport.width === 3840 && viewport.height === 2160);
   test.skip(!is2560Tier && !isRegressionTier);
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     const families = [
       ['choice', 'choice-modal', 'popup-card choice-card panel'],
@@ -156,7 +157,7 @@ test('2560 desktop scales in-game modal families while keeping the player card c
 test('landscape iPad rails leave room for larger dice and keep the board square', async ({ page }) => {
   const viewport = page.viewportSize();
   test.skip(viewport.width > 1366);
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     document.body.innerHTML = `<div class="view" id="view-game">
       <header class="hdr"></header>
@@ -185,7 +186,7 @@ test('landscape iPad rails leave room for larger dice and keep the board square'
 });
 
 test('market workbench changes composition for wide desktop and landscape iPad', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div class="popup" id="market-modal" role="dialog" aria-modal="true" aria-labelledby="market-modal-title"><div class="popup-scrim"></div><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
     const { state } = await import('/clientState.js');
@@ -247,7 +248,7 @@ test('market workbench changes composition for wide desktop and landscape iPad',
 });
 
 test('market desk overrides the generic 440px popup cap on desktop and avoids viewport overflow', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(() => {
     document.body.innerHTML = '<div class="popup" id="market-modal"><div class="popup-scrim"></div><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
   });
@@ -258,7 +259,7 @@ test('market desk overrides the generic 440px popup cap on desktop and avoids vi
 });
 
 test('market desk presents sector navigation, live shared quote, chart, and order ticket', async ({ page }, testInfo) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div class="popup" id="market-modal" role="dialog" aria-modal="true" aria-labelledby="market-modal-title"><div class="popup-scrim"></div><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
     const { state } = await import('/clientState.js');
@@ -383,7 +384,7 @@ test('market desk presents sector navigation, live shared quote, chart, and orde
 });
 
 test('configured derivative ticket keeps option side separate from buy or sell action', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div class="popup" id="market-modal" role="dialog" aria-modal="true" aria-labelledby="market-modal-title"><div class="popup-scrim"></div><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
     const { state } = await import('/clientState.js');
@@ -420,7 +421,7 @@ test('configured derivative ticket keeps option side separate from buy or sell a
 
 test('landscape iPad chart-range widget filters the chart summary without rendering a data table', async ({ page }) => {
   test.skip(page.viewportSize().width < 768 || page.viewportSize().width > 1399);
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div class="popup" id="market-modal" role="dialog" aria-modal="true" aria-labelledby="market-modal-title"><div class="popup-scrim"></div><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
     const { state } = await import('/clientState.js');
@@ -449,7 +450,7 @@ test('landscape iPad chart-range widget filters the chart summary without render
 });
 
 test('derivatives remain unavailable without server pricing policy across market refreshes', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div id="market-modal" role="dialog"><div id="market-card"></div></div>';
 
@@ -505,7 +506,7 @@ test('derivatives remain unavailable without server pricing policy across market
 });
 
 test('market rejects invalid quantities without changing the order', async ({ page }, testInfo) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div class="popup" id="market-modal"><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
     const { state } = await import('/clientState.js');
@@ -547,7 +548,7 @@ test('market rejects invalid quantities without changing the order', async ({ pa
 
 
 test('market ignores stale failure UI after reopening and marks an unavailable quote', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div class="popup" id="market-modal"><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
     const { state } = await import('/clientState.js');
@@ -580,7 +581,7 @@ test('market ignores stale failure UI after reopening and marks an unavailable q
 
 
 test('pending market order survives same-session rerender and stale success cannot rerender a reopened desk', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div class="popup" id="market-modal"><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
     const { state } = await import('/clientState.js');

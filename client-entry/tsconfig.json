@@ -1,0 +1,12 @@
+{
+  "extends": "../client-v2/tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "rootDirs": ["../client-ts", "../public"],
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["main.ts", "clientState.ts", "clientSanitize.ts", "clientSocketAdapter.ts", "clientSocketListeners.ts", "clientAccountIdentity.ts", "clientParlorBindings.ts", "gamePresentationTiming.ts", "gameActionIds.ts", "clientDom.ts", "clientGameActions.ts", "clientLobbyAppearance.ts", "clientTileLabel.ts", "clientAchievements.ts", "clientProfileAchievements.ts", "clientProfileRender.ts", "clientProfileHistory.ts", "clientHomeEntryBindings.ts", "clientComputerProfile.ts", "clientAnalytics.ts", "clientAnalyticsCharts.ts", "clientRankingModel.ts", "clientRankingsView.ts", "clientChatView.ts"],
+  "files": ["clientStateSync.ts", "clientBoardRender.ts", "clientHistoryFormat.ts", "clientHomeAmbient.ts", "clientGameSave.ts", "clientHudRender.ts", "clientTopNavRender.ts", "clientDesktopShell.ts", "clientPlayerView.ts", "clientProfileStatistics.ts", "clientGlobalEventRender.ts", "clientVoteKickUi.ts", "clientRulesView.ts", "clientAboutUi.ts"]
+}

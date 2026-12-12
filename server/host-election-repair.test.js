@@ -1,6 +1,7 @@
 // Host election is repaired whenever a seat returns, joins, is pruned or is eliminated. Before the repair, a dropped host left
 // hostId null for good, and a bankrupt host kept the role, so set-setting and start-game were refused for every remaining human.
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { RoomManager } from './gameLogic.js';
 import { createRuntime } from './socketRuntime.js';
 import { registerAccountSocketHandlers } from './serverSocketAccount.js';
@@ -58,7 +59,7 @@ class FakeClock {
 
 // A real RoomManager and real runtime, with the same socket handler
 // registrations the live server uses, so host gates are the production ones.
-function createTable({ humans = ['A'], bots = 0, started = false } = {}) {
+function createTable({ humans = ['A'], bots = 0, started = false, botAdvisor = {} } = {}) {
   const clock = new FakeClock();
   const manager = new RoomManager();
   const sockets = new Map();
@@ -74,7 +75,7 @@ function createTable({ humans = ['A'], bots = 0, started = false } = {}) {
     matchStore: { record() {} },
     achievementStore: { evaluateMatch() { return []; } },
     telemetryStore: { record() {} },
-    botAdvisor: {},
+    botAdvisor,
     social: {
       chatLastSent: new Map(),
       patrolRuns: new Map(),
@@ -285,6 +286,69 @@ check('lobby readiness does not survive a disconnect and a returning guest must 
   assert.equal(ask(ctx, 'socket-A', 'start-game').success, true);
   assert.equal(ctx.game.players.find(player => player.nickname === 'B').ready, false, 'the new round starts with no stale ready');
 });
+
+// Use the real Retire and Rematch commands with the provider deliberately
+// held open: a decision from the finished game must not delay the new turn.
+{
+  const replies = [];
+  const ctx = createTable({ bots: 1, botAdvisor: {
+    chooseAction({ candidates }) {
+      const roll = candidates.find(candidate => candidate.kind === 'roll');
+      assert.ok(roll, 'a bot opening a new game can roll');
+      return new Promise(resolve => replies.push(() => resolve({
+        actionId: roll.id, provider: 'ai', fallback: false
+      })));
+    }
+  } });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const command = (event, payload) => {
+    const result = ask(ctx, 'socket-A', event, payload);
+    assert.equal(result?.success, true, result?.error);
+  };
+  const realRandomInt = crypto.randomInt;
+  const realNow = Date.now;
+  try {
+    let rolls = 0;
+    crypto.randomInt = (min, max, ...rest) => {
+      if (min === 0 && max === 2) return 0; // Bot starts the shuffled two-seat table.
+      if (min === 1 && max === 7) return [2, 3][rolls++ % 2];
+      return realRandomInt(min, max, ...rest);
+    };
+    Date.now = ctx.clock.now;
+    command('set-setting', { key: 'randomizePlayerOrder', value: true });
+    command('start-game');
+    const bot = ctx.game.players.find(player => player.isBot);
+    assert.equal(ctx.game.currentPlayerId, bot.id);
+    ctx.clock.advanceBy(300);
+    await flush();
+    assert.equal(replies.length, 1, 'the first game is waiting for its AI decision');
+
+    command('declare-bankruptcy');
+    assert.equal(ctx.game.started, false, 'retirement ends the first game');
+    command('start-game');
+    assert.equal(ctx.game.currentPlayerId, bot.id);
+    ctx.clock.advanceBy(300);
+    await flush();
+    assert.equal(replies.length, 2, 'the rematch requests a fresh opening turn without waiting for the old watchdog');
+
+    replies[0]();
+    await flush();
+    assert.equal(ctx.game.diceRollSequence, 0, 'a reply from the old game cannot roll');
+    assert.equal(ctx.game.botDecisionTrace.length, 0, 'a reply from the old game cannot leave a rematch trace');
+    ctx.clock.advanceBy(300);
+    await flush();
+    assert.equal(replies.length, 2, 'an old completion does not unlock and duplicate the new request');
+    replies[1]();
+    await flush();
+    assert.equal(ctx.game.diceRollSequence, 1, 'the fresh opening turn rolls exactly once');
+    assert.equal(ctx.game.botDecisionTrace.length, 1, 'only the rematch decision is recorded');
+    console.log('PASS - retirement during AI thinking cannot delay or pollute a rematch');
+  } finally {
+    crypto.randomInt = realRandomInt;
+    Date.now = realNow;
+    ctx.runtime.dispose();
+  }
+}
 
 console.log(failures.length ? `\nhost election repair: ${failures.length} failed` : '\nhost election repair: all passed');
 process.exit(failures.length ? 1 : 0);

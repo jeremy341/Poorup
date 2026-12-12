@@ -116,6 +116,26 @@ check('uses competitive denominators for rarity and reward measures', () => {
   assert.equal(result.rewardClaims.value, null);
 });
 
+check('explicit competitive zero is not replaced by older raw match and reward totals', () => {
+  const generatedAt = '2026-09-13T12:00:00.000Z';
+  const legacy = { completed: 10, botOnlyMatches: 3, rewardClaims: 4 };
+  const modern = { completed: 5, competitiveCompleted: 0, competitiveRewardClaims: 0, botOnlyMatches: 5, rewardClaims: 2 };
+  const onlyLegacy = buildEventsRarity({ generatedAt, dimensions: [legacy] });
+  assert.deepEqual(onlyLegacy.rewardClaims, { value: 4 / 7, numerator: 4, denominator: 7 });
+  const mixed = buildEventsRarity({ generatedAt, dimensions: [legacy, modern] });
+  assert.deepEqual(mixed.rewardClaims, { value: null, numerator: 0, denominator: 0 });
+});
+
+check('the duration sample cap keeps encounter order while counts include the whole rollup', () => {
+  const generatedAt = '2026-09-13T12:00:00.000Z';
+  const durations = values => ({ durationSeconds: { values, count: values.length } });
+  const dimensions = [durations(Array.from({ length: 4096 }, (_value, i) => i + 1)), durations([10000, 20000])];
+  const { durationMedian, durationP95 } = buildMatchHealth({ generatedAt, dimensions });
+  assert.equal(durationMedian.value, 2048.5);
+  assert.equal(durationP95.value, 3892);
+  assert.equal(durationMedian.sampleSize, 4098);
+});
+
 check('suppresses association groups below k and never claims causation', () => {
   const association = buildAssociation(rollup, query, 'outcomes');
   assert.equal(association.label, 'ASSOCIATION, NOT CAUSATION');

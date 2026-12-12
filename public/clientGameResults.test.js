@@ -25,6 +25,25 @@ const crownedFallback = rankGameOverPlayers([
   { id: 'p1', serverId: 'winner', cash: 5 }, { id: 'p2', serverId: 'richer', cash: 500 },
 ], null, 'winner');
 assert.deepEqual(crownedFallback.map(player => player.id), ['p1', 'p2'], 'legacy fallback still follows the crown');
+// Recorded ties do not ask the cash, winner, or fallback elimination lanes.
+const mixed = rankGameOverPlayers([
+  { id: 'low', cash: 5 },
+  { id: 'recorded-before', serverId: 'seat-a', cash: 0, disconnected: true, bankrupt: true },
+  { id: 'tied-cash-a', cash: 50, finalNetWorth: 1 },
+  { id: 'recorded-winner', serverId: 'seat-b', cash: 900, finalNetWorth: 2000 },
+  { id: 'tied-cash-b', cash: 50, finalNetWorth: 9000 },
+  { id: 'highest-recorded', serverId: 'seat-c', cash: 0, disconnected: true },
+  { id: 'out', cash: 500, bankrupt: true },
+  { id: 'left', cash: 600, disconnected: true },
+  { id: 'out-and-left', cash: 10000, disconnected: true, bankrupt: true },
+  { id: 'top-unplaced', cash: 1000, finalNetWorth: 0 },
+], { 'seat-a': 2, 'seat-b': 2, 'seat-c': 1 }, 'seat-b');
+assert.deepEqual(mixed.map(row => [row.id, row.placement, row.isWinner]), [
+  ['highest-recorded', 1, false], ['recorded-before', 2, false], ['recorded-winner', 2, true],
+  ['top-unplaced', null, false], ['tied-cash-a', null, false], ['tied-cash-b', null, false], ['low', null, false],
+  ['out', null, false], ['left', null, false], ['out-and-left', null, false],
+]);
+
 assert.deepEqual(normalizeFinalPlacements({ started: false, roundNumber: 3, lastWinner: { id: 'winner' }, finalPlacements: { winner: 1, p2: 2, leaked: 'cash' } }), { winner: 1, p2: 2 });
 assert.equal(normalizeFinalPlacements({ started: true, roundNumber: 3, lastWinner: { id: 'winner' }, finalPlacements: { winner: 1 } }), null, 'rematch snapshot clears previous standings');
 assert.equal(normalizeFinalPlacements({ started: false, roundNumber: 0, lastWinner: { id: 'winner' }, finalPlacements: { winner: 1 } }), null, 'new game reset clears previous standings');

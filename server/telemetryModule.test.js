@@ -141,6 +141,30 @@ batched.close();
   assert.deepEqual(snapshots[1], [], 'the final persisted snapshot reflects the prune');
 }
 
+// Existing rows are treated as untrusted on restart as well as on record.
+{
+  const loadedFile = path.join(dir, 'untrusted-existing-events.json');
+  fs.writeFileSync(loadedFile, JSON.stringify([
+    { kind: 'match-complete', eventId: 'earlier', rulesetRevision: 3.9, balanceRevision: -2,
+      rulesetPreset: 'classic', provider: 'p'.repeat(100), botMode: '', arbitraryTopLevel: 'drop',
+      data: { observations: { account_id: 'private-test-id', room_code: 'private-test-room', safe: 1 } } },
+    null,
+    { kind: 'unrecognized', data: {} },
+    { kind: 'airport-flight', data: { fare: -1, basis: 'arrival' } },
+    { kind: 'bankruptcy', eventId: 'later', createdAt: '2026-12-01T00:00:00Z', boardVariant: 'metro-52',
+      data: { count: 2 } }
+  ]));
+  const loaded = new TelemetryStore(loadedFile);
+  assert.deepEqual(loaded.events, [
+    { kind: 'match-complete', createdAt: '1970-01-01T00:00:00.000Z', seasonId: 'unseasoned',
+      rulesetRevision: 3, balanceRevision: 0, boardVariant: 'standard-40', eventId: 'earlier',
+      data: { observations: { safe: 1 } }, rulesetPreset: 'classic', provider: 'p'.repeat(80) },
+    { kind: 'bankruptcy', createdAt: '2026-12-01T00:00:00Z', seasonId: 'unseasoned',
+      rulesetRevision: 0, balanceRevision: 0, boardVariant: 'metro-52', eventId: 'later', data: { count: 2 } }
+  ]);
+  loaded.close();
+}
+
 store.close();
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('telemetry module: all checks passed');

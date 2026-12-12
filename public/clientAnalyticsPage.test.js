@@ -132,4 +132,45 @@ assert.equal(controller.page, 'release', 'after teardown the rail no longer resp
   sub.destroy();
 }
 
+// Panel state is synchronized before focus, then the callbacks observe the same selection.
+{
+  const tabAttr = 'data-sheet-tab';
+  const panelAttr = 'data-sheet-panel';
+  const pages = ['status', 'matches'];
+  const status = fakeNode({ [tabAttr]: 'status', id: 'tab-status' });
+  const matches = fakeNode({ [tabAttr]: 'matches', id: 'tab-matches' });
+  const inactivePanel = fakeNode({ [panelAttr]: 'status' });
+  const activePanel = fakeNode({ [panelAttr]: 'matches' });
+  const unpairedPanel = fakeNode({ [panelAttr]: 'absent', 'aria-labelledby': 'static-label' });
+  delete unpairedPanel.hidden;
+  const root = { querySelectorAll: selector => selector === `[${tabAttr}]`
+    ? [status, matches] : [inactivePanel, activePanel, unpairedPanel] };
+  const events = [];
+  const checkVisible = () => {
+    assert.equal(matches.getAttribute('tabindex'), '0');
+    assert.equal(matches.getAttribute('aria-selected'), 'true');
+    assert.equal(activePanel.getAttribute('aria-labelledby'), 'tab-matches');
+    assert.equal(activePanel.hidden, false);
+    assert.equal(activePanel.classList.contains('is-hidden'), false);
+    assert.equal(inactivePanel.hidden, true);
+    assert.equal(inactivePanel.classList.contains('is-hidden'), true);
+  };
+  matches.focus = () => { checkVisible(); events.push('focus'); };
+  const selection = createAnalyticsPageController({ pages, root, tabAttr, panelAttr, onPageChange(page) {
+    checkVisible();
+    events.push('change:' + page);
+  }, announce: page => events.push('announce:' + page) });
+  assert.equal(selection.setPage('match-health', { focus: true }), 'matches');
+  assert.deepEqual(events, ['focus', 'change:matches', 'announce:matches']);
+  assert.equal(selection.setPage('matches', { focus: true, announceChange: false }), 'matches');
+  assert.deepEqual(events, ['focus', 'change:matches', 'announce:matches', 'focus']);
+  assert.equal(unpairedPanel.getAttribute('aria-labelledby'), 'static-label');
+  assert.equal(unpairedPanel.getAttribute('role'), 'tabpanel');
+  assert.equal(unpairedPanel.classList.contains('is-hidden'), true);
+  assert.equal('hidden' in unpairedPanel, false);
+  selection.destroy();
+  assert.equal(selection.setPage('status', { focus: true }), 'matches');
+  checkVisible();
+}
+
 console.log('analytics page model: rail ring, keys, roving tabindex and teardown contracts are present');
