@@ -248,27 +248,10 @@ function openShort(game, player, { instrument, amount, inventory }) {
     player.shortPositions[instrument.id] = position;
     return { success: true, action: 'open-short', instrumentId: instrument.id, quantity: amount, quote, fee, collateral, position: { ...position } };
 }
-function coverShort(game, player, { instrument, amount, inventory }) {
-    ensurePlayerMarketState(player);
-    const position = player.shortPositions[instrument.id];
-    if (!position || position.quantity < amount)
-        return { success: false, error: 'You do not hold enough short inventory to cover.' };
-    const quote = quoteFor(game, instrument);
-    const gross = quote * amount;
-    const fee = tradeFee(gross);
-    const collateralRelease = Math.ceil((position.collateral / position.quantity) * amount);
-    const cashAvailable = Math.max(0, Number(player.cash) || 0);
-    // Borrow fee accrues at open but is never debited there: charge the
-    // prorated portion here and retire it, so partial covers cannot
-    // re-charge the same fee twice.
-    const feePortion = Math.ceil(Number(position.borrowFee || 0) * (amount / Math.max(1, Number(position.quantity) || 0)));
-    // The open-time trade fee was already taken out of the proceeds; it is
-    // retired here so the closed short reports every fee it paid.
-    const openingFees = player.shortOpeningFees || (player.shortOpeningFees = {});
-    const openingFeePortion = Math.ceil(Number(openingFees[instrument.id] || 0) * (amount / Math.max(1, Number(position.quantity) || 0)));
-    const total = gross + fee + feePortion;
-    if (cashAvailable + collateralRelease < total)
-        return { success: false, error: 'You cannot cover this short at the current quote.' };
+function proratedShortFee(fee, amount, positionQuantity) {
+    return Math.ceil(Number(fee || 0) * (amount / Math.max(1, Number(positionQuantity) || 0)));
+}
+function applyShortCoverSettlement({ player, instrument, position, inventory, amount, quote, fee, collateralRelease, cashAvailable, feePortion, openingFeePortion, total, openingFees }) {
     const cashRequired = Math.max(0, total - collateralRelease);
     player.cash = cashAvailable - cashRequired + Math.max(0, collateralRelease - total);
     player.reservedCash = Math.max(0, player.reservedCash - collateralRelease);
@@ -282,7 +265,26 @@ function coverShort(game, player, { instrument, amount, inventory }) {
         delete player.shortPositions[instrument.id];
         delete openingFees[instrument.id];
     }
-    return { success: true, action: 'cover-short', instrumentId: instrument.id, quantity: amount, quote, fee, collateralReleased: collateralRelease, realizedPnl: pnl };
+    return pnl;
+}
+function coverShort(game, player, { instrument, amount, inventory }) {
+    ensurePlayerMarketState(player);
+    const position = player.shortPositions[instrument.id];
+    if (!position || position.quantity < amount)
+        return { success: false, error: 'You do not hold enough short inventory to cover.' };
+    const quote = quoteFor(game, instrument);
+    const gross = quote * amount;
+    const fee = tradeFee(gross);
+    const collateralRelease = Math.ceil((position.collateral / position.quantity) * amount);
+    const cashAvailable = Math.max(0, Number(player.cash) || 0);
+    const feePortion = proratedShortFee(position.borrowFee, amount, position.quantity);
+    const openingFees = player.shortOpeningFees || (player.shortOpeningFees = {});
+    const openingFeePortion = proratedShortFee(openingFees[instrument.id], amount, position.quantity);
+    const total = gross + fee + feePortion;
+    if (cashAvailable + collateralRelease < total)
+        return { success: false, error: 'You cannot cover this short at the current quote.' };
+    const realizedPnl = applyShortCoverSettlement({ player, instrument, position, inventory, amount, quote, fee, collateralRelease, cashAvailable, feePortion, openingFeePortion, total, openingFees });
+    return { success: true, action: 'cover-short', instrumentId: instrument.id, quantity: amount, quote, fee, collateralReleased: collateralRelease, realizedPnl };
 }
 function optionExpiry(round, requested) {
     const duration = Math.max(1, Math.min(OPTION_EXPIRY_MAX_ROUNDS, Math.floor(Number(requested) || OPTION_EXPIRY_DEFAULT_ROUNDS)));
@@ -476,22 +478,30 @@ function forceShortBuyIn(game, player, { id, position, quantity, inventory }) {
         delete player.shortOpeningFees[id];
     return { success: true, action: 'short-buy-in-default', shortfall: Math.max(0, cashRequired - cashUsed) };
 }
+function requestedShortDefaultAmount(requestedAmount, outstanding) {
+    if (requestedAmount === null || requestedAmount === undefined)
+        return outstanding;
+    return Number(requestedAmount);
+}
+function availableShortDefaultCash(game, player, cash) {
+    if (typeof game?.spendableCash !== 'function')
+        return cash;
+    const spendable = Math.max(0, Math.floor(Number(game.spendableCash(player)) || 0));
+    return Math.min(cash, spendable);
+}
 // A forced buy-in can leave a bounded cash shortfall. Keep it collectible as
 // an explicit obligation; callers may invoke this path on a later turn or
 // before opening another market position.
 function settleShortDefault(game, player, requestedAmount = null) {
     ensurePlayerMarketState(player);
     const outstanding = Math.max(0, Math.floor(Number(player.shortDefaultDebt) || 0));
-    const hasRequestedAmount = requestedAmount !== null && requestedAmount !== undefined;
-    const parsedRequested = hasRequestedAmount ? Number(requestedAmount) : outstanding;
+    const parsedRequested = requestedShortDefaultAmount(requestedAmount, outstanding);
     if (!Number.isInteger(parsedRequested) || parsedRequested <= 0)
         return { success: false, error: 'Short-default repayment must be a positive whole amount.' };
     const due = Math.min(outstanding, Math.floor(parsedRequested));
     // A leading auction bid is reserved cash: repaying the buy-in must not void it.
     const cash = Math.max(0, Math.floor(Number(player.cash) || 0));
-    const available = typeof game?.spendableCash === 'function'
-        ? Math.min(cash, Math.max(0, Math.floor(Number(game.spendableCash(player)) || 0)))
-        : cash;
+    const available = availableShortDefaultCash(game, player, cash);
     const paid = Math.min(available, due);
     player.cash = cash - paid;
     player.shortDefaultDebt = outstanding - paid;

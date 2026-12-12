@@ -101,6 +101,17 @@ function borrowerSeatRejection(player) {
         return 'Bank credit is unavailable right now.';
     return null;
 }
+function borrowingObligationPending(game) {
+    if (game.auction)
+        return true;
+    if (game.pendingPurchaseOffer)
+        return true;
+    if (game.pendingSponsoredPurchase)
+        return true;
+    if (game.pendingTrade)
+        return true;
+    return Boolean(game.pendingPlayerContract);
+}
 function creditFacilityRejection(game, player) {
     if (!player)
         return 'Bank credit is unavailable right now.';
@@ -113,7 +124,7 @@ function creditFacilityRejection(game, player) {
         return 'The game has not started.';
     if (creditFrozen(game))
         return 'Credit is frozen by the active global event.';
-    if (game.auction || game.pendingPurchaseOffer || game.pendingSponsoredPurchase || game.pendingTrade || game.pendingPlayerContract)
+    if (borrowingObligationPending(game))
         return 'Resolve the table obligation before borrowing.';
     if (player.id !== game.currentPlayerId)
         return 'Bank credit is available during your turn.';

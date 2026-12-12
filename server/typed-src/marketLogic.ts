@@ -79,27 +79,33 @@ function validMarketQuoteRecord(quotes: Record<string, number> | null | undefine
   return Object.fromEntries(ids.map(id => [id, quotes[id]]));
 }
 
+function validMarketQuoteHistoryPoint(point: MarketQuotePoint | null | undefined): MarketQuotePoint | null {
+  if (!point) return null;
+  const quotes = validMarketQuoteRecord(point.quotes);
+  if (!quotes) return null;
+  if (!Number.isInteger(point?.round) || point.round < 0) return null;
+  if (point.eventId !== null && typeof point.eventId !== 'string') return null;
+  return { round: point.round, quotes, eventId: point.eventId };
+}
+
+function fallbackMarketQuoteHistoryPoint(game: MarketGame): MarketQuotePoint {
+  const quotes = freshMarketQuotes();
+  for (const id of Object.keys(quotes)) {
+    const quote = game.marketQuotes?.[id];
+    if (Number.isInteger(quote) && quote > 0) quotes[id] = quote;
+  }
+  const round = Number.isInteger(game.marketRound) && game.marketRound >= 0 ? game.marketRound : 0;
+  return { round, quotes, eventId: null };
+}
+
 export function marketQuoteHistorySnapshot(game: MarketGame) {
   const history = Array.isArray(game.marketQuoteHistory) ? game.marketQuoteHistory : [];
   const validated = history.flatMap(point => {
-    const quotes = validMarketQuoteRecord(point?.quotes);
-    if (!quotes || !Number.isInteger(point.round) || point.round < 0) return [];
-    if (point.eventId !== null && typeof point.eventId !== 'string') return [];
-    return [{ round: point.round, quotes, eventId: point.eventId }];
+    const validPoint = validMarketQuoteHistoryPoint(point);
+    return validPoint ? [validPoint] : [];
   }).slice(-MARKET_HISTORY_MAX_POINTS);
   if (validated.length) return validated;
-
-  const current = freshMarketQuotes();
-  const ids = Object.keys(current);
-  for (const id of ids) {
-    const quote = game.marketQuotes?.[id];
-    if (Number.isInteger(quote) && quote > 0) current[id] = quote;
-  }
-  return [{
-    round: Number.isInteger(game.marketRound) && game.marketRound >= 0 ? game.marketRound : 0,
-    quotes: current,
-    eventId: null
-  }];
+  return [fallbackMarketQuoteHistoryPoint(game)];
 }
 
 export function createMarketQuotePoint(game: Pick<MarketGame, 'marketQuotes' | 'marketRound'>, round = game.marketRound, eventId: string | null = null) {
