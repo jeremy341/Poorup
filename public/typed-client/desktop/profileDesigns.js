@@ -24,23 +24,20 @@ export function createProfileDesigns(host) {
     function setFaceFocus(x, y) {
         faceFocus = { x, y };
     }
+    function updateDesignButton(selector, labelSelector, disabled, label) {
+        const button = $(selector);
+        if (!button)
+            return;
+        button.disabled = disabled;
+        const text = button.querySelector(labelSelector);
+        if (text)
+            text.textContent = label;
+    }
     function configureDesignButtons() {
         const atCap = state.profiles.length >= maxProfiles;
         const label = `MAX ${maxProfiles} DESIGNS`;
-        const newButton = $("#profile-library-new-btn");
-        if (newButton) {
-            newButton.disabled = atCap;
-            const text = newButton.querySelector(".t-label");
-            if (text)
-                text.textContent = atCap ? label : "+ NEW DESIGN";
-        }
-        const saveButton = $("#profile-library-save-btn");
-        if (saveButton) {
-            saveButton.disabled = !state.profileDraft || atCap;
-            const text = saveButton.querySelector(".cta-text");
-            if (text)
-                text.textContent = atCap ? label : "SAVE DESIGN";
-        }
+        updateDesignButton("#profile-library-new-btn", ".t-label", atCap, atCap ? label : "+ NEW DESIGN");
+        updateDesignButton("#profile-library-save-btn", ".cta-text", !state.profileDraft || atCap, atCap ? label : "SAVE DESIGN");
     }
     function libraryTiles() {
         const { profileDraft, editingProfileId, appearance, profiles } = state;
@@ -170,7 +167,9 @@ export function createProfileDesigns(host) {
         if (!draft)
             return;
         const row = draft.grid[y];
-        if (!row || !Number.isInteger(x) || x < 0 || x >= row.length)
+        if (!row || !Number.isInteger(x))
+            return;
+        if (x < 0 || x >= row.length)
             return;
         const color = draft.tool === "erase" ? null : draft.paintColor;
         if (row[x] === color)

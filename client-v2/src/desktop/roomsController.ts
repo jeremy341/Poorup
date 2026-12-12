@@ -224,7 +224,7 @@ export function createRoomsController(ui: RoomUiHost) {
       rooms: rooms.map(projectDirectoryRoom),
       query,
       loading: lobbyState.roomsLoading,
-      onJoin: room => joinListedRoom(room.visibility === "private" ? room.code : "", room.roomId),
+      onJoin: room => joinListedRoom({ code: room.visibility === "private" ? room.code : "", roomId: room.roomId }),
       onEmptyAction: switchRoomModalTab,
     })) {
       list.innerHTML = lobbyState.roomsLoading
@@ -259,7 +259,7 @@ export function createRoomsController(ui: RoomUiHost) {
     if (codeField) codeField.classList.toggle("is-hidden", !isPrivate);
     const codeInput = $<HTMLInputElement>("#room-create-code");
     syncCreateRoomCode(codeInput, settings);
-    paintCreateCodeStatus(isPrivate, codeValid);
+    paintCreateCodeStatus({ isPrivate, codeValid });
     // The field is only flagged after the player has tried to leave it or submit with a bad code,
     // never the moment it appears empty.
     if (codeInput) codeInput.setAttribute("aria-invalid", String(isPrivate && !codeValid && createCodeAttempted));
@@ -291,7 +291,7 @@ export function createRoomsController(ui: RoomUiHost) {
     codeInput.value = settings.code;
   }
 
-  function paintCreateCodeStatus(isPrivate: boolean, codeValid: boolean) {
+  function paintCreateCodeStatus({ isPrivate, codeValid }: { isPrivate: boolean; codeValid: boolean }) {
     const codeStatus = $("#room-create-code-status");
     if (!codeStatus) return;
     codeStatus.textContent = !isPrivate ? "NOT NEEDED FOR PUBLIC TABLES" : codeValid ? "READY" : `${lobbyState.createRoomSettings.code.length}/6 CHARACTERS`;
@@ -447,27 +447,13 @@ export function createRoomsController(ui: RoomUiHost) {
   function miniBoardCellHTML(i: number) {
     const x = i % 8;
     const y = Math.floor(i / 8);
-    if (!isBoardEdge(x, y)) return "<span></span>";
-    const corner = isBoardCorner(x, y);
+    const side = x === 0 || x === 7;
+    const end = y === 0 || y === 7;
+    if (!side && !end) return "<span></span>";
+    const corner = side && end;
     return `<span class="mini-cell${corner ? " is-corner" : ""}">${
       corner ? spriteHTML("diamond", 2) : `<span class="strip" style="background:${MINI_GROUPS[(x + y) % MINI_GROUPS.length]}"></span>`
     }</span>`;
-  }
-
-  function isBoardEdge(x: number, y: number) {
-    return edgeColumn(x) || edgeRow(y);
-  }
-
-  function isBoardCorner(x: number, y: number) {
-    return edgeColumn(x) && edgeRow(y);
-  }
-
-  function edgeColumn(x: number) {
-    return x === 0 || x === 7;
-  }
-
-  function edgeRow(y: number) {
-    return y === 0 || y === 7;
   }
 
   function setHomeTab(tab: unknown = "play") {
@@ -487,7 +473,7 @@ export function createRoomsController(ui: RoomUiHost) {
     const activeHomeTab = surface === "home" ? state.homeTab : surface;
     getDocument().querySelectorAll("[data-global-nav]").forEach((nav) => {
       nav.querySelectorAll<HTMLElement>("[data-home-tab], [data-top-surface]").forEach((button) => {
-        const active = globalNavActive(button, surface, activeHomeTab);
+        const active = globalNavActive(button, { surface, activeHomeTab });
         button.classList.toggle("is-active", active);
         if (active) button.setAttribute("aria-current", "page");
         else button.removeAttribute("aria-current");
@@ -495,12 +481,8 @@ export function createRoomsController(ui: RoomUiHost) {
     });
   }
 
-  function globalNavActive(button: HTMLElement, surface: string, activeHomeTab: string) {
-    if (button.dataset.homeTab) return homeTabActive(button, surface, activeHomeTab);
-    return button.dataset.topSurface === surface;
-  }
-
-  function homeTabActive(button: HTMLElement, surface: string, activeHomeTab: string) {
+  function globalNavActive(button: HTMLElement, { surface, activeHomeTab }: { surface: string; activeHomeTab: string }) {
+    if (!button.dataset.homeTab) return button.dataset.topSurface === surface;
     if (surface === "rankings") return false;
     if (surface === "social") return false;
     return button.dataset.homeTab === activeHomeTab;
@@ -516,22 +498,26 @@ export function createRoomsController(ui: RoomUiHost) {
     if (tab === "browse") requestRoomsDirectory();
   }
 
+  function copyRoomCode(copy: HTMLButtonElement, code: string) {
+    const label = copy.querySelector("span");
+    const finish = (text: "COPIED" | "COPY FAILED") => {
+      if (label) label.textContent = text;
+      if (text === "COPIED" && label) setTimeout(() => { label.textContent = "COPY"; }, 900);
+    };
+    try {
+      const result = ui.copyText(code);
+      if (result) void result.then(() => finish("COPIED"), () => finish("COPY FAILED"));
+      else finish("COPY FAILED");
+    } catch {
+      finish("COPY FAILED");
+    }
+  }
+
   function onRoomsListClick(event: Event) {
     const clicked = eventElement(event);
     const copy = clicked?.closest<HTMLButtonElement>("[data-copy]");
     if (copy?.dataset.copy) {
-      const label = copy.querySelector("span");
-      const finish = (text: "COPIED" | "COPY FAILED") => {
-        if (label) label.textContent = text;
-        if (text === "COPIED" && label) setTimeout(() => { label.textContent = "COPY"; }, 900);
-      };
-      try {
-        const result = ui.copyText(copy.dataset.copy);
-        if (result) void result.then(() => finish("COPIED"), () => finish("COPY FAILED"));
-        else finish("COPY FAILED");
-      } catch {
-        finish("COPY FAILED");
-      }
+      copyRoomCode(copy, copy.dataset.copy);
       return;
     }
     const emptyAction = clicked?.closest<HTMLElement>("[data-rooms-empty-action]");
@@ -540,10 +526,10 @@ export function createRoomsController(ui: RoomUiHost) {
       return;
     }
     const button = clicked?.closest<HTMLButtonElement>("[data-join], [data-join-id]");
-    if (button && !button.disabled) joinListedRoom(button.dataset.join, button.dataset.joinId);
+    if (button && !button.disabled) joinListedRoom({ code: button.dataset.join, roomId: button.dataset.joinId });
   }
 
-  function joinListedRoom(code?: string, roomId?: string) {
+  function joinListedRoom({ code, roomId }: { code?: string; roomId?: string }) {
     const entry = code || (roomId ? { roomId } : null);
     if (!entry) return;
     closeRoomsModal();
@@ -609,7 +595,7 @@ export function createRoomsController(ui: RoomUiHost) {
       return;
     }
     state.alias = createRoomAlias();
-    state.pendingRoomMeta = createRoomMeta(name, vis, code);
+    state.pendingRoomMeta = createRoomMeta({ name, visibility: vis, code });
     closeRoomsModal();
     // The backend generates the authoritative room code; the ZIP's local
     // preview code remains a visual hint until the room is created.
@@ -634,7 +620,7 @@ export function createRoomsController(ui: RoomUiHost) {
       && !isValidRoomCode(lobbyState.createRoomSettings.code);
   }
 
-  function createRoomMeta(name: string, vis: RoomVisibility, code: string): RoomDescriptor {
+  function createRoomMeta({ name, visibility: vis, code }: { name: string; visibility: RoomVisibility; code: string }): RoomDescriptor {
     const meta: RoomDescriptor = {
       roomName: name,
       visibility: vis,
@@ -682,7 +668,10 @@ export function createRoomsController(ui: RoomUiHost) {
     });
 
     // The preview owns its room form, not the surrounding dialog shell.
-    if (hasClientRenderer("roomCreate")) return;
+    if (!hasClientRenderer("roomCreate")) bindCreateForm();
+  }
+
+  function bindCreateForm() {
     $("#room-create-visibility-selector")?.addEventListener("click", onVisibilityPick);
     $("#room-create-code")?.addEventListener("input", onRoomCodeInput);
     $("#room-create-code")?.addEventListener("blur", markCreateCodeAttempted);

@@ -58,25 +58,27 @@ export function isValidRoomCode(code) {
 export function normalizedAlias(value) {
     return String(value || '').toUpperCase().replace(/[^A-Z0-9 _-]/g, '').slice(0, 12);
 }
-export function homeSignalModel(input) {
-    const account = input.account;
+function accountEntry(account) {
     const displayName = String(account?.displayName || '').trim();
     const username = String(account?.username || '').trim();
     const identity = displayName || (username ? '@' + username : 'ACCOUNT');
+    return {
+        signedIn: Boolean(account),
+        value: account ? identity : 'NO ACCOUNT',
+        title: account ? `Open account @${username || displayName}` : 'Open guest profile or create an account',
+        ariaLabel: account
+            ? `ENTRY: ${identity} — open profile and account settings${username ? `, @${username}` : ''}`
+            : 'ENTRY: NO ACCOUNT — open profile and account settings',
+    };
+}
+export function homeSignalModel(input) {
     const status = connectionView(input.status);
     const copy = status.status === 'online' ? 'LIVE SERVER' : status.copy;
     const count = input.directoryCount;
     const loaded = input.directoryLoaded;
     const lobbies = loaded ? `${count} ${count === 1 ? 'LOBBY' : 'LOBBIES'}` : input.directoryLoading ? 'SYNCING…' : '- LOBBIES';
     return {
-        entry: {
-            signedIn: Boolean(account),
-            value: account ? identity : 'NO ACCOUNT',
-            title: account ? `Open account @${username || displayName}` : 'Open guest profile or create an account',
-            ariaLabel: account
-                ? `ENTRY: ${identity} — open profile and account settings${username ? `, @${username}` : ''}`
-                : 'ENTRY: NO ACCOUNT — open profile and account settings',
-        },
+        entry: accountEntry(input.account),
         sync: {
             status: status.status, copy, ariaLabel: `SYNC: ${copy} — refresh the live room directory`,
         },

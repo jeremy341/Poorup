@@ -102,6 +102,15 @@ export function createAboutNavigation(host) {
         link.innerHTML = menu ? '<span class="t-label f12">ABOUT POORUP</span>' : '<span data-sprite="help" data-size="3" aria-hidden="true"></span>';
         container.append(link);
     }
+    function followAboutAnchor(clicked, event) {
+        const anchor = clicked.closest('#view-about a[href^="#about-"]')?.getAttribute('href');
+        if (!anchor)
+            return;
+        event.preventDefault();
+        const target = document.getElementById(anchor.slice(1));
+        target?.scrollIntoView({ block: 'start' });
+        target?.focus({ preventScroll: true });
+    }
     function handleAboutClick(event) {
         if (!(event.target instanceof Element))
             return;
@@ -114,22 +123,19 @@ export function createAboutNavigation(host) {
         }
         else if (clicked.closest('[data-about-back]'))
             returnToPreviousView();
-        else if (plain) {
-            const anchor = clicked.closest('#view-about a[href^="#about-"]')?.getAttribute('href');
-            if (anchor) {
-                event.preventDefault();
-                const target = document.getElementById(anchor.slice(1));
-                target?.scrollIntoView({ block: 'start' });
-                target?.focus({ preventScroll: true });
-            }
-        }
-        if (plain && clicked.closest('#about-page-content [data-play-now]')) {
+        else if (plain)
+            followAboutAnchor(clicked, event);
+        if (plain)
+            followHomeAction(clicked, event);
+    }
+    function followHomeAction(clicked, event) {
+        if (clicked.closest('#about-page-content [data-play-now]')) {
             event.preventDefault();
             host.openPlayNow();
             return;
         }
         const entry = clicked.closest('#about-page-content [data-home-tab], #about-page-content [data-top-surface]');
-        if (entry && plain) {
+        if (entry) {
             event.preventDefault();
             if (entry.dataset.homeTab)
                 host.openHomeTab(entry);

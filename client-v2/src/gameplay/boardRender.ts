@@ -1,7 +1,7 @@
 import { paintSkyline } from "./skyline.js";
 export { paintSkyline } from "./skyline.js";
 // Both renderer modes own the same board attachment and focus lifecycle.
-import { createBoardTileView, nextBoardTile, propertyTileLevel, specialPlateName, tileClassName, tileLabelStatus } from "./boardTileView.js";
+import { createBoardTileView, nextBoardTile, propertyTileLevel, tileClassName, tileLabelStatus } from "./boardTileView.js";
 import type { BoardSeat, BoardSpaceView, BoardTile, TileState, TileStatus } from "./boardTileView.js";
 
 type Skyline = readonly (readonly [number, number, number, number])[];
@@ -183,9 +183,17 @@ export function createBoardRenderer<Face, Seat extends BoardSeat, Tile extends B
     rovingTileIndex = Number(active.dataset.tile);
   }
 
+  function eventTile(event: Event) {
+    return event.target instanceof Element ? event.target.closest<HTMLButtonElement>(".tile") : null;
+  }
+
+  function isModifiedKey(event: KeyboardEvent) {
+    return event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+  }
+
   function onBoardKeydown(event: KeyboardEvent): void {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    const el = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(".tile") : null;
+    if (isModifiedKey(event)) return;
+    const el = eventTile(event);
     if (!el) return;
     const next = nextBoardTile(env.tiles(), Number(el.dataset.tile), event.key);
     if (next === null || next === Number(el.dataset.tile)) return;
@@ -203,7 +211,7 @@ export function createBoardRenderer<Face, Seat extends BoardSeat, Tile extends B
     boundBoardGrids.add(grid);
     grid.addEventListener("keydown", onBoardKeydown);
     grid.addEventListener("focusin", (event) => {
-      const el = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(".tile") : null;
+      const el = eventTile(event);
       if (el && el.getAttribute("tabindex") !== "0") setRovingTile(grid, el);
     });
   }
@@ -243,9 +251,10 @@ export function createBoardRenderer<Face, Seat extends BoardSeat, Tile extends B
     const tiles = env.tiles().map(boardTileView);
     const generation = reactBoardGeneration;
     const previous = lastBoardFrame;
-    if (previous?.mount === mount && previous.generation === generation
-      && tiles.length === previous.tiles.length
-      && tiles.every((tile, index) => tile === previous.tiles[index])) return previous.tiles;
+    if (previous?.mount === mount && previous.generation === generation) {
+      const priorTiles = previous.tiles;
+      if (tiles.length === priorTiles.length && tiles.every((tile, index) => tile === priorTiles[index])) return priorTiles;
+    }
     if (!env.renderTiles(mount, { generation, tiles, onInspect: inspectReactTile })) return;
     lastBoardFrame = { mount, generation, tiles };
     return tiles;
@@ -422,17 +431,21 @@ export function createBoardRenderer<Face, Seat extends BoardSeat, Tile extends B
     }
   }
 
+  function collectTileMoments(el: HTMLElement, tile: BoardSpaceView<Face>, moments: BoardMoments) {
+    if (!tile.corner && changedSince(el, "ownerSeen", tile.owner?.id ?? "", (before, after) => after !== "" && before !== after)) {
+      moments.stamps.push(el);
+    }
+    if (changedSince(el, "buildSeen", tile.level, (before, after) => Number(after) > Number(before))) {
+      const build = el.querySelector<HTMLElement>(".tile-build");
+      if (build) moments.builds.push(build);
+    }
+  }
+
   function collectReactBoardMoments(grid: HTMLElement, views: readonly BoardSpaceView<Face>[], moments: BoardMoments): void {
     for (const tile of views) {
       const el = grid.querySelector<HTMLElement>(`.tile[data-tile="${tile.index}"]`);
       if (!el) continue;
-      if (!tile.corner && changedSince(el, "ownerSeen", tile.owner?.id ?? "", (before, after) => after !== "" && before !== after)) {
-        moments.stamps.push(el);
-      }
-      if (changedSince(el, "buildSeen", tile.level, (before, after) => Number(after) > Number(before))) {
-        const build = el.querySelector<HTMLElement>(".tile-build");
-        if (build) moments.builds.push(build);
-      }
+      collectTileMoments(el, tile, moments);
     }
   }
 

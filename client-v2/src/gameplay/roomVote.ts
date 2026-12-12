@@ -394,7 +394,8 @@ export function createRoomVoteController(renderer: VoteRenderer, {
 
   const onChoiceClick = (event: MouseEvent): boolean => {
     const choiceButton = nearestButton(event, BALLOT_CHOICE);
-    if (!choiceButton || choiceButton.disabled || pendingHere() || !vote?.voteId) return false;
+    if (!choiceButton || choiceButton.disabled) return false;
+    if (pendingHere() || !vote?.voteId) return false;
     const voteId = vote.voteId;
     const choice = choiceButton.dataset.votekickChoice;
     if (choice !== "yes" && choice !== "no") return false;

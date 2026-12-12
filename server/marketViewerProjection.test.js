@@ -13,6 +13,8 @@ game.currentPlayerId = b.id;
 b.marketActionsThisTurn = 0;
 assert.equal(game.tradeMarket('socket-b', 'japan', 'buy', 2, 'private-b').success, true);
 
+// Incomplete entries must not hide valid trades or leak another seat's activity.
+game.marketLedger.unshift(null, { playerId: a.id, side: 'sell' });
 const aTrades = game.economySnapshot(a.id).market.personalTrades;
 const bTrades = game.economySnapshot(b.id).market.personalTrades;
 assert.equal(aTrades.length, 1);

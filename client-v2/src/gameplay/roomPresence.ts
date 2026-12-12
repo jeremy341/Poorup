@@ -163,15 +163,16 @@ export function createInactivityUi({
     tickTimer = null;
   }
 
-  function render() {
-    stop();
+  function inactivePlayers() {
     const currentTime = now() + serverOffset;
-    const inactive = players.flatMap(player => {
+    return players.flatMap(player => {
       const badge = inactiveBadgeModel(player);
       return badge ? [{ id: badge.playerId, name: String(player.name || 'Player'), until: badge.deadline,
         remainingMs: Math.max(0, badge.deadline - currentTime) }] : [];
     }).sort((a, b) => a.until - b.until);
+  }
 
+  function refreshBadges(inactive: ReturnType<typeof inactivePlayers>) {
     if (listHost?.querySelectorAll) {
       const byId = new Map(inactive.map(player => [player.id, player]));
       for (const badge of listHost.querySelectorAll<HTMLElement>('[data-timer-player]')) {
@@ -181,13 +182,22 @@ export function createInactivityUi({
         badge.dataset.urgent = player.remainingMs <= URGENT_MS ? 'true' : 'false';
       }
     }
+  }
 
+  function announceChanges(inactive: ReturnType<typeof inactivePlayers>) {
     const states = new Map(inactive.map(player => [player.id, player.name]));
     const transitions = [];
     for (const [id, name] of states) if (!lastStates.has(id)) transitions.push(`${name} is inactive`);
     for (const [id, name] of lastStates) if (!states.has(id)) transitions.push(`${name} is active again`);
     lastStates = states;
     if (transitions.length && announcementHost) announcementHost.textContent = transitions.join('. ');
+  }
+
+  function render() {
+    stop();
+    const inactive = inactivePlayers();
+    refreshBadges(inactive);
+    announceChanges(inactive);
 
     // React owns its rail's badge repaint; this consumer only announces there.
     if (listHost && inactive.length) tickTimer = schedule(render, 1000);

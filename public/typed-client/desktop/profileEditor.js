@@ -328,6 +328,9 @@ export function createProfileEditor(host) {
             if (input instanceof HTMLInputElement)
                 changeDraft(draft => { draft.color = input.value; });
         });
+        bindFaceTools();
+    }
+    function bindFaceTools() {
         $("#face-palette")?.addEventListener("click", (e) => {
             const color = closestTarget(e, "[data-ink]")?.dataset.ink;
             if (color)
@@ -370,7 +373,7 @@ export function createProfileEditor(host) {
         $("#account-logout-btn")?.addEventListener("click", host.logoutAccount);
         $("#account-scrim")?.addEventListener("click", host.closeAccountModal);
     }
-    function bindProfileUi() {
+    function bindProfileNavigation() {
         host.bindProfileStatisticsControls();
         host.bindProfileHistoryControls();
         host.bindProfileAchievementsControls();
@@ -388,6 +391,9 @@ export function createProfileEditor(host) {
                 setProfileTab(button.dataset.profileTab);
         });
         $("#profile-tabs")?.addEventListener("keydown", onProfileTabsKeydown);
+    }
+    function bindProfileUi() {
+        bindProfileNavigation();
         $("#chair-edit-btn")?.addEventListener("click", openActiveDesign);
         $("#profile-library-new-btn")?.addEventListener("click", onNewDesign);
         $("#profile-library-save-btn")?.addEventListener("click", () => {

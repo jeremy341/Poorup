@@ -127,14 +127,8 @@ export function createTableSocketEffects(env: EffectsEnvironment) {
     env.host().renderAll();
   }
 
-  function onPurchaseOffer(offer?: BoardOffer | null): void {
-    const tileIndex = Number(offer?.tileIndex);
-    const tiles = env.tiles();
-    const base = tiles[tileIndex % env.tileCount()] || tiles[0];
-    if (!base) return;
-    const serverTile = env.serverTileFor(offer?.tileIndex);
-    state.pendingBuyTile = tileIndex;
-    const surface: PurchaseView = {
+  function purchaseView(base: Tile, tileIndex: number, serverTile: ReturnType<EffectsEnvironment['serverTileFor']>, offer?: BoardOffer | null): PurchaseView {
+    return {
       ...base,
       i: tileIndex,
       name: serverTile?.name || offer?.name || base.name,
@@ -142,6 +136,16 @@ export function createTableSocketEffects(env: EffectsEnvironment) {
       canAfford: offer?.canAfford,
       canSeekSponsorship: offer?.canSeekSponsorship !== false,
     };
+  }
+
+  function onPurchaseOffer(offer?: BoardOffer | null): void {
+    const tileIndex = Number(offer?.tileIndex);
+    const tiles = env.tiles();
+    const base = tiles[tileIndex % env.tileCount()] || tiles[0];
+    if (!base) return;
+    const serverTile = env.serverTileFor(offer?.tileIndex);
+    state.pendingBuyTile = tileIndex;
+    const surface = purchaseView(base, tileIndex, serverTile, offer);
     void env.afterPieceMovement(() => {
       if (state.pendingBuyTile !== tileIndex) return;
       env.host().openChoiceModal(surface);
@@ -150,7 +154,8 @@ export function createTableSocketEffects(env: EffectsEnvironment) {
 
   function onCardReveal(reveal?: CardReveal | null): void {
     const tile = env.tiles()[Number(reveal?.tileIndex) % env.tileCount()];
-    if (!tile || !reveal || (tile.kind !== 'chance' && tile.kind !== 'chest')) return;
+    if (!tile || !reveal) return;
+    if (tile.kind !== 'chance' && tile.kind !== 'chest') return;
     const event: CardResult = { text:reveal.text || 'Card resolved.', action:reveal.action, cash:Number(reveal.cash) || 0 };
     const roomCode = state.roomCode;
     void env.afterPieceMovement(() => {
