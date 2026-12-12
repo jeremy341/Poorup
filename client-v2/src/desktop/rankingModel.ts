@@ -146,6 +146,24 @@ export function rankingsPageSlice<T>(rows: readonly T[] | null | undefined, requ
   return { rows: list.slice(start, start + RANKING_PAGE_SIZE), total, page, pageCount, start };
 }
 
+function hasCachedRankings(leaderboard: LeaderboardState) {
+  return Boolean(leaderboard.rows?.length || Object.keys(leaderboard.snapshots || {}).length);
+}
+
+function applySnapshot(leaderboard: LeaderboardState, snapshot?: SnapshotReply | null) {
+  if (!snapshot?.success) {
+    leaderboard.error = snapshot?.error || "Rankings are temporarily unavailable.";
+    leaderboard.stale = hasCachedRankings(leaderboard);
+    return;
+  }
+  leaderboard.error = "";
+  leaderboard.snapshots = snapshot.metrics || {};
+  leaderboard.generatedAt = snapshot.generatedAt || null;
+  leaderboard.scope = snapshot.scope || leaderboard.scope;
+  const rows = leaderboard.snapshots[leaderboard.metric];
+  if (rows) leaderboard.rows = rows;
+}
+
 export function createRankingModel(getLeaderboard: () => LeaderboardState, patrolEnabled: boolean) {
   const RANKING_LABELS: Readonly<Partial<Record<RankingMetric, string>>> = { ...BASE_LABELS, ...(patrolEnabled ? { patrol: "PATROL BEST" } : {}) };
   const RANKING_ORDER = Object.keys(RANKING_LABELS) as RankingMetric[];
@@ -159,18 +177,7 @@ export function createRankingModel(getLeaderboard: () => LeaderboardState, patro
   }
 
   function applyLeaderboardSnapshot(snapshot?: SnapshotReply | null) {
-    const leaderboard = getLeaderboard();
-    if (!snapshot?.success) {
-      leaderboard.error = snapshot?.error || "Rankings are temporarily unavailable.";
-      leaderboard.stale = Boolean(leaderboard.rows?.length || Object.keys(leaderboard.snapshots || {}).length);
-      return;
-    }
-    leaderboard.error = "";
-    leaderboard.snapshots = snapshot.metrics || {};
-    leaderboard.generatedAt = snapshot.generatedAt || null;
-    leaderboard.scope = snapshot.scope || leaderboard.scope;
-    const rows = leaderboard.snapshots[leaderboard.metric];
-    if (rows) leaderboard.rows = rows;
+    applySnapshot(getLeaderboard(), snapshot);
   }
 
   function leaderboardCurrentRows(snapshots: RankingSnapshots): readonly RankingRow[] {

@@ -2,7 +2,7 @@
 import { paintSkyline } from "./skyline.js";
 export { paintSkyline } from "./skyline.js";
 // Both renderer modes own the same board attachment and focus lifecycle.
-import { createBoardTileView, nextBoardTile, propertyTileLevel, specialPlateName, tileClassName, tileLabelStatus } from "./boardTileView.js";
+import { createBoardTileView, nextBoardTile, propertyTileLevel, tileClassName, tileLabelStatus } from "./boardTileView.js";
 export const SKYLINE = [
     [0, 24, 6, 12], [9, 17, 5, 19], [15, 27, 4, 9], [20, 12, 6, 24], [27, 21, 5, 15],
     [33, 6, 7, 30], [41, 15, 5, 21], [47, 2, 8, 34], [56, 18, 5, 18], [62, 10, 6, 26],
@@ -143,10 +143,16 @@ export function createBoardRenderer(env) {
         active.setAttribute("tabindex", "0");
         rovingTileIndex = Number(active.dataset.tile);
     }
+    function eventTile(event) {
+        return event.target instanceof Element ? event.target.closest(".tile") : null;
+    }
+    function isModifiedKey(event) {
+        return event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+    }
     function onBoardKeydown(event) {
-        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+        if (isModifiedKey(event))
             return;
-        const el = event.target instanceof Element ? event.target.closest(".tile") : null;
+        const el = eventTile(event);
         if (!el)
             return;
         const next = nextBoardTile(env.tiles(), Number(el.dataset.tile), event.key);
@@ -168,7 +174,7 @@ export function createBoardRenderer(env) {
         boundBoardGrids.add(grid);
         grid.addEventListener("keydown", onBoardKeydown);
         grid.addEventListener("focusin", (event) => {
-            const el = event.target instanceof Element ? event.target.closest(".tile") : null;
+            const el = eventTile(event);
             if (el && el.getAttribute("tabindex") !== "0")
                 setRovingTile(grid, el);
         });
@@ -205,10 +211,11 @@ export function createBoardRenderer(env) {
         const tiles = env.tiles().map(boardTileView);
         const generation = reactBoardGeneration;
         const previous = lastBoardFrame;
-        if (previous?.mount === mount && previous.generation === generation
-            && tiles.length === previous.tiles.length
-            && tiles.every((tile, index) => tile === previous.tiles[index]))
-            return previous.tiles;
+        if (previous?.mount === mount && previous.generation === generation) {
+            const priorTiles = previous.tiles;
+            if (tiles.length === priorTiles.length && tiles.every((tile, index) => tile === priorTiles[index]))
+                return priorTiles;
+        }
         if (!env.renderTiles(mount, { generation, tiles, onInspect: inspectReactTile }))
             return;
         lastBoardFrame = { mount, generation, tiles };
@@ -385,19 +392,22 @@ export function createBoardRenderer(env) {
             boardSound("house");
         }
     }
+    function collectTileMoments(el, tile, moments) {
+        if (!tile.corner && changedSince(el, "ownerSeen", tile.owner?.id ?? "", (before, after) => after !== "" && before !== after)) {
+            moments.stamps.push(el);
+        }
+        if (changedSince(el, "buildSeen", tile.level, (before, after) => Number(after) > Number(before))) {
+            const build = el.querySelector(".tile-build");
+            if (build)
+                moments.builds.push(build);
+        }
+    }
     function collectReactBoardMoments(grid, views, moments) {
         for (const tile of views) {
             const el = grid.querySelector(`.tile[data-tile="${tile.index}"]`);
             if (!el)
                 continue;
-            if (!tile.corner && changedSince(el, "ownerSeen", tile.owner?.id ?? "", (before, after) => after !== "" && before !== after)) {
-                moments.stamps.push(el);
-            }
-            if (changedSince(el, "buildSeen", tile.level, (before, after) => Number(after) > Number(before))) {
-                const build = el.querySelector(".tile-build");
-                if (build)
-                    moments.builds.push(build);
-            }
+            collectTileMoments(el, tile, moments);
         }
     }
     function renderBoardState() {

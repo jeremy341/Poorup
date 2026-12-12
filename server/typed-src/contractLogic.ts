@@ -663,13 +663,14 @@ function loanDraftTerms(game: ContractGame, contract: DraftContract, offer: Edit
 
 function rentSharePropertyError(game: ContractGame, contract: ContractRecord, owner: MaybePlayer, ignoredContractId: ContractId | null = null): string | null {
   const property = game.getTile(Number(contract.propertyIndex));
-  if (!property || !rentShareDeedType(property) || property.ownerId !== owner?.id || property.mortgaged) {
-    return 'Rent shares need an unmortgaged deed owned by the recipient.';
-  }
-  if (game.isLoanCollateral(owner, property)
-    || (game.playerContracts || []).some(candidate => candidate.id !== ignoredContractId && pledgeBlocksEquityEligibility(candidate, owner!, property))) {
-    return 'Rent shares need an unencumbered deed owned by the recipient.';
-  }
+  if (!property) return 'Rent shares need an unmortgaged deed owned by the recipient.';
+  if (!rentShareDeedType(property)) return 'Rent shares need an unmortgaged deed owned by the recipient.';
+  if (property.ownerId !== owner?.id) return 'Rent shares need an unmortgaged deed owned by the recipient.';
+  if (property.mortgaged) return 'Rent shares need an unmortgaged deed owned by the recipient.';
+  if (game.isLoanCollateral(owner, property)) return 'Rent shares need an unencumbered deed owned by the recipient.';
+  const hasBlockingPledge = (game.playerContracts || []).some(candidate => candidate.id !== ignoredContractId
+    && pledgeBlocksEquityEligibility(candidate, owner!, property));
+  if (hasBlockingPledge) return 'Rent shares need an unencumbered deed owned by the recipient.';
   if (deedHasShareInterest(game, property, ignoredContractId)) return 'A deed may have only one rent-share investor.';
   return null;
 }
@@ -693,10 +694,13 @@ const TERM_BUILDERS = {
   equity: equityDraftTerms
 };
 
+function currentContractReceipt(cached: NonNullable<ReturnType<typeof memoizedResult>>): ContractResult {
+  return cached.contract?.rulesVersion === CONTRACT_RULES_VERSION ? cached : { success: false, error: LEGACY_PENDING_ERROR };
+}
+
 export function proposeContract(game: ContractGame, socketId: string, offer: EditableOffer = {}): ContractResult {
-  const startedRejection = contractVerbRejection(game);
-  if (startedRejection) return startedRejection;
-  if (!playerFinanceEnabled(game)) return { success: false, error: FINANCE_DISABLED_ERROR };
+  const entryRejection = contractOfferEntryRejection(game);
+  if (entryRejection) return entryRejection;
   const termError = newContractTermsError(offer);
   if (termError) return { success: false, error: termError };
   const fromPlayer = game.getPlayerBySocket(socketId)!;
@@ -704,7 +708,7 @@ export function proposeContract(game: ContractGame, socketId: string, offer: Edi
   const normalized = normalizeContractOffer(offer);
   const key = transactionKey('contract', fromPlayer?.id, normalized.requestId);
   const cached = memoizedResult(game, key);
-  if (cached) return cached.contract?.rulesVersion === CONTRACT_RULES_VERSION ? cached : { success: false, error: LEGACY_PENDING_ERROR };
+  if (cached) return currentContractReceipt(cached);
   const rejection = contractProposalRejection(game, fromPlayer, toPlayer, normalized.amount);
   if (rejection) return rejection;
   const contract = draftContract(game, {
@@ -727,15 +731,11 @@ export function proposeContract(game: ContractGame, socketId: string, offer: Edi
 // A negotiation keeps the offer's lender and borrower, replaces only unaccepted terms, and transfers no cash until the lender accepts.
 // It is off-turn for the borrower because it answers an already-open table obligation; the lender-funding guards still run.
 export function counterContract(game: ContractGame, socketId: string, offer: EditableOffer = {}): ContractResult {
-  const startedRejection = contractVerbRejection(game);
-  if (startedRejection) return startedRejection;
-  if (!playerFinanceEnabled(game)) return { success: false, error: FINANCE_DISABLED_ERROR };
+  const entryRejection = contractOfferEntryRejection(game);
+  if (entryRejection) return entryRejection;
   const responder = game.getPlayerBySocket(socketId)!;
   const current = game.pendingPlayerContract;
-  if (current && current.rulesVersion !== CONTRACT_RULES_VERSION
-    && (current.kind !== 'loan' || (offer.kind != null && offer.kind !== 'loan'))) {
-    return { success: false, error: LEGACY_PENDING_ERROR };
-  }
+  if (isLegacyContractAdjustment(current, offer)) return { success: false, error: LEGACY_PENDING_ERROR };
   if (!responseTargetMatches(responder, current)) {
     return { success: false, error: 'Only the receiving player can negotiate this contract.' };
   }
@@ -746,20 +746,25 @@ export function counterContract(game: ContractGame, socketId: string, offer: Edi
   return negotiatedContractTerms({ game, current, offer, actor: responder, negotiationType: 'counter' });
 }
 
-function contractAdjustmentEntryRejection(game: ContractGame): ContractFailure | null {
+function contractOfferEntryRejection(game: ContractGame): ContractFailure | null {
   const startedRejection = contractVerbRejection(game);
   if (startedRejection) return startedRejection;
   if (!playerFinanceEnabled(game)) return { success: false, error: FINANCE_DISABLED_ERROR };
   return null;
 }
 
+function isLegacyContractAdjustment(current: ContractRecord | null | undefined, offer: EditableOffer): boolean {
+  if (!current) return false;
+  if (current.rulesVersion === CONTRACT_RULES_VERSION) return false;
+  if (current.kind !== 'loan') return true;
+  if (offer.kind == null) return false;
+  return offer.kind !== 'loan';
+}
+
 function validateContractAdjustmentRequest(game: ContractGame, socketId: string, offer: EditableOffer): ContractAdjustmentValidation {
   const editor = game.getPlayerBySocket(socketId);
   const current = game.pendingPlayerContract;
-  if (current && current.rulesVersion !== CONTRACT_RULES_VERSION
-    && (current.kind !== 'loan' || (offer.kind != null && offer.kind !== 'loan'))) {
-    return { success: false, error: LEGACY_PENDING_ERROR };
-  }
+  if (isLegacyContractAdjustment(current, offer)) return { success: false, error: LEGACY_PENDING_ERROR };
   if (!editor) return { success: false, error: 'Only the sending player can adjust this contract.' };
   if (!current) return { success: false, error: 'Only the sending player can adjust this contract.' };
   if (contractLastProposerId(current) !== editor.id) return { success: false, error: 'Only the sending player can adjust this contract.' };
@@ -775,7 +780,7 @@ function applyContractAdjustment(game: ContractGame, current: ContractRecord, of
 }
 
 export function adjustContract(game: ContractGame, socketId: string, offer: EditableOffer = {}): ContractResult {
-  const entryRejection = contractAdjustmentEntryRejection(game);
+  const entryRejection = contractOfferEntryRejection(game);
   if (entryRejection) return entryRejection;
   const validation = validateContractAdjustmentRequest(game, socketId, offer);
   if (!validation.success) return validation;
@@ -965,15 +970,24 @@ function contractResponseKey(playerId: SeatId | undefined, requestId: unknown): 
 // A response memo records the contract it settled. A bare requestId is not an identity: reusing one against a different contract
 // replayed the earlier result, reported success for an obligation still open, and stranded it ("Resolve the current table obligation first.").
 // A memo replays only for the contract it settled (named by the request or pending now), or for a request naming no contract while none is pending.
+function contractResponseMemoResult(
+  entry: NonNullable<ReturnType<ContractGame['contractTransactions']['get']>>,
+  game: ContractGame,
+  contractId: unknown,
+  requireCurrentRules: boolean
+): ContractResult | null {
+  const targetContractId = contractId || game.pendingPlayerContract?.id || null;
+  if (targetContractId !== null && targetContractId !== (entry.contractId || null)) return null;
+  if (requireCurrentRules && entry.rulesVersion !== CONTRACT_RULES_VERSION) return { success: false, error: LEGACY_PENDING_ERROR };
+  return entry.result || null;
+}
+
 function contractResponseMemo(game: ContractGame, playerId: SeatId | undefined, requestId: unknown, contractId: unknown, requireCurrentRules = false): ContractResult | null {
   const key = contractResponseKey(playerId, requestId);
   if (!key) return null;
   const entry = game.contractTransactions.get(key);
   if (!entry) return null;
-  const targetContractId = contractId || game.pendingPlayerContract?.id || null;
-  if (targetContractId !== null && targetContractId !== (entry.contractId || null)) return null;
-  if (requireCurrentRules && entry.rulesVersion !== CONTRACT_RULES_VERSION) return { success: false, error: LEGACY_PENDING_ERROR };
-  return entry.result || null;
+  return contractResponseMemoResult(entry, game, contractId, requireCurrentRules);
 }
 
 function memoizeContractResponse(game: ContractGame, playerId: SeatId | undefined, requestId: unknown, contractId: unknown, result: ContractResult): ContractResult {
@@ -1065,6 +1079,13 @@ function repaymentAmount(contract: LoanContract, amount: unknown): number {
   return Math.min(Math.max(0, requested), contract.remaining);
 }
 
+function repaymentCashRejection(game: ContractGame, borrower: ContractPlayer, payment: number): ContractFailure | null {
+  if (!payment) return { success: false, error: 'You do not have enough cash for that repayment.' };
+  if (borrower.cash < payment) return { success: false, error: 'You do not have enough cash for that repayment.' };
+  if (game.spendableCash(borrower) < payment) return { success: false, error: AUCTION_COMMITTED_CASH_ERROR };
+  return null;
+}
+
 export function repayContract(game: ContractGame, socketId: string, payload: Pick<EditableOffer, 'contractId' | 'amount' | 'requestId'> = {}): ContractResult {
   const startedRejection = contractVerbRejection(game);
   if (startedRejection) return startedRejection;
@@ -1084,9 +1105,8 @@ export function repayContract(game: ContractGame, socketId: string, payload: Pic
     return { success: false, error: 'Loan-backed cash cannot be used for player contracts.' };
   }
   const payment = repaymentAmount(contract, amount);
-  if (!payment) return { success: false, error: 'You do not have enough cash for that repayment.' };
-  if (borrower.cash < payment) return { success: false, error: 'You do not have enough cash for that repayment.' };
-  if (game.spendableCash(borrower) < payment) return { success: false, error: AUCTION_COMMITTED_CASH_ERROR };
+  const rejection = repaymentCashRejection(game, borrower, payment);
+  if (rejection) return rejection;
   const result = settleLoanRepayment(game, contract, borrower, payment, lender);
   return memoizeSuccess(game, key, result);
 }

@@ -16,8 +16,7 @@ export function sanitizeAvatarGrid(grid) {
 function seatId(seat, viewer) {
     return seat.clientId === viewer ? 'p1' : seat.id;
 }
-export function projectSeat(seat, viewer, core) {
-    const presence = asFields(seat.presence);
+function seatIdentity(seat, viewer, core) {
     return {
         id: core?.clientViewId ?? seatId(seat, viewer),
         serverId: seat.id,
@@ -28,20 +27,18 @@ export function projectSeat(seat, viewer, core) {
         name: String(seat.nickname || 'PLAYER').toUpperCase(),
         color: hexColor(seat.color, '#cfa75f'),
         textColor: hexColor(seat.textColor ?? seat.color, '#e8d3ab'),
-        cash: core?.cash ?? numberOrZero(seat.cash),
-        finalNetWorth: finiteOrNull(seat.finalNetWorth),
-        pos: core?.position ?? numberOrZero(seat.position),
-        online: !seat.disconnected,
-        presence: seat.isBot ? null : {
-            state: presence?.state === 'inactive' ? 'inactive' : 'active',
-            inactiveSince: finiteOrNull(presence?.inactiveSince),
-            inactiveUntil: finiteOrNull(presence?.inactiveUntil),
-        },
-        bankrupt: Boolean(seat.bankrupt),
-        spectating: Boolean(seat.spectating),
-        inDebt: Boolean(seat.inDebt),
-        bot: Boolean(seat.isBot),
-        jailFree: numberOrZero(seat.jailFreeCards),
+    };
+}
+function seatPresence(seat) {
+    const presence = asFields(seat.presence);
+    return seat.isBot ? null : {
+        state: presence?.state === 'inactive' ? 'inactive' : 'active',
+        inactiveSince: finiteOrNull(presence?.inactiveSince),
+        inactiveUntil: finiteOrNull(presence?.inactiveUntil),
+    };
+}
+function seatFinances(seat) {
+    return {
         bankLoan: seat.bankLoan || null,
         bankLoanOffer: seat.bankLoanOffer || null,
         bankAccountTier: Number(seat.bankAccountTier) || 1,
@@ -51,6 +48,22 @@ export function projectSeat(seat, viewer, core) {
         items: asFields(seat.items) || {},
         casinoNet: numberOrZero(seat.casinoNet),
         marketPositions: seat.marketPositions || {},
+    };
+}
+export function projectSeat(seat, viewer, core) {
+    return {
+        ...seatIdentity(seat, viewer, core),
+        cash: core?.cash ?? numberOrZero(seat.cash),
+        finalNetWorth: finiteOrNull(seat.finalNetWorth),
+        pos: core?.position ?? numberOrZero(seat.position),
+        online: !seat.disconnected,
+        presence: seatPresence(seat),
+        bankrupt: Boolean(seat.bankrupt),
+        spectating: Boolean(seat.spectating),
+        inDebt: Boolean(seat.inDebt),
+        bot: Boolean(seat.isBot),
+        jailFree: numberOrZero(seat.jailFreeCards),
+        ...seatFinances(seat),
         isHost: Boolean(seat.isHost),
         ready: seat.ready === true,
         avatarGrid: sanitizeAvatarGrid(seat.avatarGrid),
@@ -115,8 +128,10 @@ export function planTableWalks(players, previous, lastFlight, tileCount) {
         if (from == null || from === to || !((to - from + tileCount) % tileCount <= 12))
             return [];
         // Flights snap to the destination; a move need not depict a lap.
-        if (lastFlight && player.serverId === lastFlight.playerId && from === lastFlight.from && to === lastFlight.to)
-            return [];
+        if (lastFlight && player.serverId === lastFlight.playerId) {
+            if (from === lastFlight.from && to === lastFlight.to)
+                return [];
+        }
         return [{ player, from, to }];
     });
 }

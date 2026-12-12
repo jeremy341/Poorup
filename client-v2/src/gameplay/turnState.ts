@@ -50,8 +50,8 @@ export function primaryIntent(state: TurnState): PrimaryIntent {
 }
 
 function readyHudStage(state: TurnState): Stage | null {
-  const locked = needsAcquisitionDecision(state);
-  if (!isLocalTurn(state) || locked || state.busy || state.presentationBusy) return null;
+  if (state.busy || state.presentationBusy) return null;
+  if (!isLocalTurn(state) || needsAcquisitionDecision(state)) return null;
   const stage = state.turnStage;
   return stage === 'roll' || stage === 'end' ? stage : null;
 }

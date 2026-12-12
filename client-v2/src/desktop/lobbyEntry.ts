@@ -340,25 +340,25 @@ export function createLobbyEntryController(bindings: LobbyEntryBindings) {
     return state.pendingRoomMeta || {};
   }
 
-  function rejectParlorEntry(response: RoomEntryAck): void {
-    const host = getHost();
-    host.announceActionStatus(response.error || "Room could not be entered.", activeRoomEntryStatusNode);
+  function joinPanelOpen() {
     const modal = $("#rooms-modal");
-    const joinPanel = $("#rooms-panel-join");
-    const joinOpen = Boolean(modal && !modal.classList.contains("is-hidden") && joinPanel && !joinPanel.classList.contains("is-hidden"));
-    // Surface the server's reason next to the join form and return focus to the
-    // code field. When the entry closed the modal (resetTableForEntry runs
-    // closeAllSurfaces), the still-open branch below reopens it with the
-    // code the user typed.
-    if (joinOpen) {
-      const error = response?.error || "ROOM NOT FOUND.";
-      if (!updateRoomJoinView({ error, invalidCode: true })) {
-        const joinError = $("#join-form-error");
-        if (joinError) joinError.textContent = error;
-        $("#room-join")?.setAttribute("aria-invalid", "true");
-      }
-      $("#room-join")?.focus({ preventScroll: true });
-    }
+    const panel = $("#rooms-panel-join");
+    return Boolean(modal && panel && !modal.classList.contains("is-hidden") && !panel.classList.contains("is-hidden"));
+  }
+
+  function showJoinFailure(response: RoomEntryAck, code?: string) {
+    const error = response.error || "ROOM NOT FOUND.";
+    const details = code ? { error, code, invalidCode: true } : { error, invalidCode: true };
+    if (updateRoomJoinView(details)) return;
+    const joinError = $("#join-form-error");
+    if (joinError) joinError.textContent = error;
+    const input = $<HTMLInputElement>("#room-join");
+    if (!input) return;
+    if (code) input.value = code;
+    input.setAttribute("aria-invalid", "true");
+  }
+
+  function clearRejectedEntry() {
     activeRoomEntryStatusNode = null;
     state.roomEntryPending = false;
     state.roomEntryRequestId = "";
@@ -375,27 +375,25 @@ export function createLobbyEntryController(bindings: LobbyEntryBindings) {
     clearQuickTableDirectoryTimer();
     activeRoomEntryAttempt?.cancel();
     activeRoomEntryAttempt = null;
+  }
+
+  function rejectParlorEntry(response: RoomEntryAck): void {
+    getHost().announceActionStatus(response.error || "Room could not be entered.", activeRoomEntryStatusNode);
+    const joinOpen = joinPanelOpen();
+    if (joinOpen) {
+      showJoinFailure(response);
+      $("#room-join")?.focus({ preventScroll: true });
+    }
+    clearRejectedEntry();
     getHost().showView("home");
     getHost().renderAll();
     const reopenJoinCode = pendingJoinRoomCode;
     pendingJoinRoomCode = "";
     setJoinSubmitPending(false);
+    // Restore the typed code if entry closed the modal. Quick joins carry no code.
     if (!joinOpen && reopenJoinCode) {
-      // A join holds the requested code until the entry settles: a failure puts
-      // the join panel back instead of dropping the user on the home view with
-      // the code and name lost. Quick-table joins carry no code, so they keep
-      // their own notice-and-retry path.
       getHost().openRoomsModal?.("join");
-      const error = response?.error || "ROOM NOT FOUND.";
-      if (!updateRoomJoinView({ error, code: reopenJoinCode, invalidCode: true })) {
-        const joinError = $("#join-form-error");
-        if (joinError) joinError.textContent = error;
-        const codeInput = $<HTMLInputElement>("#room-join");
-        if (codeInput) {
-          codeInput.value = reopenJoinCode;
-          codeInput.setAttribute("aria-invalid", "true");
-        }
-      }
+      showJoinFailure(response, reopenJoinCode);
     }
   }
 
@@ -452,15 +450,16 @@ export function createLobbyEntryController(bindings: LobbyEntryBindings) {
   // Starts the round through the lobby button's start-game event, once, for the solo table this
   // client just created. It waits out the appearance picker (phase "setup") and gives up if another
   // human has taken a seat; a refusal leaves the lobby and its Start Round button in place.
+  function stillSolo() {
+    if (state.players.some((player, index) => index > 0 && !player.bot)) return false;
+    return Number(state.settings.bots) > 0;
+  }
+
   function trySoloAutoStart(): void {
     const auto = soloAutoStart;
     if (!auto || !auto.settled || auto.fired) return;
     if (state.phase !== "lobby" || state.roomCode !== auto.roomCode) return;
-    if (state.players.some((player, index) => index > 0 && !player.bot)) {
-      soloAutoStart = null;
-      return;
-    }
-    if (!(Number(state.settings.bots) > 0)) {
+    if (!stillSolo()) {
       soloAutoStart = null;
       return;
     }

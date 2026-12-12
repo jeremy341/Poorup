@@ -84,6 +84,59 @@ interface EstateDependencies extends
 
 // The mixin shares GameState with other command domains. Only its estate-specific
 // dependencies are listed here; the mixin itself supplies the remaining methods.
+type BankLoan = NonNullable<EstatePlayer['bankLoan']>;
+
+function collateralBankLoanForExit(player: EstatePlayer): BankLoan | null {
+  const loan = player.bankLoan;
+  if (!loan || !usesCollateralCredit(loan)) return null;
+  if (!LOAN_OUTSTANDING_STATUSES.includes(loan.status)) return null;
+  return loan;
+}
+
+function collateralContractsForExit(game: Pick<EstateDependencies, 'playerContracts'>, borrowerId: SeatId): EstateContract[] {
+  return (game.playerContracts || []).filter(contract => {
+    if (contract.kind !== 'loan') return false;
+    if (contract.toPlayerId !== borrowerId) return false;
+    if (!usesCollateralCredit(contract)) return false;
+    return LOAN_OUTSTANDING_STATUSES.includes(contract.status);
+  });
+}
+
+function settleCollateralForExit(game: BankruptcyGame, player: EstatePlayer, bankLoan: BankLoan | null, contracts: EstateContract[]): boolean {
+  const agreement = bankLoan || contracts[0];
+  if (!agreement) return true;
+  return settleCollateralAtomically(game, agreement, () => {
+    if (bankLoan && defaultBankLoan(game, player, { allowBankruptCollateral: true }) === false) {
+      throw new Error('Bank collateral settlement failed.');
+    }
+    for (const contract of contracts) {
+      if (handlePlayerLoanDefault(game, contract, { allowBankruptCollateral: true }) === false) {
+        throw new Error('Player collateral settlement failed.');
+      }
+    }
+  });
+}
+
+function collateralIndices(contract: EstateContract) {
+  return Array.isArray(contract.collateralTileIndices) && contract.collateralTileIndices.length
+    ? contract.collateralTileIndices
+    : contract.collateralTileIndex == null ? [] : [contract.collateralTileIndex];
+}
+
+function writeOffDefaultedBankLoan(game: BankruptcyGame, player: EstatePlayer, loan: BankLoan) {
+  const written = Math.max(0, Math.floor(Number(loan.remaining) || 0));
+  if (usesCollateralCredit(loan)) {
+    if (written > 0 && loan.residualWrittenOff == null) {
+      loan.residualWrittenOff = written;
+      game.feedMessage(`${player.nickname}'s $${written} residual bank loan debt was written off on exit.`);
+    }
+    return;
+  }
+  if (written <= 0) return;
+  loan.remaining = 0;
+  game.feedMessage(`${player.nickname}'s $${written} bank loan balance was written off.`);
+}
+
 interface EstateMixin {
   declareBankruptcy(socketId: string): DeclarationResult;
   handleBankruptcy(player: EstatePlayer, creditor?: Creditor): EstateResult;
@@ -160,28 +213,13 @@ const bankruptcyApi: EstateMixin & ThisType<BankruptcyGame> = {
   // or distributing the general estate. A failed second agreement must restore the first one's transfers and claims.
   // Room-owned seat exits call this same seam before their irreversible steps.
   prepareCollateralForExit(player) {
-    const bankLoan = usesCollateralCredit(player.bankLoan) && LOAN_OUTSTANDING_STATUSES.includes(player.bankLoan!.status)
-      ? player.bankLoan : null;
-    const contracts = (this.playerContracts || []).filter(contract => contract.kind === 'loan'
-      && contract.toPlayerId === player.id && usesCollateralCredit(contract)
-      && LOAN_OUTSTANDING_STATUSES.includes(contract.status));
-    const agreement = bankLoan || contracts[0];
-    if (!agreement) return { success: true };
-    const settled = settleCollateralAtomically(this, agreement, () => {
-      if (bankLoan && defaultBankLoan(this, player, { allowBankruptCollateral: true }) === false) {
-        throw new Error('Bank collateral settlement failed.');
-      }
-      for (const contract of contracts) {
-        if (handlePlayerLoanDefault(this, contract, { allowBankruptCollateral: true }) === false) {
-          throw new Error('Player collateral settlement failed.');
-        }
-      }
-    });
-    if (!settled) return {
+    const bankLoan = collateralBankLoanForExit(player);
+    const contracts = collateralContractsForExit(this, player.id);
+    if (settleCollateralForExit(this, player, bankLoan, contracts)) return { success: true };
+    return {
       success: false, retryable: true,
       error: 'Secured loan settlement could not be completed. No assets moved; retry this exit.'
     };
-    return { success: true };
   },
 
   handleDebtBankruptcy(player, creditor) {
@@ -415,9 +453,7 @@ const bankruptcyApi: EstateMixin & ThisType<BankruptcyGame> = {
 
   seizeCollateralForLender(player, contract) {
     const lender = this.getPlayerById(contract.fromPlayerId);
-    const indices = Array.isArray(contract.collateralTileIndices) && contract.collateralTileIndices.length
-      ? contract.collateralTileIndices
-      : contract.collateralTileIndex == null ? [] : [contract.collateralTileIndex];
+    const indices = collateralIndices(contract);
     if (lender) {
       for (const index of indices) {
         const collateral = this.getTile(Number(index));
@@ -506,17 +542,7 @@ const bankruptcyApi: EstateMixin & ThisType<BankruptcyGame> = {
     // The departing seat's queued claims were written off (or the head cleared) before this step, so nothing
     // is left to collect: the loan stays terminal ('defaulted') with no balance.
     if (loan.status === 'defaulted') {
-      const written = Math.max(0, Math.floor(Number(loan.remaining) || 0));
-      if (usesCollateralCredit(loan)) {
-        if (written > 0 && loan.residualWrittenOff == null) {
-          loan.residualWrittenOff = written;
-          this.feedMessage(`${player.nickname}'s $${written} residual bank loan debt was written off on exit.`);
-        }
-        return;
-      }
-      if (written <= 0) return;
-      loan.remaining = 0;
-      this.feedMessage(`${player.nickname}'s $${written} bank loan balance was written off.`);
+      writeOffDefaultedBankLoan(this, player, loan);
       return;
     }
     if (!LOAN_OUTSTANDING_STATUSES.includes(loan.status)) return;

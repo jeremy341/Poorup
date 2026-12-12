@@ -31,13 +31,22 @@ function casinoSnapshot(game, player, limits) {
 function clonedPositionMap(map) {
     return Object.fromEntries(Object.entries(map || {}).map(([id, position]) => [id, { ...position }]));
 }
-function marketSnapshot(game, player) {
-    const ledger = player ? (game.marketLedger || [])
-        .filter(entry => entry?.playerId === player.id
-        && typeof entry.instrumentId === 'string'
-        && ['buy', 'sell'].includes(entry.side)
-        && Number.isFinite(Number(entry.quantity))
-        && Number.isFinite(Number(entry.quote)))
+function isPersonalMarketTrade(entry, playerId) {
+    if (!entry || entry.playerId !== playerId)
+        return false;
+    if (typeof entry.instrumentId !== 'string')
+        return false;
+    if (entry.side !== 'buy' && entry.side !== 'sell')
+        return false;
+    if (!Number.isFinite(Number(entry.quantity)))
+        return false;
+    return Number.isFinite(Number(entry.quote));
+}
+function personalTradeSnapshot(game, player) {
+    if (!player)
+        return [];
+    return (game.marketLedger || [])
+        .filter(entry => isPersonalMarketTrade(entry, player.id))
         .slice(0, 128)
         .map(({ roundNumber, instrumentId, side, quantity, quote, fee }) => ({
         roundNumber: Number(roundNumber) || 0,
@@ -46,21 +55,59 @@ function marketSnapshot(game, player) {
         quantity: Number(quantity) || 0,
         quote: Number(quote) || 0,
         fee: Number(fee) || 0
-    })) : [];
+    }));
+}
+function marketMarginSnapshot(player) {
+    if (!player)
+        return null;
+    return {
+        balance: Number(player.marginBalance) || 0,
+        maintenance: Number(player.marginMaintenance) || 0,
+        collateral: Number(player.marginCollateral) || 0,
+        positions: clonedPositionMap(player.marginPositions)
+    };
+}
+function marketShortSnapshot(game, player) {
+    if (!player)
+        return null;
+    return {
+        positions: clonedPositionMap(player.shortPositions),
+        borrowable: { ...(game.marketShortInventory || {}) },
+        reservedCash: Number(player.reservedCash) || 0,
+        defaultDebt: Number(player.shortDefaultDebt) || 0
+    };
+}
+function marketOptionsSnapshot(player) {
+    if (!player)
+        return [];
+    return (player.optionPositions || []).map(option => ({ ...option }));
+}
+function marketSnapshot(game, player) {
     return {
         enabled: Boolean(game.settings.market),
         round: game.marketRound,
         feeRate: MARKET_FEE_RATE,
         quotes: { ...game.marketQuotes },
         quoteHistory: marketQuoteHistorySnapshot(game),
-        personalTrades: ledger,
+        personalTrades: personalTradeSnapshot(game, player),
         positions: clonedPositionMap(player?.marketPositions),
         complexity: game.settings.marketComplexity || 'basic',
-        margin: player ? { balance: Number(player.marginBalance) || 0, maintenance: Number(player.marginMaintenance) || 0, collateral: Number(player.marginCollateral) || 0, positions: clonedPositionMap(player.marginPositions) } : null,
-        shorts: player ? { positions: clonedPositionMap(player.shortPositions), borrowable: { ...(game.marketShortInventory || {}) }, reservedCash: Number(player.reservedCash) || 0, defaultDebt: Number(player.shortDefaultDebt) || 0 } : null,
+        margin: marketMarginSnapshot(player),
+        shorts: marketShortSnapshot(game, player),
         optionReserve: Number(game.marketOptionReserve) || 0,
-        options: player ? (player.optionPositions || []).map(option => ({ ...option })) : []
+        options: marketOptionsSnapshot(player)
     };
+}
+function recordSuccessfulMarketAction(game, player, key, result, event) {
+    if (!result.success)
+        return result;
+    if (event.action === 'open-short' || event.action === 'cover-short') {
+        player.marketTrades = (player.marketTrades || 0) + 1;
+    }
+    player.marketActionsThisTurn = (player.marketActionsThisTurn || 0) + 1;
+    result.economy = game.economySnapshot(player.id);
+    game.recordTelemetryEvent?.('market-volatility', event);
+    return game.cacheTransaction(key, result);
 }
 function shortTradingPause(game) {
     return game.globalEventActive?.('credit-freeze') || game.globalEventActive?.('bank-run')
@@ -75,7 +122,9 @@ function shortInventory(game) {
 // It skips the turn gate, quota and trading-pause check: paying an obligation is the opposite of trading, and a debt only its owner can clear must never be unreachable.
 // It still shares the expansion ladder's loan-taint and session guards. Room market settings freeze at game start, so these cannot strand an obligation.
 function shortDefaultRejection(game, player) {
-    if (!game.started || !player || player.bankrupt || player.disconnected)
+    if (!game.started || !player)
+        return 'Market access is unavailable right now.';
+    if (player.bankrupt || player.disconnected)
         return 'Market access is unavailable right now.';
     if (game.hasLoanBackedCash?.(player))
         return 'Loan-backed cash cannot fund margin, short, or option positions.';
@@ -376,13 +425,7 @@ const economyApi = {
         if (!repayment)
             return { success: false, error: 'Enter a whole amount to repay.' };
         const result = reduceMargin(player, repayment);
-        if (result.success) {
-            player.marketActionsThisTurn = (player.marketActionsThisTurn || 0) + 1;
-            result.economy = this.economySnapshot(player.id);
-            this.recordTelemetryEvent?.('market-volatility', { action: 'reduce-margin', amount: result.amount });
-            return this.cacheTransaction(key, result);
-        }
-        return result;
+        return recordSuccessfulMarketAction(this, player, key, result, { action: 'reduce-margin', amount: result.success ? result.amount : undefined });
     },
     openShort(socketId, instrumentId, quantity, requestId = null) {
         const player = this.getPlayerBySocket(socketId);
@@ -401,14 +444,7 @@ const economyApi = {
         if (!instrument || !amount)
             return { success: false, error: 'Choose a valid short order.' };
         const result = openShort(this, player, { instrument, amount, inventory: shortInventory(this) });
-        if (result.success) {
-            player.marketActionsThisTurn = (player.marketActionsThisTurn || 0) + 1;
-            player.marketTrades = (player.marketTrades || 0) + 1;
-            result.economy = this.economySnapshot(player.id);
-            this.recordTelemetryEvent?.('market-volatility', { action: 'open-short', instrumentId: instrument.id, quantity: amount });
-            return this.cacheTransaction(key, result);
-        }
-        return result;
+        return recordSuccessfulMarketAction(this, player, key, result, { action: 'open-short', instrumentId: instrument.id, quantity: amount });
     },
     coverShort(socketId, instrumentId, quantity, requestId = null) {
         const player = this.getPlayerBySocket(socketId);
@@ -425,14 +461,7 @@ const economyApi = {
             return { success: false, error: 'Choose a valid cover order.' };
         this.marketShortInventory ||= Object.fromEntries(MARKET_INSTRUMENTS.map(entry => [entry.id, 50]));
         const result = coverShort(this, player, { instrument, amount, inventory: this.marketShortInventory });
-        if (result.success) {
-            player.marketTrades = (player.marketTrades || 0) + 1;
-            player.marketActionsThisTurn = (player.marketActionsThisTurn || 0) + 1;
-            result.economy = this.economySnapshot(player.id);
-            this.recordTelemetryEvent?.('market-volatility', { action: 'cover-short', instrumentId: instrument.id, quantity: amount });
-            return this.cacheTransaction(key, result);
-        }
-        return result;
+        return recordSuccessfulMarketAction(this, player, key, result, { action: 'cover-short', instrumentId: instrument.id, quantity: amount });
     },
     settleShortDefault(socketId, amount = null, requestId = null) {
         const player = this.getPlayerBySocket(socketId);
@@ -480,13 +509,7 @@ const economyApi = {
         if (rejection)
             return { success: false, error: rejection };
         const result = exerciseOption(this, player, String(optionId || '').slice(0, 120));
-        if (result.success) {
-            player.marketActionsThisTurn = (player.marketActionsThisTurn || 0) + 1;
-            result.economy = this.economySnapshot(player.id);
-            this.recordTelemetryEvent?.('market-volatility', { action: 'exercise-option' });
-            return this.cacheTransaction(key, result);
-        }
-        return result;
+        return recordSuccessfulMarketAction(this, player, key, result, { action: 'exercise-option' });
     },
     closePosition(socketId, optionId, requestId = null) {
         const player = this.getPlayerBySocket(socketId);
@@ -498,13 +521,7 @@ const economyApi = {
         if (rejection)
             return { success: false, error: rejection };
         const result = closeOption(this, player, String(optionId || '').slice(0, 120));
-        if (result.success) {
-            player.marketActionsThisTurn = (player.marketActionsThisTurn || 0) + 1;
-            result.economy = this.economySnapshot(player.id);
-            this.recordTelemetryEvent?.('market-volatility', { action: 'close-position' });
-            return this.cacheTransaction(key, result);
-        }
-        return result;
+        return recordSuccessfulMarketAction(this, player, key, result, { action: 'close-position' });
     }
 };
 export { economyApi };

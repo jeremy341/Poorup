@@ -536,12 +536,17 @@ export function createProfileHistory(host: ProfileHistoryHost) {
     return `<div class="profile-history-toolbar"><div class="profile-history-filters" role="group" aria-label="Filter completed rounds">${results.map(filter).join("")}${board}${houseRules ? filter(houseRules) : ""}</div>${buttons}</div>`;
   }
 
-  function prepareHistoryPanel(history: readonly HistoryEntry[], account: HistoryAccount) {
-    const accountId = account.id;
+  function indexOwnerRecords(account: HistoryAccount) {
     const ownerRecords = new Map<string, HistoryEntry>();
     for (const entry of isList(account.matchHistory) ? account.matchHistory : []) {
       if (typeof entry?.matchId === "string") ownerRecords.set(entry.matchId, entry);
     }
+    return ownerRecords;
+  }
+
+  function prepareHistoryPanel(history: readonly HistoryEntry[], account: HistoryAccount) {
+    const accountId = account.id;
+    const ownerRecords = indexOwnerRecords(account);
     if (historyFilters.board !== "all" && !history.some((entry) => boardOf(entry) === historyFilters.board)) historyFilters.board = "all";
     const summary = profileHistorySummary(history, accountId, ownerRecords);
     const shown = filterProfileHistory(history, accountId);
@@ -636,16 +641,19 @@ export function createProfileHistory(host: ProfileHistoryHost) {
     if (showTrend) root.querySelector(".profile-history-trend")?.insertAdjacentHTML("beforeend", historyTrendSVG(summary, display.points));
   }
 
+  function renderComputerHistory(root: HTMLElement, matches: readonly SubjectMatch[], react: boolean) {
+    if (react) {
+      root.querySelectorAll<HTMLElement>(".profile-history-chart").forEach(disposeChart);
+      renderClientSlot("profileHistory", root, { revision: ++historyRenderRevision, kind: "computer", matches: matches.map(subjectMatchRow) });
+    } else root.innerHTML = matches.length ? matches.map(subjectMatchRowHTML).join("") : `<p class="t-body ink-3 social-empty">NO MATCHES YET.</p>`;
+  }
+
   function renderProfileHistory() {
     const root = $("#profile-history-content");
     if (!root) return;
     const react = hasClientRenderer("profileHistory");
     if (state.profileSubject) {
-      const matches = state.profileSubject.matches;
-      if (react) {
-        root.querySelectorAll<HTMLElement>(".profile-history-chart").forEach(disposeChart);
-        renderClientSlot("profileHistory", root, { revision: ++historyRenderRevision, kind: "computer", matches: matches.map(subjectMatchRow) });
-      } else root.innerHTML = matches.length ? matches.map(subjectMatchRowHTML).join("") : `<p class="t-body ink-3 social-empty">NO MATCHES YET.</p>`;
+      renderComputerHistory(root, state.profileSubject.matches, react);
       return;
     }
     const account = state.account?.account || null;
@@ -771,6 +779,15 @@ export function createProfileHistory(host: ProfileHistoryHost) {
     return chips.join("");
   }
 
+  function toggleHistoryRow(toggle: HTMLElement) {
+    const scrollContainer = toggle.closest("#view-profile")?.querySelector(".profile-main");
+    const scrollTop = scrollContainer?.scrollTop ?? 0;
+    const expanded = toggle.getAttribute("aria-expanded") !== "true";
+    if (!setProfileHistoryExpanded(toggle, expanded)) return;
+    toggle.focus({ preventScroll: true });
+    if (scrollContainer) scrollContainer.scrollTop = scrollTop;
+  }
+
   function onProfileHistoryClick(event: Event) {
     if (!(event.target instanceof Element)) return;
     const filter = event.target.closest<HTMLElement>("[data-profile-history-filter]");
@@ -785,12 +802,7 @@ export function createProfileHistory(host: ProfileHistoryHost) {
     }
     const toggle = event.target.closest<HTMLElement>("[data-profile-history-toggle]");
     if (toggle) {
-      const scrollContainer = toggle.closest("#view-profile")?.querySelector(".profile-main");
-      const scrollTop = scrollContainer?.scrollTop ?? 0;
-      const expanded = toggle.getAttribute("aria-expanded") !== "true";
-      if (!setProfileHistoryExpanded(toggle, expanded)) return;
-      toggle.focus({ preventScroll: true });
-      if (scrollContainer) scrollContainer.scrollTop = scrollTop;
+      toggleHistoryRow(toggle);
       return;
     }
 
