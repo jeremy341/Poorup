@@ -233,10 +233,7 @@ export function createSessionStore({ filePath = '', now = Date.now, idleTtlMs = 
         const record = resolveRecord(value, true);
         return safeSnapshot(record);
     }
-    function touch(value) {
-        const record = resolveRecord(value, true);
-        return safeSnapshot(record);
-    }
+    const touch = resolve;
     function revoke(value) {
         const record = records.get(value) || resolveRecord(value, false);
         if (!record)
@@ -252,52 +249,30 @@ export function createSessionStore({ filePath = '', now = Date.now, idleTtlMs = 
         const current = records.get(value) || resolveRecord(value, false);
         if (!current)
             return 0;
-        const before = captureState();
-        let removed = 0;
-        for (const record of [...records.values()]) {
-            if (record.accountId !== current.accountId || record.sessionId === current.sessionId)
-                continue;
-            remove(record);
-            removed += 1;
-        }
-        if (!removed)
-            return 0;
-        persistOrRestore(before);
-        return removed;
+        return revokeAccountSessionsExcept(current.accountId, current.sessionId);
     }
     // Every cookie session of the account except the caller's own. A caller
     // without a cookie session (bearer-only socket) passes null and keeps none.
     function revokeAccountSessionsExcept(accountId, keepSessionId = null) {
         if (typeof accountId !== 'string' || !accountId)
             return 0;
+        return removeMatching(record => record.accountId === accountId && record.sessionId !== keepSessionId);
+    }
+    function removeMatching(matches) {
         const before = captureState();
         let removed = 0;
         for (const record of [...records.values()]) {
-            if (record.accountId !== accountId || record.sessionId === keepSessionId)
+            if (!matches(record))
                 continue;
             remove(record);
             removed += 1;
         }
-        if (!removed)
-            return 0;
-        persistOrRestore(before);
+        if (removed)
+            persistOrRestore(before);
         return removed;
     }
     function revokeAllForAccount(accountId) {
-        if (typeof accountId !== 'string' || !accountId)
-            return 0;
-        const before = captureState();
-        let removed = 0;
-        for (const record of [...records.values()]) {
-            if (record.accountId !== accountId)
-                continue;
-            remove(record);
-            removed += 1;
-        }
-        if (!removed)
-            return 0;
-        persistOrRestore(before);
-        return removed;
+        return revokeAccountSessionsExcept(accountId);
     }
     // A legacy token may already have been consumed when logout arrives. Keep
     // only its hash on exchanged sessions, so logout can revoke those
@@ -306,18 +281,7 @@ export function createSessionStore({ filePath = '', now = Date.now, idleTtlMs = 
         if (typeof legacyToken !== 'string' || !legacyToken)
             return 0;
         const legacyHash = tokenHash(legacyToken);
-        const before = captureState();
-        let removed = 0;
-        for (const record of [...records.values()]) {
-            if (record.legacyTokenHash !== legacyHash)
-                continue;
-            remove(record);
-            removed += 1;
-        }
-        if (!removed)
-            return 0;
-        persistOrRestore(before);
-        return removed;
+        return removeMatching(record => record.legacyTokenHash === legacyHash);
     }
     function exchangeLegacy(legacyToken, resolver) {
         if (typeof resolver !== 'function' || typeof legacyToken !== 'string' || !legacyToken)

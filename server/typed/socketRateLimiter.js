@@ -10,7 +10,7 @@ function normalizedLimit(value, fallback) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? Math.min(100_000, Math.max(0, Math.floor(parsed))) : fallback;
 }
-function positiveSetting(value, fallback, max) {
+function positiveSetting(value, { fallback, max }) {
     if (isUnset(value))
         return fallback;
     const parsed = Number(value);
@@ -31,21 +31,19 @@ export function createSocketRateLimiter({ max = 240, peerMax, windowMs = 10_000,
             onReject(kind);
     }
     catch { /* telemetry is best effort */ } };
-    const buckets = new Map();
-    const peerBuckets = new Map();
     const refusals = new Map();
     const blocked = new Map();
-    const limit = normalizedLimit(max, 240);
-    const peerLimit = normalizedLimit(peerMax, Math.min(100_000, limit * 4));
+    const socketBudget = { buckets: new Map(), limit: normalizedLimit(max, 240) };
+    const peerBudget = { buckets: new Map(), limit: normalizedLimit(peerMax, Math.min(100_000, socketBudget.limit * 4)) };
     const parsedWindow = isUnset(windowMs) ? Number.NaN : Number(windowMs);
     const window = Number.isFinite(parsedWindow) ? Math.min(86_400_000, Math.max(100, Math.floor(parsedWindow))) : 10_000;
-    const threshold = positiveSetting(blockThreshold, DEFAULT_BLOCK_THRESHOLD, 1_000_000);
-    const blockWindow = positiveSetting(blockMs, DEFAULT_BLOCK_MS, 86_400_000);
+    const threshold = positiveSetting(blockThreshold, { fallback: DEFAULT_BLOCK_THRESHOLD, max: 1_000_000 });
+    const blockWindow = positiveSetting(blockMs, { fallback: DEFAULT_BLOCK_MS, max: 86_400_000 });
     // Returns the milliseconds to wait when the budget is spent, or 0 after spending one unit. A token bucket refills between events,
     // so a peer cannot spend a full allowance on each side of a window rollover by timing its events around the boundary.
-    function spend(map, key, cap, current) {
-        const bucket = windowBucket(map, key, current, window);
-        return spendToken(bucket, cap, current, window) ?? 0;
+    function spend({ buckets, limit }, key, { current }) {
+        const bucket = windowBucket(buckets, key, current, window);
+        return spendToken(bucket, limit, current, window) ?? 0;
     }
     function refusal(retryAfterMs, blockedPeer = false) {
         return blockedPeer
@@ -54,7 +52,7 @@ export function createSocketRateLimiter({ max = 240, peerMax, windowMs = 10_000,
     }
     // Blocks expire in insertion order, so expired entries sit at the front and are dropped first. At the cap the oldest live block goes:
     // it would have expired first anyway.
-    function remember(peer, current) {
+    function remember({ peer, current }) {
         if (!blocked.has(peer)) {
             while (blocked.size >= MAX_BLOCKED_PEERS) {
                 const oldest = blocked.keys().next().value;
@@ -65,7 +63,8 @@ export function createSocketRateLimiter({ max = 240, peerMax, windowMs = 10_000,
         blocked.delete(peer);
         blocked.set(peer, current + blockWindow);
     }
-    function refuse(peer, retryAfterMs, current) {
+    function refuse(attempt, retryAfterMs) {
+        const { peer, current } = attempt;
         if (!peer)
             return refusal(retryAfterMs);
         const strikes = windowBucket(refusals, peer, current, window);
@@ -73,10 +72,10 @@ export function createSocketRateLimiter({ max = 240, peerMax, windowMs = 10_000,
         if (strikes.count < threshold)
             return refusal(retryAfterMs);
         refusals.delete(peer);
-        remember(peer, current);
+        remember(attempt);
         return refusal(blockWindow, true);
     }
-    function activeBlock(peer, current) {
+    function activeBlock({ peer, current }) {
         if (!peer)
             return 0;
         const until = blocked.get(peer);
@@ -89,38 +88,39 @@ export function createSocketRateLimiter({ max = 240, peerMax, windowMs = 10_000,
     }
     // Returns null when the event may run, or { code, retryAfterMs, blocked? } when it must be refused.
     function check(socketId, peerKey = '') {
-        if (!socketId || !limit || !peerLimit)
+        if (!socketId || !socketBudget.limit || !peerBudget.limit)
             return refusal(window);
         const current = now();
-        pruneWindowBuckets(buckets, current, window);
-        pruneWindowBuckets(peerBuckets, current, window);
+        pruneWindowBuckets(socketBudget.buckets, current, window);
+        pruneWindowBuckets(peerBudget.buckets, current, window);
         const peer = peerKey ? peerBucketKey(peerKey) : '';
-        const blockedFor = activeBlock(peer, current);
+        const attempt = { peer, current };
+        const blockedFor = activeBlock(attempt);
         if (blockedFor) {
             countRejection('blocked');
             return refusal(blockedFor, true);
         }
-        const socketWait = spend(buckets, socketId, limit, current);
+        const socketWait = spend(socketBudget, socketId, attempt);
         if (socketWait) {
             countRejection('budget');
-            return refuse(peer, socketWait, current);
+            return refuse(attempt, socketWait);
         }
         if (!peer)
             return null;
-        const peerWait = spend(peerBuckets, peer, peerLimit, current);
+        const peerWait = spend(peerBudget, peer, attempt);
         if (!peerWait)
             return null;
         countRejection('budget');
-        return refuse(peer, peerWait, current);
+        return refuse(attempt, peerWait);
     }
     function allow(socketId, peerKey = '') {
         return check(socketId, peerKey) === null;
     }
     function forget(socketId) {
         if (socketId)
-            buckets.delete(socketId);
+            socketBudget.buckets.delete(socketId);
     }
-    return { allow, check, forget, size: () => buckets.size + peerBuckets.size, blockedPeers: () => blocked.size };
+    return { allow, check, forget, size: () => socketBudget.buckets.size + peerBudget.buckets.size, blockedPeers: () => blocked.size };
 }
 // Connection admission is a separate, pre-socket guard. The per-socket limiter protects event volume after a connection exists; this
 // seam stops a client creating unlimited fresh sockets to reset that counter. Active connections come from Engine.IO, handshakes

@@ -143,6 +143,11 @@ function relayOfferToSeat(io: RelayIo, room: OfferRoom, offer: Offer, relay: Off
   io.to(target.socketId).emit(relay.event, { [relay.field]: offer });
 }
 
+function waitsForMovement<Seat>(event: string, room: VerbRoom<Seat>, runtime: { now?(): number }) {
+  if (!['end-turn', 'purchase-property', 'decline-property'].includes(event)) return false;
+  return Number(room.game.presentation?.readyAt || 0) > (runtime.now?.() ?? Date.now());
+}
+
 // One handler from a verb definition: resolve the socket's room, run the
 // verb, refresh a live auction, broadcast, relay, ack. Definition shape:
 // { verb, args, auctionRefresh?, relay?, message?, ackExtras? }.
@@ -152,8 +157,7 @@ function makeRoomVerbHandler<Socket extends SocketId, Seat, Room extends VerbRoo
   return function roomVerbHandler(payload: WirePayload = {}, callback?: unknown) {
     const room = runtime.getRoomForSocket(socket, callback);
     if (!room) return;
-    if (['end-turn', 'purchase-property', 'decline-property'].includes(definition.event)
-      && Number(room.game.presentation?.readyAt || 0) > (runtime.now?.() ?? Date.now())) {
+    if (waitsForMovement(definition.event, room, runtime)) {
       return reply(callback, { success: false, error: 'Wait until the current movement finishes.' });
     }
     // Only internal verb definitions supply a method name, never the incoming payload.

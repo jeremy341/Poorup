@@ -37,7 +37,7 @@ function loadJson(filePath, shapeValidator = null) {
         valid = false;
     }
     if (!valid) {
-        quarantine(filePath, raw);
+        quarantine({ store: storeLocation(filePath), raw, stamp: new Date().toISOString().replace(/[:.]/g, '-') });
         return { value: null, missing: false, corrupt: true };
     }
     return { value, missing: false, corrupt: false };
@@ -47,14 +47,18 @@ function loadJson(filePath, shapeValidator = null) {
 // so every quarantine also leaves a small marker file beside the store that survives restarts.
 const quarantinedStores = new Set();
 const QUARANTINE_MARKER_SUFFIX = '.quarantine-marker';
-function quarantineMarkerPath(filePath) {
-    return `${path.resolve(String(filePath))}${QUARANTINE_MARKER_SUFFIX}`;
+function storeLocation(filePath) {
+    const absolute = path.resolve(String(filePath));
+    return { filePath, absolute, name: path.basename(String(filePath)), marker: absolute + QUARANTINE_MARKER_SUFFIX };
 }
 /** The persisted record of a quarantine ({ store, at, preservedAs }), or null when the store was never quarantined. */
 function readQuarantineMarker(filePath) {
-    const fallback = { store: path.basename(String(filePath)), at: null, preservedAs: null };
+    return readMarker(storeLocation(filePath));
+}
+function readMarker({ name, marker }) {
+    const fallback = { store: name, at: null, preservedAs: null };
     try {
-        const record = JSON.parse(fs.readFileSync(quarantineMarkerPath(filePath), 'utf8'));
+        const record = JSON.parse(fs.readFileSync(marker, 'utf8'));
         return record && typeof record === 'object' ? record : fallback;
     }
     catch (error) {
@@ -66,9 +70,10 @@ function readQuarantineMarker(filePath) {
 }
 /** For an operator or restore tooling, once the quarantined store has been dealt with. */
 function clearQuarantineMarker(filePath) {
-    quarantinedStores.delete(path.resolve(String(filePath)));
+    const store = storeLocation(filePath);
+    quarantinedStores.delete(store.absolute);
     try {
-        fs.unlinkSync(quarantineMarkerPath(filePath));
+        fs.unlinkSync(store.marker);
     }
     catch (error) {
         if (error?.code !== 'ENOENT')
@@ -76,19 +81,20 @@ function clearQuarantineMarker(filePath) {
     }
 }
 function isQuarantinedStore(filePath) {
-    return quarantinedStores.has(path.resolve(String(filePath))) || readQuarantineMarker(filePath) !== null;
+    const store = storeLocation(filePath);
+    return quarantinedStores.has(store.absolute) || readMarker(store) !== null;
 }
-function writeQuarantineMarker(filePath, record) {
+function writeQuarantineMarker({ marker, name }, record) {
     try {
-        fs.writeFileSync(quarantineMarkerPath(filePath), `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: STORE_FILE_MODE });
+        fs.writeFileSync(marker, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: STORE_FILE_MODE });
     }
     catch (error) {
         // The corrupt bytes are already preserved; losing the marker only loses the restart memory.
-        console.error(`Store ${path.basename(filePath)} quarantine marker could not be saved:`, error?.code || 'unknown error');
+        console.error(`Store ${name} quarantine marker could not be saved:`, error?.code || 'unknown error');
     }
 }
 // A quarantine copy never replaces an earlier one, even within the same millisecond.
-function exclusiveCopy(filePath, stamp, raw) {
+function exclusiveCopy({ store: { filePath }, stamp, raw }) {
     for (let attempt = 0;; attempt += 1) {
         const target = `${filePath}.corrupt-${stamp}${attempt ? `-${attempt}` : ''}`;
         try {
@@ -106,7 +112,7 @@ function exclusiveCopy(filePath, stamp, raw) {
 // original: flush it (and its directory entry) now, not "eventually".
 // Best effort — a flush that cannot happen must not fail the quarantine,
 // and it must never feed exclusiveCopy's EEXIST retry loop a second copy.
-function fsyncFilePathAndDirectory(target) {
+function fsyncFilePathAndDirectory({ filePath: target }) {
     try {
         const handle = fs.openSync(target, 'r');
         try {
@@ -130,13 +136,14 @@ function fsyncFilePathAndDirectory(target) {
         catch { /* best effort */ }
     }
 }
-function quarantine(filePath, raw) {
-    quarantinedStores.add(path.resolve(filePath));
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+function quarantine(corrupt) {
+    const { store, stamp } = corrupt;
+    const { filePath } = store;
+    quarantinedStores.add(store.absolute);
     let target;
     try {
-        target = exclusiveCopy(filePath, stamp, raw);
-        fsyncFilePathAndDirectory(target);
+        target = exclusiveCopy(corrupt);
+        fsyncFilePathAndDirectory(storeLocation(target));
     }
     catch (copyError) {
         // The copy failed, so move the original aside instead. If that fails too,
@@ -150,8 +157,8 @@ function quarantine(filePath, raw) {
             throw new Error(`Store ${path.basename(filePath)} is unreadable and its bytes could not be preserved; refusing to start over it.`, { cause: copyError });
         }
     }
-    writeQuarantineMarker(filePath, {
-        store: path.basename(filePath),
+    writeQuarantineMarker(store, {
+        store: store.name,
         at: new Date().toISOString(),
         preservedAs: path.basename(target),
         note: 'The store file was corrupt and its bytes were preserved. The live store started empty. Restore or review it, then delete this marker.',
@@ -160,10 +167,10 @@ function quarantine(filePath, raw) {
 }
 // Leftover temp files from failed renames each hold a whole store, so they are
 // removed once they are old enough that no write can still own them.
-function sweepStaleTempFiles(filePath) {
+function sweepStaleTempFiles({ filePath, name }) {
     try {
         const directory = path.dirname(filePath);
-        const prefix = `${path.basename(filePath)}.`;
+        const prefix = name + '.';
         const cutoff = Date.now() - STALE_TEMP_MS;
         for (const name of fs.readdirSync(directory)) {
             if (!name.startsWith(prefix) || !name.endsWith('.tmp'))
@@ -232,6 +239,6 @@ function writeJson(filePath, value) {
         }
         catch { /* best effort */ }
     }
-    sweepStaleTempFiles(filePath);
+    sweepStaleTempFiles(storeLocation(filePath));
 }
 export { clearQuarantineMarker, isQuarantinedStore, loadJson, readQuarantineMarker, STORE_DIRECTORY_MODE, STORE_FILE_MODE, writeJson };
