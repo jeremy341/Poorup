@@ -88,15 +88,19 @@ function recentResults(ctx) {
         };
     });
 }
+function headlineStats(ctx) {
+    const account = ctx.account;
+    return [
+        ["ROUNDS", account ? String(ctx.games) : "-", "g100"],
+        ["WINS", account ? String(ctx.wins) : "-", "green"],
+        ["WIN RATE", account ? `${ctx.winShare}%` : "-", "g300"],
+        ["BANKRUPTCIES", account ? String(ctx.bankruptcies) : "-", "g-muted"],
+    ];
+}
 export function profileStatisticsModel(ctx, patrolEnabled) {
     const account = ctx.account;
     return {
-        headline: [
-            ["ROUNDS", account ? String(ctx.games) : "-", "g100"],
-            ["WINS", account ? String(ctx.wins) : "-", "green"],
-            ["WIN RATE", account ? `${ctx.winShare}%` : "-", "g300"],
-            ["BANKRUPTCIES", account ? String(ctx.bankruptcies) : "-", "g-muted"],
-        ],
+        headline: headlineStats(ctx),
         recent: recentResults(ctx),
         emptyResults: account ? "NO COMPLETED ROUNDS YET" : "ACCOUNT HISTORY UNAVAILABLE",
         records: [

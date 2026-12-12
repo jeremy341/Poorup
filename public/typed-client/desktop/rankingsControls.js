@@ -55,10 +55,20 @@ export function createRankingsControls(host) {
     function focusRankingControl(surface, selector) {
         host.onNextFrame(() => host.getDocument().querySelector(`${surface} ${selector}`)?.focus({ preventScroll: true }));
     }
+    function changeRankingPage(page, surface) {
+        state.leaderboard.page = Math.max(0, state.leaderboard.page + (Number(page.dataset.rankingPage) || 0));
+        renderRankingsSurface(surface);
+        focusRankingPage(surface, String(Number(page.dataset.rankingPage) > 0 ? 1 : -1));
+    }
+    function inGameRankingClick(event) {
+        if (!(event.currentTarget instanceof HTMLElement))
+            return false;
+        return event.currentTarget.id === "rankings-card" && rankingScopeInGame();
+    }
     function handleRankingClick(event) {
         if (!(event.target instanceof Element))
             return;
-        const inGameModal = (event.currentTarget instanceof HTMLElement ? event.currentTarget.id : "") === "rankings-card" && rankingScopeInGame();
+        const inGameModal = inGameRankingClick(event);
         const surface = rankingSearchSurface(event);
         const searchToggle = event.target.closest("[data-ranking-search-toggle]");
         if (searchToggle) {
@@ -69,9 +79,7 @@ export function createRankingsControls(host) {
         }
         const page = event.target.closest("[data-ranking-page]");
         if (page && !page.disabled) {
-            state.leaderboard.page = Math.max(0, state.leaderboard.page + (Number(page.dataset.rankingPage) || 0));
-            renderRankingsSurface(surface);
-            focusRankingPage(surface, String(Number(page.dataset.rankingPage) > 0 ? 1 : -1));
+            changeRankingPage(page, surface);
             return;
         }
         if (event.target.closest("[data-ranking-retry]")) {

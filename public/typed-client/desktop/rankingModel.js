@@ -38,6 +38,23 @@ export function rankingsPageSlice(rows, requestedPage = 0) {
     const start = page * RANKING_PAGE_SIZE;
     return { rows: list.slice(start, start + RANKING_PAGE_SIZE), total, page, pageCount, start };
 }
+function hasCachedRankings(leaderboard) {
+    return Boolean(leaderboard.rows?.length || Object.keys(leaderboard.snapshots || {}).length);
+}
+function applySnapshot(leaderboard, snapshot) {
+    if (!snapshot?.success) {
+        leaderboard.error = snapshot?.error || "Rankings are temporarily unavailable.";
+        leaderboard.stale = hasCachedRankings(leaderboard);
+        return;
+    }
+    leaderboard.error = "";
+    leaderboard.snapshots = snapshot.metrics || {};
+    leaderboard.generatedAt = snapshot.generatedAt || null;
+    leaderboard.scope = snapshot.scope || leaderboard.scope;
+    const rows = leaderboard.snapshots[leaderboard.metric];
+    if (rows)
+        leaderboard.rows = rows;
+}
 export function createRankingModel(getLeaderboard, patrolEnabled) {
     const RANKING_LABELS = { ...BASE_LABELS, ...(patrolEnabled ? { patrol: "PATROL BEST" } : {}) };
     const RANKING_ORDER = Object.keys(RANKING_LABELS);
@@ -48,19 +65,7 @@ export function createRankingModel(getLeaderboard, patrolEnabled) {
         return isRankingMetric(metric) ? metric : "wins";
     }
     function applyLeaderboardSnapshot(snapshot) {
-        const leaderboard = getLeaderboard();
-        if (!snapshot?.success) {
-            leaderboard.error = snapshot?.error || "Rankings are temporarily unavailable.";
-            leaderboard.stale = Boolean(leaderboard.rows?.length || Object.keys(leaderboard.snapshots || {}).length);
-            return;
-        }
-        leaderboard.error = "";
-        leaderboard.snapshots = snapshot.metrics || {};
-        leaderboard.generatedAt = snapshot.generatedAt || null;
-        leaderboard.scope = snapshot.scope || leaderboard.scope;
-        const rows = leaderboard.snapshots[leaderboard.metric];
-        if (rows)
-            leaderboard.rows = rows;
+        applySnapshot(getLeaderboard(), snapshot);
     }
     function leaderboardCurrentRows(snapshots) {
         const leaderboard = getLeaderboard();
