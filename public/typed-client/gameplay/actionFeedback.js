@@ -43,25 +43,40 @@ export function createActionFeedback(document, hooks) {
     }
     return { announceActionStatus, captureActionStatusNode, reportChatError, emitWithChatError };
 }
+function chatDraft(input) {
+    return String(input.value || '').trim();
+}
+function acknowledgeChat(input, text, response) {
+    if (response?.success !== false && chatDraft(input) === text)
+        input.value = '';
+}
 export function createChatSender({ getInput, canSend = () => true, send, schedule = setTimeout, cancel = clearTimeout, releaseMs = 8000, }) {
-    let pending = false;
-    const draft = (input) => input ? String(input.value || '').trim() : '';
+    let pending = null;
+    function submit(input, text) {
+        // A timed-out acknowledgement must never release or clear a newer send.
+        const request = Symbol();
+        pending = request;
+        const release = schedule(() => {
+            if (pending === request)
+                pending = null;
+        }, releaseMs);
+        send(text, response => {
+            if (pending !== request)
+                return;
+            cancel(release);
+            pending = null;
+            acknowledgeChat(input, text, response);
+        });
+    }
     return function onChatFormSubmit(event) {
         event?.preventDefault?.();
         const input = getInput();
-        const text = draft(input);
-        if (!input || pending || !text || !canSend())
+        if (!input || pending)
             return false;
-        pending = true;
-        // A missing ACK does not keep the composer locked; an explicit rejection
-        // or a newer draft is never erased by an earlier submission.
-        const release = schedule(() => { pending = false; }, releaseMs);
-        send(text, response => {
-            cancel(release);
-            pending = false;
-            if (response?.success !== false && draft(input) === text)
-                input.value = '';
-        });
+        const text = chatDraft(input);
+        if (!text || !canSend())
+            return false;
+        submit(input, text);
         return true;
     };
 }

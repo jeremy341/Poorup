@@ -168,7 +168,11 @@ export function mountDicePresentation({
   function applyStyleReadiness(ready: boolean) {
     styleReady = ready;
     // Keep the original HUD until this optional surface loads, including on retry.
-    if (ready && !disposed && replaceHud && legacyRoot) legacyRoot.dataset.poorupDiceHud = 'board';
+    if (!ready) return;
+    if (disposed) return;
+    if (!replaceHud) return;
+    if (!legacyRoot) return;
+    legacyRoot.dataset.poorupDiceHud = 'board';
   }
   void loadStyles(doc).then(applyStyleReadiness);
   function isVisible() { return !disposed && !doc.hidden && mountNode.isConnected && mountNode.clientWidth > 0 && mountNode.clientHeight > 0 && canPresent(); }
@@ -300,6 +304,12 @@ export function mountDicePresentation({
     stage.dataset.phase = 'settled';
     total.hidden = false;
   }
+  function drawOrShowInstant(current: ActiveRoll, elapsed: number, playContacts: boolean, afterDraw?: () => void) {
+    try {
+      draw(current, elapsed, playContacts);
+      afterDraw?.();
+    } catch { loseRenderer(); showInstant(current); }
+  }
   function step() {
     animationFrame = null;
     const current = active;
@@ -308,10 +318,9 @@ export function mountDicePresentation({
     const elapsed = elapsedOf(current);
     if (elapsed >= current.event.endMs) { clearAtDeadline(); return; }
     if (!renderer || media?.matches) { showInstant(current); return; }
-    try {
-      draw(current, elapsed, true);
+    drawOrShowInstant(current, elapsed, true, () => {
       if (!current.settled) animationFrame = win.requestAnimationFrame(step);
-    } catch { loseRenderer(); showInstant(current); }
+    });
   }
 
   function finishDrawing() {
@@ -321,7 +330,7 @@ export function mountDicePresentation({
     const elapsed = elapsedOf(current);
     if (!isVisible()) { stop(); return; }
     if (elapsed >= current.event.endMs) { clearAtDeadline(); return; }
-    try { draw(current, Math.max(DICE_ROLL_MS, elapsed), true); } catch { loseRenderer(); showInstant(current); }
+    drawOrShowInstant(current, Math.max(DICE_ROLL_MS, elapsed), true);
   }
 
   function present(event: RollEvent): ReceiveResult {
@@ -386,9 +395,7 @@ export function mountDicePresentation({
   }
   function refreshSize() {
     if (!isVisible()) { suspend({ baseline: false }); return; }
-    if (active?.settled && active.animation && renderer) {
-      try { draw(active, DICE_ROLL_MS, false); } catch { loseRenderer(); showInstant(active); }
-    }
+    if (active?.settled && active.animation && renderer) drawOrShowInstant(active, DICE_ROLL_MS, false);
   }
   function pageHidden() { suspend(); }
   const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(refreshSize) : null;

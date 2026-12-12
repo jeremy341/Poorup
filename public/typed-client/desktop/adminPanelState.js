@@ -1,6 +1,11 @@
 // One loading, empty, error and unauthorized treatment for every console section. A section is
 // `[data-section]` with a `[data-section-state]` message slot and a `[data-section-body]`. Content
 // stays on screen through refreshes and failures. Unauthorized clears it, since the session does not carry admin rights.
+// Browser timers are numbers. Node-based hosts can release the event loop.
+export function unrefPanelTimer(timer) {
+    if (timer !== null && typeof timer === 'object')
+        timer.unref?.();
+}
 const FAILURE_TEXT = Object.freeze({
     401: 'ADMIN ACCOUNT REQUIRED',
     403: 'ADMIN ACCESS REQUIRED',

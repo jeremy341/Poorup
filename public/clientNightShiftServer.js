@@ -85,10 +85,11 @@ function offerIsArmed(offer) {
 function armServerOffer(element, target, paused) {
     const id = String(target.id);
     const offer = serverOfferFor(target, id);
+    const targetOffer = { element, id, offer };
     if (paused || document.hidden || offerIsArmed(offer))
         return;
     if (offer.readySent) {
-        sendServerTargetReady(element, id, offer);
+        sendServerTargetReady(targetOffer);
         return;
     }
     element.dataset.actionable = "0";
@@ -101,10 +102,10 @@ function armServerOffer(element, target, paused) {
         offer.remaining = 0;
         if (document.hidden || !nightShiftState.active)
             return;
-        sendServerTargetReady(element, id, offer);
+        sendServerTargetReady(targetOffer);
     }, offer.remaining);
 }
-function readyWindowStillOpen(element, id, offer, generation, visibilityGeneration) {
+function readyWindowStillOpen({ element, id, offer, generation, visibilityGeneration }) {
     return generation === nightRun.nightShiftGeneration
         && visibilityGeneration === nightRun.nightShiftVisibilityGeneration
         && !document.hidden
@@ -112,25 +113,27 @@ function readyWindowStillOpen(element, id, offer, generation, visibilityGenerati
         && element.isConnected
         && nightShiftServerOffers.get(id) === offer;
 }
-function onReadyWatchdog(element, id, offer) {
+function onReadyWatchdog(targetOffer) {
+    const { id, offer } = targetOffer;
     offer.watchdogBudget = Math.max(0, offer.watchdogBudget - (Date.now() - offer.watchdogStartedAt));
     offer.watchdog = null;
     if (nightShiftServerOffers.get(id) !== offer || !nightShiftState.active || document.hidden)
         return;
     if (offer.attempts < 2 && offer.watchdogBudget > 0) {
-        sendServerTargetReady(element, id, offer);
+        sendServerTargetReady(targetOffer);
         return;
     }
     endNightShift("NETWORK INTERRUPTION · SAVING SCORE");
 }
-function armReadyWatchdog(element, id, offer) {
+function armReadyWatchdog(targetOffer) {
+    const { element, offer } = targetOffer;
     // Socket.IO preserves event order, so the ready message precedes any hit.
     // Spend at most 80% of the flight after readiness, excluding hidden time.
     offer.watchdogStartedAt = Date.now();
     const watchdogDelay = Math.max(1, offer.attempts < 2
         ? Math.min(Math.floor(Number(element.dataset.duration) * 0.4), offer.watchdogBudget)
         : offer.watchdogBudget);
-    offer.watchdog = setTimeout(() => onReadyWatchdog(element, id, offer), watchdogDelay);
+    offer.watchdog = setTimeout(() => onReadyWatchdog(targetOffer), watchdogDelay);
 }
 function handleServerTargetReadyAck(ready, response) {
     const { element, id, offer, generation, sentAt } = ready;
@@ -145,13 +148,15 @@ function handleServerTargetReadyAck(ready, response) {
     observePatrolClock(response, sentAt);
     applyPatrolState(response);
 }
-function markReadyWindowOpen(element, id, offer, generation, visibilityGeneration) {
-    if (!readyWindowStillOpen(element, id, offer, generation, visibilityGeneration))
+function markReadyWindowOpen(ready) {
+    if (!readyWindowStillOpen(ready))
         return;
+    const { element } = ready;
     element.dataset.actionable = "1";
     element.style.pointerEvents = "auto";
 }
-function sendServerTargetReady(element, id, offer) {
+function sendServerTargetReady(targetOffer) {
+    const { element, id, offer } = targetOffer;
     if (!nightShiftState.active || document.hidden || !element.isConnected)
         return;
     offer.readySent = true;
@@ -159,12 +164,12 @@ function sendServerTargetReady(element, id, offer) {
     const generation = nightRun.nightShiftGeneration;
     const visibilityGeneration = nightRun.nightShiftVisibilityGeneration;
     const sentAt = Date.now();
-    const ready = { element, id, offer, generation, sentAt };
-    armReadyWatchdog(element, id, offer);
+    const ready = { ...targetOffer, generation, visibilityGeneration, sentAt };
+    armReadyWatchdog(targetOffer);
     nightRun.host.emitServer("ready-patrol-target", { runToken: nightShiftState.serverRunToken, targetId: id }, (value) => {
         handleServerTargetReadyAck(ready, readPatrolReply(value));
     });
-    markReadyWindowOpen(element, id, offer, generation, visibilityGeneration);
+    markReadyWindowOpen(ready);
 }
 // True when the gate has nothing to schedule: paused or hidden, untimed, or already expired.
 function gateHasNoWindow(target, paused, serverTime) {

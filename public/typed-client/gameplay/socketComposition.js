@@ -1,19 +1,21 @@
 // Generated from client-v2/src/gameplay; do not edit.
 // Current wire fields and the older receipt aliases are equivalent at the
 // view boundary. Keep all other offer metadata on the original payload.
+function tradeCash(trade) {
+    const giveCash = Number(trade.giveCash) || 0;
+    const wantCash = Number(trade.wantCash ?? trade.requestCash) || 0;
+    return { giveCash, wantCash, requestCash: Number(trade.requestCash ?? wantCash) || 0 };
+}
 export function normalizeTradeOffer(trade) {
     const from = trade.from || trade.fromPlayerId;
     const to = trade.to || trade.toPlayerId;
     const giveDeeds = trade.giveDeeds || trade.givePropertyIndexes || [];
     const wantDeeds = trade.wantDeeds || trade.requestPropertyIndexes || [];
-    const giveCash = Number(trade.giveCash) || 0;
-    const wantCash = Number(trade.wantCash ?? trade.requestCash) || 0;
     return {
         ...trade, from, to, fromPlayerId: from, toPlayerId: to,
-        giveDeeds, wantDeeds, giveCash, wantCash,
+        giveDeeds, wantDeeds, ...tradeCash(trade),
         givePropertyIndexes: trade.givePropertyIndexes || giveDeeds,
         requestPropertyIndexes: trade.requestPropertyIndexes || wantDeeds,
-        requestCash: Number(trade.requestCash ?? wantCash) || 0,
     };
 }
 const providerReason = {
@@ -27,6 +29,26 @@ export function projectBotProviderStatus(packet) {
     const state = providerState(packet?.state);
     const revision = Number(packet?.revision);
     return { state, revision: Number.isFinite(revision) ? Math.max(0, Math.floor(revision)) : 0, reason: providerReason[state] };
+}
+function usesAiBots({ players, settings }) {
+    if (players.some(player => player.bot && player.botBrain === "ai"))
+        return true;
+    return Number(settings?.bots) > 0 && settings?.botBrain === "ai";
+}
+function updateProviderBanner(document, state, next) {
+    const banner = document?.querySelector("#bot-provider-banner");
+    if (!banner)
+        return;
+    const show = next.state === "quota-exhausted" && usesAiBots(state);
+    banner.hidden = !show;
+    banner.setAttribute("aria-hidden", String(!show));
+    if (show)
+        banner.textContent = "AI CREDITS EXHAUSTED · BOT IS NOW USING NO-AI MODE";
+}
+function newQuotaNotice(previous, next) {
+    if (next.state !== "quota-exhausted")
+        return false;
+    return !previous || previous.state !== next.state || previous.revision !== next.revision;
 }
 export function createGameplaySocketBinder(state, hooks) {
     const now = hooks.now ?? (() => Date.now());
@@ -43,17 +65,8 @@ export function createGameplaySocketBinder(state, hooks) {
         state.botProviderStatus = next;
         hooks.publishBotProviderStatus(next);
         const document = hooks.document();
-        const banner = document?.querySelector("#bot-provider-banner");
-        const usingAi = state.players.some(player => player.bot && player.botBrain === "ai")
-            || (Number(state.settings?.bots) > 0 && state.settings?.botBrain === "ai");
-        if (banner) {
-            const show = next.state === "quota-exhausted" && usingAi;
-            banner.hidden = !show;
-            banner.setAttribute("aria-hidden", String(!show));
-            if (show)
-                banner.textContent = "AI CREDITS EXHAUSTED · BOT IS NOW USING NO-AI MODE";
-        }
-        if (next.state === "quota-exhausted" && (!previous || previous.state !== next.state || previous.revision !== next.revision)) {
+        updateProviderBanner(document, state, next);
+        if (newQuotaNotice(previous, next)) {
             // This is informational; do not make an assertive error or a chat line.
             const announcer = document?.querySelector("#status-announcer");
             if (announcer)

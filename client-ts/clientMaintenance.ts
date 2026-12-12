@@ -78,8 +78,8 @@ function clearTimer(timer: TimerHandle | null) {
   if (timer !== null) clearTimeout(timer);
 }
 
-function unrefTimer(timer: TimerHandle) {
-  if (typeof timer !== 'number') timer.unref?.();
+function unrefTimer(timer: number | { unref?(): void } | null): void {
+  if (timer !== null && typeof timer === 'object') timer.unref?.();
 }
 
 function cleanText(value: unknown, maxLength: number) {

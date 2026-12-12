@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 globalThis.window={location:{pathname:'/admin/analytics'},matchMedia:()=>({matches:false})};
 globalThis.document={querySelector:()=>null};
 globalThis.localStorage={getItem:()=>null};
 globalThis.sessionStorage={getItem:()=>null};
-const locations=[new URL('../../public',import.meta.url).pathname];
+const locations=[fileURLToPath(new URL('../../public', import.meta.url))];
 if (process.env.POORUP_ADMIN_OPS_BASELINE) locations.push(resolve(process.env.POORUP_ADMIN_OPS_BASELINE,'public'));
 const adapters=await Promise.all(locations.map(publicDir=>import(pathToFileURL(resolve(publicDir,'clientAdminOps.js')).href)));
 const ok=payload=>({ok:true,status:200,json:async()=>payload});

@@ -328,7 +328,7 @@ jobs:
     # libraries, so a shard skips the browser download and the apt install.
     # The tag must match the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
       options: --user root
     strategy:
       fail-fast: false

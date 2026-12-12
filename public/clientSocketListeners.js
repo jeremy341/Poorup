@@ -160,13 +160,21 @@ function applyAccountSessionStorage(newValue) {
     if (state.account?.account?.id)
         reconcileSignedOutState();
 }
+const STORAGE_CHANGE_HANDLERS = new Map([
+    ["poorup.account.lifecycle.v1", newValue => {
+            if (newValue)
+                applyLifecycleStorage(newValue);
+        }],
+    [ACCOUNT_SESSION_READY_KEY, newValue => {
+            if (newValue)
+                applySessionReadyStorage(newValue);
+        }],
+    [ACCOUNT_SESSION_KEY, applyAccountSessionStorage],
+]);
 export function onStorage(event) {
-    if (event?.key === "poorup.account.lifecycle.v1" && event.newValue)
-        return applyLifecycleStorage(event.newValue);
-    if (event?.key === ACCOUNT_SESSION_READY_KEY && event.newValue)
-        return applySessionReadyStorage(event.newValue);
-    if (event?.key === ACCOUNT_SESSION_KEY)
-        applyAccountSessionStorage(event.newValue);
+    if (!event?.key)
+        return;
+    STORAGE_CHANGE_HANDLERS.get(event.key)?.(event.newValue);
 }
 export function isExplicitSessionInvalidation(response) {
     const code = String(response?.code || response?.errorCode || response?.reason || "").toLowerCase();

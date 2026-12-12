@@ -182,26 +182,27 @@ export function matchHistoryPrivacyError(viewer, target, friendship) {
     }
     return { canSeePrivateHistory, error: null };
 }
+function projectHistoryParticipant(participant, targetId, viewerIsParticipant) {
+    const source = participant && typeof participant === 'object' ? participant : {};
+    const projected = {};
+    const sanitized = sanitizeParticipant(source);
+    ['displayNameAtMatch', 'avatarAtMatch', 'finalPlacement', 'propertyCount', 'completedGroups', 'bankrupt'].forEach(key => {
+        if (!Object.prototype.hasOwnProperty.call(source, key))
+            return;
+        projected[key] = key === 'finalPlacement'
+            ? (typeof source.finalPlacement === 'number' && Number.isInteger(source.finalPlacement) && source.finalPlacement > 0 ? source.finalPlacement : null)
+            : sanitized[key];
+    });
+    projected.isViewedPlayer = source.accountId === targetId;
+    projected.sharedWithViewer = viewerIsParticipant;
+    return projected;
+}
 // Viewer-scoped projection used for every history request that is not the
 // owner reading their own records.
 export function summarizeMatchHistoryRecordForViewer(record, viewerId, targetId) {
     const sourceParticipants = Array.isArray(record.participants) ? record.participants : null;
     const viewerIsParticipant = Boolean(viewerId && sourceParticipants?.some(entry => entry?.accountId === viewerId));
-    const participants = sourceParticipants?.map(participant => {
-        const source = participant && typeof participant === 'object' ? participant : {};
-        const projected = {};
-        const sanitized = sanitizeParticipant(source);
-        ['displayNameAtMatch', 'avatarAtMatch', 'finalPlacement', 'propertyCount', 'completedGroups', 'bankrupt'].forEach(key => {
-            if (!Object.prototype.hasOwnProperty.call(source, key))
-                return;
-            projected[key] = key === 'finalPlacement'
-                ? (typeof source.finalPlacement === 'number' && Number.isInteger(source.finalPlacement) && source.finalPlacement > 0 ? source.finalPlacement : null)
-                : sanitized[key];
-        });
-        projected.isViewedPlayer = source.accountId === targetId;
-        projected.sharedWithViewer = viewerIsParticipant;
-        return projected;
-    });
+    const participants = sourceParticipants?.map(participant => projectHistoryParticipant(participant, targetId, viewerIsParticipant));
     const summary = {
         matchId: record.matchId,
         completedAt: record.completedAt,
@@ -210,13 +211,10 @@ export function summarizeMatchHistoryRecordForViewer(record, viewerId, targetId)
     };
     if (sourceParticipants)
         summary.participants = participants;
-    if (Object.prototype.hasOwnProperty.call(record, 'playerCount'))
-        summary.playerCount = record.playerCount;
-    ['globalEvents', 'eventCombinations', 'tradesCompleted', 'auctionsCompleted'].forEach(key => {
-        if (Object.prototype.hasOwnProperty.call(record, key))
-            summary[key] = record[key];
-    });
-    ['boardVariant', 'rulesetRevision', 'balanceRevision', 'rulesetDigest'].forEach(key => {
+    [
+        'playerCount', 'globalEvents', 'eventCombinations', 'tradesCompleted', 'auctionsCompleted',
+        'boardVariant', 'rulesetRevision', 'balanceRevision', 'rulesetDigest',
+    ].forEach(key => {
         if (Object.prototype.hasOwnProperty.call(record, key))
             summary[key] = record[key];
     });
@@ -247,16 +245,34 @@ function matchRecordCasinoRows(players) {
         net: Number(player.casinoNet) || 0
     }));
 }
+function positionTotal(position) {
+    return {
+        quantity: Math.max(0, Math.floor(Number(position.quantity) || 0)),
+        averageCost: Math.max(0, Number(position.averageCost) || 0),
+        realizedPnl: Number(position.realizedPnl) || 0,
+    };
+}
+function marginTotal(player) {
+    const balance = Math.max(0, Number(player.marginBalance) || 0);
+    const maintenance = Math.max(0, Number(player.marginMaintenance) || 0);
+    const positions = Object.keys(player.marginPositions || {}).length;
+    return balance || maintenance || positions ? { balance, maintenance, positions } : null;
+}
+function shortTotal(player) {
+    const shorts = Object.values(player.shortPositions || {});
+    if (!shorts.length)
+        return null;
+    const quantity = shorts.reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item?.quantity) || 0)), 0);
+    return { positions: shorts.length, quantity };
+}
 function matchRecordMarketPositions(player) {
-    const positions = Object.fromEntries(Object.entries(player.marketPositions || {}).map(([instrumentId, position]) => [
-        instrumentId,
-        { quantity: Math.max(0, Math.floor(Number(position.quantity) || 0)), averageCost: Math.max(0, Number(position.averageCost) || 0), realizedPnl: Number(position.realizedPnl) || 0 }
-    ]));
-    if (Number(player.marginBalance) > 0 || Number(player.marginMaintenance) > 0 || Object.keys(player.marginPositions || {}).length) {
-        positions.__margin = { balance: Math.max(0, Number(player.marginBalance) || 0), maintenance: Math.max(0, Number(player.marginMaintenance) || 0), positions: Object.keys(player.marginPositions || {}).length };
-    }
-    if (Object.keys(player.shortPositions || {}).length)
-        positions.__shorts = { positions: Object.keys(player.shortPositions || {}).length, quantity: Object.values(player.shortPositions || {}).reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item?.quantity) || 0)), 0) };
+    const positions = Object.fromEntries(Object.entries(player.marketPositions || {}).map(([instrumentId, position]) => [instrumentId, positionTotal(position)]));
+    const margin = marginTotal(player);
+    if (margin)
+        positions.__margin = margin;
+    const shorts = shortTotal(player);
+    if (shorts)
+        positions.__shorts = shorts;
     const options = player.optionPositions;
     if (options?.length)
         positions.__options = { open: options.filter(option => option.status === 'open').length, total: options.length };
@@ -306,6 +322,10 @@ function matchRecordPlayerContracts(game) {
 // Builds the exact matchMeta object emitRoomState passed to
 // accountStore.recordGameResults when a finished room settles its stats.
 const NET_WORTH_ROWS_STORED = 40;
+function playerWorth(row, player) {
+    const value = row.worth?.[player.id];
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : null;
+}
 // Rows hold worth keyed by player id; the stored record lines worth up with the participants
 // (game.players order, which recordGameResults also uses). A seat that left reads null.
 // Long games keep an even stride plus the first and last row, so the chart still spans the match.
@@ -319,10 +339,7 @@ export function matchRecordNetWorthTimeline(game) {
         kept.splice(kept.length - 2, 1);
     return kept.map(row => ({
         round: Math.max(0, Math.floor(Number(row.round) || 0)),
-        worth: (game?.players || []).map(player => {
-            const value = row.worth?.[player.id];
-            return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : null;
-        }),
+        worth: (game?.players || []).map(player => playerWorth(row, player)),
     }));
 }
 function matchRecordTiming(publicId, game) {
@@ -333,12 +350,14 @@ function matchRecordTiming(publicId, game) {
     };
 }
 function matchRecordRules(room) {
+    const rules = room.ruleset ?? {};
+    const settings = room.settings ?? {};
     return {
-        rulesetOverrides: room.ruleset?.rulesetOverrides || room.settings?.rulesetOverrides || [],
-        boardVariant: room.ruleset?.boardVariant || room.settings?.boardVariant || 'standard-40',
-        rulesetRevision: room.ruleset?.rulesetRevision || room.settings?.rulesetRevision || 1,
-        rulesetDigest: room.game.rulesetDigest || room.ruleset?.digest || null,
-        balanceRevision: room.ruleset?.balanceRevision || 1,
+        rulesetOverrides: rules.rulesetOverrides || settings.rulesetOverrides || [],
+        boardVariant: rules.boardVariant || settings.boardVariant || 'standard-40',
+        rulesetRevision: rules.rulesetRevision || settings.rulesetRevision || 1,
+        rulesetDigest: room.game.rulesetDigest || rules.digest || null,
+        balanceRevision: rules.balanceRevision || 1,
     };
 }
 function isAfkOnlyMatch(game) {

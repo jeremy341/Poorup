@@ -3,7 +3,7 @@ import { fork } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const forever = ms => AbortSignal.timeout(ms);
 export const repo = path.resolve(process.env.POORUP_QA_CHECKOUT || fileURLToPath(new URL('../..',import.meta.url)));
@@ -34,7 +34,7 @@ export async function serverFixture({ checkout=repo, dice=null, neutralMarket=fa
     ...(diceMatchEpoch === null ? {} : { POORUP_QA_DICE_MATCH_EPOCH:String(diceMatchEpoch) }),
   };
   const entry = 'server/server.js';
-  const child = fork(path.resolve(checkout, entry), [], {cwd:checkout,env,execArgv:['--import',hook],silent:true});
+  const child = fork(path.resolve(checkout, entry), [], {cwd:checkout,env,execArgv:['--import',pathToFileURL(hook).href],silent:true});
   const stopped = new Promise(resolve=>child.once('exit',resolve));
   let logs = '';
   for(const stream of [child.stdout,child.stderr]) stream.on('data',d=>{logs=(logs+d).slice(-4096);});

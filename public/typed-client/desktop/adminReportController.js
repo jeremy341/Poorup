@@ -1,6 +1,6 @@
 // Read-only operator reports and their shared request generation. Mutation
 // handlers continue to call the same read-back seam after the server responds.
-import { setSectionState, setSectionFailure, syncScrollCue, isUnauthorizedStatus } from "./adminPanelState.js";
+import { setSectionState, setSectionFailure, syncScrollCue, isUnauthorizedStatus, unrefPanelTimer } from "./adminPanelState.js";
 import { healthMarkup, roomsMarkup, botsMarkup, auditMarkup, auditHealthMarkup, formatClock } from "./adminReportMarkup.js";
 const CHIP_TABS = ["rooms", "bots", "release"];
 function find(root, selector) {
@@ -41,7 +41,9 @@ export function createAdminReports(host) {
         if (!silent)
             setSectionState(section(sectionName), "loading", { message: "LOADING…" });
         const result = await host.fetchOps(kind, { signal, fetcher, ...extra });
-        if ((!result.ok && result.aborted) || host.isDestroyed() || generations.get(key) !== generation)
+        if (!result.ok && result.aborted)
+            return null;
+        if (host.isDestroyed() || generations.get(key) !== generation)
             return null;
         if (!result.ok) {
             setSectionFailure(section(sectionName), result.status, retry);
@@ -115,8 +117,7 @@ export function createAdminReports(host) {
                 await loadRooms({ silent: true });
             schedulePoll();
         }, pollMs);
-        if (typeof pollTimer === "object")
-            pollTimer?.unref?.();
+        unrefPanelTimer(pollTimer);
     }
     async function loadBots() {
         const outcome = await load("bots", "bots", "usage", {

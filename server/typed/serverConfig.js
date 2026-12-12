@@ -29,9 +29,12 @@ export function resolveRetentionToken(env = process.env, warn = console.warn) {
 }
 // Production accepts browser requests from the live domain without an env file.
 export const DEFAULT_ALLOWED_ORIGIN = "https://poorup.tech";
+function isProduction(env) {
+    return String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+}
 export function parseAllowedOrigins(env = process.env) {
     const configured = String(env?.POORUP_ALLOWED_ORIGINS || '').trim();
-    const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+    const production = isProduction(env);
     const source = configured || (production ? DEFAULT_ALLOWED_ORIGIN : '');
     return source
         .split(',')
@@ -46,7 +49,9 @@ function normalizeOrigin(value) {
         const url = new URL(value);
         if (!['http:', 'https:'].includes(url.protocol))
             return '';
-        if (url.pathname !== '/' || url.search || url.hash || url.username || url.password)
+        if (url.pathname !== '/' || url.search || url.hash)
+            return '';
+        if (url.username || url.password)
             return '';
         return url.origin;
     }
@@ -113,18 +118,25 @@ export function resolveHandshakeSession(resolve, cookieValue) {
         return null;
     }
 }
+function socketPeer(handshake) {
+    return String(handshake.address || handshake.request?.socket?.remoteAddress || handshake.socket?.remoteAddress || 'unknown').trim();
+}
+function forwardedChain(handshake) {
+    const requestHeaders = handshake.request?.headers;
+    const forwarded = handshake.headers?.['x-forwarded-for'] || requestHeaders?.['x-forwarded-for'] || requestHeaders?.['X-Forwarded-For'];
+    return String(forwarded || '').split(',').map(value => value.trim()).filter(Boolean);
+}
+function proxySettings(proxy) {
+    const config = typeof proxy === 'object' && proxy !== null ? proxy : { hops: proxy, addresses: [] };
+    return { hops: Math.max(0, Math.floor(Number(config.hops) || 0)), addresses: config.addresses || [] };
+}
 function resolveRawClientAddress(handshake, proxy) {
-    const direct = String(handshake.address || handshake.request?.socket?.remoteAddress || handshake.socket?.remoteAddress || 'unknown').trim();
-    const config = typeof proxy === 'object' && proxy !== null
-        ? { hops: proxy.hops, addresses: proxy.addresses || [] }
-        : { hops: proxy, addresses: [] };
-    const hops = Math.max(0, Math.floor(Number(config.hops) || 0));
+    const direct = socketPeer(handshake);
+    const config = proxySettings(proxy);
+    const { hops } = config;
     if (!hops && !config.addresses.length)
         return direct.slice(0, 80);
-    const forwarded = handshake.headers?.['x-forwarded-for']
-        || handshake.request?.headers?.['x-forwarded-for']
-        || handshake.request?.headers?.['X-Forwarded-For'];
-    const chain = String(forwarded || '').split(',').map(value => value.trim()).filter(Boolean);
+    const chain = forwardedChain(handshake);
     if (!chain.length)
         return direct.slice(0, 80);
     if (config.addresses.length)
@@ -187,7 +199,7 @@ export function readSocketEventLimits(env = process.env) {
 }
 export function createCorsOrigin(env = process.env) {
     const configuredOrigins = parseAllowedOrigins(env);
-    const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+    const production = isProduction(env);
     return (origin, callback) => {
         const allowed = configuredOrigins.length
             ? isAllowedSocketOrigin(origin, configuredOrigins)
@@ -196,9 +208,11 @@ export function createCorsOrigin(env = process.env) {
     };
 }
 export function assertProductionCors(env = process.env) {
-    const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+    const production = isProduction(env);
     const origins = parseAllowedOrigins(env);
-    if (production && (!origins.length || origins.includes('*') || hasMalformedOriginList(env)))
+    if (!production)
+        return true;
+    if (!origins.length || origins.includes('*') || hasMalformedOriginList(env))
         throw new Error('POORUP_ALLOWED_ORIGINS must be configured with valid origins in production.');
     return true;
 }
@@ -211,7 +225,7 @@ export function declaresDirectInternet(env = process.env) {
 // Fail fast rather than start a production instance whose abuse budgets silently share one identity. A hop count, a trusted-proxy
 // address list or the direct-internet opt-out all count as a declaration; anything else is a misconfiguration.
 export function assertProxyPosture(env = process.env) {
-    const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+    const production = isProduction(env);
     if (!production)
         return true;
     if (readTrustedProxy(env).enabled || declaresDirectInternet(env))
@@ -221,7 +235,7 @@ export function assertProxyPosture(env = process.env) {
 // Outside production the same omission is only a warning: local play needs no proxy configuration. Production never reaches this
 // advisory because assertProxyPosture has already refused to boot.
 export function proxyTrustAdvisory(env = process.env) {
-    const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+    const production = isProduction(env);
     if (production)
         return null;
     if (readTrustedProxy(env).enabled || declaresDirectInternet(env))

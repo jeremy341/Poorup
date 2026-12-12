@@ -81,11 +81,14 @@ function createRoomReplayKey(account, clientId, socketId, requestId) {
             : `socket:${socketId}`;
     return JSON.stringify([actor, requestId]);
 }
-function pruneCreateRoomReplays(now = Date.now()) {
+function expireCreateRoomReplays(now) {
     for (const [key, entry] of createRoomReplays) {
         if (entry.expiresAt <= now)
             createRoomReplays.delete(key);
     }
+}
+function pruneCreateRoomReplays(now = Date.now()) {
+    expireCreateRoomReplays(now);
     while (createRoomReplays.size > CREATE_ROOM_REPLAY_LIMIT) {
         const oldest = createRoomReplays.keys().next();
         if (oldest.done)
@@ -669,13 +672,18 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
     }
     function leavePreviousRoom(clientId, account) {
         const previousRoom = roomForClient(clientId);
-        const previousPlayer = previousRoom?.game.getPlayerByClient(clientId);
-        if (!previousRoom || !previousPlayer || !canManageSeat(previousRoom, previousPlayer, account))
+        if (!previousRoom)
+            return false;
+        const previousPlayer = previousRoom.game.getPlayerByClient(clientId);
+        if (!previousPlayer || !canManageSeat(previousRoom, previousPlayer, account))
             return false;
         const prepared = runtime.resolveSeatExitObligations?.(previousRoom, previousPlayer, 'leaving the table');
         if (prepared?.success === false)
             return prepared;
-        const departedPlayerId = previousRoom?.game.getPlayerByClient(clientId)?.id;
+        return finishPreviousRoomExit(clientId, previousRoom);
+    }
+    function finishPreviousRoomExit(clientId, previousRoom) {
+        const departedPlayerId = previousRoom.game.getPlayerByClient(clientId)?.id;
         const oldRoom = roomManager.leaveRoomByClient(clientId, socket.id, previousRoom);
         if (!oldRoom)
             return false;
@@ -702,11 +710,12 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
         // strand its own live seat behind a mapping that does not name it.
         if (mappedRoom && mappedRoom !== room)
             return false;
+        return ownsDisconnectedSeat(player, account);
+    }
+    function ownsDisconnectedSeat(player, account) {
         if (!account?.id)
             return false;
-        if (player.accountId !== account.id)
-            return false;
-        return Boolean(player.disconnected);
+        return player.accountId === account.id && Boolean(player.disconnected);
     }
     function handleLeaveRoom(payload = {}, callback) {
         const clientId = normalizeClientId(payload?.clientId);

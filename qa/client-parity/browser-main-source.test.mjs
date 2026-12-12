@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const packageScripts = JSON.parse(read('../../package.json')).scripts;
@@ -27,6 +27,15 @@ test('the checked entry is the served compatibility URL in unchanged dependency 
     .replace(/^\.\.\/client-v2\/src\//, './typed-client/')));
   assert.equal(output.filter(path => path === './clientSocketAdapter.js').length, 1);
   assert(output.includes('./typed-client/gameplay/applicationEntry.js'));
+});
+
+test('compiler commands select the pinned CLI even when the transform API also provides tsc', () => {
+  for (const command of ['typecheck:client', 'build:client', 'typecheck:server', 'build:server']) {
+    const invocations = packageScripts[command].split(' && ').filter(step => step.includes('tsc -p'));
+    assert.ok(invocations.length, command);
+    for (const step of invocations) assert.ok(step.startsWith('node node_modules/typescript/bin/tsc -p '), step);
+  }
+  assert.equal(typeof ts.transpileModule, 'function', 'the transform API remains available');
 });
 
 test('both normal and check-only builds include a semantic browser-entry check', () => {

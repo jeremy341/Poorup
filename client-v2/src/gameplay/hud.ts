@@ -208,7 +208,7 @@ export function createHudRenderer(runtime: HudRuntime) {
       mount = document.createElement('div');
       mount.id = 'react-hud-actions';
       mount.style.display = 'contents';
-      rollWasHidden = originalRoll.hidden;
+      rollWasHidden = originalRoll.hidden !== false;
       host.querySelector('.hud-jail-actions')?.remove();
       originalRoll.remove();
       host.append(mount);

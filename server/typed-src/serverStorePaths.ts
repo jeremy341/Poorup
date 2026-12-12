@@ -30,6 +30,20 @@ const AUXILIARY_STORE_FILES = {
 // (scripts/restore-backup.mjs). Retired stores are already in the auxiliary set.
 export const KNOWN_STORE_FILE_NAMES = Object.freeze({ ...STORE_FILES, ...AUXILIARY_STORE_FILES, adminAudit: 'admin-audit.json' });
 
+function missingPath(error: unknown) {
+  const code = errno(error);
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+function assertMissingAncestor({ current, error }: { current: string; error: unknown }) {
+  if (!missingPath(error)) throw error;
+  try {
+    if (lstatSync(current).isSymbolicLink()) throw new Error(`Cannot resolve symbolic link or junction: ${current}`, { cause: error });
+  } catch (statError: unknown) {
+    if (!missingPath(statError)) throw statError;
+  }
+}
+
 // Resolve aliases in every existing ancestor, while preserving descendants
 // that have not been created yet. Lexical path checks alone miss junctions and
 // symlinks when the final configured directory does not exist.
@@ -42,12 +56,7 @@ export function resolveCanonicalPath(value: string) {
       const resolved = realpathSync.native(current);
       return path.resolve(resolved, ...missing.reverse());
     } catch (error: unknown) {
-      if (errno(error) !== 'ENOENT' && errno(error) !== 'ENOTDIR') throw error;
-      try {
-        if (lstatSync(current).isSymbolicLink()) throw new Error(`Cannot resolve symbolic link or junction: ${current}`, { cause: error });
-      } catch (statError: unknown) {
-        if (errno(statError) !== 'ENOENT' && errno(statError) !== 'ENOTDIR') throw statError;
-      }
+      assertMissingAncestor({ current, error });
       const parent = path.dirname(current);
       if (parent === current) return absolute;
       missing.push(path.basename(current));
@@ -98,7 +107,10 @@ function isInsideDirectory(target: string, directory: string) {
   return !path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..';
 }
 
-function requireExternalDirectory(name: string, rawValue: string | undefined, appRoot: string) {
+type StorageSetting = 'POORUP_DATA_DIR' | 'POORUP_BACKUP_DIR';
+
+function requireExternalDirectory(name: StorageSetting, env: NodeJS.ProcessEnv, appRoot: string) {
+  const rawValue = env[name];
   const raw = typeof rawValue === 'string' ? rawValue.trim() : '';
   if (!raw) throw new Error(`${name} is required when NODE_ENV=production; set it to an absolute path outside the application directory.`);
   if (!path.isAbsolute(raw)) throw new Error(`${name} must be an absolute path when NODE_ENV=production.`);
@@ -114,8 +126,8 @@ export function assertProductionStoragePaths(env: NodeJS.ProcessEnv = process.en
   if (!isProductionRuntime(env)) {
     return { enforced: false, dataDir: resolveDataDirectory(env), backupDir: resolveBackupDirectory(env) };
   }
-  const dataDir = requireExternalDirectory('POORUP_DATA_DIR', env.POORUP_DATA_DIR, appRoot);
-  const backupDir = requireExternalDirectory('POORUP_BACKUP_DIR', env.POORUP_BACKUP_DIR, appRoot);
+  const dataDir = requireExternalDirectory('POORUP_DATA_DIR', env, appRoot);
+  const backupDir = requireExternalDirectory('POORUP_BACKUP_DIR', env, appRoot);
   // The retention job ages out every .json file in the backup directory, so a
   // backup directory that is (or holds) the data directory would sweep live stores.
   if (isInsideDirectory(backupDir, dataDir) || isInsideDirectory(dataDir, backupDir)) {

@@ -40,12 +40,14 @@ type SocialDependencies = {
   setIntervalFn?: (callback: () => void, delay: number) => ReturnType<typeof setInterval>;
   clearIntervalFn?: typeof clearInterval;
 };
+type AccountId = AccountRecord['id'];
 type Graph = ReturnType<SocialStore['friendshipIndex']>;
 type Invite = ReturnType<SocialStore['listFor']>['invites'][number];
 type RecentPlayer = { id: string; username: string; displayName: string; color: string; avatarGrid: AvatarGrid; lastPlayedAt?: string; matchId?: string | null };
-type RecentContext = { seen: Set<string>; list: RecentPlayer[]; accountId: string };
+type RecentContext = { seen: Set<string>; list: RecentPlayer[]; accountId: AccountId };
+type PlayerCardContext = { readonly accountId: AccountId; readonly viewerId: AccountId | null; readonly graph: Graph | null };
 type Candidate = {
-  accountId: string;
+  accountId: AccountId;
   achievementId: string;
   title?: string;
   rarity?: string;
@@ -58,11 +60,11 @@ type ReconciliationCounts = { scanned: number; repaired: number; failed: number 
 type PendingPatrolSettlement = ReturnType<Accounts['getPendingPatrolAchievementSettlements']>[number];
 type Unlock = ReturnType<AchievementStore['unlock']>;
 type RetryTimer = { timer: ReturnType<typeof setTimeout> | null; attempt: number };
-type MirrorRetry = RetryTimer & { accountId: string; record: Award };
+type MirrorRetry = RetryTimer & { accountId: AccountId; record: Award };
 type Retry = (RetryTimer & { candidate: Candidate; gameId: string | null | undefined }) | MirrorRetry;
 type Player = { id: string; accountId?: string | null };
 type PatrolRun = {
-  accountId: string;
+  accountId: AccountId;
   socketId: string;
   ended?: boolean;
   endedAt?: number;
@@ -74,7 +76,7 @@ type PatrolRun = {
   timer?: ReturnType<typeof setTimeout> | null;
 };
 type CompletedPatrolRun = {
-  accountId: string;
+  accountId: AccountId;
   result: Data;
   completedAt: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -132,7 +134,7 @@ function createSocialApi(deps: SocialDependencies) {
     }
   }
 
-  function allowSocialAction(accountId: string, action: string) {
+  function allowSocialAction(accountId: AccountId, action: string) {
     if (!accountId) return false;
     const at = Date.now();
     sweepRateBuckets(at);
@@ -156,12 +158,23 @@ function createSocialApi(deps: SocialDependencies) {
     return allowSocialAction('anon:' + key, action);
   }
 
+  function socketCookie(socket: Socket) {
+    const header = socket.handshake?.headers?.cookie || socket.request?.headers?.cookie || '';
+    return parseCookieHeader(header)[SESSION_COOKIE_NAME];
+  }
+
+  function sessionForSocket(socket: Socket) {
+    const sessionId = socket.data?.sessionId;
+    const current = sessionStore?.resolve?.(socketCookie(socket));
+    if (current) return current;
+    if (!sessionId) return null;
+    return sessionStore?.snapshot?.().find(entry => entry?.sessionId === sessionId);
+  }
+
   function accountForSocket(socket: Socket, payload: Data = {}) {
     const resolved = resolveAccount(accountStore, socket, payload);
     if (resolved || Object.prototype.hasOwnProperty.call(payload, 'sessionToken')) return resolved;
-    const sessionId = socket.data?.sessionId;
-    const cookieValue = parseCookieHeader(socket.handshake?.headers?.cookie || socket.request?.headers?.cookie || '')[SESSION_COOKIE_NAME];
-    const session = sessionStore?.resolve?.(cookieValue) || (sessionId ? sessionStore?.snapshot?.().find(entry => entry!.sessionId === sessionId) : null);
+    const session = sessionForSocket(socket);
     if (!session?.accountId) return null;
     const account = accountStore.getAccountById(session.accountId);
     if (account) socket.data.accountId = account.id;
@@ -171,14 +184,14 @@ function createSocialApi(deps: SocialDependencies) {
   // A socket keeps its account binding until a call fails to authenticate, so a revoked or rotated session would keep receiving private
   // pushes. Each push re-checks the credentials the socket authenticated with (a live bearer or cookie session is enough). A socket
   // holding neither has nothing to re-check and is left as it was.
-  function socketSessionStillValid(candidate: Socket, accountId: string) {
+  function socketSessionStillValid(candidate: Socket, accountId: AccountId) {
     const data = candidate.data || {};
     if (!data.sessionTokenHash && !data.sessionId) return true;
     if (data.sessionTokenHash && accountStore.accountForSessionHash?.(data.sessionTokenHash, accountId)) return true;
     return Boolean(data.sessionId && sessionStore?.hasSession?.(data.sessionId, accountId));
   }
 
-  function socketsForAccount(accountId: string) {
+  function socketsForAccount(accountId: AccountId) {
     if (!accountId) return [];
     return [...io.sockets.sockets.values()].filter(candidate => {
       if (candidate.data?.accountId !== accountId) return false;
@@ -189,18 +202,18 @@ function createSocialApi(deps: SocialDependencies) {
     });
   }
 
-  function notifyAccount(accountId: string, notification: Data) {
+  function notifyAccount(accountId: AccountId, notification: Data) {
     if (!accountId) return;
     socialStore.addNotification(accountId, notification);
     socketsForAccount(accountId).forEach(candidate => candidate.emit('social-notification', notification));
   }
 
-  function emitSocialUpdate(accountId: string) {
+  function emitSocialUpdate(accountId: AccountId) {
     const social = socialSummary(accountId);
     socketsForAccount(accountId).forEach(candidate => candidate.emit('social-update', social));
   }
 
-  function socialSummary(accountId: string) {
+  function socialSummary(accountId: AccountId) {
     const raw = socialStore.listFor(accountId);
     // Built once per summary so each card is O(its own friends) instead of a
     // fresh scan of every friendship row (undefined falls back to per-card scans).
@@ -215,14 +228,14 @@ function createSocialApi(deps: SocialDependencies) {
     };
   }
 
-  function withInviteSender(invite: Invite, accountId: string, graph: Graph | null = null) {
+  function withInviteSender(invite: Invite, accountId: AccountId, graph: Graph | null = null) {
     return { id: invite.id, roomName: invite.roomName, visibility: invite.visibility, expiresAt: invite.expiresAt, sender: publicPlayerCard(invite.senderId as string, accountId, graph) };
   }
 
   // Everyone the account shared a table with inside the recency window, in
   // match order, deduped by account. Shared by the social summary and the
   // get-recent-players ack.
-  function recentPlayers(accountId: string) {
+  function recentPlayers(accountId: AccountId) {
     const seen = new Set<string>();
     const list: RecentPlayer[] = [];
     fallbackMatchRecords(accountId)
@@ -256,44 +269,64 @@ function createSocialApi(deps: SocialDependencies) {
     });
   }
 
-  function fallbackMatchRecords(accountId: string) {
+  function fallbackMatchRecords(accountId: AccountId) {
     return listMatchRecordsForAccount({ accountId, accountStore, matchStore: matchStore ?? undefined });
   }
 
-  function recentCutoff(accountId: string) {
+  function recentCutoff(accountId: AccountId) {
     const clearedAt = accountStore.getRecentClearedAt(accountId) || '';
     return Math.max(Date.now() - 30 * 24 * 60 * 60 * 1000, Date.parse(clearedAt) || 0);
   }
 
-  function publicPlayerCard(accountId: string, viewerId: string | null = null, graph: Graph | null = null) {
+  function deactivatedPlayerCard(target: AccountRecord | null, context: PlayerCardContext) {
+    if (target?.accountDeactivated !== true) return null;
+    if (context.viewerId === context.accountId) return null;
+    return {
+      id: target.username,
+      username: target.username,
+      displayName: 'ACCOUNT DEACTIVATED',
+      color: '#5c5033',
+      avatarGrid: null,
+      accountDeactivated: true,
+      stats: { gamesPlayed: 0, wins: 0 },
+      achievements: [],
+      history: []
+    };
+  }
+
+  function viewerCanSeeFriendAchievements(target: AccountRecord | null, context: PlayerCardContext) {
+    const { accountId, viewerId, graph } = context;
+    if (!viewerId) return false;
+    if (viewerId === accountId) return false;
+    if (target?.privacy?.achievements === 'private') return false;
+    return (graph || socialStore).friendshipBetween(viewerId, accountId)?.status === 'accepted';
+  }
+
+  function withMutualFriends(card: NonNullable<ReturnType<Accounts['getPublicPlayerCard']>>, context: PlayerCardContext) {
+    const { accountId, viewerId } = context;
+    if (!viewerId) return card;
+    if (viewerId === accountId) return card;
+    return { ...card, mutualFriends: countMutualFriends({ ...context, viewerId }) };
+  }
+
+  function publicPlayerCard(accountId: AccountId, viewerId: AccountId | null = null, graph: Graph | null = null) {
+    return buildPublicPlayerCard({ accountId, viewerId, graph });
+  }
+
+  function buildPublicPlayerCard(context: PlayerCardContext) {
+    const { accountId, viewerId } = context;
     const target = accountStore.getAccountById(accountId);
-    if (target?.accountDeactivated === true && viewerId !== accountId) {
-      return {
-        id: target.username,
-        username: target.username,
-        displayName: 'ACCOUNT DEACTIVATED',
-        color: '#5c5033',
-        avatarGrid: null,
-        accountDeactivated: true,
-        stats: { gamesPlayed: 0, wins: 0 },
-        achievements: [],
-        history: []
-      };
-    }
-    const canSeeFriendAchievements = Boolean(viewerId && viewerId !== accountId
-      && target?.privacy?.achievements !== 'private'
-      && (graph || socialStore).friendshipBetween(viewerId, accountId)?.status === 'accepted');
+    const inactiveCard = deactivatedPlayerCard(target, context);
+    if (inactiveCard) return inactiveCard;
     const card = accountStore.getPublicPlayerCard(accountId, {
-      includeAchievements: viewerId === accountId || canSeeFriendAchievements,
+      includeAchievements: viewerId === accountId || viewerCanSeeFriendAchievements(target, context),
       owner: viewerId === accountId
     });
     if (!card) return card;
-    if (!viewerId) return card;
-    if (viewerId === accountId) return card;
-    return { ...card, mutualFriends: countMutualFriends(viewerId, accountId, graph) };
+    return withMutualFriends(card, context);
   }
 
-  function countMutualFriends(viewerId: string, accountId: string, graph: Graph | null = null) {
+  function countMutualFriends({ viewerId, accountId, graph }: PlayerCardContext & { readonly viewerId: AccountId }) {
     if (graph) {
       const viewerSet = graph.friendIdsOf(viewerId);
       const targetSet = graph.friendIdsOf(accountId);
@@ -451,7 +484,7 @@ function createSocialApi(deps: SocialDependencies) {
     }
   }
 
-  function scheduleAchievementMirrorRetry(accountId: string, record: Award, attempt = 1) {
+  function scheduleAchievementMirrorRetry(accountId: AccountId, record: Award, attempt = 1) {
     if (attempt > VERIFIED_ACHIEVEMENT_RETRY_DELAYS_MS.length) {
       console.error('Achievement mirror retry limit reached:', record?.achievementId || 'unknown achievement');
       return false;
@@ -535,7 +568,7 @@ function createSocialApi(deps: SocialDependencies) {
     return account?.achievements?.some(entry => entry?.id === achievementId) === true;
   }
 
-  function hasSourceMatchAward(accountId: string, achievementId: string) {
+  function hasSourceMatchAward(accountId: AccountId, achievementId: string) {
     return achievementStore.listForAccount(accountId).some(entry => entry?.achievementId === achievementId);
   }
 
@@ -587,7 +620,7 @@ function createSocialApi(deps: SocialDependencies) {
     return counts;
   }
 
-  function reconcileAchievementMirrorRecord(accountId: string, record: Award, counts: ReconciliationCounts) {
+  function reconcileAchievementMirrorRecord(accountId: AccountId, record: Award, counts: ReconciliationCounts) {
     if (!record?.achievementId) return;
     counts.scanned += 1;
     try {
@@ -642,19 +675,20 @@ function createSocialApi(deps: SocialDependencies) {
     return counts;
   }
 
-  function reconcilePendingPatrolAchievementSettlements(accountId: string | null = null) {
+  function patrolSettlementAccounts(accountId: AccountId | null) {
+    if (accountId) return [accountStore.getAccountById(accountId)].filter(Boolean);
+    if (typeof accountStore.listAccounts !== 'function') return [];
+    const accounts = accountStore.listAccounts();
+    return Array.isArray(accounts) ? accounts : [];
+  }
+
+  function reconcilePendingPatrolAchievementSettlements(accountId: AccountId | null = null) {
     const counts = { scanned: 0, repaired: 0, failed: 0 };
-    if (typeof accountStore.getPendingPatrolAchievementSettlements !== 'function'
-      || typeof accountStore.completePatrolAchievementSettlement !== 'function'
-      || typeof accountStore.getAccountById !== 'function'
-      || typeof achievementStore.listForAccount !== 'function') {
-      return counts;
-    }
-    const accounts = accountId
-      ? [accountStore.getAccountById(accountId)].filter(Boolean)
-      : (typeof accountStore.listAccounts === 'function' ? accountStore.listAccounts() : []);
-    if (!Array.isArray(accounts)) return counts;
-    accounts.forEach(account => reconcilePatrolAccount(account, counts));
+    if (typeof accountStore.getPendingPatrolAchievementSettlements !== 'function') return counts;
+    if (typeof accountStore.completePatrolAchievementSettlement !== 'function') return counts;
+    if (typeof accountStore.getAccountById !== 'function') return counts;
+    if (typeof achievementStore.listForAccount !== 'function') return counts;
+    patrolSettlementAccounts(accountId).forEach(account => reconcilePatrolAccount(account, counts));
     return counts;
   }
 
@@ -797,7 +831,7 @@ function createSocialApi(deps: SocialDependencies) {
     return delivered;
   }
 
-  function broadcastMythicalAchievement({ playerAccountId, playerDisplayName, unlockKey }: { playerAccountId: string; playerDisplayName: string; unlockKey: string }) {
+  function broadcastMythicalAchievement({ playerAccountId, playerDisplayName, unlockKey }: { playerAccountId: AccountId; playerDisplayName: string; unlockKey: string }) {
     if (rememberMythicalAnnouncement(unlockKey)) return;
     const displayName = playerDisplayName || 'A player';
     const payload = { kind: 'mythical-achievement', title: 'MYTHICAL ACHIEVEMENT', body: `${displayName} unlocked a MYTHICAL ACHIEVEMENT.`, playerDisplayName: displayName, createdAt: new Date().toISOString() };
@@ -849,32 +883,42 @@ function createSocialApi(deps: SocialDependencies) {
     return false;
   }
 
+  const completedRunTtlMs = 5 * 60_000;
+
+  function forgetCompletedRun(token: string, entry: CompletedPatrolRun) {
+    if (entry.timer) clearTimeout(entry.timer);
+    completedPatrolRuns.delete(token);
+  }
+
   // Successful results are replayable for a bounded time without re-settling.
   function pruneCompletedPatrolRuns() {
-    const cutoff = Date.now() - 5 * 60_000;
+    const cutoff = Date.now() - completedRunTtlMs;
     for (const [token, result] of completedPatrolRuns) {
-      if (result.completedAt <= cutoff) { clearTimeout(result.timer as ReturnType<typeof setTimeout>); completedPatrolRuns.delete(token); }
+      if (result.completedAt <= cutoff) forgetCompletedRun(token, result);
     }
   }
 
-  function completedPatrolResult(accountId: string, token: string) {
+  function completedPatrolResult(accountId: AccountId, token: string) {
     pruneCompletedPatrolRuns();
     const entry = completedPatrolRuns.get(token);
     return entry?.accountId === accountId ? entry.result : null;
   }
 
-  function rememberCompletedPatrolResult(accountId: string, token: string, result: Data) {
+  function makeRoomForCompletedRun() {
     pruneCompletedPatrolRuns();
     while (completedPatrolRuns.size >= 2000) {
-      const oldest = completedPatrolRuns.keys().next();
+      const oldest = completedPatrolRuns.entries().next();
       if (oldest.done) break;
-      clearTimeout(completedPatrolRuns.get(oldest.value)!.timer as ReturnType<typeof setTimeout>);
-      completedPatrolRuns.delete(oldest.value);
+      forgetCompletedRun(...oldest.value);
     }
+  }
+
+  function rememberCompletedPatrolResult(accountId: AccountId, token: string, result: Data) {
+    makeRoomForCompletedRun();
     const entry: CompletedPatrolRun = { accountId, result, completedAt: Date.now(), timer: null };
     entry.timer = setTimeout(() => {
       if (completedPatrolRuns.get(token) === entry) completedPatrolRuns.delete(token);
-    }, 5 * 60_000);
+    }, completedRunTtlMs);
     entry.timer.unref?.();
     completedPatrolRuns.set(token, entry);
   }

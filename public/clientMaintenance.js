@@ -50,7 +50,7 @@ function clearTimer(timer) {
         clearTimeout(timer);
 }
 function unrefTimer(timer) {
-    if (typeof timer !== 'number')
+    if (timer !== null && typeof timer === 'object')
         timer.unref?.();
 }
 function cleanText(value, maxLength) {

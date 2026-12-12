@@ -107,7 +107,7 @@ export function createSocialActions(host) {
         else
             host.emitServer("respond-friend-request", { friendshipId, accept: action.accept }, settle);
     }
-    function lightweightAction(button, event, payload, surface, fallback, copy) {
+    function lightweightAction(button, event, payload, surface, { fallback, copy }) {
         if (!host.beginPendingAction(button))
             return;
         host.emitServer(event, payload, response => {
@@ -123,7 +123,7 @@ export function createSocialActions(host) {
     }
     function onSocialInvite(button) {
         const accept = button.dataset.socialInvite === "accept";
-        lightweightAction(button, "respond-room-invite", { inviteId: button.dataset.inviteId, accept }, button.closest(SOCIAL_PAGE) ? SOCIAL_PAGE : SOCIAL_CARD, "Room invite could not be updated.", { title: "ROOM INVITE", body: accept ? "Invite accepted." : "Invite declined." });
+        lightweightAction(button, "respond-room-invite", { inviteId: button.dataset.inviteId, accept }, button.closest(SOCIAL_PAGE) ? SOCIAL_PAGE : SOCIAL_CARD, { fallback: "Room invite could not be updated.", copy: { title: "ROOM INVITE", body: accept ? "Invite accepted." : "Invite declined." } });
     }
     const clicks = [
         ["[data-social-tab]", (button, event) => { state.socialTab = socialTab(button.dataset.socialTab); renderSocialSurface(socialRenderTarget(event)); }],
@@ -132,8 +132,8 @@ export function createSocialActions(host) {
         ["[data-social-player]", onSocialPlayer],
         ["[data-social-request]", button => submitFriendRequestAction(button, { kind: "respond", accept: button.dataset.socialRequest === "accept" })],
         ["[data-social-invite]", onSocialInvite],
-        ["[data-notification-read]", button => lightweightAction(button, "mark-notification-read", { notificationId: button.dataset.notificationRead }, button.closest(SOCIAL_PAGE) ? SOCIAL_PAGE : SOCIAL_CARD, "Notification could not be marked read.")],
-        ["[data-social-clear-recent]", (button, event) => lightweightAction(button, "clear-recent-players", {}, socialRenderTarget(event), "Recent players could not be cleared.", { title: "RECENT PLAYERS", body: "Recent player history cleared." })],
+        ["[data-notification-read]", button => lightweightAction(button, "mark-notification-read", { notificationId: button.dataset.notificationRead }, button.closest(SOCIAL_PAGE) ? SOCIAL_PAGE : SOCIAL_CARD, { fallback: "Notification could not be marked read." })],
+        ["[data-social-clear-recent]", (button, event) => lightweightAction(button, "clear-recent-players", {}, socialRenderTarget(event), { fallback: "Recent players could not be cleared.", copy: { title: "RECENT PLAYERS", body: "Recent player history cleared." } })],
         ["[data-social-request-cancel]", button => submitFriendRequestAction(button, { kind: "cancel" })],
         [".social-close, #social-close", (_button, event) => {
                 if (socialRenderTarget(event) === SOCIAL_PAGE)
@@ -187,9 +187,13 @@ export function createSocialActions(host) {
         input?.setAttribute("value", state.socialSearchQuery);
         searchPlayers(socialRenderTarget(event), input);
     }
+    function isFriend(targetId) {
+        if (state.selectedPlayerRelationship !== "none")
+            return state.selectedPlayerRelationship === "accepted";
+        return (state.social.friends || []).some(friend => friend.id === targetId);
+    }
     function onPlayerFriend(targetId, trigger) {
-        const accepted = state.selectedPlayerRelationship === "accepted"
-            || (state.selectedPlayerRelationship === "none" && (state.social.friends || []).some(friend => friend.id === targetId));
+        const accepted = isFriend(targetId);
         function settle(response) {
             if (response?.success === false) {
                 host.pendingActionError(trigger, response, accepted ? "Friend could not be removed." : "Friend request could not be sent.");

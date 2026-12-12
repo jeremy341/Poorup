@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const pref='poorup-panel-visibility-v1';
@@ -14,7 +14,7 @@ async function open(publicDir) {
   const load=file=>import(pathToFileURL(resolve(publicDir,file)).href);
   return {state:(await load('clientState.js')).state,menu:await load('clientPanelMenu.js')};
 }
-const candidate=await open(new URL('../../public',import.meta.url).pathname);
+const candidate=await open(fileURLToPath(new URL('../../public', import.meta.url)));
 const baseline=process.env.POORUP_PANEL_MENU_BASELINE
   ? await open(resolve(process.env.POORUP_PANEL_MENU_BASELINE,'public')) : null;
 

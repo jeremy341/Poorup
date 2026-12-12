@@ -206,7 +206,7 @@ export function createSessionStore({
     try { persist(); } catch (error) { console.error('Session persist failed:', (error as Error)?.message); }
   }
 
-  function issue(accountId: string, metadata: SessionMetadata = {}) {
+  function issue(accountId: SessionRecord['accountId'], metadata: SessionMetadata = {}) {
     if (typeof accountId !== 'string' || !accountId.trim()) throw new TypeError('accountId is required.');
     const timestamp = Number(now()) || Date.now();
     const token = rawToken();
@@ -237,10 +237,7 @@ export function createSessionStore({
     return safeSnapshot(record);
   }
 
-  function touch(value: string) {
-    const record = resolveRecord(value, true);
-    return safeSnapshot(record);
-  }
+  const touch = resolve;
 
   function revoke(value: string) {
     const record = records.get(value) || resolveRecord(value, false);
@@ -255,46 +252,30 @@ export function createSessionStore({
   function revokeOthers(value: string) {
     const current = records.get(value) || resolveRecord(value, false);
     if (!current) return 0;
-    const before = captureState();
-    let removed = 0;
-    for (const record of [...records.values()]) {
-      if (record.accountId !== current.accountId || record.sessionId === current.sessionId) continue;
-      remove(record);
-      removed += 1;
-    }
-    if (!removed) return 0;
-    persistOrRestore(before);
-    return removed;
+    return revokeAccountSessionsExcept(current.accountId, current.sessionId);
   }
 
   // Every cookie session of the account except the caller's own. A caller
   // without a cookie session (bearer-only socket) passes null and keeps none.
-  function revokeAccountSessionsExcept(accountId: string, keepSessionId: string | null = null) {
+  function revokeAccountSessionsExcept(accountId: SessionRecord['accountId'], keepSessionId: SessionRecord['sessionId'] | null = null) {
     if (typeof accountId !== 'string' || !accountId) return 0;
+    return removeMatching(record => record.accountId === accountId && record.sessionId !== keepSessionId);
+  }
+
+  function removeMatching(matches: (record: SessionRecord) => boolean) {
     const before = captureState();
     let removed = 0;
     for (const record of [...records.values()]) {
-      if (record.accountId !== accountId || record.sessionId === keepSessionId) continue;
+      if (!matches(record)) continue;
       remove(record);
       removed += 1;
     }
-    if (!removed) return 0;
-    persistOrRestore(before);
+    if (removed) persistOrRestore(before);
     return removed;
   }
 
-  function revokeAllForAccount(accountId: string) {
-    if (typeof accountId !== 'string' || !accountId) return 0;
-    const before = captureState();
-    let removed = 0;
-    for (const record of [...records.values()]) {
-      if (record.accountId !== accountId) continue;
-      remove(record);
-      removed += 1;
-    }
-    if (!removed) return 0;
-    persistOrRestore(before);
-    return removed;
+  function revokeAllForAccount(accountId: SessionRecord['accountId']) {
+    return revokeAccountSessionsExcept(accountId);
   }
 
   // A legacy token may already have been consumed when logout arrives. Keep
@@ -303,16 +284,7 @@ export function createSessionStore({
   function revokeLegacyTokenSessions(legacyToken: string) {
     if (typeof legacyToken !== 'string' || !legacyToken) return 0;
     const legacyHash = tokenHash(legacyToken);
-    const before = captureState();
-    let removed = 0;
-    for (const record of [...records.values()]) {
-      if (record.legacyTokenHash !== legacyHash) continue;
-      remove(record);
-      removed += 1;
-    }
-    if (!removed) return 0;
-    persistOrRestore(before);
-    return removed;
+    return removeMatching(record => record.legacyTokenHash === legacyHash);
   }
 
   function exchangeLegacy(legacyToken: string, resolver: (token: string) => unknown) {
@@ -334,7 +306,7 @@ export function createSessionStore({
 
   // Is this session id still a live session of the account? A read that never
   // touches the record, so a socket can be re-checked on every private push.
-  function hasSession(sessionId: string, accountId: string) {
+  function hasSession(sessionId: SessionRecord['sessionId'], accountId: SessionRecord['accountId']) {
     const record = typeof sessionId === 'string' ? records.get(sessionId) : null;
     if (!record) return false;
     if (accountId && record.accountId !== accountId) return false;

@@ -35,9 +35,13 @@ export function resolveRetentionToken(env = process.env, warn = console.warn) {
 // Production accepts browser requests from the live domain without an env file.
 export const DEFAULT_ALLOWED_ORIGIN = "https://poorup.tech";
 
+function isProduction(env: NodeJS.ProcessEnv) {
+  return String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+}
+
 export function parseAllowedOrigins(env = process.env) {
   const configured = String(env?.POORUP_ALLOWED_ORIGINS || '').trim();
-  const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const production = isProduction(env);
   const source = configured || (production ? DEFAULT_ALLOWED_ORIGIN : '');
   return source
     .split(',')
@@ -51,7 +55,8 @@ function normalizeOrigin(value: string) {
   try {
     const url = new URL(value);
     if (!['http:', 'https:'].includes(url.protocol)) return '';
-    if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) return '';
+    if (url.pathname !== '/' || url.search || url.hash) return '';
+    if (url.username || url.password) return '';
     return url.origin;
   } catch {
     return '';
@@ -119,17 +124,27 @@ export function resolveHandshakeSession<T>(resolve: (cookieValue: string | undef
   }
 }
 
+function socketPeer(handshake: Handshake) {
+  return String(handshake.address || handshake.request?.socket?.remoteAddress || handshake.socket?.remoteAddress || 'unknown').trim();
+}
+
+function forwardedChain(handshake: Handshake) {
+  const requestHeaders = handshake.request?.headers;
+  const forwarded = handshake.headers?.['x-forwarded-for'] || requestHeaders?.['x-forwarded-for'] || requestHeaders?.['X-Forwarded-For'];
+  return String(forwarded || '').split(',').map(value => value.trim()).filter(Boolean);
+}
+
+function proxySettings(proxy: number | ProxyConfig) {
+  const config = typeof proxy === 'object' && proxy !== null ? proxy : { hops: proxy, addresses: [] };
+  return { hops: Math.max(0, Math.floor(Number(config.hops) || 0)), addresses: config.addresses || [] };
+}
+
 function resolveRawClientAddress(handshake: Handshake, proxy: number | ProxyConfig) {
-  const direct = String(handshake.address || handshake.request?.socket?.remoteAddress || handshake.socket?.remoteAddress || 'unknown').trim();
-  const config = typeof proxy === 'object' && proxy !== null
-    ? { hops: proxy.hops, addresses: proxy.addresses || [] }
-    : { hops: proxy, addresses: [] };
-  const hops = Math.max(0, Math.floor(Number(config.hops) || 0));
+  const direct = socketPeer(handshake);
+  const config = proxySettings(proxy);
+  const { hops } = config;
   if (!hops && !config.addresses.length) return direct.slice(0, 80);
-  const forwarded = handshake.headers?.['x-forwarded-for']
-    || handshake.request?.headers?.['x-forwarded-for']
-    || handshake.request?.headers?.['X-Forwarded-For'];
-  const chain = String(forwarded || '').split(',').map(value => value.trim()).filter(Boolean);
+  const chain = forwardedChain(handshake);
   if (!chain.length) return direct.slice(0, 80);
   if (config.addresses.length) return forwardedClientFromTrustedPeers(direct, chain, new Set(config.addresses));
   // Match Express/proxy-addr: with N trusted hops the client is the Nth entry
@@ -193,7 +208,7 @@ export function readSocketEventLimits(env = process.env) {
 
 export function createCorsOrigin(env = process.env) {
   const configuredOrigins = parseAllowedOrigins(env);
-  const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const production = isProduction(env);
   return (origin: string | undefined, callback: (error: Error | null, allow: boolean) => void) => {
     const allowed = configuredOrigins.length
       ? isAllowedSocketOrigin(origin, configuredOrigins)
@@ -203,9 +218,10 @@ export function createCorsOrigin(env = process.env) {
 }
 
 export function assertProductionCors(env = process.env) {
-  const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const production = isProduction(env);
   const origins = parseAllowedOrigins(env);
-  if (production && (!origins.length || origins.includes('*') || hasMalformedOriginList(env))) throw new Error('POORUP_ALLOWED_ORIGINS must be configured with valid origins in production.');
+  if (!production) return true;
+  if (!origins.length || origins.includes('*') || hasMalformedOriginList(env)) throw new Error('POORUP_ALLOWED_ORIGINS must be configured with valid origins in production.');
   return true;
 }
 
@@ -219,7 +235,7 @@ export function declaresDirectInternet(env = process.env) {
 // Fail fast rather than start a production instance whose abuse budgets silently share one identity. A hop count, a trusted-proxy
 // address list or the direct-internet opt-out all count as a declaration; anything else is a misconfiguration.
 export function assertProxyPosture(env = process.env) {
-  const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const production = isProduction(env);
   if (!production) return true;
   if (readTrustedProxy(env).enabled || declaresDirectInternet(env)) return true;
   throw new Error('Proxy posture is undeclared. Set POORUP_TRUST_PROXY_HOPS to the number of reverse proxies (the production runbook uses 1 for a single Caddy hop), or POORUP_TRUSTED_PROXY_ADDRESSES to their plain IP addresses. Set POORUP_DIRECT_INTERNET=true only when the app port is public and no proxy sits in front. Without one, every client shares one sign-in, join and operator-unlock budget, so one client can lock the site out for everyone.');
@@ -228,7 +244,7 @@ export function assertProxyPosture(env = process.env) {
 // Outside production the same omission is only a warning: local play needs no proxy configuration. Production never reaches this
 // advisory because assertProxyPosture has already refused to boot.
 export function proxyTrustAdvisory(env = process.env) {
-  const production = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const production = isProduction(env);
   if (production) return null;
   if (readTrustedProxy(env).enabled || declaresDirectInternet(env)) return null;
   return 'No proxy posture is declared. Local play needs none, but a hosted deployment must set POORUP_TRUST_PROXY_HOPS (or POORUP_TRUSTED_PROXY_ADDRESSES), or POORUP_DIRECT_INTERNET=true when the app port is public with no proxy; production refuses to start without one.';

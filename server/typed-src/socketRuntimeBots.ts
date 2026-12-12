@@ -163,8 +163,7 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
     if (watchdog) clearTimeoutFn(watchdog);
   }
 
-  function scheduleBotTurn(room: MaybeRoom, movementDelayMs = 0) {
-    if (!room) return;
+  function syncTurnGeneration(room: Room) {
     // End-state broadcasts normally release the prior game's turn. Also
     // check the game generation at rematch start if that broadcast was skipped.
     const generation = room.game.startedAt;
@@ -172,11 +171,22 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
       clearFinishedBotTurn(room.roomCode);
       turnGenerations.set(room, generation);
     }
+  }
+
+  function scheduledBot(room: Room) {
     if (!turnRoomReady(room)) return;
     const bot = selectBotTurnTarget(room.game);
     if (!bot?.isBot) return;
     if (bot.bankrupt) return;
     if (bot.disconnected) return;
+    return bot;
+  }
+
+  function scheduleBotTurn(room: MaybeRoom, movementDelayMs = 0) {
+    if (!room) return;
+    syncTurnGeneration(room);
+    const bot = scheduledBot(room);
+    if (!bot) return;
     const timer = scheduleBotTimer(
       setTimeoutFn,
       () => {
@@ -231,7 +241,7 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
     return Math.max(BOT_DECISION_WATCHDOG_MS, (Number(botAdvisor?.timeoutMs) || 0) + BOT_DECISION_WATCHDOG_MARGIN_MS);
   }
 
-  function applyBotDecisionOutcome(room: Room, bot: Bot, result: MaybeResult) {
+  function publishBotDecision(room: Room, bot: Bot, result: MaybeResult) {
     if (result?.botDecision) {
       const trace = room.game.recordBotDecisionTrace(result.botDecision);
       noteBotFallback(metrics, trace);
@@ -241,6 +251,10 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
       const chat = botChatPayload(bot, result.botChat);
       if (chat) io.in(room.roomCode).emit('chat-message', chat);
     }
+  }
+
+  function applyBotDecisionOutcome(room: Room, bot: Bot, result: MaybeResult) {
+    publishBotDecision(room, bot, result);
     if (result?.noEmit) return;
     // Tail purchase resolution, second half of the post-roll double-check.
     const outcome = presentationRemainingMs(room.game, now()) === 0 ? resolvePurchaseOffer(room, bot, result) : result;
@@ -388,34 +402,48 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
     return sameAuction(room.game.auction, auctionVersion, bot);
   }
 
-  function recordBotAuctionTrace(room: Room, context: DecisionInput, choice: AuctionChoice, actionId: string, result: MaybeResult, candidates: AuctionChoice["candidates"], decision: AuctionChoice["decision"]) {
+  type AuctionEvaluation = { key: string; auctionVersion: string | null; context: DecisionInput };
+
+  function auctionPolicyTrace({ actionId, decision }: AuctionChoice) {
+    const invalid = actionId !== decision?.actionId;
+    return {
+      ...decision,
+      provider: decision?.provider || 'deterministic',
+      fallback: invalid || decision?.fallback !== false,
+      fallbackReason: invalid ? 'invalid-auction-action' : decision?.fallbackReason || 'auction-policy',
+      actionId,
+      confidence: Number.isFinite(Number(decision?.confidence)) ? decision!.confidence : 0.55,
+    };
+  }
+
+  function recordBotAuctionTrace(room: Room, context: DecisionInput, choice: AuctionChoice, result: MaybeResult) {
+    const { candidates, decision } = choice;
     return room.game.recordBotDecisionTrace({
       ...context,
       phase: 'auction',
-      ...decision,
-      provider: decision?.provider || 'deterministic',
-      fallback: choice.actionId !== decision?.actionId || decision?.fallback !== false,
-      fallbackReason: choice.actionId !== decision?.actionId ? 'invalid-auction-action' : decision?.fallbackReason || 'auction-policy',
-      actionId,
-      confidence: Number.isFinite(Number(decision?.confidence)) ? decision!.confidence : 0.55,
+      ...auctionPolicyTrace(choice),
       success: result?.success !== false,
       reasonCode: result?.success === false ? 'auction-rejected' : decision?.reasonCode || 'auction-policy',
       candidateIds: candidates.map(candidate => candidate.id)
     });
   }
 
-  function applyBotAuctionChoice(room: Room, bot: Bot, key: string, auctionVersion: string | null, context: DecisionInput, choice: AuctionChoice) {
-    const { candidates, amount, decision } = choice;
-    const actionId = choice.actionId;
+  function bidStillCoolingDown(room: Room, result: MaybeResult) {
+    return result?.success === false && Number(room.game.auction?.cooldownUntil) > Date.now();
+  }
+
+  function applyBotAuctionChoice(room: Room, bot: Bot, evaluation: AuctionEvaluation, choice: AuctionChoice) {
+    const { key, auctionVersion, context } = evaluation;
+    const { amount, actionId } = choice;
     const shouldBid = actionId === 'auction:bid';
     const result = shouldBid ? room.runBotAction(bot.id, actor => room.placeAuctionBid(actor, amount)) : { success: true };
     // A bid that only collided with the bid cooldown was not a decision against
     // this state: leave the identity unevaluated so the re-arm in the caller
     // tries again once the cooldown has passed, and record nothing for it.
-    if (shouldBid && result?.success === false && Number(room.game.auction?.cooldownUntil) > Date.now()) return;
+    if (shouldBid && bidStillCoolingDown(room, result)) return;
     ctx.auctionEvaluations.get(key)?.set(bot.id, auctionVersion);
     if (shouldBid && result?.success) ctx.scheduleAuctionFinish(room);
-    const trace = recordBotAuctionTrace(room, context, choice, actionId, result, candidates, decision);
+    const trace = recordBotAuctionTrace(room, context, choice, result);
     noteBotFallback(metrics, trace);
     emitBotStatus(room, bot, 'chosen', trace);
     ctx.emitRoomState(room);
@@ -436,7 +464,7 @@ export function createBotsDomain(ctx: BotSchedulingContext, {
       context: { ...context, event: room.game.globalEvent }
     });
     if (!botAuctionDecisionIsCurrent(room, expectedAuction, auctionVersion, bot)) return;
-    applyBotAuctionChoice(room, bot, key, auctionVersion, context, choice);
+    applyBotAuctionChoice(room, bot, { key, auctionVersion, context }, choice);
   }
 
   function auctionIdentity(auction: MaybeAuction, bot: Bot | null | undefined) {

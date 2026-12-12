@@ -1,5 +1,5 @@
 import { plainText } from './adminReportModel.js';
-import { isUnauthorizedStatus } from './adminPanelState.js';
+import { isUnauthorizedStatus, unrefPanelTimer } from './adminPanelState.js';
 import { formatClock, formatStamp } from './adminReportMarkup.js';
 import { releaseMarkup, releaseActions, RELEASE_COPY, LOCKOUT_COPY, lockoutView, formatCountdown } from './adminReleaseMarkup.js';
 import { buildMaintenanceRequest, buildLockoutRequest, isReleaseMode } from './adminReleaseRequest.js';
@@ -52,10 +52,15 @@ export function createAdminReleaseController(host) {
         clearInterval(countdownTimer);
         countdownTimer = null;
     } }
+    function countdownTarget() {
+        if (host.isDestroyed() || host.getActiveTab() !== 'release')
+            return null;
+        return find(find(root, '[data-release-summary]'), '[data-release-countdown]');
+    }
     function tickCountdown() {
-        const target = find(find(root, '[data-release-summary]'), '[data-release-countdown]');
+        const target = countdownTarget();
         const deadline = Date.parse(target?.getAttribute('data-deadline') || '');
-        if (!target || host.isDestroyed() || host.getActiveTab() !== 'release' || !Number.isFinite(deadline)) {
+        if (!target || !Number.isFinite(deadline)) {
             stopCountdown();
             return;
         }
@@ -68,13 +73,10 @@ export function createAdminReleaseController(host) {
     }
     function startCountdown() {
         stopCountdown();
-        if (host.isDestroyed() || host.getActiveTab() !== 'release')
-            return;
-        if (!find(find(root, '[data-release-summary]'), '[data-release-countdown]'))
+        if (!countdownTarget())
             return;
         countdownTimer = setInterval(tickCountdown, countdownTickMs);
-        if (typeof countdownTimer === 'object')
-            countdownTimer?.unref?.();
+        unrefPanelTimer(countdownTimer);
         tickCountdown();
     }
     function syncReleaseButtons(mode = host.getMode() || 'normal') {

@@ -81,13 +81,24 @@ function createSocialApi(deps) {
             return false;
         return allowSocialAction('anon:' + key, action);
     }
+    function socketCookie(socket) {
+        const header = socket.handshake?.headers?.cookie || socket.request?.headers?.cookie || '';
+        return parseCookieHeader(header)[SESSION_COOKIE_NAME];
+    }
+    function sessionForSocket(socket) {
+        const sessionId = socket.data?.sessionId;
+        const current = sessionStore?.resolve?.(socketCookie(socket));
+        if (current)
+            return current;
+        if (!sessionId)
+            return null;
+        return sessionStore?.snapshot?.().find(entry => entry?.sessionId === sessionId);
+    }
     function accountForSocket(socket, payload = {}) {
         const resolved = resolveAccount(accountStore, socket, payload);
         if (resolved || Object.prototype.hasOwnProperty.call(payload, 'sessionToken'))
             return resolved;
-        const sessionId = socket.data?.sessionId;
-        const cookieValue = parseCookieHeader(socket.handshake?.headers?.cookie || socket.request?.headers?.cookie || '')[SESSION_COOKIE_NAME];
-        const session = sessionStore?.resolve?.(cookieValue) || (sessionId ? sessionStore?.snapshot?.().find(entry => entry.sessionId === sessionId) : null);
+        const session = sessionForSocket(socket);
         if (!session?.accountId)
             return null;
         const account = accountStore.getAccountById(session.accountId);
@@ -194,37 +205,59 @@ function createSocialApi(deps) {
         const clearedAt = accountStore.getRecentClearedAt(accountId) || '';
         return Math.max(Date.now() - 30 * 24 * 60 * 60 * 1000, Date.parse(clearedAt) || 0);
     }
-    function publicPlayerCard(accountId, viewerId = null, graph = null) {
-        const target = accountStore.getAccountById(accountId);
-        if (target?.accountDeactivated === true && viewerId !== accountId) {
-            return {
-                id: target.username,
-                username: target.username,
-                displayName: 'ACCOUNT DEACTIVATED',
-                color: '#5c5033',
-                avatarGrid: null,
-                accountDeactivated: true,
-                stats: { gamesPlayed: 0, wins: 0 },
-                achievements: [],
-                history: []
-            };
-        }
-        const canSeeFriendAchievements = Boolean(viewerId && viewerId !== accountId
-            && target?.privacy?.achievements !== 'private'
-            && (graph || socialStore).friendshipBetween(viewerId, accountId)?.status === 'accepted');
-        const card = accountStore.getPublicPlayerCard(accountId, {
-            includeAchievements: viewerId === accountId || canSeeFriendAchievements,
-            owner: viewerId === accountId
-        });
-        if (!card)
-            return card;
+    function deactivatedPlayerCard(target, context) {
+        if (target?.accountDeactivated !== true)
+            return null;
+        if (context.viewerId === context.accountId)
+            return null;
+        return {
+            id: target.username,
+            username: target.username,
+            displayName: 'ACCOUNT DEACTIVATED',
+            color: '#5c5033',
+            avatarGrid: null,
+            accountDeactivated: true,
+            stats: { gamesPlayed: 0, wins: 0 },
+            achievements: [],
+            history: []
+        };
+    }
+    function viewerCanSeeFriendAchievements(target, context) {
+        const { accountId, viewerId, graph } = context;
+        if (!viewerId)
+            return false;
+        if (viewerId === accountId)
+            return false;
+        if (target?.privacy?.achievements === 'private')
+            return false;
+        return (graph || socialStore).friendshipBetween(viewerId, accountId)?.status === 'accepted';
+    }
+    function withMutualFriends(card, context) {
+        const { accountId, viewerId } = context;
         if (!viewerId)
             return card;
         if (viewerId === accountId)
             return card;
-        return { ...card, mutualFriends: countMutualFriends(viewerId, accountId, graph) };
+        return { ...card, mutualFriends: countMutualFriends({ ...context, viewerId }) };
     }
-    function countMutualFriends(viewerId, accountId, graph = null) {
+    function publicPlayerCard(accountId, viewerId = null, graph = null) {
+        return buildPublicPlayerCard({ accountId, viewerId, graph });
+    }
+    function buildPublicPlayerCard(context) {
+        const { accountId, viewerId } = context;
+        const target = accountStore.getAccountById(accountId);
+        const inactiveCard = deactivatedPlayerCard(target, context);
+        if (inactiveCard)
+            return inactiveCard;
+        const card = accountStore.getPublicPlayerCard(accountId, {
+            includeAchievements: viewerId === accountId || viewerCanSeeFriendAchievements(target, context),
+            owner: viewerId === accountId
+        });
+        if (!card)
+            return card;
+        return withMutualFriends(card, context);
+    }
+    function countMutualFriends({ viewerId, accountId, graph }) {
         if (graph) {
             const viewerSet = graph.friendIdsOf(viewerId);
             const targetSet = graph.friendIdsOf(accountId);
@@ -598,20 +631,25 @@ function createSocialApi(deps) {
         counts.failed += matches.failed;
         return counts;
     }
+    function patrolSettlementAccounts(accountId) {
+        if (accountId)
+            return [accountStore.getAccountById(accountId)].filter(Boolean);
+        if (typeof accountStore.listAccounts !== 'function')
+            return [];
+        const accounts = accountStore.listAccounts();
+        return Array.isArray(accounts) ? accounts : [];
+    }
     function reconcilePendingPatrolAchievementSettlements(accountId = null) {
         const counts = { scanned: 0, repaired: 0, failed: 0 };
-        if (typeof accountStore.getPendingPatrolAchievementSettlements !== 'function'
-            || typeof accountStore.completePatrolAchievementSettlement !== 'function'
-            || typeof accountStore.getAccountById !== 'function'
-            || typeof achievementStore.listForAccount !== 'function') {
+        if (typeof accountStore.getPendingPatrolAchievementSettlements !== 'function')
             return counts;
-        }
-        const accounts = accountId
-            ? [accountStore.getAccountById(accountId)].filter(Boolean)
-            : (typeof accountStore.listAccounts === 'function' ? accountStore.listAccounts() : []);
-        if (!Array.isArray(accounts))
+        if (typeof accountStore.completePatrolAchievementSettlement !== 'function')
             return counts;
-        accounts.forEach(account => reconcilePatrolAccount(account, counts));
+        if (typeof accountStore.getAccountById !== 'function')
+            return counts;
+        if (typeof achievementStore.listForAccount !== 'function')
+            return counts;
+        patrolSettlementAccounts(accountId).forEach(account => reconcilePatrolAccount(account, counts));
         return counts;
     }
     function reconcilePatrolAccount(account, counts) {
@@ -823,14 +861,18 @@ function createSocialApi(deps) {
         chatLastSent.set(socketId, now);
         return false;
     }
+    const completedRunTtlMs = 5 * 60_000;
+    function forgetCompletedRun(token, entry) {
+        if (entry.timer)
+            clearTimeout(entry.timer);
+        completedPatrolRuns.delete(token);
+    }
     // Successful results are replayable for a bounded time without re-settling.
     function pruneCompletedPatrolRuns() {
-        const cutoff = Date.now() - 5 * 60_000;
+        const cutoff = Date.now() - completedRunTtlMs;
         for (const [token, result] of completedPatrolRuns) {
-            if (result.completedAt <= cutoff) {
-                clearTimeout(result.timer);
-                completedPatrolRuns.delete(token);
-            }
+            if (result.completedAt <= cutoff)
+                forgetCompletedRun(token, result);
         }
     }
     function completedPatrolResult(accountId, token) {
@@ -838,20 +880,22 @@ function createSocialApi(deps) {
         const entry = completedPatrolRuns.get(token);
         return entry?.accountId === accountId ? entry.result : null;
     }
-    function rememberCompletedPatrolResult(accountId, token, result) {
+    function makeRoomForCompletedRun() {
         pruneCompletedPatrolRuns();
         while (completedPatrolRuns.size >= 2000) {
-            const oldest = completedPatrolRuns.keys().next();
+            const oldest = completedPatrolRuns.entries().next();
             if (oldest.done)
                 break;
-            clearTimeout(completedPatrolRuns.get(oldest.value).timer);
-            completedPatrolRuns.delete(oldest.value);
+            forgetCompletedRun(...oldest.value);
         }
+    }
+    function rememberCompletedPatrolResult(accountId, token, result) {
+        makeRoomForCompletedRun();
         const entry = { accountId, result, completedAt: Date.now(), timer: null };
         entry.timer = setTimeout(() => {
             if (completedPatrolRuns.get(token) === entry)
                 completedPatrolRuns.delete(token);
-        }, 5 * 60_000);
+        }, completedRunTtlMs);
         entry.timer.unref?.();
         completedPatrolRuns.set(token, entry);
     }

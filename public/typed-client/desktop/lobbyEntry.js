@@ -9,7 +9,10 @@ export function createLobbyEntryController(bindings) {
     const schedule = bindings.schedule ?? setTimeout;
     const cancel = bindings.cancel ?? clearTimeout;
     const nextFrame = bindings.nextFrame ?? (callback => requestAnimationFrame(callback));
-    const randomBytes = bindings.randomBytes ?? (bytes => crypto.getRandomValues(bytes));
+    const randomBytes = bindings.randomBytes ?? (bytes => {
+        crypto.getRandomValues(bytes);
+        return bytes;
+    });
     let quickTableFlow = false;
     let quickTableRetryCount = 0;
     let quickTableRequestId = 0;

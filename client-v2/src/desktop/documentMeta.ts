@@ -57,7 +57,8 @@ function normalizeOrigin(value: unknown) {
   try {
     const url = new URL(raw);
     if (!["http:", "https:"].includes(url.protocol)) return "";
-    if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) return "";
+    if (url.pathname !== "/" || url.search || url.hash) return "";
+    if (url.username || url.password) return "";
     return url.origin;
   } catch {
     return "";
@@ -168,10 +169,10 @@ const VIEW_TITLES: Readonly<Record<string, string>> & { readonly home: string } 
   analytics: "Poorup | Analytics",
 });
 
-export function createDocumentTitleUpdater({ getDocument, getLocation }: DocumentMetaHost) {
+function rememberServedTitle({ getDocument, getLocation }: DocumentMetaHost) {
   let servedPage: { path: string; title: string } | false | null = null;
 
-  function servedTitleForCurrentPath() {
+  return function servedTitleForCurrentPath() {
     if (servedPage === null) {
       const path = String(getLocation()?.pathname || "");
       const title = cleanText(getDocument()?.title);
@@ -180,7 +181,24 @@ export function createDocumentTitleUpdater({ getDocument, getLocation }: Documen
     if (!servedPage) return "";
     const current = String(getLocation()?.pathname || "");
     return current === servedPage.path ? servedPage.title : "";
-  }
+  };
+}
+
+function roomTitleFormatter(key: string, roomCode: unknown) {
+  const code = String(roomCode || "").trim().toUpperCase();
+  const show = ["game", "lobby", "setup"].includes(key) && /^[A-Z0-9]{6}$/.test(code);
+  return (base: string) => show ? `${base} | ${code}` : base;
+}
+
+function publishTitle(document: ReturnType<DocumentMetaHost["getDocument"]>, title: string, announcement: string) {
+  if (!document) return;
+  if (document.title !== title) document.title = title;
+  const announcer = document.querySelector("[data-document-announcer]") || document.querySelector("#system-announcer");
+  if (announcer) announcer.textContent = announcement;
+}
+
+export function createDocumentTitleUpdater({ getDocument, getLocation }: DocumentMetaHost) {
+  const servedTitleForCurrentPath = rememberServedTitle({ getDocument, getLocation });
 
   return function setDocumentMeta({ view = "home", status = "", roomCode = "" }: DocumentViewOptions = {}) {
     const key = cleanText(view).toLowerCase();
@@ -189,8 +207,7 @@ export function createDocumentTitleUpdater({ getDocument, getLocation }: Documen
     const servedTitle = servedTitleForCurrentPath();
     const appTitle = VIEW_TITLES[key] || VIEW_TITLES.home;
     const baseTitle = servedTitle || appTitle;
-    const safeRoomCode = String(roomCode || "").trim().toUpperCase().match(/^[A-Z0-9]{6}$/)?.[0] || "";
-    const withRoom = (base: string) => (safeRoomCode && (key === "game" || key === "lobby" || key === "setup") ? `${base} | ${safeRoomCode}` : base);
+    const withRoom = roomTitleFormatter(key, roomCode);
     const title = withRoom(baseTitle);
     // The live announcement stays short: it is read aloud, not ranked.
     const announcementTitle = withRoom(appTitle);
@@ -198,12 +215,7 @@ export function createDocumentTitleUpdater({ getDocument, getLocation }: Documen
     const announcement = safeStatus
       ? `${announcementTitle}: ${safeStatus}`
       : announcementTitle;
-    const document = getDocument();
-    if (document) {
-      if (document.title !== title) document.title = title;
-      const announcer = document.querySelector("[data-document-announcer]") || document.querySelector("#system-announcer");
-      if (announcer) announcer.textContent = announcement;
-    }
+    publishTitle(getDocument(), title, announcement);
     return { title, announcement };
   };
 }

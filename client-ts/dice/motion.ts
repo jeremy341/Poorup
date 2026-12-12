@@ -7,8 +7,14 @@ export const FACE_NORMALS: Readonly<Record<DieFace, Coordinates3>> = Object.free
 });
 export const EDGES = ['south', 'north', 'east', 'west'] as const;
 export type RollEdge = typeof EDGES[number];
-type Pair<T> = [T, T];
-type Stops = [number, number, number, number, number];
+type DieIndex = 0 | 1;
+type DieSide = -1 | 1;
+type PlanarPosition = [x: number, z: number];
+type FacePair = [first: DieFace, second: DieFace];
+type DiePair = [left: NativeDie, right: NativeDie];
+type FlightBoundaries = [delay: number, launch: number, firstBounce: number, secondBounce: number, settled: number];
+type RotationCurve = [launch: number, firstBounce: number, secondBounce: number, finalBounce: number, settled: number];
+type LiftCurve = [launch: number, rebound: number, settle: number];
 
 interface RollPlacement {
   landingZ?: number;
@@ -18,16 +24,16 @@ interface RollPlacement {
 export interface NativeDie {
   face: DieFace;
   target: Quaternion;
-  start: Pair<number>;
-  end: Pair<number>;
+  start: PlanarPosition;
+  end: PlanarPosition;
   delay: number;
-  boundaries: Stops;
+  boundaries: FlightBoundaries;
   axis1: Vector3;
   axis2: Vector3;
   bend: number;
-  lift: [number, number, number];
-  spin: Stops;
-  twist: Stops;
+  lift: LiftCurve;
+  spin: RotationCurve;
+  twist: RotationCurve;
 }
 
 interface NativeContact {
@@ -38,10 +44,10 @@ interface NativeContact {
 }
 
 export interface NativeRoll {
-  faces: Pair<DieFace>;
+  faces: FacePair;
   seed: unknown;
   edge: RollEdge;
-  dice: Pair<NativeDie>;
+  dice: DiePair;
   contacts: NativeContact[];
   settle: number;
 }
@@ -84,7 +90,7 @@ export function supportHeight(quaternion: Quaternion, size = 1) {
   return size * ((.5 - DIE_RADIUS) * [AX, UP, AZ].reduce((n, v) => n + Math.abs(v.clone().applyQuaternion(quaternion).y), 0) + DIE_RADIUS);
 }
 
-function isFacePair(value: unknown): value is Readonly<Pair<DieFace>> {
+function isFacePair(value: unknown): value is Readonly<FacePair> {
   return Array.isArray(value) && value.length === 2
     && value.every((n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 6);
 }
@@ -92,66 +98,84 @@ function isFacePair(value: unknown): value is Readonly<Pair<DieFace>> {
 type Jitter = (amplitude: number) => number;
 
 interface FlightSchedule {
-  side: number;
+  side: DieSide;
   delay: number;
-  boundaries: Stops;
+  boundaries: FlightBoundaries;
 }
 
 interface MotionProfile {
   bend: number;
   lift: NativeDie['lift'];
-  spin: Stops;
-  twist: Stops;
+  spin: RotationCurve;
+  twist: RotationCurve;
 }
 
-function createFlightSchedule(index: number, jitter: Jitter): FlightSchedule {
-  const side = index ? 1 : -1, delay = index ? .036 + jitter(.008) : 0;
+interface DieMotionContext {
+  readonly index: DieIndex;
+  readonly side: DieSide;
+  readonly edge: RollEdge;
+  readonly lane: number;
+  readonly landingZ: number;
+  readonly jitter: Jitter;
+}
+
+interface NativeDieRequest {
+  readonly face: DieFace;
+  readonly index: DieIndex;
+  readonly edge: RollEdge;
+  readonly placement: Required<RollPlacement>;
+  readonly jitter: Jitter;
+}
+
+function createFlightSchedule({ index, jitter }: Pick<DieMotionContext, 'index' | 'jitter'>): FlightSchedule {
+  const side: DieSide = index ? 1 : -1, delay = index ? .036 + jitter(.008) : 0;
   const first = delay + (index ? .473 : .441) + jitter(.018);
   const second = first + (index ? .205 : .220) + jitter(.011);
   const third = second + .135 + jitter(.009);
-  const boundaries: Stops = [delay, first, second, third, third + .106 + jitter(.007)];
+  const boundaries: FlightBoundaries = [delay, first, second, third, third + .106 + jitter(.007)];
   return { side, delay, boundaries };
 }
 
-function createStartPosition(side: number, edge: RollEdge, lane: number, jitter: Jitter): Pair<number> {
+function createStartPosition({ side, edge, lane, jitter }: Pick<DieMotionContext, 'side' | 'edge' | 'lane' | 'jitter'>): PlanarPosition {
   const xStart = side * (.70 + jitter(.10)) + jitter(.13) + lane;
   const zStart = (edge === 'north' ? -1 : 1) * (7.87 + jitter(.19));
   if (edge === 'south' || edge === 'north') return [xStart, zStart];
   return [(edge === 'west' ? -1 : 1) * (6.91 + jitter(.16)), side * (.60 + jitter(.10)) + lane];
 }
 
-function createLandingPosition(side: number, index: number, landingZ: number, jitter: Jitter): Pair<number> {
+function createLandingPosition({ side, index, landingZ, jitter }: Pick<DieMotionContext, 'side' | 'index' | 'landingZ' | 'jitter'>): PlanarPosition {
   return [side * (1.02 + jitter(.11)) + jitter(.09), (index ? -.20 : .29) + jitter(.16) + landingZ];
 }
 
-function createRotationAxes(start: Pair<number>, end: Pair<number>, side: number, jitter: Jitter) {
+function createRotationAxes(start: PlanarPosition, end: PlanarPosition, { side, jitter }: Pick<DieMotionContext, 'side' | 'jitter'>) {
   const displacement = new Vector3(end[0] - start[0], 0, end[1] - start[1]).normalize();
   const axis1 = new Vector3(-displacement.z + jitter(.22), jitter(.38), displacement.x + jitter(.28)).normalize();
   const axis2 = new Vector3(jitter(.25), side * (.90 + jitter(.11)), jitter(.32)).normalize();
   return { axis1, axis2 };
 }
 
-function createMotionProfile(index: number, side: number, jitter: Jitter): MotionProfile {
+function createMotionProfile({ index, side, jitter }: Pick<DieMotionContext, 'index' | 'side' | 'jitter'>): MotionProfile {
   const bend = side * (.48 + jitter(.15));
   const lift: NativeDie['lift'] = [(index ? 1.79 : 1.55) + jitter(.14), .33 + jitter(.055), .073 + jitter(.014)];
-  const spin: Stops = [(index ? 2.45 : 2.79) * Math.PI + jitter(.46), .59 * Math.PI + jitter(.25), .095 * Math.PI + jitter(.06), -.033 * Math.PI + jitter(.02), 0];
-  const twist: Stops = [(index ? 1.49 : 1.17) * Math.PI + jitter(.51), .21 * Math.PI + jitter(.14), -.035 * Math.PI + jitter(.08), .018 * Math.PI + jitter(.015), 0];
+  const spin: RotationCurve = [(index ? 2.45 : 2.79) * Math.PI + jitter(.46), .59 * Math.PI + jitter(.25), .095 * Math.PI + jitter(.06), -.033 * Math.PI + jitter(.02), 0];
+  const twist: RotationCurve = [(index ? 1.49 : 1.17) * Math.PI + jitter(.51), .21 * Math.PI + jitter(.14), -.035 * Math.PI + jitter(.08), .018 * Math.PI + jitter(.015), 0];
   return { bend, lift, spin, twist };
 }
 
-function createNativeDie(face: DieFace, index: number, edge: RollEdge, placement: Required<RollPlacement>, jitter: Jitter): NativeDie {
+function createNativeDie({ face, index, edge, placement, jitter }: NativeDieRequest): NativeDie {
   const { landingZ, lane } = placement;
-  const { side, delay, boundaries } = createFlightSchedule(index, jitter);
-  const start = createStartPosition(side, edge, lane, jitter);
-  const end = createLandingPosition(side, index, landingZ, jitter);
-  const { axis1, axis2 } = createRotationAxes(start, end, side, jitter);
+  const { side, delay, boundaries } = createFlightSchedule({ index, jitter });
+  const context: DieMotionContext = { index, side, edge, lane, landingZ, jitter };
+  const start = createStartPosition(context);
+  const end = createLandingPosition(context);
+  const { axis1, axis2 } = createRotationAxes(start, end, context);
   const target = targetFor(face, side * (.31 + jitter(.09)) + jitter(.06));
-  const profile = createMotionProfile(index, side, jitter);
+  const profile = createMotionProfile(context);
   return { face, target, start, end, delay, boundaries, axis1, axis2, ...profile };
 }
 
 // Authoritative values enter here. The seeded generator never picks or changes either face.
-export function makeRoll(faces: Readonly<Pair<DieFace>>, seed: unknown = 37, edge: RollEdge = 'south',
+export function makeRoll(faces: Readonly<FacePair>, seed: unknown = 37, edge: RollEdge = 'south',
   { landingZ = 0, lane = 0 }: RollPlacement = {}): NativeRoll {
   if (!isFacePair(faces)) {
     throw new TypeError('Supply exactly two integer faces from 1 to 6.');
@@ -159,8 +183,11 @@ export function makeRoll(faces: Readonly<Pair<DieFace>>, seed: unknown = 37, edg
   if (!EDGES.includes(edge)) throw new TypeError('edge must be north, south, east or west.');
   const r = stream(seed), jitter: Jitter = (a: number) => (r() * 2 - 1) * a;
   const placement = { landingZ, lane };
-  // map preserves the original two entries and the PRNG draw order.
-  const dice = faces.map((face, index) => createNativeDie(face, index, edge, placement, jitter)) as Pair<NativeDie>;
+  // Keep the validated faces in input order so the seeded draw order stays stable.
+  const dice: DiePair = [
+    createNativeDie({ face: faces[0], index: 0, edge, placement, jitter }),
+    createNativeDie({ face: faces[1], index: 1, edge, placement, jitter }),
+  ];
   const contacts = dice.flatMap((d, i) => {
     const gains = [i ? .74 : .93, .38, .16];
     // Exactly the three interior bounce boundaries, in the same order as the gains.
