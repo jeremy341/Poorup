@@ -136,6 +136,19 @@ function registerSocialSocketHandlers(listen: Listener, socket: Socket, runtime:
     return account?.accountDeactivated === true;
   }
 
+  function socialMutationAccount(payload: Payload, signInError: string, callback: Callback) {
+    const account = accountForSocket(socket, payload);
+    if (!account) {
+      reply(callback, { success: false, error: signInError });
+      return null;
+    }
+    if (restricted(account)) {
+      reply(callback, ACCOUNT_DELETION_PENDING);
+      return null;
+    }
+    return account;
+  }
+
   // The public account view does not say whether the account asked for deletion.
   function accountDeactivated(accountId: string) {
     return accountStore.getAccountById(accountId)?.accountDeactivated === true;
@@ -228,38 +241,51 @@ function registerSocialSocketHandlers(listen: Listener, socket: Socket, runtime:
 
   on('cancel-friend-request', socialMutationHandler((id, p) => socialStore.cancelFriendRequest(id, p.friendshipId), 'Sign in to manage friend requests.', false, 'cancel-friend-request'));
 
-  on('mark-notification-read', (payload = {}, callback) => {
-    const account = accountForSocket(socket, payload);
-    if (!account) return reply(callback, { success: false, error: 'Sign in to manage notifications.' });
-    if (restricted(account)) return reply(callback, ACCOUNT_DELETION_PENDING);
-    const notificationId = String(payload.notificationId || '').trim();
-    const notification = notificationId
-      ? (socialStore.listFor?.(account.id)?.notifications || []).find(entry => entry?.id === notificationId)
-      : null;
-    // An already-read notification is not rewritten: the store write is skipped.
-    if (notification?.readAt) return reply(callback, { success: true });
-    if (!allowSocialAction(account.id, 'notification-read')) return reply(callback, TOO_MANY_REQUESTS);
-    const result = socialStore.markNotificationRead(account.id, notificationId);
+  function notificationAlreadyRead(accountId: string, notificationId: string) {
+    if (!notificationId) return false;
+    const notification = (socialStore.listFor?.(accountId)?.notifications || []).find(entry => entry?.id === notificationId);
+    return Boolean(notification?.readAt);
+  }
+
+  function markNotificationRead(accountId: string, notificationId: string, callback: Callback) {
+    if (!allowSocialAction(accountId, 'notification-read')) return reply(callback, TOO_MANY_REQUESTS);
+    const result = socialStore.markNotificationRead(accountId, notificationId);
     if (!result.success) return reply(callback, result);
-    emitSocialUpdate(account.id);
+    emitSocialUpdate(accountId);
     reply(callback, result);
+  }
+
+  on('mark-notification-read', (payload = {}, callback) => {
+    const account = socialMutationAccount(payload, 'Sign in to manage notifications.', callback);
+    if (!account) return;
+    const notificationId = String(payload.notificationId || '').trim();
+    // An already-read notification is not rewritten: the store write is skipped.
+    if (notificationAlreadyRead(account.id, notificationId)) return reply(callback, { success: true });
+    return markNotificationRead(account.id, notificationId, callback);
   });
 
   // Shared skeleton of the "store mutation then refresh the social summary"
-  // handlers (remove/block/cancel/mark-read): sign-in guard, verb, refresh, ack.
+  // handlers (remove/block/cancel): sign-in guard, verb, refresh, ack.
+  function normalizedSocialMutation(payload: Payload, callback: Callback) {
+    const otherId = payload.otherAccountId ? resolveAccountId(payload.otherAccountId) : null;
+    if (payload.otherAccountId && !otherId) {
+      reply(callback, PLAYER_NOT_FOUND);
+      return null;
+    }
+    return { payload: otherId ? { ...payload, otherAccountId: otherId } : payload, otherId };
+  }
+
   function socialMutationHandler(verb: (accountId: string, payload: Payload) => { success: boolean }, signInError: string, alsoOther: boolean, budgetAction: string | null = null) {
     return function socialMutation(payload: Payload = {}, callback: Callback) {
-      const account = accountForSocket(socket, payload);
-      if (!account) return reply(callback, { success: false, error: signInError });
-      if (restricted(account)) return reply(callback, ACCOUNT_DELETION_PENDING);
+      const account = socialMutationAccount(payload, signInError, callback);
+      if (!account) return;
       if (budgetAction && !allowSocialAction(account.id, budgetAction)) return reply(callback, TOO_MANY_REQUESTS);
-      const otherId = payload.otherAccountId ? resolveAccountId(payload.otherAccountId) : null;
-      if (payload.otherAccountId && !otherId) return reply(callback, PLAYER_NOT_FOUND);
-      const normalizedPayload = otherId ? { ...payload, otherAccountId: otherId } : payload;
-      const result = verb(account.id, normalizedPayload);
+      const mutation = normalizedSocialMutation(payload, callback);
+      if (!mutation) return;
+      const result = verb(account.id, mutation.payload);
       if (!result.success) return reply(callback, result);
       emitSocialUpdate(account.id);
-      if (alsoOther && otherId) emitSocialUpdate(otherId);
+      if (alsoOther && mutation.otherId) emitSocialUpdate(mutation.otherId);
       reply(callback, result);
     };
   }
@@ -618,29 +644,35 @@ function registerSocialSocketHandlers(listen: Listener, socket: Socket, runtime:
     return compute.serve(ack);
   }
 
+  function mayReadAchievementStats(owner: AccountRecord, viewer: Viewer, graph: Pick<SocialStore, 'friendshipBetween'>) {
+    const level = owner?.privacy?.achievements;
+    if (level !== 'private' && level !== 'friends') return true;
+    if (!viewer) return false;
+    if (viewer.id === owner.id) return true;
+    if (level !== 'friends') return false;
+    return graph.friendshipBetween(viewer.id, owner.id)?.status === 'accepted';
+  }
+
+  function publicLeaderboardRowForViewer(row: LeaderboardRow, owner: AccountRecord, metric: string, viewer: Viewer, graph: Pick<SocialStore, 'friendshipBetween'>) {
+    if (mayReadAchievementStats(owner, viewer, graph)) return row;
+    if (metric === 'achievements' || metric === 'mythical') return null;
+    const publicRow = { ...row };
+    delete publicRow.achievements;
+    delete publicRow.achievementScore;
+    delete publicRow.mythical;
+    return publicRow;
+  }
+
   // An account that keeps its achievements private (or friends-only) is not
   // ranked by them, and its achievement figures are not published on any other
   // board, unless the viewer is the owner or (friends-only) an accepted friend.
   function withAchievementPrivacy(metric: string, rows: LeaderboardRow[], viewer: Viewer = null) {
-    const ranksAchievements = metric === 'achievements' || metric === 'mythical';
-    const graph = viewer && typeof socialStore.friendshipIndex === 'function' ? socialStore.friendshipIndex() : socialStore;
-    const mayRead = (owner: AccountRecord) => {
-      const level = owner?.privacy?.achievements;
-      if (level !== 'private' && level !== 'friends') return true;
-      if (!viewer) return false;
-      if (viewer.id === owner.id) return true;
-      return level === 'friends' && graph.friendshipBetween(viewer.id, owner.id)?.status === 'accepted';
-    };
+    const graph: Pick<SocialStore, 'friendshipBetween'> = viewer && typeof socialStore.friendshipIndex === 'function' ? socialStore.friendshipIndex() : socialStore;
     return rows.flatMap(row => {
       const owner = accountStore.getAccountById(row?.accountId);
       if (!owner || accountDeactivated(row.accountId)) return [];
-      if (mayRead(owner)) return [row];
-      if (ranksAchievements) return [];
-      const rest = { ...row };
-      delete rest.achievements;
-      delete rest.achievementScore;
-      delete rest.mythical;
-      return [rest];
+      const visibleRow = publicLeaderboardRowForViewer(row, owner, metric, viewer, graph);
+      return visibleRow ? [visibleRow] : [];
     });
   }
 
@@ -650,7 +682,8 @@ function registerSocialSocketHandlers(listen: Listener, socket: Socket, runtime:
     if (scope === 'friends') {
       // A friends board is per viewer and never cached, so every recompute
       // costs the caller's budget.
-      if (!viewer || !allowSocialAction(viewer.id, 'leaderboard')) return reply(callback, LEADERBOARD_BUSY);
+      if (!viewer) return reply(callback, LEADERBOARD_BUSY);
+      if (!allowSocialAction(viewer.id, 'leaderboard')) return reply(callback, LEADERBOARD_BUSY);
       return reply(callback, compute.serve(compute()));
     }
     reply(callback, cachedLeaderboard(`board|${scope}|${metric}`, viewer, compute));
@@ -669,7 +702,8 @@ function registerSocialSocketHandlers(listen: Listener, socket: Socket, runtime:
     };
     compute.serve = (ack: Snapshot) => ({ ...ack, metrics: Object.fromEntries(Object.entries(ack.metrics || {}).map(([name, rows]) => [name, withAchievementPrivacy(name, rows, viewer).map(publicLeaderboardRow)])) });
     if (scope === 'friends') {
-      if (!viewer || !allowSocialAction(viewer.id, 'leaderboard')) return reply(callback, LEADERBOARD_BUSY);
+      if (!viewer) return reply(callback, LEADERBOARD_BUSY);
+      if (!allowSocialAction(viewer.id, 'leaderboard')) return reply(callback, LEADERBOARD_BUSY);
       return reply(callback, compute.serve(compute()));
     }
     reply(callback, cachedLeaderboard(`snapshot|${scope}|${primaryMetric || ''}`, viewer, compute));
