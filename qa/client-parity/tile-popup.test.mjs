@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 globalThis.window = { matchMedia: () => ({ matches:false }) };
@@ -12,7 +12,7 @@ async function open(publicDir) {
   const load = file => import(pathToFileURL(resolve(publicDir,file)).href);
   return { popup:await load('clientPopupUi.js'),board:await load('clientBoardData.js'),state:(await load('clientState.js')).state };
 }
-const candidate = await open(new URL('../../public',import.meta.url).pathname);
+const candidate = await open(fileURLToPath(new URL('../../public', import.meta.url)));
 const baseline = process.env.POORUP_TILE_POPUP_BASELINE ? await open(resolve(process.env.POORUP_TILE_POPUP_BASELINE,'public')) : null;
 const local = { id:'p1',name:'ALEX',cash:1500,color:'#d74438' };
 const peer = { id:'p2',name:"MORGAN'S SLOT",cash:1500,color:'#286ea1' };

@@ -48,7 +48,7 @@ test('missing recorded net worth is N/A (not cash), zero stays $0, names remain 
   ];
   const rows = resultStandingRows(players, 'round-limit');
   assert.deepEqual(rows.map(r => [r.place, r.score]), [['01', '$0'], ['02', 'N/A']]);
-  assert.deepEqual(resultStandingRows(players, null).map(r => r.score), ['$4,000', '$210']);
+  assert.deepEqual(resultStandingRows(players, null).map(r => r.score), ['$' + (4000).toLocaleString(), '$210']);
   const highlights = gameOverHighlights(players);
   assert.deepEqual(highlights, [{ label: 'MOST ITEMS', detail: 'Sage & Co. · 2 HELD' }, { label: 'BEST TRADE', detail: '<JR> · +$35' }]);
   const html = renderToStaticMarkup(createElement(RoundResults, { title: 'Sage & Co.', verdict: '',

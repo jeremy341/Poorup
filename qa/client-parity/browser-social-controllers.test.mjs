@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 let query = () => null;
@@ -10,7 +10,7 @@ globalThis.document = {querySelector:selector=>query(selector),querySelectorAll:
 globalThis.localStorage = {getItem:()=>null};
 globalThis.sessionStorage = {getItem:()=>null};
 globalThis.requestAnimationFrame = callback => frames.push(callback);
-const paths = [new URL('../../public',import.meta.url).pathname];
+const paths = [fileURLToPath(new URL('../../public', import.meta.url))];
 if (process.env.POORUP_SOCIAL_TOAST_BASELINE) paths.push(resolve(process.env.POORUP_SOCIAL_TOAST_BASELINE,'public'));
 
 async function open(dir) {

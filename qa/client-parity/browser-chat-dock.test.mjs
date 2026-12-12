@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 let query=()=>null;
@@ -8,7 +8,7 @@ globalThis.window={ matchMedia:()=>({matches:false}) };
 globalThis.document={ querySelector:selector=>query(selector),querySelectorAll:()=>[] };
 globalThis.localStorage={getItem:()=>null};
 globalThis.sessionStorage={getItem:()=>null};
-const paths=[new URL('../../public',import.meta.url).pathname];
+const paths=[fileURLToPath(new URL('../../public', import.meta.url))];
 if (process.env.POORUP_CHAT_DOCK_BASELINE) paths.push(resolve(process.env.POORUP_CHAT_DOCK_BASELINE,'public'));
 const url=(dir,file)=>pathToFileURL(resolve(dir,file)).href;
 const stateAt=async dir=>(await import(url(dir,'clientState.js'))).state;

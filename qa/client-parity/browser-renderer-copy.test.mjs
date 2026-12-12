@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
-const roots=[new URL('../../public',import.meta.url).pathname];
+const roots=[fileURLToPath(new URL('../../public', import.meta.url))];
 if (process.env.POORUP_RENDERER_COPY_BASELINE) roots.push(resolve(process.env.POORUP_RENDERER_COPY_BASELINE,'public'));
 const load=(root,file,fixture='')=>import(pathToFileURL(resolve(root,file)).href+fixture);
 
