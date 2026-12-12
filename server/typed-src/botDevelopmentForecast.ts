@@ -200,79 +200,79 @@ export function developmentStage(board: DevelopmentBoard): Stage {
 
 const ENGINE_RENT_TYPES = new Set<unknown>(['property', 'railroad', 'utility']);
 const HIT_FIELDS = ['ownerSeat', 'houseCount', 'mortgaged', 'type', 'group', 'rent'] as const;
+type DevelopmentReserveServices = {
+  rentFromSnapshot: SnapshotRent;
+  maxHitMemo: WeakMap<ForecastSnapshot, MemoEntry>;
+};
 
-// Keep the same engine rent seam while its implementation is independently migrated.
+// The rent an opponent's tile would really charge. With a snapshot, the engine's own math applies (event modifiers,
+// the rent cap, set and utility ladders). Without one, the static house ladder is all that is known.
+function hitRent(services: DevelopmentReserveServices, board: readonly MaybeTile[], tile: MaybeTile, snapshot: ForecastSnapshot | null) {
+  const type = tile?.type;
+  if (!snapshot || !ENGINE_RENT_TYPES.has(type)) return rentAtLevel(tile, tile?.houseCount);
+  // A utility is the one tile whose rent grows with the dice, so the worst case is the highest total.
+  const diceTotal = type === 'utility' ? 12 : 7;
+  return services.rentFromSnapshot({ ...snapshot, board }, tile, diceTotal);
+}
+
+// Every tile field used by the max-hit scan is part of the memo key.
+function hitFieldsOf(board: readonly MaybeTile[]) {
+  const fields = new Array<unknown>(board.length * HIT_FIELDS.length);
+  board.forEach((tile, index) => {
+    const at = index * HIT_FIELDS.length;
+    HIT_FIELDS.forEach((name, offset) => { fields[at + offset] = tile?.[name]; });
+  });
+  return fields;
+}
+
+function matchesHitTile(fields: readonly unknown[], at: number, tile: MaybeTile) {
+  return HIT_FIELDS.every((name, offset) => fields[at + offset] === tile?.[name]);
+}
+
+function sameHitFields(fields: readonly unknown[], board: readonly MaybeTile[]) {
+  if (fields.length !== board.length * HIT_FIELDS.length) return false;
+  for (let index = 0; index < board.length; index += 1) {
+    if (!matchesHitTile(fields, index * HIT_FIELDS.length, board[index])) return false;
+  }
+  return true;
+}
+
+function scanMaxHit(services: DevelopmentReserveServices, board: readonly MaybeTile[], snapshot: ForecastSnapshot | null) {
+  let max = 0;
+  for (const tile of board) {
+    const seat = tile?.ownerSeat || 'bank';
+    if (!seat.startsWith('opponent') || tile?.mortgaged) continue;
+    const rent = hitRent(services, board, tile, snapshot);
+    const weighted = Math.floor(rent * trafficPercent(tile?.group) / 100);
+    if (weighted > max) max = weighted;
+  }
+  return max;
+}
+
+// Biggest single rent hit an opponent's tile would deal next circuit. The board facts and
+// one snapshot are cached together so repeated planner candidates can reuse the same scan.
+function forecastMaxHit(services: DevelopmentReserveServices, board: DevelopmentBoard, snapshot: ForecastSnapshot | null = null) {
+  const list = board || [];
+  if (!snapshot || typeof snapshot !== 'object') return scanMaxHit(services, list, snapshot);
+  const last = services.maxHitMemo.get(snapshot);
+  if (last && sameHitFields(last.fields, list)) return last.value;
+  const value = scanMaxHit(services, list, snapshot);
+  services.maxHitMemo.set(snapshot, { fields: hitFieldsOf(list), value });
+  return value;
+}
+
+// Dynamic liquidity target: cover the forecast max hit plus one house of headroom, bounded to sane whole dollars.
+function dynamicReserve(services: DevelopmentReserveServices, board: DevelopmentBoard, houseCost: unknown = 100, snapshot: ForecastSnapshot | null = null) {
+  const target = forecastMaxHit(services, board, snapshot) + Math.max(0, Math.floor(finiteNumber(houseCost)));
+  return Math.max(120, Math.min(1000, target));
+}
+
 export function createDevelopmentReserve(rentFromSnapshot: SnapshotRent) {
-  // The rent an opponent's tile would really charge. With a snapshot, the engine's own math applies (event modifiers,
-  // the rent cap, set and utility ladders). Without one, the static house ladder is all that is known.
-  function hitRent(board: readonly MaybeTile[], tile: MaybeTile, snapshot: ForecastSnapshot | null) {
-    const type = tile?.type;
-    if (!snapshot || !ENGINE_RENT_TYPES.has(type)) return rentAtLevel(tile, tile?.houseCount);
-    // A utility is the one tile whose rent grows with the dice, so the worst case is the highest total.
-    const diceTotal = type === 'utility' ? 12 : 7;
-    return rentFromSnapshot({ ...snapshot, board }, tile, diceTotal);
-  }
-
-  // Biggest single rent hit an opponent can deal next circuit: max over
-  // opponent-owned, unmortgaged, developed tiles of traffic-weighted rent.
-  // Drives the dynamic liquidity target (cover the max live hit).
-  // Every tile field the hit reads (the rent facts and the group weights) goes into the key, so a memo hit can only return the
-  // value the scan would compute. One snapshot prices its reserve once per distinct board, not once per candidate.
-  const MAX_HIT_MEMO = new WeakMap<ForecastSnapshot, MemoEntry>();
-
-  function hitFieldsOf(board: readonly MaybeTile[]) {
-    const fields = new Array<unknown>(board.length * HIT_FIELDS.length);
-    board.forEach((tile, index) => {
-      const at = index * HIT_FIELDS.length;
-      HIT_FIELDS.forEach((name, offset) => { fields[at + offset] = tile?.[name]; });
-    });
-    return fields;
-  }
-
-  function matchesHitTile(fields: readonly unknown[], at: number, tile: MaybeTile) {
-    return HIT_FIELDS.every((name, offset) => fields[at + offset] === tile?.[name]);
-  }
-
-  // Strict equality on every field: any difference (even a string versus a number) is a miss, never a wrong hit.
-  function sameHitFields(fields: readonly unknown[], board: readonly MaybeTile[]) {
-    if (fields.length !== board.length * HIT_FIELDS.length) return false;
-    for (let index = 0; index < board.length; index += 1) {
-      if (!matchesHitTile(fields, index * HIT_FIELDS.length, board[index])) return false;
-    }
-    return true;
-  }
-
-  function scanMaxHit(board: readonly MaybeTile[], snapshot: ForecastSnapshot | null) {
-    let max = 0;
-    for (const tile of board) {
-      const seat = tile?.ownerSeat || 'bank';
-      if (!seat.startsWith('opponent') || tile?.mortgaged) continue;
-      const rent = hitRent(board, tile, snapshot);
-      const weighted = Math.floor(rent * trafficPercent(tile?.group) / 100);
-      if (weighted > max) max = weighted;
-    }
-    return max;
-  }
-
-  function forecastMaxHit(board: DevelopmentBoard, snapshot: ForecastSnapshot | null = null) {
-    const list = board || [];
-    if (!snapshot || typeof snapshot !== 'object') return scanMaxHit(list, snapshot);
-    // The last board priced for this snapshot, with the fields the scan reads. Planner candidates re-price one board many times.
-    const last = MAX_HIT_MEMO.get(snapshot);
-    if (last && sameHitFields(last.fields, list)) return last.value;
-    const value = scanMaxHit(list, snapshot);
-    MAX_HIT_MEMO.set(snapshot, { fields: hitFieldsOf(list), value });
-    return value;
-  }
-
-  // Dynamic liquidity target: cover the forecast max hit plus one house of headroom, bounded to sane whole dollars.
-  // Replaces the static 120/180 in planning math. The snapshot, when present, prices the hit the way the engine charges it.
-  function dynamicReserve(board: DevelopmentBoard, houseCost: unknown = 100, snapshot: ForecastSnapshot | null = null) {
-    const target = forecastMaxHit(board, snapshot) + Math.max(0, Math.floor(finiteNumber(houseCost)));
-    return Math.max(120, Math.min(1000, target));
-  }
-
-  return { forecastMaxHit, dynamicReserve };
+  const services: DevelopmentReserveServices = { rentFromSnapshot, maxHitMemo: new WeakMap() };
+  return {
+    forecastMaxHit: (board: DevelopmentBoard, snapshot: ForecastSnapshot | null = null) => forecastMaxHit(services, board, snapshot),
+    dynamicReserve: (board: DevelopmentBoard, houseCost: unknown = 100, snapshot: ForecastSnapshot | null = null) => dynamicReserve(services, board, houseCost, snapshot)
+  };
 }
 
 // Re-export for callers that want one import for development math.

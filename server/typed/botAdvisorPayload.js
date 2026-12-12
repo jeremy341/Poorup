@@ -91,18 +91,34 @@ function providerOffer(candidate) {
     });
     return Object.keys(offer).length ? offer : null;
 }
+function validIntegerAmountRange(range) {
+    if (!range)
+        return false;
+    if (range.type !== 'integer')
+        return false;
+    if (!Number.isInteger(range.minimum))
+        return false;
+    if (!Number.isInteger(range.maximum))
+        return false;
+    return range.minimum <= range.maximum;
+}
+function addProviderAuctionOptions(candidate, dto) {
+    if (candidate?.kind !== 'auction-bid')
+        return;
+    const range = candidate.parameterRanges?.amount;
+    if (!range)
+        return;
+    if (validIntegerAmountRange(range)) {
+        dto.parameterRanges = { amount: { type: 'integer', minimum: range.minimum, maximum: range.maximum } };
+    }
+    const options = Array.isArray(candidate.amountOptions) ? candidate.amountOptions.filter(Number.isInteger) : [];
+    if (options.length)
+        dto.amountOptions = options;
+}
 function providerCandidate(candidate, actionId) {
     const dto = { actionId };
     copyProviderCandidateFields(candidate, dto);
-    if (candidate?.kind === 'auction-bid' && candidate.parameterRanges?.amount) {
-        const range = candidate.parameterRanges.amount;
-        if (range.type === 'integer' && Number.isInteger(range.minimum) && Number.isInteger(range.maximum) && range.minimum <= range.maximum) {
-            dto.parameterRanges = { amount: { type: 'integer', minimum: range.minimum, maximum: range.maximum } };
-        }
-        const options = Array.isArray(candidate.amountOptions) ? candidate.amountOptions.filter(Number.isInteger) : [];
-        if (options.length)
-            dto.amountOptions = options;
-    }
+    addProviderAuctionOptions(candidate, dto);
     addProviderChoiceFields(candidate, dto);
     const offer = providerOffer(candidate);
     if (offer)
@@ -293,77 +309,90 @@ function providerStrategicSummary(evaluations, candidateCount) {
         candidateCount
     };
 }
-export function createBotAdvisorPayload({ BOT_CONTEXT_VERSION, DIFFICULTY_CONFIG, normalizeDifficulty, rankCandidates, planningHorizon, normalizeRolloutBudget, }) {
-    // The planner's evaluation of every candidate, computed once per candidate list and board.
-    const plannerEvaluationCache = new WeakMap();
-    function plannerEvaluations(context, candidates) {
-        if (!(context?.contextVersion && Array.isArray(context.board) && context.board.length))
-            return null;
-        const difficulty = normalizeDifficulty(context.botDifficulty);
-        const seed = `${context.gameId || 'poorup'}:${context.decisionSequence || 0}`;
-        const rolloutBudget = normalizeRolloutBudget(context.rolloutBudget, DIFFICULTY_CONFIG[difficulty].rolloutBudget);
-        const signature = `${difficulty}|${seed}|${rolloutBudget}`;
-        const cached = plannerEvaluationCache.get(candidates);
-        if (cached?.signature === signature && cached.board === context.board)
-            return cached.evaluations;
-        const evaluations = new Map(rankCandidates(context, candidates, { difficulty, seed, rolloutBudget }).map(entry => [entry.candidate.id, entry.evaluation]));
-        plannerEvaluationCache.set(candidates, { signature, board: context.board, evaluations });
-        return evaluations;
-    }
-    // Passing and ending the turn are the stand-still baseline the planner scores against.
-    const PASS_KINDS = new Set(['roll', 'end-turn', 'end-finance-window']);
-    // An option must clear standing still by this much (net-worth dollars) to be worth a
-    // paid model call; exact enumeration leaves no sampling noise, so it is a small margin.
-    const STAND_STILL_MARGIN = 1;
-    // True when the decision has no real choice to put to a model: one candidate, or a
-    // pass next to options the planner fully projects at or below standing still.
-    function nothingBeatsPassing(context) {
-        const candidates = Array.isArray(context.candidates) ? context.candidates : [];
-        if (candidates.length <= 1)
-            return candidates.length === 1;
-        const others = candidates.filter(candidate => !PASS_KINDS.has(candidate.kind));
-        if (others.length === candidates.length)
-            return false;
-        if (!others.length)
-            return true;
-        const evaluations = plannerEvaluations(context, candidates);
-        if (!evaluations)
-            return false;
-        const projected = (candidate) => {
-            const status = evaluations.get(candidate.id)?.projectionStatus;
-            return status === 'projected' || status === 'neutral';
-        };
-        const scoreOf = (candidate) => Number(evaluations.get(candidate.id)?.score) || 0;
-        const standStill = Math.max(...candidates.filter(candidate => PASS_KINDS.has(candidate.kind)).map(scoreOf));
-        return others.every(candidate => projected(candidate) && scoreOf(candidate) <= standStill + STAND_STILL_MARGIN);
-    }
-    function serializeAdvisorContext(context = {}) {
-        const evaluations = plannerEvaluations(context, context.candidates || []) || new Map();
-        const shortlist = shortlistAdvisorCandidates(context.candidates || [], evaluations, { phase: context.phase, maxCandidates: 32 });
-        const { presented, tokenToCandidate, candidateDtos } = presentProviderOptions(shortlist.candidates, evaluations, presentationSeed(context));
-        const summarizedHistory = scrubDecisionHistory(context);
-        const phase = String(context.phase || 'pre-roll').slice(0, 24);
-        const raw = {
-            contextVersion: BOT_CONTEXT_VERSION,
-            ruleVersion: String(context.ruleVersion || 'bot-policy-v1').slice(0, 32),
-            phase,
-            roundNumber: Math.max(0, Math.floor(Number(context.roundNumber) || 0)),
-            botDifficulty: normalizeDifficulty(context.botDifficulty),
-            planningHorizon: planningHorizon(context.botDifficulty),
-            botState: context.botState || {},
-            turn: context.turn || {},
-            ...summarizedHistory,
-            ...providerTableState(context, phase, shortlist.candidates),
-            candidates: candidateDtos,
-            candidateCoverage: { totalCount: shortlist.totalCount, sentCount: shortlist.candidates.length, omittedCount: shortlist.omittedCount, omittedByKind: shortlist.omittedByKind, phase },
-            strategicSummary: providerStrategicSummary(evaluations, shortlist.totalCount)
-        };
-        const safe = sanitizeProviderValue(raw);
-        // The top-level allowlist retains candidates, and the recursive scrubber
-        // preserves their arrays and explicitly allows the opaque actionId token.
-        const allowlisted = Object.fromEntries(Object.entries(safe).filter(([key]) => PROVIDER_CONTEXT_FIELDS.has(key) || key === 'strategicSummary'));
-        const plannerBestPosition = presented.indexOf(shortlist.candidates[0]) + 1;
-        return { snapshot: allowlisted, tokenToCandidate, shortlist, presentation: { count: presented.length, plannerBestPosition } };
-    }
-    return { plannerEvaluations, nothingBeatsPassing, serializeAdvisorContext };
+// Passing and ending the turn are the stand-still baseline the planner scores against.
+const PASS_KINDS = new Set(['roll', 'end-turn', 'end-finance-window']);
+// An option must clear standing still by this much (net-worth dollars) to be worth a
+// paid model call; exact enumeration leaves no sampling noise, so it is a small margin.
+const STAND_STILL_MARGIN = 1;
+// The planner's evaluation of every candidate, computed once per candidate list and board.
+function plannerEvaluations(services, context, candidates) {
+    if (!context?.contextVersion)
+        return null;
+    if (!Array.isArray(context.board))
+        return null;
+    if (!context.board.length)
+        return null;
+    const difficulty = services.normalizeDifficulty(context.botDifficulty);
+    const seed = `${context.gameId || 'poorup'}:${context.decisionSequence || 0}`;
+    const rolloutBudget = services.normalizeRolloutBudget(context.rolloutBudget, services.DIFFICULTY_CONFIG[difficulty].rolloutBudget);
+    const signature = `${difficulty}|${seed}|${rolloutBudget}`;
+    const cached = services.plannerEvaluationCache.get(candidates);
+    if (cached?.signature === signature && cached.board === context.board)
+        return cached.evaluations;
+    const evaluations = new Map(services.rankCandidates(context, candidates, { difficulty, seed, rolloutBudget }).map(entry => [entry.candidate.id, entry.evaluation]));
+    services.plannerEvaluationCache.set(candidates, { signature, board: context.board, evaluations });
+    return evaluations;
+}
+// True when the decision has no real choice to put to a model: one candidate, or a
+// pass next to options the planner fully projects at or below standing still.
+function nothingBeatsPassing(services, context) {
+    const candidates = Array.isArray(context.candidates) ? context.candidates : [];
+    if (candidates.length <= 1)
+        return candidates.length === 1;
+    const others = candidates.filter(candidate => !PASS_KINDS.has(candidate.kind));
+    if (others.length === candidates.length)
+        return false;
+    if (!others.length)
+        return true;
+    const evaluations = plannerEvaluations(services, context, candidates);
+    if (!evaluations)
+        return false;
+    const projected = (candidate) => {
+        const status = evaluations.get(candidate.id)?.projectionStatus;
+        return status === 'projected' || status === 'neutral';
+    };
+    const scoreOf = (candidate) => Number(evaluations.get(candidate.id)?.score) || 0;
+    const standStill = Math.max(...candidates.filter(candidate => PASS_KINDS.has(candidate.kind)).map(scoreOf));
+    return others.every(candidate => projected(candidate) && scoreOf(candidate) <= standStill + STAND_STILL_MARGIN);
+}
+function buildAdvisorContextPayload(services, context = {}) {
+    const evaluations = plannerEvaluations(services, context, context.candidates || []) || new Map();
+    const shortlist = shortlistAdvisorCandidates(context.candidates || [], evaluations, { phase: context.phase, maxCandidates: 32 });
+    const { presented, tokenToCandidate, candidateDtos } = presentProviderOptions(shortlist.candidates, evaluations, presentationSeed(context));
+    const summarizedHistory = scrubDecisionHistory(context);
+    const phase = String(context.phase || 'pre-roll').slice(0, 24);
+    const raw = {
+        contextVersion: services.BOT_CONTEXT_VERSION,
+        ruleVersion: String(context.ruleVersion || 'bot-policy-v1').slice(0, 32),
+        phase,
+        roundNumber: Math.max(0, Math.floor(Number(context.roundNumber) || 0)),
+        botDifficulty: services.normalizeDifficulty(context.botDifficulty),
+        planningHorizon: services.planningHorizon(context.botDifficulty),
+        botState: context.botState || {},
+        turn: context.turn || {},
+        ...summarizedHistory,
+        ...providerTableState(context, phase, shortlist.candidates),
+        candidates: candidateDtos,
+        candidateCoverage: { totalCount: shortlist.totalCount, sentCount: shortlist.candidates.length, omittedCount: shortlist.omittedCount, omittedByKind: shortlist.omittedByKind, phase },
+        strategicSummary: providerStrategicSummary(evaluations, shortlist.totalCount)
+    };
+    const safe = sanitizeProviderValue(raw);
+    // The top-level allowlist retains candidates, and the recursive scrubber
+    // preserves their arrays and explicitly allows the opaque actionId token.
+    const allowlisted = Object.fromEntries(Object.entries(safe).filter(([key]) => PROVIDER_CONTEXT_FIELDS.has(key) || key === 'strategicSummary'));
+    const plannerBestPosition = presented.indexOf(shortlist.candidates[0]) + 1;
+    return { snapshot: allowlisted, tokenToCandidate, shortlist, presentation: { count: presented.length, plannerBestPosition } };
+}
+export function createBotAdvisorPayload(dependencies) {
+    const services = {
+        ...dependencies,
+        plannerEvaluationCache: new WeakMap()
+    };
+    return {
+        plannerEvaluations: (context, candidates) => plannerEvaluations(services, context, candidates),
+        nothingBeatsPassing: (context) => nothingBeatsPassing(services, context),
+        serializeAdvisorContext(context = {}) {
+            return buildAdvisorContextPayload(services, context);
+        }
+    };
 }
