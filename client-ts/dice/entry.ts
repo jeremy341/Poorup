@@ -250,6 +250,8 @@ export function mountDicePresentation({
       // Context loss may happen while the lazy import is awaiting resolution.
       if (disposed || status === 'unavailable') return;
       renderer = createDiceRenderer(canvas, context!);
+      // Allocate the full-size target while the stage is still hidden, before the first roll.
+      renderer.prewarm?.(mountNode.clientWidth, mountNode.clientHeight, win.devicePixelRatio);
       status = 'ready';
     } catch { loseRenderer(); }
   }

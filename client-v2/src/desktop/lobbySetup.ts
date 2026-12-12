@@ -63,6 +63,57 @@ interface SetupControlsHost {
   enterLobby(): void;
   goHome(): void;
 }
+type SetupControlBindings = SetupControlsHost & Pick<LobbySetupHost, 'state' | 'activeAppearance' | 'hasClientRenderer'> & {
+  readonly query: <T extends HTMLElement = HTMLElement>(selector: string) => T | null;
+  readonly renderSetup: () => void;
+};
+
+function focusSetupEntry(focusSurface: SetupControlsHost['focusSurface']) {
+  focusSurface('#setup-wrap', '#setup-start-btn');
+}
+
+function bindSetupTabs({ query, state, renderSetup }: SetupControlBindings) {
+  query('#setup-tabs')?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const tab = event.target.closest<HTMLElement>('[data-su-tab]')?.dataset.suTab;
+    if (tab !== 'preset' && tab !== 'custom') return;
+    state.setupTab = tab;
+    renderSetup();
+  });
+}
+
+function bindSetupReset({ query, clearTableAppearanceOverride, focusSurface }: SetupControlBindings) {
+  query('#setup-reset-btn')?.addEventListener('click', () => {
+    clearTableAppearanceOverride();
+    focusSetupEntry(focusSurface);
+  });
+}
+
+function bindSetupActiveDesign({ query, activeAppearance, state, saveActiveDesignId, updateAccountViews, renderSetup, renderLobbyRail, syncServerAppearance, focusSurface }: SetupControlBindings) {
+  query('#setup-make-active-btn')?.addEventListener('click', () => {
+    const choice = activeAppearance();
+    state.appearance = choice;
+    saveActiveDesignId(choice);
+    state.tableAppearanceOverride = null;
+    updateAccountViews();
+    renderSetup();
+    renderLobbyRail();
+    syncServerAppearance();
+    focusSetupEntry(focusSurface);
+  });
+}
+
+function bindLegacySetupGrid({ query, setTableAppearanceOverride }: SetupControlBindings) {
+  query('#setup-grid')?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement>('[data-app]');
+    if (!button || button.disabled) return;
+    const raw = button.dataset.app;
+    if (raw === undefined) return;
+    // Presets are numbers; custom profile IDs are permanent strings.
+    setTableAppearanceOverride(/^\d+$/.test(raw) ? Number(raw) : raw);
+  });
+}
 
 export function createLobbySetup(host: LobbySetupHost) {
   const {
@@ -286,48 +337,16 @@ export function createLobbySetup(host: LobbySetupHost) {
     paintSetupGrid(choice);
   }
 
-  function bindSetupControls({
-    setTableAppearanceOverride, clearTableAppearanceOverride, saveActiveDesignId, updateAccountViews,
-    renderLobbyRail, syncServerAppearance, focusSurface, enterLobby, goHome,
-  }: SetupControlsHost) {
-    configureSetupRenderer(setTableAppearanceOverride);
-    $("#setup-tabs")?.addEventListener("click", event => {
-      if (!(event.target instanceof Element)) return;
-      const tab = event.target.closest<HTMLElement>("[data-su-tab]")?.dataset.suTab;
-      if (tab !== "preset" && tab !== "custom") return;
-      state.setupTab = tab;
-      renderSetup();
-    });
-    const focusEntry = () => focusSurface("#setup-wrap", "#setup-start-btn");
-    $("#setup-reset-btn")?.addEventListener("click", () => {
-      clearTableAppearanceOverride();
-      focusEntry();
-    });
-    $("#setup-make-active-btn")?.addEventListener("click", () => {
-      const choice = activeAppearance();
-      state.appearance = choice;
-      saveActiveDesignId(choice);
-      state.tableAppearanceOverride = null;
-      updateAccountViews();
-      renderSetup();
-      renderLobbyRail();
-      syncServerAppearance();
-      focusEntry();
-    });
-    if (!hasClientRenderer("setupGrid")) {
-      $("#setup-grid")?.addEventListener("click", event => {
-        if (!(event.target instanceof Element)) return;
-        const button = event.target.closest<HTMLButtonElement>("[data-app]");
-        if (!button || button.disabled) return;
-        const raw = button.dataset.app;
-        if (raw === undefined) return;
-        // Presets are numbers; custom profile IDs are permanent strings.
-        setTableAppearanceOverride(/^\d+$/.test(raw) ? Number(raw) : raw);
-      });
-    }
-    $("#setup-start-btn")?.addEventListener("click", enterLobby);
-    $("#setup-close")?.addEventListener("click", goHome);
-    $("#setup-wrap .setup-scrim")?.addEventListener("click", goHome);
+  function bindSetupControls(actions: SetupControlsHost) {
+    configureSetupRenderer(actions.setTableAppearanceOverride);
+    const bindings: SetupControlBindings = { ...actions, state, activeAppearance, hasClientRenderer, query: $, renderSetup };
+    bindSetupTabs(bindings);
+    bindSetupReset(bindings);
+    bindSetupActiveDesign(bindings);
+    if (!hasClientRenderer('setupGrid')) bindLegacySetupGrid(bindings);
+    $('#setup-start-btn')?.addEventListener('click', actions.enterLobby);
+    $('#setup-close')?.addEventListener('click', actions.goHome);
+    $('#setup-wrap .setup-scrim')?.addEventListener('click', actions.goHome);
   }
 
   return { configureSetupRenderer, renderSetup, bindSetupControls };

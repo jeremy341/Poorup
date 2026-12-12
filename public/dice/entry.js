@@ -192,6 +192,8 @@ export function mountDicePresentation({ mount, enabled = false, placement = 'upp
             if (disposed || status === 'unavailable')
                 return;
             renderer = createDiceRenderer(canvas, context);
+            // Allocate the full-size target while the stage is still hidden, before the first roll.
+            renderer.prewarm?.(mountNode.clientWidth, mountNode.clientHeight, win.devicePixelRatio);
             status = 'ready';
         }
         catch {
