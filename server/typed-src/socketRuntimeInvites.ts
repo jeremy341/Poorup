@@ -62,11 +62,7 @@ export function createInvitesDomain<ManagedRoom extends InviteRoom, Socket exten
 ) {
   const { io, roomManager, socialStore, social } = ctx;
 
-  // Accept-branch of respond-room-invite: gate order, seat transfer, and ack
-  // shape are pinned by server/rooms.test.js. Returns the ack payload so the
-  // handler stays a validate, then delegate, then respond flow.
-  function acceptRoomInvite(socket: Socket, account: Account, invite: StoredInvite, payload: InvitePayload): InviteAck {
-    if (!invite) return { success: false, error: 'That room invite has expired.' };
+  function validateInvite(account: Account, invite: NonNullable<StoredInvite>, payload: InvitePayload): InviteRefusal | null {
     if (String(payload?.inviteId || '') !== String(invite.id || '')) return { success: false, error: 'That room invite is no longer valid.' };
     const expiresAt = Date.parse((invite.expiresAt || '') as string);
     if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
@@ -76,6 +72,16 @@ export function createInvitesDomain<ManagedRoom extends InviteRoom, Socket exten
       socialStore.respondInvite(account.id, invite.id, true);
       return { success: false, error: 'That room invite has expired.' };
     }
+    return null;
+  }
+
+  // Accept-branch of respond-room-invite: gate order, seat transfer, and ack
+  // shape are pinned by server/rooms.test.js. Returns the ack payload so the
+  // handler stays a validate, then delegate, then respond flow.
+  function acceptRoomInvite(socket: Socket, account: Account, invite: StoredInvite, payload: InvitePayload): InviteAck {
+    if (!invite) return { success: false, error: 'That room invite has expired.' };
+    const refusal = validateInvite(account, invite, payload);
+    if (refusal) return refusal;
     const room = invite.roomId
       ? roomManager.getRoomByPublicId(invite.roomId)
       : roomManager.getRoom(invite.roomCode);
@@ -90,14 +96,20 @@ export function createInvitesDomain<ManagedRoom extends InviteRoom, Socket exten
     return joinRoomViaInvite(socket, account, room, payload);
   }
 
-  function joinRoomViaInvite(socket: Socket, account: Account, room: ManagedRoom, payload: InvitePayload): InviteAck {
-    const clientId = normalizeClientId(payload.clientId);
+  function seatRefusal(socket: Socket, account: Account, room: ManagedRoom, clientId: string): InviteRefusal | null {
     const existing = room.game.getPlayerByClient(clientId);
     if (existing?.socketId && existing.socketId !== socket.id && !existing.disconnected) {
       return { success: false, error: 'That seat is already in use.' };
     }
     const seatConflict = roomManager.identitySeatElsewhere(room, { clientId, accountId: account.id, socketId: socket.id });
     if (seatConflict) return { success: false, error: seatConflict };
+    return null;
+  }
+
+  function joinRoomViaInvite(socket: Socket, account: Account, room: ManagedRoom, payload: InvitePayload): InviteAck {
+    const clientId = normalizeClientId(payload.clientId);
+    const conflict = seatRefusal(socket, account, room, clientId);
+    if (conflict) return conflict;
     // The lobby as it is before the seat is staged: the seat that is about to
     // be added, the host seat it may take over and the bot roster it may
     // change. A refused invite gives all of it back.
@@ -131,11 +143,7 @@ export function createInvitesDomain<ManagedRoom extends InviteRoom, Socket exten
         restoreLobbyRoster(room, rosterBefore);
         return result;
       }
-      ctx.detachSocketFromOtherRoom(socket, room);
-      ctx.leaveAllGameRooms(socket);
-      ctx.clearDisconnectTimer(clientId, room);
-      roomManager.socketRoom.set(socket.id, room);
-      socket.join(room.roomCode);
+      transferSocket(socket, room, clientId);
     } catch (error) {
       console.error('Invite acceptance failed for room', room.roomCode, error);
       restoreLobbyRoster(room, rosterBefore);
@@ -148,6 +156,14 @@ export function createInvitesDomain<ManagedRoom extends InviteRoom, Socket exten
     io.in(room.roomCode).emit('system-message', { text: account.displayName + ' joined from a room invite.' });
     ctx.emitPendingInteractions(room, socket, joined.player);
     return { ...result, roomId: room.publicId, roomCode: room.visibility === 'private' ? room.roomCode : null, visibility: room.visibility };
+  }
+
+  function transferSocket(socket: Socket, room: ManagedRoom, clientId: string) {
+    ctx.detachSocketFromOtherRoom(socket, room);
+    ctx.leaveAllGameRooms(socket);
+    ctx.clearDisconnectTimer(clientId, room);
+    roomManager.socketRoom.set(socket.id, room);
+    socket.join(room.roomCode);
   }
 
   // The lobby roster as it is right now: every seat with the fields a seat
@@ -194,11 +210,13 @@ export function createInvitesDomain<ManagedRoom extends InviteRoom, Socket exten
   function cachedContractCancelMemoResponse(room: ReadCancelRoom, payload: CancelPayload, memo: ContractCancelMemo | undefined) {
     // An evicted id answers with the map's terminal rejection.
     if (memo && memo.result === undefined && memo.error) return memo;
-    const pendingId = room.game.pendingPlayerContract?.id || null;
-    const named = payload?.contractId ? String(payload.contractId) : null;
-    if (named && named !== memo?.contractId) return null;
-    if (!named && pendingId) return null;
+    if (!cancelMatches(room, payload, memo)) return null;
     return memo?.result ?? null;
+  }
+
+  function cancelMatches(room: ReadCancelRoom, payload: CancelPayload, memo: ContractCancelMemo | undefined) {
+    if (payload?.contractId) return String(payload.contractId) === memo?.contractId;
+    return !room.game.pendingPlayerContract?.id;
   }
 
   function cacheContractCancel(
