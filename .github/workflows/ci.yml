@@ -328,6 +328,32 @@ jobs:
         if: failure()
         run: docker logs poorup-ci
 
+  live-dice:
+    name: Live dice at ${{ matrix.width }}px
+    runs-on: ubuntu-latest
+    needs: [plan]
+    if: needs.plan.outputs.tier == 'full'
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --user root --shm-size=2g
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [1920, 2560]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify the full private-room roll and recovery journey
+        env:
+          POORUP_DICE_DESKTOP_WIDTH: ${{ matrix.width }}
+          POORUP_DICE_SCREENSHOTS: '0'
+        run: node qa/v2-dice/live-smoke.mjs
+
   browser-shards:
     name: browser QA shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest

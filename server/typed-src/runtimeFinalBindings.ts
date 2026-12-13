@@ -109,10 +109,7 @@ type Shutdown = Timers & {
   stopReadinessHistory?(): void;
 };
 
-function disposeRuntime(deps: Shutdown) {
-  clearInterval(deps.roomActivityTimer);
-  deps.stopReadinessHistory?.();
-  if (deps.roomPersistenceTimer) clearInterval(deps.roomPersistenceTimer);
+function closeRuntimeServices(deps: Shutdown) {
   deps.roomPersistence?.flush({ force: true });
   deps.social.dispose?.();
   deps.maintenance.dispose();
@@ -137,7 +134,12 @@ export function listenAndManageRuntime(deps: Shutdown) {
     waitingRoomCount: () => countWaitingRooms(deps.roomManager),
     shutdownMessage: shutdownDrainMessage,
     shutdownReleaseId: SHUTDOWN_RELEASE_ID,
-    dispose: () => disposeRuntime(deps),
+    dispose: () => {
+      clearInterval(deps.roomActivityTimer);
+      deps.stopReadinessHistory?.();
+      if (deps.roomPersistenceTimer) clearInterval(deps.roomPersistenceTimer);
+      closeRuntimeServices(deps);
+    },
     flushTelemetry: () => flushStore(deps.telemetryStore, 'Telemetry flush failed:'),
     flushAnalytics: () => flushStore(deps.analyticsRollupStore, 'Analytics rollup flush failed:'),
     closeNetwork: deps.closeNetwork,
