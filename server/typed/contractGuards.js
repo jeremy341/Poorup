@@ -16,30 +16,33 @@ export function settleRecipientParkedDebt(game, recipient) {
     if (typeof game.trySettlePendingPayment === 'function')
         game.trySettlePendingPayment();
 }
+function pledgedInBasket(contract, property) {
+    const basket = Array.isArray(contract.collateralTileIndices) && contract.collateralTileIndices.length
+        ? contract.collateralTileIndices
+        : [contract.collateralTileIndex];
+    return basket.some(index => index != null && Number(index) === Number(property.index));
+}
+function isConversionTarget(contract, property) {
+    return contract.kind === 'hybrid' && contract.status === 'active' && Number(contract.propertyIndex) === Number(property.index);
+}
 // A deed pledged as live bank-loan or contract collateral is encumbered, whatever its raw fields say. Both checks share
 // propertyRules.tileEncumbered with the trade and mortgage surface. ignoredContractId excludes a contract's pledge of its own conversion target:
 // a due hybrid encumbers the tile it converts into, while an active one stays open to equity proposals until the 100% capacity rule applies.
 export function pledgeBlocksEquityEligibility(contract, owner, property) {
     if (!contractPledgesTile(contract, owner, property))
         return false;
-    if (contract.kind === 'hybrid' && contract.status === 'active' && Number(contract.propertyIndex) === Number(property.index)) {
+    if (isConversionTarget(contract, property)) {
         // Only the conversion target is exempt. A deed the same note also pledges in
         // its collateral basket is encumbered like any other pledged deed.
-        const basket = Array.isArray(contract.collateralTileIndices) && contract.collateralTileIndices.length
-            ? contract.collateralTileIndices
-            : [contract.collateralTileIndex];
-        return basket.some(index => index != null && Number(index) === Number(property.index));
+        return pledgedInBasket(contract, property);
     }
     return true;
 }
+function ownsAvailableDeed(property, ownerId) {
+    return property.type === 'property' && property.ownerId === ownerId && !property.mortgaged;
+}
 export function isEquityEligibleProperty(game, property, ownerId, ignoredContractId = null) {
-    if (!property)
-        return false;
-    if (property.type !== 'property')
-        return false;
-    if (property.ownerId !== ownerId)
-        return false;
-    if (property.mortgaged)
+    if (!property || !ownsAvailableDeed(property, ownerId))
         return false;
     const owner = game.getPlayerById(ownerId);
     if (game.isLoanCollateral(owner, property))
@@ -49,29 +52,43 @@ export function isEquityEligibleProperty(game, property, ownerId, ignoredContrac
         return false;
     return !(property.houseCount > 0);
 }
-export function equityCapReached(property, share, game = null, ignoredContractId = null) {
+function recordedShare(entry) {
+    const value = Number(entry?.share);
+    return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+}
+function shareOnDeed(contract, property) {
+    if (Number(contract.propertyIndex) !== Number(property.index))
+        return 0;
+    if (!['equity', 'hybrid'].includes(contract.kind))
+        return 0;
+    return Number(contract.equityShare || contract.conversionShare) || 0;
+}
+function materializedEquityShareTotals(property) {
     const shares = Array.isArray(property.equityShares) ? property.equityShares : [];
-    const materializedIds = new Set(shares.map(entry => entry?.contractId).filter(Boolean));
-    const existingShare = shares.reduce((sum, entry) => {
-        const value = Number(entry?.share);
-        return sum + (Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0);
-    }, 0);
-    const pendingShare = game?.pendingPlayerContract
-        && game.pendingPlayerContract.id !== ignoredContractId
-        && Number(game.pendingPlayerContract.propertyIndex) === Number(property.index)
-        && ['equity', 'hybrid'].includes(game.pendingPlayerContract.kind)
-        ? Number(game.pendingPlayerContract.equityShare || game.pendingPlayerContract.conversionShare) || 0
-        : 0;
-    const contractShare = (game?.playerContracts || []).reduce((sum, contract) => {
-        if (contract.id === ignoredContractId || materializedIds.has(contract.id))
-            return sum;
-        if (Number(contract.propertyIndex) !== Number(property.index))
+    const ids = new Set(shares.map(entry => entry?.contractId).filter((id) => Boolean(id)));
+    const total = shares.reduce((sum, entry) => sum + recordedShare(entry), 0);
+    return { ids, total };
+}
+function pendingEquityShare(game, property, ignoredContractId) {
+    const pending = game?.pendingPlayerContract;
+    if (!pending)
+        return 0;
+    if (pending.id === ignoredContractId)
+        return 0;
+    return shareOnDeed(pending, property);
+}
+function unmaterializedContractEquityShare(game, property, ignoredContractId, materializedIds) {
+    return (game?.playerContracts || []).reduce((sum, contract) => {
+        if (contract.id === ignoredContractId || (contract.id != null && materializedIds.has(contract.id)))
             return sum;
         if (!['active', 'due', 'converted'].includes(contract.status))
             return sum;
-        if (!['equity', 'hybrid'].includes(contract.kind))
-            return sum;
-        return sum + (Number(contract.equityShare || contract.conversionShare) || 0);
+        return sum + shareOnDeed(contract, property);
     }, 0);
-    return existingShare + pendingShare + contractShare + share > 100;
+}
+export function equityCapReached(property, share, game = null, ignoredContractId = null) {
+    const materialized = materializedEquityShareTotals(property);
+    const pending = pendingEquityShare(game, property, ignoredContractId);
+    const contracts = unmaterializedContractEquityShare(game, property, ignoredContractId, materialized.ids);
+    return materialized.total + pending + contracts + share > 100;
 }

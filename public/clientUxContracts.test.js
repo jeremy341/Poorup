@@ -119,7 +119,7 @@ check("board variant is selected only after entering the lobby", () => {
   assert.equal(index.includes('id="room-create-board-variant"'), false);
   assert.equal(roomsUi.includes('id === "room-create-board-variant"'), false);
   assert.equal(roomsUi.includes("#room-create-board-variant"), false);
-  assert.match(lobby, /settingRow\("Board Variant"/);
+  assert.match(lobby, /settingRow\(\{\s*label: "Board Variant",[^}]*control: sel\(\{\s*id: "boardVariant",/);
   assert.match(lobby, /Standard: 40 spaces/);
   assert.match(lobby, /\[\["standard-40", "STANDARD · 40"\], \["metro-52", "METRO · 52 \/ 6 SEATS"\]\]/);
 });

@@ -89,6 +89,10 @@ export function createDiceRenderer(canvas, context) {
         camera.updateProjectionMatrix();
         return true;
     }
+    function prewarm(cssWidth, cssHeight, deviceScale) {
+        resize(cssWidth, cssHeight, deviceScale);
+        renderer.render(scene, camera);
+    }
     function build(event, placement) {
         // Legacy controls occupy the center; the redesigned host can reserve the middle of
         // the felt again. The same geometry, seat paths and settled rotations serve both.
@@ -127,5 +131,5 @@ export function createDiceRenderer(canvas, context) {
         renderer.dispose();
         renderer.forceContextLoss();
     }
-    return { build, draw, dispose };
+    return { build, draw, prewarm, dispose };
 }

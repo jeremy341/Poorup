@@ -7,6 +7,9 @@ function postgresConfigured(env, adapter) {
         return false;
     if (String(env?.POORUP_PERSISTENCE_ADAPTER || '').trim().toLowerCase() !== 'postgres')
         return false;
+    return transactionalAdapterReady(adapter);
+}
+function transactionalAdapterReady(adapter) {
     if (!adapter || typeof adapter.transaction !== 'function' || typeof adapter.healthCheck !== 'function')
         return false;
     try {

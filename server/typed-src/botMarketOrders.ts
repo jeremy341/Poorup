@@ -106,9 +106,14 @@ function marketSellCandidate(game: SpotGame, player: SpotPlayer, id: string, pos
   };
 }
 
+function canFundSpotPurchase(game: SpotGame, player: SpotPlayer) {
+  if (!marketBuyEligible(game, player) || game.hasLoanBackedCash?.(player)) return false;
+  if (engineTableObligationPending(game) || game.marginMaintenanceDue?.(player) || Number(player.shortDefaultDebt) > 0) return false;
+  return true;
+}
+
 export function marketBuyCandidates(game: SpotGame, player: SpotPlayer) {
-  if (!marketBuyEligible(game, player) || game.hasLoanBackedCash?.(player)) return [];
-  if (engineTableObligationPending(game) || game.marginMaintenanceDue?.(player) || Number(player.shortDefaultDebt) > 0) return [];
+  if (!canFundSpotPurchase(game, player)) return [];
   return Object.entries(game.marketQuotes || {}).flatMap(([instrumentId, rawQuote]) => {
     const quote = Number(rawQuote);
     if (!Number.isInteger(quote) || quote <= 0) return [];
