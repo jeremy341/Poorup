@@ -213,6 +213,26 @@ export function createTournamentSimulation({ RoomManager, buildBotStrategicConte
             return [player.id, new Set(complete)];
         }));
     }
+    function recordCompletedTradeStats(input) {
+        const { room, policyId, tradesBefore, groupsBefore, strategyMetricsByPolicy, policyByPlayer, result } = input;
+        const tradesAfter = Number(room.game.tradesCompleted || 0);
+        if (!policyId || tradesAfter <= tradesBefore || result?.success === false)
+            return;
+        const metrics = strategyMetricsByPolicy[policyId];
+        if (metrics)
+            metrics.completedTrades += tradesAfter - tradesBefore;
+        const groupsAfter = completedGroupsByPlayer(room.game);
+        groupsBefore.forEach((before, playerId) => {
+            const after = groupsAfter.get(playerId) || new Set();
+            const lost = [...before].filter(group => !after.has(group)).length;
+            if (!lost || !metrics)
+                return;
+            if (playerId === botIdForPolicy(room.game.players, policyByPlayer, policyId))
+                metrics.completedGroupsLost += lost;
+            else
+                metrics.opponentGroupsBroken += lost;
+        });
+    }
     function instrumentBotActions(room, policies, strategyMetricsByPolicy) {
         const policyByPlayer = new Map(room.game.players.map((player, seat) => [player.id, policies[seat].policyId]));
         const counts = createLegalityCounts(policies);
@@ -225,23 +245,7 @@ export function createTournamentSimulation({ RoomManager, buildBotStrategicConte
             const policyCounts = counts.get(policyId);
             if (policyCounts)
                 recordActionLegality(policyCounts, result);
-            const tradesAfter = Number(room.game.tradesCompleted || 0);
-            if (policyId && tradesAfter > tradesBefore && result?.success !== false) {
-                const metrics = strategyMetricsByPolicy[policyId];
-                if (metrics)
-                    metrics.completedTrades += tradesAfter - tradesBefore;
-                const groupsAfter = completedGroupsByPlayer(room.game);
-                groupsBefore.forEach((before, playerId) => {
-                    const after = groupsAfter.get(playerId) || new Set();
-                    const lost = [...before].filter(group => !after.has(group)).length;
-                    if (!lost || !metrics)
-                        return;
-                    if (playerId === botIdForPolicy(room.game.players, policyByPlayer, policyId))
-                        metrics.completedGroupsLost += lost;
-                    else
-                        metrics.opponentGroupsBroken += lost;
-                });
-            }
+            recordCompletedTradeStats({ room, policyId, tradesBefore, groupsBefore, strategyMetricsByPolicy, policyByPlayer, result });
             return result;
         };
         return counts;
@@ -374,20 +378,27 @@ export function createTournamentSimulation({ RoomManager, buildBotStrategicConte
                 && context.auctionEvaluations.get(player.id) !== simulationAuctionIdentity(auction, player))
             : selectBotTurnTarget(game);
     }
-    function simulationAuctionIdentity(auction, bot) {
-        if (!auction)
-            return null;
-        return JSON.stringify({
+    function auctionIdentityFields(auction) {
+        return {
             startedAt: auction.startedAt || 0,
             tileIndex: auction.propertyTile?.index ?? null,
             highestBid: Number(auction.highestBid || 0),
             highestBidderId: auction.highestBidderId || null,
             participants: [...(auction.participants || [])],
+        };
+    }
+    function botIdentityFields(bot) {
+        return {
             botId: bot?.id || null,
             botCash: Number(bot?.cash || 0),
             botBankrupt: bot?.bankrupt === true,
-            botDisconnected: bot?.disconnected === true
-        });
+            botDisconnected: bot?.disconnected === true,
+        };
+    }
+    function simulationAuctionIdentity(auction, bot) {
+        if (!auction)
+            return null;
+        return JSON.stringify({ ...auctionIdentityFields(auction), ...botIdentityFields(bot) });
     }
     function decisionTraceEntry(context, policy, phase, actionId) {
         return { policyId: policy.policyId, phase, actionId, state: stateFingerprint(context.room.game) };
@@ -419,12 +430,7 @@ export function createTournamentSimulation({ RoomManager, buildBotStrategicConte
             event: game.globalEvent
         };
     }
-    function applySimulationAuctionChoice(context, bot, policy, { auction, choice, projectedValue }) {
-        const result = choice.actionId === 'auction:bid'
-            ? context.room.runBotAction(bot.id, actor => context.room.placeAuctionBid(actor, choice.amount))
-            : { success: true, noEmit: true };
-        if (choice.actionId !== 'auction:bid' || !result?.success)
-            return;
+    function recordSimulationAuctionBid(context, policy, auction, choice, projectedValue) {
         const premium = Math.max(0, Number(choice.amount || 0) - (Number.isFinite(projectedValue) ? projectedValue : Number(auction.propertyTile?.price || 0)));
         const facePremium = Math.max(0, Number(choice.amount || 0) - Number(auction.propertyTile?.price || 0));
         const metrics = context.strategyMetricsByPolicy[policy.policyId];
@@ -433,6 +439,14 @@ export function createTournamentSimulation({ RoomManager, buildBotStrategicConte
         metrics.maxAuctionBidPremium = Math.max(metrics.maxAuctionBidPremium, premium);
         metrics.auctionBidFacePremiumTotal += facePremium;
         metrics.maxAuctionBidFacePremium = Math.max(metrics.maxAuctionBidFacePremium, facePremium);
+    }
+    function applySimulationAuctionChoice(context, bot, policy, { auction, choice, projectedValue }) {
+        const result = choice.actionId === 'auction:bid'
+            ? context.room.runBotAction(bot.id, actor => context.room.placeAuctionBid(actor, choice.amount))
+            : { success: true, noEmit: true };
+        if (choice.actionId !== 'auction:bid' || !result?.success)
+            return;
+        recordSimulationAuctionBid(context, policy, auction, choice, projectedValue);
     }
     function recordSimulationAuctionChoice(context, game, policy, choice) {
         const trace = { ...choice.decision, phase: 'auction', actionId: choice.actionId };

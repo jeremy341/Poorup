@@ -222,22 +222,24 @@ export function createBotStrategicContext({
     return Math.round((total / deck.length) * 100) / 100;
   }
 
+  function moveToCardMovement(card: ContextCard, game: ContextGame): PublicMovement {
+    return { action: 'moveTo', tileIndex: card.tileIndex, tileId: card.tileId || game.getTile?.(card.tileIndex)?.tileId || null };
+  }
+
+  function jailCardMovement(game: ContextGame): PublicMovement {
+    return { action: 'goToJail', tileIndex: game.tiles?.find(tile => tile.type === 'jail')?.index ?? null };
+  }
+
   function publicCardMovement(card: ContextCard, game: ContextGame): PublicMovement | null {
-    const action = card.action;
-    switch (action) {
-      case 'moveTo':
-        return { action, tileIndex: card.tileIndex, tileId: card.tileId || game.getTile?.(card.tileIndex)?.tileId || null };
-      case 'collectStart':
-        return { action, tileIndex: START_TILE_INDEX };
-      case 'moveBack':
-        return { action, steps: nonNegative(card.steps) };
+    switch (card.action) {
+      case 'moveTo': return moveToCardMovement(card, game);
+      case 'collectStart': return { action: card.action, tileIndex: START_TILE_INDEX };
+      case 'moveBack': return { action: card.action, steps: nonNegative(card.steps) };
       case 'nearestRailroad':
       case 'nearestUtility':
-        return { action, multiplier: nonNegative(card.multiplier) };
-      case 'goToJail':
-        return { action, tileIndex: game.tiles?.find(tile => tile.type === 'jail')?.index ?? null };
-      default:
-        return null;
+        return { action: card.action, multiplier: nonNegative(card.multiplier) };
+      case 'goToJail': return jailCardMovement(game);
+      default: return null;
     }
   }
 
@@ -602,32 +604,46 @@ export function createBotStrategicContext({
     };
   }
 
-  function buildBotStrategicContext(game: ContextGame | null | undefined, bot: ContextSeat | null | undefined, phase = 'pre-roll', decisionSequence: unknown = 0) {
-    const players = Array.isArray(game?.players) ? game.players : [];
-    const safeBot = bot || {};
-    const board = boardViews(game, safeBot);
-    const opponents = opponentViews(game!, safeBot, players);
+  function contextProgressView(game: ContextGame | null | undefined, phase: string, decisionSequence: unknown) {
     return {
       contextVersion: BOT_CONTEXT_VERSION,
       phase,
       roundNumber: nonNegative(game?.roundNumber),
       decisionSequence: nonNegative(decisionSequence),
+    };
+  }
+
+  function marketContextView(game: ContextGame | null | undefined) {
+    const safeGame = game || {};
+    return {
+      marketQuotes: { ...(game?.marketQuotes || {}) },
+      marketQuoteHistory: marketQuoteHistorySnapshot(safeGame).slice(-12),
+      rulesDigest: rulesDigest(safeGame),
+    };
+  }
+
+  function buildBotStrategicContext(game: ContextGame | null | undefined, bot: ContextSeat | null | undefined, phase = 'pre-roll', decisionSequence: unknown = 0) {
+    const players = Array.isArray(game?.players) ? game.players : [];
+    const safeBot = bot || {};
+    const safeGame = game || {};
+    const board = boardViews(game, safeBot);
+    const opponents = opponentViews(game!, safeBot, players);
+    return {
+      ...contextProgressView(game, phase, decisionSequence),
       botState: botStateView(game, safeBot),
-      turn: turnView(game || {}, safeBot),
-      recentDecisions: recentBotDecisions(game || {}, safeBot),
-      decisionMemory: botDecisionMemory(game || {}, safeBot),
+      turn: turnView(safeGame, safeBot),
+      recentDecisions: recentBotDecisions(safeGame, safeBot),
+      decisionMemory: botDecisionMemory(safeGame, safeBot),
       board,
       opponents,
       opponentProfilesEnabled: PUBLIC_ACTION_PROFILE_PRODUCTION_ENABLED,
-      table: tableSummaryView(game || {}, safeBot, opponents),
-      obligations: obligationView(game || {}, safeBot),
-      activeEvent: eventView(game || {}, safeBot),
+      table: tableSummaryView(safeGame, safeBot, opponents),
+      obligations: obligationView(safeGame, safeBot),
+      activeEvent: eventView(safeGame, safeBot),
       // Live instrument quotes are player-visible state (economyApi ships the
       // same record to humans); the planner's market appliers require them to
       // project any market candidate at all.
-      marketQuotes: { ...(game?.marketQuotes || {}) },
-      marketQuoteHistory: marketQuoteHistorySnapshot(game || {}).slice(-12),
-      rulesDigest: rulesDigest(game || {})
+      ...marketContextView(game),
     };
   }
 

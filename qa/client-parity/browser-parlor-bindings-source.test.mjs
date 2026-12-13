@@ -82,20 +82,20 @@ test('the Parlor player history button keeps the disabled, selection, pending, t
   assert.equal(timers.has(retryTimer), false);
 });
 
-test('the original Parlor plates repaint only on board and React tile insertions', async t => {
-  class BoardElement {
-    constructor(id = '', tile = false, leaves = []) {
-      this.id = id;
-      this.tile = tile;
-      this.leaves = leaves;
-      this.attributes = new Map();
-    }
-    querySelectorAll() { return this.leaves; }
-    matches(selector) { return selector === '.tile' && this.tile; }
-    hasAttribute(name) { return this.attributes.has(name); }
-    setAttribute(name, value) { this.attributes.set(name, value); }
+class BoardElement {
+  constructor(id = '', tile = false, leaves = []) {
+    this.id = id;
+    this.tile = tile;
+    this.leaves = leaves;
+    this.attributes = new Map();
   }
+  querySelectorAll() { return this.leaves; }
+  matches(selector) { return selector === '.tile' && this.tile; }
+  hasAttribute(name) { return this.attributes.has(name); }
+  setAttribute(name, value) { this.attributes.set(name, value); }
+}
 
+test('the original Parlor plates repaint only on board and React tile insertions', async t => {
   const leaf = sprite => ({ dataset: { sprite }, innerHTML: '' });
   const original = leaf('board-power');
   const grid = new BoardElement('fixture-grid', false, [original]);

@@ -157,39 +157,41 @@ function sanitizeNetWorthTimeline(rows: unknown) {
   }));
 }
 
-function sanitizeMatch(record: AnyRecord = {}) {
-  const match: MatchRecord = {
-    matchId: clipString(record.matchId, 80),
-    roomVisibility: roomVisibility(record.roomVisibility),
-  };
+function sanitizeCompletionFields(record: AnyRecord, match: MatchRecord) {
   if (Object.prototype.hasOwnProperty.call(record, 'completedAt')) match.completedAt = stringOr(record.completedAt, new Date().toISOString());
   if (Object.prototype.hasOwnProperty.call(record, 'durationSeconds')) match.durationSeconds = nonNegativeNumber(record.durationSeconds);
   if (Object.prototype.hasOwnProperty.call(record, 'roundCount')) match.roundCount = nonNegativeNumber(record.roundCount);
-  if (Object.prototype.hasOwnProperty.call(record, 'participants')) {
-    match.participants = safeArray(record.participants, 8).map((participant) => {
-      const clean = sanitizeParticipant(participant);
-      for (const key of ['endingCash', 'propertyCount']) {
-        if (!Object.prototype.hasOwnProperty.call(participant || {}, key)) delete clean[key];
-      }
-      return clean;
-    });
-  }
+}
+
+function sanitizeParticipantFields(record: AnyRecord, match: MatchRecord) {
+  if (!Object.prototype.hasOwnProperty.call(record, 'participants')) return;
+  match.participants = safeArray(record.participants, 8).map((participant) => {
+    const clean = sanitizeParticipant(participant);
+    for (const key of ['endingCash', 'propertyCount']) {
+      if (!Object.prototype.hasOwnProperty.call(participant || {}, key)) delete clean[key];
+    }
+    return clean;
+  });
+}
+
+function sanitizeEventFields(record: AnyRecord, match: MatchRecord) {
   if (Object.prototype.hasOwnProperty.call(record, 'globalEvents')) match.globalEvents = stringList(record.globalEvents, 20);
   if (Object.prototype.hasOwnProperty.call(record, 'eventCombinations')) match.eventCombinations = stringList(record.eventCombinations, 10);
   if (Object.prototype.hasOwnProperty.call(record, 'tradesCompleted')) match.tradesCompleted = nonNegativeNumber(record.tradesCompleted);
   if (Object.prototype.hasOwnProperty.call(record, 'auctionsCompleted')) match.auctionsCompleted = nonNegativeNumber(record.auctionsCompleted);
+}
+
+function sanitizeEconomyFields(record: AnyRecord, match: MatchRecord) {
   if (Object.prototype.hasOwnProperty.call(record, 'casino')) match.casino = safeArray(record.casino, 8).map(entry => sanitizeCasinoEntry(entry as AnyRecord));
   if (Object.prototype.hasOwnProperty.call(record, 'market')) match.market = safeArray(record.market, 8).map(entry => sanitizeMarketEntry(entry as AnyRecord));
   if (Object.prototype.hasOwnProperty.call(record, 'playerContracts')) match.playerContracts = safeArray(record.playerContracts, 20).map(entry => sanitizeContractEntry(entry as AnyRecord));
-  if (Object.prototype.hasOwnProperty.call(record, 'playerCount')) {
-    match.playerCount = nonNegativeNumber(record.playerCount);
-  }
+  if (Object.prototype.hasOwnProperty.call(record, 'playerCount')) match.playerCount = nonNegativeNumber(record.playerCount);
   if (Object.prototype.hasOwnProperty.call(record, 'netWorthTimeline')) match.netWorthTimeline = sanitizeNetWorthTimeline(record.netWorthTimeline);
   if (Object.prototype.hasOwnProperty.call(record, 'botOnly')) match.botOnly = record.botOnly === true;
   if (Object.prototype.hasOwnProperty.call(record, 'afkOnly')) match.afkOnly = record.afkOnly === true;
-  // Versioned ruleset metadata lets history and rewards distinguish a
-  // Standard match from a Metro match without leaking private terms. Older
-  // records simply omit these optional fields.
+}
+
+function sanitizeRulesetFields(record: AnyRecord, match: MatchRecord) {
   if (Object.prototype.hasOwnProperty.call(record, 'seasonId')) match.seasonId = stringOr(record.seasonId, '');
   if (Object.prototype.hasOwnProperty.call(record, 'boardVariant')) match.boardVariant = stringOr(record.boardVariant, 'standard-40');
   if (Object.prototype.hasOwnProperty.call(record, 'rulesetRevision')) match.rulesetRevision = nonNegativeNumber(record.rulesetRevision);
@@ -199,14 +201,62 @@ function sanitizeMatch(record: AnyRecord = {}) {
   if (Object.prototype.hasOwnProperty.call(record, 'botDecisions')) {
     match.botDecisions = (Array.isArray(record.botDecisions) ? record.botDecisions.slice(-MAX_PERSISTED_BOT_DECISIONS) : []).map(sanitizeBotDecision);
   }
+}
+
+function sanitizeMatch(record: AnyRecord = {}) {
+  const match: MatchRecord = {
+    matchId: clipString(record.matchId, 80),
+    roomVisibility: roomVisibility(record.roomVisibility),
+  };
+  sanitizeCompletionFields(record, match);
+  sanitizeParticipantFields(record, match);
+  sanitizeEventFields(record, match);
+  sanitizeEconomyFields(record, match);
+  sanitizeRulesetFields(record, match);
   return match;
 }
 
+const PRIMITIVE_VALUE_TYPES = new Set(['boolean', 'number', 'string']);
+
+function isPrimitiveValue(value: unknown): value is string | number | boolean | null {
+  return value === null || PRIMITIVE_VALUE_TYPES.has(typeof value);
+}
 function primitiveValue(value: unknown) {
-  if (value === null || typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') return value;
-  return String(value);
+  return isPrimitiveValue(value) ? value : String(value);
 }
 
+function anonymizedMatch(match: MatchRecord, accountId: string): MatchRecord | null {
+  if (!Array.isArray(match.participants)) return null;
+  let touched = false;
+  const participants = match.participants.map(participant => {
+    if (participant.accountId !== accountId) return participant;
+    touched = true;
+    return { ...participant, accountId: null, displayNameAtMatch: 'ACCOUNT DEACTIVATED' };
+  });
+  if (!touched) return null;
+  return scrubMatchEconomy({ ...match, participants }, accountId);
+}
+
+function scrubAccountRows(rows: AnyRecord[], accountId: string) {
+  return rows.map(row => (row?.accountId === accountId ? { ...row, accountId: null } : row));
+}
+
+function scrubPlayerContracts(contracts: AnyRecord[], accountId: string) {
+  return contracts.map(contract => {
+    const next = { ...contract };
+    if (next.fromAccountId === accountId) next.fromAccountId = null;
+    if (next.toAccountId === accountId) next.toAccountId = null;
+    return next;
+  });
+}
+function scrubMatchEconomy(match: MatchRecord, accountId: string) {
+  // The economy graph re-identifies just as fast: scrub every accountId outside participants in the same pass.
+  const scrubbed: MatchRecord = { ...match };
+  if (Array.isArray(scrubbed.casino)) scrubbed.casino = scrubAccountRows(scrubbed.casino, accountId);
+  if (Array.isArray(scrubbed.market)) scrubbed.market = scrubAccountRows(scrubbed.market, accountId);
+  if (Array.isArray(scrubbed.playerContracts)) scrubbed.playerContracts = scrubPlayerContracts(scrubbed.playerContracts, accountId);
+  return scrubbed;
+}
 export class MatchStore {
   filePath: string;
   matches: Map<string | null, MatchRecord>;
@@ -305,31 +355,9 @@ export class MatchStore {
     if (typeof accountId !== 'string' || !accountId) return 0;
     let changed = 0;
     const before = new Map(this.matches);
-    this.matches.forEach((match) => {
-      if (!Array.isArray(match.participants)) return;
-      let touched = false;
-      const participants = match.participants.map((participant) => {
-        if (participant.accountId !== accountId) return participant;
-        touched = true;
-        return { ...participant, accountId: null, displayNameAtMatch: 'ACCOUNT DEACTIVATED' };
-      });
-      if (!touched) return;
-      // The economy graph re-identifies just as fast: scrub every
-      // accountId outside participants in the same pass.
-      const scrubbed: MatchRecord = { ...match, participants };
-      for (const entry of ['casino', 'market'] as const) {
-        if (Array.isArray(scrubbed[entry])) {
-          scrubbed[entry] = scrubbed[entry].map(row => (row?.accountId === accountId ? { ...row, accountId: null } : row));
-        }
-      }
-      if (Array.isArray(scrubbed.playerContracts)) {
-        scrubbed.playerContracts = scrubbed.playerContracts.map(contract => {
-          const next = { ...contract };
-          if (next.fromAccountId === accountId) next.fromAccountId = null;
-          if (next.toAccountId === accountId) next.toAccountId = null;
-          return next;
-        });
-      }
+    this.matches.forEach(match => {
+      const scrubbed = anonymizedMatch(match, accountId);
+      if (!scrubbed) return;
       this.matches.set(match.matchId, scrubbed);
       changed += 1;
     });

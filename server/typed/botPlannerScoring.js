@@ -357,42 +357,32 @@ export function createBotPlannerScoring(deps) {
     }
     // Absolute strategic value of one projected outcome. evaluateCandidate scores a
     // candidate by its marginal value over the same projection of standing still.
-    function projectOutcome(snapshot, candidate, options) {
-        const state = stateClone(snapshot);
-        const saleRate = houseSaleRate(snapshot);
-        const beforeGroups = completeGroupCount(snapshot, state);
-        const beforeNetWorth = estimatedNetWorth(state, saleRate, snapshot);
-        const beforeCash = state.cash;
-        const projectionStatus = applyCandidate(snapshot, state, candidate);
-        if (projectionStatus !== 'projected')
-            return { projectionStatus };
-        expectedLandingValue(snapshot, state, options.horizon, options);
-        const afterGroups = completeGroupCount(snapshot, state);
+    function concentrationBonus(snapshot, candidate) {
+        if (candidate?.kind !== 'build' || candidate.tileIndex == null)
+            return 0;
+        const built = tileFor(snapshot, candidate.tileIndex);
+        const best = bestGainGroup(snapshot.board);
+        return built?.group && best && built.group === best.group ? 8 : 0;
+    }
+    function survivalValue(snapshot, candidate) {
+        if (liveOpponents(snapshot).length !== 1)
+            return 0;
+        return -Math.max(0, Number(candidate?.risk) || 0) * 10;
+    }
+    function investmentRentValue(input) {
+        const { snapshot, candidate, state, options, stepGain } = input;
+        const pathGain = candidate?.kind === 'build' ? buildPathRentGain(snapshot, state, candidate) : null;
+        return Math.max(stepGain, pathGain ?? stepGain) * (options.investmentRounds ?? INVESTMENT_ROUNDS) * INVESTMENT_DISCOUNT;
+    }
+    function outcomeStrategicValue(input) {
+        const { snapshot, candidate, state, saleRate, options, beforeGroups, beforeNetWorth, beforeCash, afterGroups, expectedMarketEdge } = input;
         const estimatedNetWorthDelta = estimatedNetWorth(state, saleRate, snapshot) - beforeNetWorth;
-        const expectedMarketEdge = marketDecisionEdge(snapshot, candidate);
-        // Concentration bonus (bounded +8): develop the single highest-gain
-        // group first instead of spreading houses. Needs no cost data; the
-        // candidate's own cost gate still applies downstream.
-        let concentration = 0;
-        if (candidate?.kind === 'build' && candidate?.tileIndex != null) {
-            const built = tileFor(snapshot, candidate.tileIndex);
-            const best = bestGainGroup(snapshot.board);
-            if (built?.group && best && built.group === best.group)
-                concentration = 8;
-        }
-        // Heads-up survival: with exactly two seats, damp risky plays so the
-        // bot preserves winning lines instead of gambling them. Skipped when
-        // the snapshot carries no opponent list (fixtures stay pinned).
-        const survival = liveOpponents(snapshot).length === 1
-            ? -Math.max(0, Number(candidate?.risk) || 0) * 10
-            : 0;
-        const weights = NO_AI_OUTCOME_WEIGHTS;
-        // Cash that turns into net worth (a deed at face, half of a house) is not lost, so
-        // only the part of a spend that leaves net worth carries an opportunity cost.
+        const concentration = concentrationBonus(snapshot, candidate);
+        const survival = survivalValue(snapshot, candidate);
         const opportunityCost = Math.min(Math.max(0, beforeCash - state.cash), Math.max(0, -estimatedNetWorthDelta));
         const stepGain = rentPerRound(snapshot, state) - baselineRentPerRound(snapshot);
-        const pathGain = candidate?.kind === 'build' ? buildPathRentGain(snapshot, state, candidate) : null;
-        const investmentRent = Math.max(stepGain, pathGain ?? stepGain) * (options.investmentRounds ?? INVESTMENT_ROUNDS) * INVESTMENT_DISCOUNT;
+        const investmentRent = investmentRentValue({ snapshot, candidate, state, options, stepGain });
+        const weights = NO_AI_OUTCOME_WEIGHTS;
         const strategic = survival * weights.survival
             + estimatedNetWorthDelta * weights.netWorth
             + liquidityValue(snapshot, state) * weights.liquidity
@@ -409,8 +399,24 @@ export function createBotPlannerScoring(deps) {
             + debtRisk(state) * weights.debtRisk
             + opportunityCost * weights.opportunityCost
             + heldMarketRisk(snapshot, state) * weights.marketExposure
-            + expectedMarketEdge
-            + 0;
+            + expectedMarketEdge;
+        return { strategic, estimatedNetWorthDelta, expectedMarketEdge };
+    }
+    function projectOutcome(snapshot, candidate, options) {
+        const state = stateClone(snapshot);
+        const saleRate = houseSaleRate(snapshot);
+        const beforeGroups = completeGroupCount(snapshot, state);
+        const beforeNetWorth = estimatedNetWorth(state, saleRate, snapshot);
+        const beforeCash = state.cash;
+        const projectionStatus = applyCandidate(snapshot, state, candidate);
+        if (projectionStatus !== 'projected')
+            return { projectionStatus };
+        expectedLandingValue(snapshot, state, options.horizon, options);
+        const afterGroups = completeGroupCount(snapshot, state);
+        const expectedMarketEdge = marketDecisionEdge(snapshot, candidate);
+        const { strategic, estimatedNetWorthDelta } = outcomeStrategicValue({
+            snapshot, candidate, state, saleRate, options, beforeGroups, beforeNetWorth, beforeCash, afterGroups, expectedMarketEdge,
+        });
         return { projectionStatus, strategic, state, afterGroups, estimatedNetWorthDelta, expectedMarketEdge };
     }
     // Scores a candidate by its marginal value against the stand-still baseline (a roll that changes nothing, projected

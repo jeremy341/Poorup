@@ -769,22 +769,30 @@ export function createAnalyticsRollupStore({ filePath = null, now = () => Date.n
     return removed;
   }
 
+  function pseudonymForAccount(accountId: string, scope: Partial<Dimensions>, cache: Map<string, unknown>) {
+    const scopeKey = JSON.stringify(scope || {});
+    if (!cache.has(scopeKey)) cache.set(scopeKey, pseudonymizer?.pseudonymize?.(accountId, scope || {}) || null);
+    return cache.get(scopeKey);
+  }
+
+  function removeActorRollups(bucket: Bucket, accountId: string, pseudonymByScope: Map<string, unknown>) {
+    let removed = 0;
+    Object.entries(bucket.actorRollups || {}).forEach(([actorKey, actor]) => {
+      const pseudonym = pseudonymForAccount(accountId, actor.scope, pseudonymByScope);
+      if (!pseudonym || actor.pseudonymId !== pseudonym) return;
+      delete bucket.actorRollups[actorKey];
+      removed += 1;
+    });
+    return removed;
+  }
+
   // Actor rows are keyed by the pseudonym of an account within its scope. The
   // pseudonym is re-derived per scope from the account id, so an erased account
   // leaves no actor row behind. The removal is flushed before this resolves.
   async function purgeAccount(accountId: string) {
-    const pseudonymByScope = new Map();
+    const pseudonymByScope = new Map<string, unknown>();
     let removed = 0;
-    Object.values(state.buckets).forEach((bucket) => {
-      Object.entries(bucket.actorRollups || {}).forEach(([actorKey, actor]) => {
-        const scopeKey = JSON.stringify(actor.scope || {});
-        if (!pseudonymByScope.has(scopeKey)) pseudonymByScope.set(scopeKey, pseudonymizer?.pseudonymize?.(accountId, actor.scope || {}) || null);
-        const pseudonym = pseudonymByScope.get(scopeKey);
-        if (!pseudonym || actor.pseudonymId !== pseudonym) return;
-        delete bucket.actorRollups[actorKey];
-        removed += 1;
-      });
-    });
+    Object.values(state.buckets).forEach(bucket => { removed += removeActorRollups(bucket, accountId, pseudonymByScope); });
     if (removed) pendingWrites += 1;
     while (pendingWrites) await flush();
     return removed;
@@ -813,16 +821,14 @@ export function createAnalyticsRollupStore({ filePath = null, now = () => Date.n
     return { accepted: false, error };
   }
 
-  function record(event: EventInput = {}) {
-    const validation = validateEventInput(event);
-    if (validation.error) return rejectRecord(validation.error);
-    const dimensions = validation.dimensions!;
-    const at = event.createdAt || now();
-    // An unparseable time would be filed under 1970 and pruned at once; a far
-    // future one would pin freshness forever.
-    const atMs = parseDate(at)?.getTime();
+  function acceptableEventTimestamp(value: unknown) {
+    // Invalid event times would either be pruned as 1970 or pin freshness far in the future.
+    const eventMs = parseDate(value)?.getTime();
     const clockMs = parseDate(now())?.getTime() || Date.now();
-    if (!Number.isFinite(atMs) || atMs! > clockMs + MAX_FUTURE_SKEW_MS) return rejectRecord('Analytics event time is not allowed.');
+    return Number.isFinite(eventMs) && eventMs! <= clockMs + MAX_FUTURE_SKEW_MS ? eventMs! : null;
+  }
+
+  function recordValidatedEvent(event: EventInput, dimensions: Dimensions, at: unknown, atMs: number) {
     const bucketKey = bucketFor(at);
     const bucket = existingBucket(bucketKey);
     const key = dimensionKey(dimensions);
@@ -831,11 +837,20 @@ export function createAnalyticsRollupStore({ filePath = null, now = () => Date.n
     if (denial) return rejectRecord(denial);
     commitEvent(bucket, { dimensions, key, event, pseudonymId });
     state.buckets[bucketKey] = bucket;
-    if (!latestAt || atMs! > (parseDate(latestAt)?.getTime() || 0)) latestAt = timestamp(now, at);
+    if (!latestAt || atMs > (parseDate(latestAt)?.getTime() || 0)) latestAt = timestamp(now, at);
     prune();
     pendingWrites += 1;
     sequence += 1;
     return { accepted: true, bucketKey, sequence };
+  }
+
+  function record(event: EventInput = {}) {
+    const validation = validateEventInput(event);
+    if (validation.error) return rejectRecord(validation.error);
+    const at = event.createdAt || now();
+    const atMs = acceptableEventTimestamp(at);
+    if (atMs === null) return rejectRecord('Analytics event time is not allowed.');
+    return recordValidatedEvent(event, validation.dimensions!, at, atMs);
   }
 
   function query(filters: Data = {}) {
