@@ -27,6 +27,10 @@ const note = 'The harbor lights are back.';
 
 try {
   browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BROWSER || undefined });
+  function isHandshake(target) {
+    return target.pathname === '/socket.io/' && target.searchParams.has('EIO') && !target.searchParams.has('sid');
+  }
+
   async function seat(label, { react = false, fallback = false, omitClient = false, host = false } = {}) {
     const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, reducedMotion: 'reduce' });
     await context.route('**/*', async route => {
@@ -41,7 +45,7 @@ try {
         return route.abort();
       }
       const gate = waitHandshake;
-      if (host && gate && target.pathname === '/socket.io/' && target.searchParams.has('EIO') && !target.searchParams.has('sid')) {
+      if (host && gate && isHandshake(target)) {
         handshakeHeld++;
         await gate;
       }

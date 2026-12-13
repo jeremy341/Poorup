@@ -25,6 +25,10 @@ const code='SAVE46';
 
 try {
   browser=await chromium.launch({ executablePath:process.env.POORUP_QA_BROWSER || undefined });
+  function isHandshake(url) {
+    return url.pathname==='/socket.io/' && url.searchParams.has('EIO');
+  }
+
   async function browserContext(host) {
     const context=await browser.newContext({ viewport,locale:'en-US',timezoneId:'UTC',deviceScaleFactor:1,reducedMotion:'reduce' });
     await context.route('**/*',async route=>{
@@ -35,7 +39,7 @@ try {
         return route.abort();
       }
       const gate=waitHandshake;
-      if (host && gate && url.pathname==='/socket.io/' && url.searchParams.has('EIO')) {
+      if (host && gate && isHandshake(url)) {
         handshakeHeld++;
         await gate;
       }

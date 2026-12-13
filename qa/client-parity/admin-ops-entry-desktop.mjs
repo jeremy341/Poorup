@@ -39,6 +39,33 @@ async function run(browser,{checkout,revision,width,mode}) {
   let audit=[auditEntry('Synthetic prior setting'),auditEntry('RELEASE_ONLY_FIXTURE','release')];
   let maintenance={mode:'draining',activeRounds:2,lockout:false,operatorPassword:false,releaseId:'fixture-readback',drainDeadline:'2026-12-03T11:12:34Z'};
 
+  function respondToOpsRead(route, url, json) {
+    if (url.pathname==='/admin/ops/status') {
+      reads.status++;
+      return json({success:true,generatedAt:stamp,health:{state:'healthy',checks:[]},maintenance});
+    }
+    if (url.pathname==='/admin/ops/audit') {
+      reads.audit++;
+      return json({success:true,entries:audit});
+    }
+    if (url.pathname==='/admin/ops/bots') {
+      const range=url.searchParams.get('range');
+      reads.bots.push(range);
+      return json({success:true,range,generatedAt:stamp,totals:{botMatches:range==='month'?7:2,decisions:null},
+        sinceStart:{fallbacks:0},providers:[],provider:{state:'unconfigured',capPerBot:null,activeLabel:null}});
+    }
+    if (url.pathname==='/admin/ops/rooms') {
+      reads.rooms++;
+      if (roomMode==='limited') return json({success:false,error:'Synthetic rate limit'},429);
+      if (roomMode==='denied') return json({success:false},403);
+      return json({success:true,generatedAt:stamp,totals:{rooms:2,lobby:1,playing:1,humans:3,bots:0},
+        rooms:[{id:'r-0ea82a',phase:'lobby',visibility:'private',humans:1,bots:0,ageSeconds:88,roomCode:'DONT-SHOW-FIXTURE-CODE'},
+          {id:'r-3e6ba3',phase:'playing',visibility:'public',humans:2,bots:0,round:6,ageSeconds:42,stalled:false}],sinceStart:{reconnects:1}});
+    }
+    if (url.pathname.startsWith('/admin/ops/')) return json({success:false},400);
+    return route.continue();
+  }
+
   async function entry(panel,synthetic) {
     const ctx=await browser.newContext({viewport:{width,height},locale:'en-US',timezoneId:'UTC',reducedMotion:'reduce',serviceWorkers:'block'});
     contexts.push(ctx);
@@ -55,30 +82,7 @@ async function run(browser,{checkout,revision,width,mode}) {
       // Do not call even a local provider endpoint. Its unrelated panel is inert.
       if (url.pathname.startsWith('/admin/ai/')) return json({success:true,active:null,providers:[]});
       if (!synthetic) return route.continue();
-      if (url.pathname==='/admin/ops/status') {
-        reads.status++;
-        return json({success:true,generatedAt:stamp,health:{state:'healthy',checks:[]},maintenance});
-      }
-      if (url.pathname==='/admin/ops/audit') {
-        reads.audit++;
-        return json({success:true,entries:audit});
-      }
-      if (url.pathname==='/admin/ops/bots') {
-        const range=url.searchParams.get('range');
-        reads.bots.push(range);
-        return json({success:true,range,generatedAt:stamp,totals:{botMatches:range==='month'?7:2,decisions:null},
-          sinceStart:{fallbacks:0},providers:[],provider:{state:'unconfigured',capPerBot:null,activeLabel:null}});
-      }
-      if (url.pathname==='/admin/ops/rooms') {
-        reads.rooms++;
-        if (roomMode==='limited') return json({success:false,error:'Synthetic rate limit'},429);
-        if (roomMode==='denied') return json({success:false},403);
-        return json({success:true,generatedAt:stamp,totals:{rooms:2,lobby:1,playing:1,humans:3,bots:0},
-          rooms:[{id:'r-0ea82a',phase:'lobby',visibility:'private',humans:1,bots:0,ageSeconds:88,roomCode:'DONT-SHOW-FIXTURE-CODE'},
-            {id:'r-3e6ba3',phase:'playing',visibility:'public',humans:2,bots:0,round:6,ageSeconds:42,stalled:false}],sinceStart:{reconnects:1}});
-      }
-      if (url.pathname.startsWith('/admin/ops/')) return json({success:false},400);
-      return route.continue();
+      return respondToOpsRead(route, url, json);
     });
     const page=await ctx.newPage();
     if (synthetic) await page.clock.install({time:new Date(stamp)});

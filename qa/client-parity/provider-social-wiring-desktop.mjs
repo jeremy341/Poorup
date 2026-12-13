@@ -43,23 +43,47 @@ async function run(browser, { checkout, revision, width, mode }) {
   if (output) await mkdir(resolve(output, dir), { recursive: true });
   let phase = 'Admin entry and deferred roster read';
 
-  async function entry(path, admin) {
-    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1,
-      locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' });
-    contexts.push(ctx);
+  function forwardCommand(serverSocket, payload) {
+    if (typeof payload === 'string' && /^42\d*\[/.test(payload)) {
+      const [event, data] = JSON.parse(payload.slice(payload.indexOf('[')));
+      if (event === 'set-setting' || /friend-request|room-invite|send-chat/.test(event)) forwardedSettings.push([event, data?.key]);
+      if (/friend-request|room-invite|send-chat/.test(event)) return;
+    }
+    serverSocket.send(payload);
+  }
+
+  async function observeSocket(ctx, admin) {
     await ctx.routeWebSocket('**/*', socket => {
       const target = new URL(socket.url());
-      if (admin || target.protocol !== 'ws:' || target.host !== localHost || target.pathname !== '/socket.io/') return socket.close();
+      if (admin) return socket.close();
+      if (target.protocol !== 'ws:' || target.host !== localHost || target.pathname !== '/socket.io/') return socket.close();
       const serverSocket = socket.connectToServer();
-      socket.onMessage(payload => {
-        if (typeof payload === 'string' && /^42\d*\[/.test(payload)) {
-          const [event, data] = JSON.parse(payload.slice(payload.indexOf('[')));
-          if (event === 'set-setting' || /friend-request|room-invite|send-chat/.test(event)) forwardedSettings.push([event, data?.key]);
-          if (/friend-request|room-invite|send-chat/.test(event)) return;
-        }
-        serverSocket.send(payload);
-      });
+      socket.onMessage(payload => forwardCommand(serverSocket, payload));
     });
+  }
+
+  function replyToAdminRead({ route, url, json, http }) {
+    switch (url.pathname) {
+      case '/admin/analytics/balance':
+        return json({ success: true, generatedAt: stamp, dataQuality: { fresh: true, empty: true } });
+      case '/admin/ops/status':
+        return json({ success: true, generatedAt: stamp, health: { state: 'healthy', checks: [] }, maintenance: { mode: 'normal', activeRounds: 0 } });
+      case '/admin/ops/bots':
+        return json({ success: true, generatedAt: stamp, totals: { botMatches: 0 } });
+      case '/admin/ops/audit':
+        return json({ success: true, entries: [] });
+      case '/admin/ai/providers': {
+        rosterReads.push({ hasExplicitToken: 'x-poorup-session-token' in http.headers(), method: http.method() });
+        if (rosterReads.length === 1) return json({ success: false, error: retryMessage }, 429);
+        return json({ success: true, active: selected, providers: [selected, standby] });
+      }
+      default:
+        if (url.pathname.startsWith('/admin/ops/') || url.pathname.startsWith('/admin/ai/')) return route.abort();
+        return route.continue();
+    }
+  }
+
+  async function interceptAdminReads(ctx, admin) {
     await ctx.route('**/*', route => {
       const http = route.request(), url = new URL(http.url());
       if (url.origin !== local.url) return route.abort();
@@ -70,25 +94,16 @@ async function run(browser, { checkout, revision, width, mode }) {
       }
       if (url.pathname === '/socket.io/') return route.abort();
       const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-      switch (url.pathname) {
-        case '/admin/analytics/balance':
-          return json({ success: true, generatedAt: stamp, dataQuality: { fresh: true, empty: true } });
-        case '/admin/ops/status':
-          return json({ success: true, generatedAt: stamp, health: { state: 'healthy', checks: [] }, maintenance: { mode: 'normal', activeRounds: 0 } });
-        case '/admin/ops/bots':
-          return json({ success: true, generatedAt: stamp, totals: { botMatches: 0 } });
-        case '/admin/ops/audit':
-          return json({ success: true, entries: [] });
-        case '/admin/ai/providers': {
-          rosterReads.push({ hasExplicitToken: 'x-poorup-session-token' in http.headers(), method: http.method() });
-          if (rosterReads.length === 1) return json({ success: false, error: retryMessage }, 429);
-          return json({ success: true, active: selected, providers: [selected, standby] });
-        }
-        default:
-          if (url.pathname.startsWith('/admin/ops/') || url.pathname.startsWith('/admin/ai/')) return route.abort();
-          return route.continue();
-      }
+      return replyToAdminRead({ route, url, json, http });
     });
+  }
+
+  async function entry(path, admin) {
+    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1,
+      locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' });
+    contexts.push(ctx);
+    await observeSocket(ctx, admin);
+    await interceptAdminReads(ctx, admin);
     const page = await ctx.newPage();
     await page.clock.setFixedTime(new Date(stamp));
     page.on('pageerror', error => errors.push(error.message));
