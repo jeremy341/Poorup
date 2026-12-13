@@ -174,28 +174,29 @@ export function createAnalyticsReportController(host, { fetcher = null, announce
             return;
         resizeFrame = (globalThis.requestAnimationFrame || (callback => setTimeout(callback, 16)))(() => { resizeFrame = 0; refreshScrollCues(document); });
     }
-    function wireControls() {
-        if (typeof document === 'undefined')
-            return;
-        const root = analyticsElement('#admin-analytics-main');
+    function wireTabStrips(root) {
         sectionTabs = createAnalyticsTabStrip(SECTIONS, {
             root, tabAttr: 'data-admin-section', panelAttr: 'data-admin-section-panel', initialPage: sectionOf(filters.tab),
             onPageChange: section => { if (section && section !== sectionOf(filters.tab))
                 setTab(tabForSection(section, lastAnalytics)); },
             announce: section => { if (section)
-                announce(`${SECTION_LABELS[section]} section`); }
+                announce(SECTION_LABELS[section] + ' section'); }
         });
         viewTabs = createAnalyticsTabStrip(ANALYTICS_VIEWS, {
             root, tabAttr: 'data-analytics-tab', panelAttr: 'data-analytics-panel', initialPage: lastAnalytics,
             onPageChange: view => { if (view && view !== filters.tab)
                 setTab(view); },
             announce: view => { if (view)
-                announce(`${TAB_LABELS[view]} view`); }
+                announce(TAB_LABELS[view] + ' view'); }
         });
+    }
+    function wireRangeAndLifecycleControls() {
         document.querySelectorAll?.('[data-analytics-range]')?.forEach(button => listen(button, 'click', () => setRange(button.getAttribute('data-analytics-range'))));
         listen(analyticsElement('[data-analytics-refresh]'), 'click', () => { void refresh(); });
         listen(document, 'visibilitychange', onVisibilityChange);
         listen(globalThis.window, 'resize', onWindowResize);
+    }
+    function createOpsController() {
         ops = host.createAdminOps({
             root: document,
             fetcher: customFetcher ? fetcher ?? undefined : undefined,
@@ -207,6 +208,13 @@ export function createAnalyticsReportController(host, { fetcher = null, announce
             setFreshness: (text, tone, title) => { if (!isBalanceTab(filters.tab))
                 renderAnalyticsStatus(text, tone, title, { announce: filters.tab !== 'rooms' }); }
         });
+    }
+    function wireControls() {
+        if (typeof document === 'undefined')
+            return;
+        wireTabStrips(analyticsElement('#admin-analytics-main'));
+        wireRangeAndLifecycleControls();
+        createOpsController();
         syncChrome();
     }
     function loadHeaders() {

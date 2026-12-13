@@ -34,6 +34,33 @@ function chartKeyTarget(key, active, last) {
         return last;
     return null;
 }
+function clearChartReadout(container, hover) {
+    if (hover)
+        hover.innerHTML = "";
+    const status = container.querySelector(".pc-live");
+    if (status)
+        status.textContent = "";
+}
+function paintChartPoint({ container, state, spec, index, announce }, hover) {
+    hover.innerHTML = hoverMarkup(state.model, spec, index);
+    container.querySelectorAll('.pc-bar[data-i="' + index + '"]').forEach(bar => bar.classList.add("is-active"));
+    if (!announce)
+        return;
+    const status = container.querySelector(".pc-live");
+    if (status)
+        status.textContent = readoutText(spec, index);
+}
+function showChartPoint(request) {
+    const { container, state, index } = request;
+    state.active = index;
+    container.querySelectorAll(".pc-bar.is-active").forEach(bar => bar.classList.remove("is-active"));
+    const hover = container.querySelector(".pc-hover");
+    if (index < 0 || !hover || !state.model) {
+        clearChartReadout(container, hover);
+        return;
+    }
+    paintChartPoint(request, hover);
+}
 export function mountChart(target, input, options = {}) {
     if (!target)
         return null;
@@ -47,26 +74,8 @@ export function mountChart(target, input, options = {}) {
         width: Math.round(container.clientWidth) || options.width || DEFAULT_WIDTH,
         height: Math.round(container.clientHeight) || options.height || preferredChartHeight(spec),
     });
-    const live = () => container.querySelector(".pc-live");
     function show(index, announce = true) {
-        state.active = index;
-        container.querySelectorAll(".pc-bar.is-active").forEach(bar => bar.classList.remove("is-active"));
-        const hover = container.querySelector(".pc-hover");
-        if (index < 0 || !hover || !state.model) {
-            if (hover)
-                hover.innerHTML = "";
-            const status = live();
-            if (status)
-                status.textContent = "";
-            return;
-        }
-        hover.innerHTML = hoverMarkup(state.model, spec, index);
-        container.querySelectorAll(`.pc-bar[data-i="${index}"]`).forEach(bar => bar.classList.add("is-active"));
-        if (announce) {
-            const status = live();
-            if (status)
-                status.textContent = readoutText(spec, index);
-        }
+        showChartPoint({ container, state, spec, index, announce });
     }
     function paint() {
         state.frame = null;

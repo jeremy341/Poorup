@@ -125,6 +125,24 @@ function windowHasNoMatches(snapshot: AnalyticsSnapshot) {
 
 const ADOPTION_LABELS: Readonly<Record<string, string>> = { loans: 'Player loans', loan: 'Player loans', auctions: 'Auctions' };
 const OUTCOME_FIELDS = ['volatility', 'liquidationRate', 'shortDefaultRate', 'optionExerciseRate', 'negativeCashPrevention'] as const;
+const OUTCOME_DEFINITIONS = [
+  ['volatility', 'Median market volatility', 'value', 'volatility observations'],
+  ['liquidationRate', 'Margin liquidation rate', 'rate', 'margin positions'],
+  ['shortDefaultRate', 'Short default rate', 'rate', 'short positions'],
+  ['optionExerciseRate', 'Option exercise rate', 'rate', 'collateralized options'],
+  ['negativeCashPrevention', 'Negative cash prevented', 'count', 'matches started']
+] as const;
+
+function economyOutcomeRow(model: Record<string, unknown>, [key, label, kind, denominatorLabel]: typeof OUTCOME_DEFINITIONS[number]) {
+  const entry = model[key];
+  const outcome = reportFields(entry);
+  const raw = entry && typeof entry === 'object' ? finiteNumber(outcome.value) : finiteNumber(entry);
+  if (raw === null) return `<div class="economy-outcome-row" role="listitem"><span class="t-label f12 g100">${escapeHtml(label)}</span><strong class="t-money g100">Not recorded</strong><span class="t-micro ink-3">No verified measure in this window</span></div>`;
+  const value = kind === 'rate' ? `${numberFormat(Math.max(0, Math.min(1, raw)) * 100, 1)}%` : numberFormat(raw, 2);
+  const denominator = finiteNumber(outcome.denominator ?? outcome.sampleSize ?? outcome.observations);
+  const detail = denominator === null ? 'Sample size unavailable' : `${numberFormat(denominator, 0)} ${denominatorLabel}`;
+  return `<div class="economy-outcome-row" role="listitem"><span class="t-label f12 g100">${escapeHtml(label)}</span><strong class="t-money g100">${escapeHtml(value)}</strong><span class="t-micro ink-3">${escapeHtml(detail)}</span></div>`;
+}
 
 function economyReportMarkup(snapshot: AnalyticsSnapshot, values: PanelPoint[]) {
   const model = reportFields(snapshot.breakdowns[0]);
@@ -137,23 +155,7 @@ function economyReportMarkup(snapshot: AnalyticsSnapshot, values: PanelPoint[]) 
       : point.denominator !== undefined ? `${point.denominator.toLocaleString()} eligible matches` : point.sampleSize !== undefined ? `Sample: ${point.sampleSize.toLocaleString()}` : 'Sample size unavailable';
     return `<div class="economy-adoption-row" role="listitem"><div class="economy-adoption-copy"><span class="t-label f12 g100">${escapeHtml(labelFor(point.label))}</span><strong class="t-money g100">${pct.toLocaleString(undefined, { maximumFractionDigits: 1 })}%</strong></div><div class="economy-adoption-track" role="progressbar" aria-label="${escapeHtml(labelFor(point.label))} adoption" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div><span class="t-micro ink-3">${escapeHtml(sample)}</span></div>`;
   }).join('');
-  const outcomeDefinitions = [
-    ['volatility', 'Median market volatility', 'value', 'volatility observations'],
-    ['liquidationRate', 'Margin liquidation rate', 'rate', 'margin positions'],
-    ['shortDefaultRate', 'Short default rate', 'rate', 'short positions'],
-    ['optionExerciseRate', 'Option exercise rate', 'rate', 'collateralized options'],
-    ['negativeCashPrevention', 'Negative cash prevented', 'count', 'matches started']
-  ] as const;
-  const outcomeRows = outcomeDefinitions.map(([key, label, kind, denominatorLabel]) => {
-    const entry = model[key];
-    const outcome = reportFields(entry);
-    const raw = entry && typeof entry === 'object' ? finiteNumber(outcome.value) : finiteNumber(entry);
-    if (raw === null) return `<div class="economy-outcome-row" role="listitem"><span class="t-label f12 g100">${escapeHtml(label)}</span><strong class="t-money g100">Not recorded</strong><span class="t-micro ink-3">No verified measure in this window</span></div>`;
-    const value = kind === 'rate' ? `${numberFormat(Math.max(0, Math.min(1, raw)) * 100, 1)}%` : numberFormat(raw, 2);
-    const denominator = finiteNumber(outcome.denominator ?? outcome.sampleSize ?? outcome.observations);
-    const detail = denominator === null ? 'Sample size unavailable' : `${numberFormat(denominator, 0)} ${denominatorLabel}`;
-    return `<div class="economy-outcome-row" role="listitem"><span class="t-label f12 g100">${escapeHtml(label)}</span><strong class="t-money g100">${escapeHtml(value)}</strong><span class="t-micro ink-3">${escapeHtml(detail)}</span></div>`;
-  }).join('');
+  const outcomeRows = OUTCOME_DEFINITIONS.map(definition => economyOutcomeRow(model, definition)).join('');
   return `<div class="economy-report" role="region" aria-label="Economy report" tabindex="0"><section class="economy-adoption-zone" aria-labelledby="economy-adoption-title"><div class="economy-report-head"><strong id="economy-adoption-title" class="t-label f12 g100">Feature adoption</strong><p class="t-micro ink-3">Share of eligible matches where players used each feature.</p></div><div class="economy-adoption-list" role="list" aria-label="Economic feature adoption rates">${rows || '<p class="t-micro ink-3">No feature adoption recorded.</p>'}</div></section><section class="economy-outcomes-zone" aria-labelledby="economy-outcomes-title"><div class="economy-report-head"><strong id="economy-outcomes-title" class="t-label f12 g100">Market outcomes</strong><p class="t-micro ink-3">Rates use their recorded position denominators; counts and volatility show recorded samples.</p></div><div class="economy-outcome-list" role="list" aria-label="Market outcome measures">${outcomeRows}</div></section></div>`;
 }
 
