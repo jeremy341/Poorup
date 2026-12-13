@@ -53,7 +53,8 @@ function runtimeImports(context) {
       return factory.updateImportDeclaration(node, node.modifiers, node.importClause,
         factory.createStringLiteral(browserSpecifier(node.moduleSpecifier.text)), node.attributes);
     }
-    if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+    if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
+      if (!node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) return ts.visitEachChild(node, visit, context);
       return factory.updateExportDeclaration(node, node.modifiers, node.isTypeOnly, node.exportClause,
         factory.createStringLiteral(browserSpecifier(node.moduleSpecifier.text)), node.attributes);
     }
