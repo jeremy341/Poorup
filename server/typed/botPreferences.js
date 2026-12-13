@@ -201,7 +201,10 @@ export function createBotPreferences({ playerFinanceEnabled, planningHorizon, gr
         if (to && spendableCashOf(game, to) < Number(trade.requestCash || 0))
             return false;
         // The engine checks the proposer's raw cash against giveCash at settlement.
-        if (from && Number(from.cash || 0) < Number(trade.giveCash || 0))
+        if (!from)
+            return true;
+        const available = Number(from.cash || 0);
+        if (available < Number(trade.giveCash || 0))
             return false;
         return true;
     }

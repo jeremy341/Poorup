@@ -158,6 +158,37 @@ function spendableCash(game: PropertyGame, player: PropertyPlayer): number {
   return player.cash - pendingDebtOwedBy(game, player);
 }
 
+function pendingDeeds(game: PropertyGame) {
+  const trade = game.pendingTrade;
+  const tradeIndices = [
+    ...(Array.isArray(trade?.givePropertyIndexes) ? trade.givePropertyIndexes : []),
+    ...(Array.isArray(trade?.requestPropertyIndexes) ? trade.requestPropertyIndexes : [])
+  ];
+  const contract = game.pendingPlayerContract;
+  const contractIndices = [
+    contract?.propertyIndex,
+    contract?.collateralTileIndex,
+    ...(Array.isArray(contract?.collateralTileIndices) ? contract.collateralTileIndices : [])
+  ];
+  return { tradeIndices, contractIndices };
+}
+
+function deedManagementRejection(game: PropertyGame, player: PropertyPlayer, tile: PropertyTile): PropertyFailure | null {
+  // Dead seats act on nothing: the live-seat gate leads every leg
+  // (mortgage already had it; build/sell relied on the turn window).
+  const seat = game.propertySeatRejection(player);
+  if (seat) return seat;
+  if (tile.ownerId !== player.id) return { success: false, error: 'You do not own this property.' };
+  const openOffer = game.propertyOpenOfferRejection(tile);
+  if (openOffer) return openOffer;
+  // An open escrow is sized against the buyer's cash, so no cash-moving
+  // leg may run until it resolves (see purchaseTermsRejection).
+  if (game.pendingSponsoredPurchase?.buyerId === player.id) {
+    return { success: false, error: 'Resolve the open sponsorship before managing this property.' };
+  }
+  return null;
+}
+
 function propertyCashReason(game: PropertyGame, player: PropertyPlayer, cost: number, insufficientMessage: string): string | null {
   const spendable = spendableCash(game, player);
   if (spendable < cost) return insufficientMessage;
@@ -356,18 +387,8 @@ const propertyApi = {
     if (!this.started) return { success: false, error: GAME_NOT_RUNNING_ERROR };
     if (!player) return { success: false, error: 'Property not found.' };
     if (!tile) return { success: false, error: 'Property not found.' };
-    // Dead seats act on nothing: the live-seat gate leads every leg
-    // (mortgage already had it; build/sell relied on the turn window).
-    const seat = this.propertySeatRejection(player);
-    if (seat) return seat;
-    if (tile.ownerId !== player.id) return { success: false, error: 'You do not own this property.' };
-    const openOffer = this.propertyOpenOfferRejection(tile);
-    if (openOffer) return openOffer;
-    // An open escrow is sized against the buyer's cash, so no cash-moving
-    // leg may run until it resolves (see purchaseTermsRejection).
-    if (this.pendingSponsoredPurchase?.buyerId === player.id) {
-      return { success: false, error: 'Resolve the open sponsorship before managing this property.' };
-    }
+    const rejection = deedManagementRejection(this, player, tile);
+    if (rejection) return rejection;
     if (action === 'sell-deed') return { success: false, error: BANK_DEED_BUYBACK_UNAVAILABLE };
     if (this.isBuildOrSellAction(action)) return this.buildSellRejection(player, action);
     if (action === 'unmortgage') return this.unmortgageActionRejection(player);
@@ -375,17 +396,7 @@ const propertyApi = {
   },
 
   propertyOpenOfferRejection(this: PropertyGame, tile: PropertyTile): PropertyFailure | null {
-    const trade = this.pendingTrade;
-    const tradeIndices = [
-      ...(Array.isArray(trade?.givePropertyIndexes) ? trade.givePropertyIndexes : []),
-      ...(Array.isArray(trade?.requestPropertyIndexes) ? trade.requestPropertyIndexes : [])
-    ];
-    const contract = this.pendingPlayerContract;
-    const contractIndices = [
-      contract?.propertyIndex,
-      contract?.collateralTileIndex,
-      ...(Array.isArray(contract?.collateralTileIndices) ? contract.collateralTileIndices : [])
-    ];
+    const { tradeIndices, contractIndices } = pendingDeeds(this);
     if (tradeIndices.some(index => Number(index) === Number(tile.index))
       || contractIndices.some(index => index != null && Number(index) === Number(tile.index))) {
       return { success: false, error: 'Resolve the offer involving this property before managing it.' };

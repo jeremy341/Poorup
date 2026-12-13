@@ -3,6 +3,16 @@
 import { randomFloat } from './random.js';
 import { normalizeRequestId } from '../requestId.js';
 import { GLOBAL_EVENT_ACTIVATION_HOOKS, BANK_RUN_DISTRESS_CASH_RATIO, GLOBAL_EVENT_COOLDOWN_ROUNDS, GLOBAL_EVENT_COMBINATIONS, GLOBAL_EVENT_DEFINITIONS, GLOBAL_EVENT_MIN_ROUND, GLOBAL_EVENT_SETTLEMENT_STEPS, GLOBAL_EVENT_TARGET_FINDERS, GLOBAL_EVENT_VOTE_OUTCOME_HANDLERS, GLOBAL_EVENTS_ENABLED_VALUES, positiveFiniteEffect } from '../globalEventData.js';
+function runActivationHooks(game, eventId, combo) {
+    // Every headline that went into the event runs its activation hook, not
+    // just the half that happened to fire the combination.
+    const componentIds = new Set([eventId, ...(combo?.required || [])]);
+    componentIds.forEach(componentId => {
+        const onActivate = GLOBAL_EVENT_ACTIVATION_HOOKS[componentId];
+        if (onActivate)
+            onActivate(game);
+    });
+}
 const globalEventsApi = {
     globalEventDefinition(id) {
         return GLOBAL_EVENT_DEFINITIONS.find(event => event.id === id) || null;
@@ -289,14 +299,7 @@ const globalEventsApi = {
         this.globalEvent.comboId = combo?.id || null;
         if (combo)
             this.activePlayers().forEach(player => { player.comboExperienced = true; });
-        // Every headline that went into the event runs its activation hook, not
-        // just the half that happened to fire the combination.
-        const componentIds = new Set([definition.id, ...(combo?.required || [])]);
-        componentIds.forEach(componentId => {
-            const onActivate = GLOBAL_EVENT_ACTIVATION_HOOKS[componentId];
-            if (onActivate)
-                onActivate(this);
-        });
+        runActivationHooks(this, definition.id, combo);
         this.activePlayers().forEach(player => {
             player.globalEventsExperienced = (player.globalEventsExperienced || 0) + 1;
         });

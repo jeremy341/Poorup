@@ -42,6 +42,10 @@ function identityConflictInRoom(room: ManagedRoom, identity: SeatIdentity) {
 }
 
 // A client match on a live seat already bound to this socket is the same tab, not a conflict; the account check is then skipped.
+function seatHeldByAnotherSocket(player: RoomPlayer, socketId: SeatIdentity['socketId']) {
+  return player.disconnected || player.socketId !== socketId;
+}
+
 function identityConflictForPlayer(player: RoomPlayer, { clientId, accountId, socketId }: SeatIdentity) {
   if (clientId && player.clientId === clientId) {
     if (!player.disconnected && socketId && player.socketId === socketId) return null;
@@ -49,8 +53,8 @@ function identityConflictForPlayer(player: RoomPlayer, { clientId, accountId, so
       ? 'That seat is still held by another room. Restore it or wait for it to expire.'
       : 'That seat is already in use.';
   }
-  if (accountId && player.accountId === accountId && !player.bankrupt
-    && (player.disconnected || player.socketId !== socketId)) {
+  if (!accountId || player.accountId !== accountId) return null;
+  if (!player.bankrupt && seatHeldByAnotherSocket(player, socketId)) {
     return 'This account is already seated in another room.';
   }
   return null;
@@ -164,7 +168,8 @@ export class RoomManager {
     const validatedLobby = validLobbySnapshot(snapshot?.lobby);
     if (!data || !validatedLobby) return null;
     const savedHumans = data.players.filter(player => !player.isBot);
-    if (savedHumans.length !== validatedLobby.seats.length || savedHumans.some(player => !validatedLobby.seats.some(
+    if (savedHumans.length !== validatedLobby.seats.length) return null;
+    if (savedHumans.some(player => !validatedLobby.seats.some(
       seat => seat.id === player.id && seat.clientId === player.clientId && seat.accountId === player.accountId
     ))) return null;
     const room = this.restoreLobby(snapshot.lobby, { now, graceMs });

@@ -71,6 +71,13 @@ function publicBotFallbackReason(reason: unknown): PublicFallback | null {
   return PUBLIC_FALLBACK_REASONS.get(key) || 'provider-unavailable';
 }
 
+function botMode(room: BotStatusRoom, details: DecisionStatus) {
+  return {
+    brain: details.brain || room.settings.botBrain || 'auto',
+    difficulty: details.difficulty || room.settings.botDifficulty || 'table',
+  };
+}
+
 export function botStatusPayload(advisor: unknown, room: BotStatusRoom, bot: PublicBot, state: BotState, details: DecisionStatus) {
   const botAdvisor = advisor as AdvisorReader;
   const health = typeof botAdvisor.getHealth === 'function' ? botAdvisor.getHealth() : null;
@@ -78,8 +85,7 @@ export function botStatusPayload(advisor: unknown, room: BotStatusRoom, bot: Pub
     playerId: bot.id,
     nickname: bot.nickname,
     state,
-    brain: details.brain || room.settings.botBrain || 'auto',
-    difficulty: details.difficulty || room.settings.botDifficulty || 'table',
+    ...botMode(room, details),
     provider: details.provider === 'ai' ? 'ai' : 'deterministic',
     fallback: details.fallback === true,
     fallbackReason: publicBotFallbackReason(details.fallbackReason),

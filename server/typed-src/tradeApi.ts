@@ -333,6 +333,42 @@ const TRADE_SETTLEMENT_GUARDS: TradeGuard<SettlementContext>[] = [
   }
 ];
 
+function liveTradeReplay(game: TradeGame, replay: ReturnType<typeof memoizedTradeResult>) {
+  if (!game.started || !replay?.trade) return null;
+  return replay.trade.id === game.pendingTrade?.id ? replay : null;
+}
+
+function tradeDeedEnvironmentRejection(game: TradeGame): string | null {
+  if (game.settings.trading === false) return 'Trading is disabled for this room.';
+  if (game.auction) return 'Resolve the open auction before proposing a trade.';
+  if (game.pendingPurchaseOffer) return 'Resolve the pending purchase offer before proposing a trade.';
+  if (game.pendingSponsoredPurchase) return 'Resolve the pending sponsored purchase before proposing a trade.';
+  if (game.pendingTrade) return 'Another trade is already pending.';
+  if (game.pendingPlayerContract) return 'Resolve the pending player contract before proposing a trade.';
+  return null;
+}
+
+function deedHasBuildings(game: TradeGame, tile: MaybeTile): boolean {
+  if (!tile || tile.type !== 'property') return false;
+  if (!tile.group) return false;
+  return game.getGroupTiles(tile.group).some(entry => (entry.houseCount || 0) > 0);
+}
+
+function renegotiationOfferRejection(trade: Trade, offer: TradeOffer): string | null {
+  if (offer.tradeId && offer.tradeId !== trade.id) return 'That trade offer is no longer current.';
+  if (Number(trade.counterDepth) >= 2) return 'This trade has reached its negotiation limit.';
+  return null;
+}
+
+function finishTradeRenegotiation(game: TradeGame, player: TradePlayer, previous: Trade, result: TradeResult, { verbPast, marker }: Pick<Negotiation, 'verbPast' | 'marker'>): TradeResult {
+  if (result.success === false && !game.pendingTrade) game.pendingTrade = previous;
+  if (result.success) {
+    game.feedMessage(player.nickname + ' ' + verbPast + ' the trade offer.');
+    return { ...result, [marker]: true };
+  }
+  return result;
+}
+
 const tradeApi = {
   proposeTrade(this: TradeGame, socketId: string, offer: TradeOffer = {}): TradeResult {
     const ctx = this.tradeProposalContext(socketId, offer);
@@ -340,8 +376,8 @@ const tradeApi = {
     // Looked up before the guards (the live offer would trip "already pending"), and only while that offer is still pending: a declined,
     // cancelled or settled offer must never be handed back as live.
     const replayKey = ctx.fromPlayer ? tradeTransactionKey('trade-propose', ctx.fromPlayer.id, offer.requestId) : null;
-    const replayed = memoizedTradeResult(this, replayKey);
-    if (replayed?.trade && this.started && replayed.trade.id === this.pendingTrade?.id) return replayed;
+    const replayed = liveTradeReplay(this, memoizedTradeResult(this, replayKey));
+    if (replayed) return replayed;
     const guard = TRADE_PROPOSAL_GUARDS.find(entry => entry.rejects(this, ctx));
     if (guard) return { success: false, error: guard.error };
     // The ordered proposal guards above require both seats to exist.
@@ -393,17 +429,12 @@ const tradeApi = {
 
   tradeDeedActionRejection(this: TradeGame, player: MaybePlayer, tile: MaybeTile): string | null {
     if (!this.started) return 'The game is not running.';
-    if (!player || player.bankrupt || player.disconnected) return 'Both players must be active to trade.';
-    if (this.settings.trading === false) return 'Trading is disabled for this room.';
-    if (this.auction) return 'Resolve the open auction before proposing a trade.';
-    if (this.pendingPurchaseOffer) return 'Resolve the pending purchase offer before proposing a trade.';
-    if (this.pendingSponsoredPurchase) return 'Resolve the pending sponsored purchase before proposing a trade.';
-    if (this.pendingTrade) return 'Another trade is already pending.';
-    if (this.pendingPlayerContract) return 'Resolve the pending player contract before proposing a trade.';
+    if (!player) return 'Both players must be active to trade.';
+    if (player.bankrupt || player.disconnected) return 'Both players must be active to trade.';
+    const environmentRejection = tradeDeedEnvironmentRejection(this);
+    if (environmentRejection) return environmentRejection;
     if (!tile || tile.ownerId !== player.id) return 'You do not own this property.';
-    if (tile.type === 'property' && tile.group && this.getGroupTiles(tile.group).some(entry => (entry.houseCount || 0) > 0)) {
-      return 'Sell every house and hotel in this color set before trading its deeds.';
-    }
+    if (deedHasBuildings(this, tile)) return 'Sell every house and hotel in this color set before trading its deeds.';
     if (!this.isTradeableTile(tile)) return 'This deed cannot be traded while it has collateral or equity shares.';
     return null;
   },
@@ -455,12 +486,8 @@ const tradeApi = {
   renegotiateTrade(this: TradeGame, socketId: string, offer: TradeOffer, { roleField, roleName, verb, verbPast, targetField, marker }: Negotiation): TradeResult {
     const found = this.renegotiationTrade(socketId, roleField, roleName, verb);
     if ('error' in found) return { success: false, error: found.error };
-    if (offer.tradeId && offer.tradeId !== found.trade.id) {
-      return { success: false, error: 'That trade offer is no longer current.' };
-    }
-    if (Number(found.trade.counterDepth) >= 2) {
-      return { success: false, error: 'This trade has reached its negotiation limit.' };
-    }
+    const rejection = renegotiationOfferRejection(found.trade, offer);
+    if (rejection) return { success: false, error: rejection };
     const replayKey = tradeTransactionKey('trade-propose', found.player.id, offer.requestId);
     const replayed = memoizedTradeResult(this, replayKey);
     if (replayed) return replayed;
@@ -471,12 +498,7 @@ const tradeApi = {
       toPlayerId: previous[targetField],
       counterDepth: Math.min(2, (previous.counterDepth || 0) + 1)
     });
-    if (result?.success === false && !this.pendingTrade) this.pendingTrade = previous;
-    if (result?.success) {
-      this.feedMessage(`${found.player.nickname} ${verbPast} the trade offer.`);
-      return { ...result, [marker]: true };
-    }
-    return result;
+    return finishTradeRenegotiation(this, found.player, previous, result, { verbPast, marker });
   },
 
   counterTrade(this: TradeGame, socketId: string, offer: TradeOffer = {}): TradeResult {

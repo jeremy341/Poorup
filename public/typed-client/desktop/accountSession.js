@@ -230,7 +230,7 @@ export function createAccountSessionCoordinator(host) {
         };
         return pendingAccountLogout.then(run, run);
     }
-    function isCurrentAccountExchange(token, accountId, generation) {
+    function isCurrentAccountExchange({ token, accountId, generation }) {
         const session = getSession();
         return isAccountAuthGenerationCurrent(generation)
             && session?.account?.id === accountId
@@ -269,15 +269,17 @@ export function createAccountSessionCoordinator(host) {
         });
         return Promise.race([request, deadline]).finally(() => clearTimeout(timeout));
     }
-    function acceptCookieAccount(account, token, accountId, generation) {
-        if (!account || account.id !== accountId || !isCurrentAccountExchange(token, accountId, generation))
+    function acceptCookieAccount(account, exchange) {
+        const { token, accountId, generation } = exchange;
+        if (!account || account.id !== accountId || !isCurrentAccountExchange(exchange))
             return false;
         updateAccountFromResponse({ account, sessionToken: "", logoutToken: token });
         publishAccountSessionReady(accountId);
         host.reconnectSocket();
         return true;
     }
-    async function retryWithCookieAfterUnauthorized(token, accountId, generation) {
+    async function retryWithCookieAfterUnauthorized(exchange) {
+        const { accountId } = exchange;
         // The token may already have been consumed by a request whose response was
         // lost. The cookie is the authoritative credential after an exchange.
         let cookieResult;
@@ -287,12 +289,13 @@ export function createAccountSessionCoordinator(host) {
         catch {
             return false;
         }
-        if (!isCurrentAccountExchange(token, accountId, generation))
+        if (!isCurrentAccountExchange(exchange))
             return null;
         const account = sameSessionAccount(cookieResult, accountId);
-        return account ? acceptCookieAccount(account, token, accountId, generation) : false;
+        return account ? acceptCookieAccount(account, exchange) : false;
     }
-    async function replaceCookieForOtherAccount(token, accountId, generation, previousAccountId, previousLogoutToken) {
+    async function replaceCookieForOtherAccount(exchange) {
+        const { token, accountId, generation, previousAccountId, previousLogoutToken } = exchange;
         // A still-valid cookie wins over the legacy header on /account/session.
         // Clear that cookie before retrying the new account's unconsumed bearer.
         const session = getSession();
@@ -300,7 +303,7 @@ export function createAccountSessionCoordinator(host) {
             return null;
         saveAccountSession({ sessionToken: token, logoutToken: token, account: session.account });
         const oldProof = previousAccountId && previousAccountId !== accountId ? previousLogoutToken : "";
-        if (!await postAccountLogout(oldProof) || !isCurrentAccountExchange(token, accountId, generation))
+        if (!await postAccountLogout(oldProof) || !isCurrentAccountExchange(exchange))
             return false;
         saveCookieSessionCredential(token);
         let result;
@@ -310,13 +313,14 @@ export function createAccountSessionCoordinator(host) {
         catch {
             return false;
         }
-        if (!isCurrentAccountExchange(token, accountId, generation))
+        if (!isCurrentAccountExchange(exchange))
             return null;
         const account = sameSessionAccount(result, accountId);
-        return account ? acceptCookieAccount(account, token, accountId, generation) : false;
+        return account ? acceptCookieAccount(account, exchange) : false;
     }
-    async function exchangeCookieSession(token, accountId, generation, previousAccountId = null, previousLogoutToken = "") {
-        if (!isCurrentAccountExchange(token, accountId, generation) || typeof fetch !== "function")
+    async function exchangeCookieSession(exchange) {
+        const { token, accountId, previousAccountId, previousLogoutToken } = exchange;
+        if (!isCurrentAccountExchange(exchange) || typeof fetch !== "function")
             return null;
         saveCookieSessionCredential(token);
         let result;
@@ -326,17 +330,15 @@ export function createAccountSessionCoordinator(host) {
         catch {
             return false;
         }
-        if (!isCurrentAccountExchange(token, accountId, generation))
+        if (!isCurrentAccountExchange(exchange))
             return null;
         const account = sameSessionAccount(result, accountId);
         if (account)
-            return acceptCookieAccount(account, token, accountId, generation);
-        if (otherSessionAccount(result, accountId)) {
-            return replaceCookieForOtherAccount(token, accountId, generation, previousAccountId, previousLogoutToken);
-        }
-        if (result?.response?.status === 401 && isCurrentAccountExchange(token, accountId, generation)) {
-            return retryWithCookieAfterUnauthorized(token, accountId, generation);
-        }
+            return acceptCookieAccount(account, exchange);
+        if (otherSessionAccount(result, accountId))
+            return replaceCookieForOtherAccount(exchange);
+        if (result?.response?.status === 401 && isCurrentAccountExchange(exchange))
+            return retryWithCookieAfterUnauthorized(exchange);
         return false;
     }
     function matchingExchange(accountId, generation) {
@@ -344,26 +346,33 @@ export function createAccountSessionCoordinator(host) {
             return null;
         return pendingSessionExchange.generation === generation ? pendingSessionExchange : null;
     }
-    function startCookieSessionExchange(token, accountId, generation, transitionLogout = null, previousAccountId = null, previousLogoutToken = "") {
+    function startCookieSessionExchangeRequest(exchange) {
+        const { token, accountId, generation, transitionLogout } = exchange;
         if (!token || typeof fetch !== "function")
             return Promise.resolve(null);
         const pending = matchingExchange(accountId, generation);
         if (pending?.token === token)
             return pending.promise;
         const promise = afterPendingAccountLogout(async () => {
-            if (!isCurrentAccountExchange(token, accountId, generation))
+            if (!isCurrentAccountExchange(exchange))
                 return null;
             if (transitionLogout && !await transitionLogout) {
                 host.notice("ACCOUNT", "The previous account session could not be cleared. Reconnect and try again.", "error");
                 return false;
             }
-            return withAccountCookieMutation(() => exchangeCookieSession(token, accountId, generation, previousAccountId, previousLogoutToken));
+            return withAccountCookieMutation(() => exchangeCookieSession(exchange));
         }).finally(() => {
             if (pendingSessionExchange?.promise === promise)
                 pendingSessionExchange = null;
         });
         pendingSessionExchange = { token, accountId, generation, promise };
         return promise;
+    }
+    // Keep the existing positional bridge for client-entry callers while the
+    // exchange itself carries one named, testable context object.
+    function startCookieSessionExchange(...args) {
+        const [token, accountId, generation, transitionLogout = null, previousAccountId = null, previousLogoutToken = ""] = args;
+        return startCookieSessionExchangeRequest({ token, accountId, generation, transitionLogout, previousAccountId, previousLogoutToken });
     }
     function isCurrentCookieAccount(accountId, generation) {
         const session = getSession();

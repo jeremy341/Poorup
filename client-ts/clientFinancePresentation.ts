@@ -93,7 +93,13 @@ const LEDGER_FIGURE_LABELS = {
   rentShare: { active: 'Rent share', nonActive: 'RENT SHARE' },
 } as const;
 
-function ledgerFigureLabel(active: boolean, equity: boolean, rent: boolean) {
+interface LedgerState {
+  active: boolean;
+  equity: boolean;
+  rent: boolean;
+}
+
+function ledgerFigureLabel({ active, equity, rent }: LedgerState) {
   const category = !equity ? 'loan' : rent ? 'rentShare' : 'legacyEquity';
   return LEDGER_FIGURE_LABELS[category][active ? 'active' : 'nonActive'];
 }
@@ -103,21 +109,22 @@ function ledgerTerms(c: FinanceContract, active: boolean): readonly Pair[] {
 function ledgerRights(c: FinanceContract, active: boolean): Pair {
   return active?financingActiveRights(c):['',financingContractCopy(c)];
 }
-function ledgerOwnership(c: FinanceContract, active: boolean, equity: boolean, rent: boolean): Ownership | null {
+function ledgerOwnership(c: FinanceContract, { active, equity, rent }: LedgerState): Ownership | null {
   if(!active)return ownership(financingOwnershipDeed());
   if(equity&&!rent)return ownership(financingContractDeed(c));
   return null;
 }
 function ledger(c: FinanceContract): LedgerModel {
-  const active=c.status==='active',equity=c.kind==='equity',rent=isRentShare(c);
+  const flags = { active: c.status === 'active', equity: c.kind === 'equity', rent: isRentShare(c) };
+  const { active, equity } = flags;
   const names: Pair=[financingContractPartyName(c,'from'),financingContractPartyName(c,'to')];
   return {id:c.id,kind:c.kind||'loan',status:c.status||'active',enabled:playerFinanceEnabled(state.settings),title:financingContractTitle(c),
-    cure:financingCureLine(c),parties:names,figure:ledgerFigure(c,equity),figLabel:ledgerFigureLabel(active,equity,rent),
+    cure:financingCureLine(c),parties:names,figure:ledgerFigure(c,equity),figLabel:ledgerFigureLabel(flags),
     terms:ledgerTerms(c,active),rights:ledgerRights(c,active),
     canPay:(!active||!equity)&&financingRepayableContract(c), max:Math.max(1,Math.floor(Number(c.remaining)||1)),
     paymentStatus:session.repayStatus?.contractId===c.id?session.repayStatus.text:'',
     progress:financingDealShowsProgress(c)?financingRepayProgress(c):null,
-    ownership:ledgerOwnership(c,active,equity,rent)};
+    ownership:ledgerOwnership(c, flags)};
 }
 function missing(): MissingModel {
   const active=financingActiveContracts();
@@ -125,15 +132,22 @@ function missing(): MissingModel {
     value:c.id,label:contractLabel(c).toUpperCase()+' · '+(c.fromPlayerName||'PLAYER')+' → '+(c.toPlayerName||'PLAYER'),
   }))};
 }
+function negotiationPanel(revision: number, mode: string | undefined): FinancePanelModel {
+  const c = currentNegotiationContract();
+  return { revision, shell: 'negotiate', title: 'Negotiate a ' + (mode || 'CONTRACT') + ' deal',
+    ...(c ? { kind: 'negotiate', data: negotiation(c) } : { kind: 'missing', data: missing() }) };
+}
+
+function dealPanel(revision: number): FinancePanelModel {
+  const c = financingSelectedContract();
+  const title = (c ? contractLabel(c).toUpperCase() : 'CONTRACT') + ' contract';
+  return { revision, shell: 'deal', title,
+    ...(c && !financingContractRedacted(c) ? { kind: 'ledger', data: ledger(c) } : { kind: 'missing', data: missing() }) };
+}
+
 export function financeSurfaceModel(revision: number): FinancePanelModel {
   const mode={loan:'LOAN',equity:'RENT SHARE',hybrid:'LEGACY CONVERTIBLE NOTE','equity-transfer':'EQUITY TRANSFER'}[session.previewMode];
-  if(session.view==='negotiate'){
-    const c=currentNegotiationContract();return {revision,shell:'negotiate',title:'Negotiate a '+(mode||'CONTRACT')+' deal',
-      ...(c?{kind:'negotiate',data:negotiation(c)}:{kind:'missing',data:missing()})};
-  }
-  if(session.view==='deal'){
-    const c=financingSelectedContract();return {revision,shell:'deal',title:(c?contractLabel(c).toUpperCase():'CONTRACT')+' contract',
-      ...(c&&!financingContractRedacted(c)?{kind:'ledger',data:ledger(c)}:{kind:'missing',data:missing()})};
-  }
+  if (session.view === 'negotiate') return negotiationPanel(revision, mode);
+  if (session.view === 'deal') return dealPanel(revision);
   return {revision,shell:'builder',title:'Shape a '+(mode||'LOAN')+' deal',kind:'builder',data:builder()};
 }

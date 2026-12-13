@@ -27,6 +27,10 @@ function horizontalScaleRequested(env: PersistenceEnvironment): boolean {
 function postgresConfigured(env: PersistenceEnvironment, adapter: TransactionalAdapter | null): boolean {
   if (!String(env?.POORUP_POSTGRES_URL || '').trim()) return false;
   if (String(env?.POORUP_PERSISTENCE_ADAPTER || '').trim().toLowerCase() !== 'postgres') return false;
+  return transactionalAdapterReady(adapter);
+}
+
+function transactionalAdapterReady(adapter: TransactionalAdapter | null): boolean {
   if (!adapter || typeof adapter.transaction !== 'function' || typeof adapter.healthCheck !== 'function') return false;
   try {
     const health = adapter.healthCheck();

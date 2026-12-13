@@ -71,16 +71,18 @@ const contributionAttempts = createContributionAttemptTracker(() => newRequestId
 function localServerId() {
     return state.players[0]?.serverId || null;
 }
+function eligibleSponsor(player, buyerId) {
+    if (!player || player.bankrupt || player.online === false)
+        return false;
+    if (player.disconnected || player.spectating)
+        return false;
+    return String(player.serverId || player.id || "") !== buyerId;
+}
 export function sponsorshipAudienceNames(players = state.players, buyerId = localServerId()) {
     const recipientId = buyerId == null ? null : String(buyerId);
     const candidates = Array.isArray(players) ? players : [];
     return candidates
-        .filter((player) => Boolean(player
-        && String(player.serverId || player.id || "") !== recipientId
-        && !player.bankrupt
-        && player.online !== false
-        && !player.disconnected
-        && !player.spectating))
+        .filter(player => eligibleSponsor(player, recipientId))
         .map(player => String(player.name || player.nickname || player.displayName || "").trim())
         .filter(Boolean);
 }

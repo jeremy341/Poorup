@@ -178,6 +178,58 @@ function createAvailabilityCheck({ input, status, mode, emit, onReadingChanged }
         installCheck: () => { input?.addEventListener("input", check); check(); },
     };
 }
+function registrationCheckBlocksSubmit(mode, checks) {
+    if (mode !== 'register')
+        return false;
+    if (checks.pending())
+        return true;
+    return checks.availability() === false;
+}
+function syncUsernameGateSubmit(context) {
+    if (!context.preview) {
+        if (context.mode !== 'register')
+            return;
+    }
+    const entryPending = context.preview && context.entryPending;
+    context.setDisabled(entryPending || registrationCheckBlocksSubmit(context.mode, context.checks));
+}
+function restoreUsernameGateSubmit(context) {
+    if (context.preview) {
+        syncUsernameGateSubmit(context);
+        return;
+    }
+    context.setDisabled(registrationCheckBlocksSubmit(context.currentMode, context.checks));
+}
+function createUsernameGate(request) {
+    const { mode, preview, query, emit } = request;
+    const usernameInput = query('#account-username-input');
+    const usernameStatus = query('#account-username-status');
+    const accountForm = query('#account-form');
+    const submit = accountForm?.querySelector('button[type=submit]');
+    const setSubmitDisabled = (disabled) => { if (submit)
+        submit.disabled = disabled; };
+    let checks;
+    const syncSubmit = () => syncUsernameGateSubmit({ mode, preview, currentMode: request.currentMode(), entryPending: request.entryPending(), checks, setDisabled: setSubmitDisabled });
+    checks = createAvailabilityCheck({
+        input: usernameInput, status: usernameStatus, mode, emit, onReadingChanged: syncSubmit,
+    });
+    const restoreSubmitDisabled = () => restoreUsernameGateSubmit({ mode, preview, currentMode: request.currentMode(), entryPending: request.entryPending(), checks, setDisabled: setSubmitDisabled });
+    return {
+        ...checks,
+        preview,
+        mode,
+        syncSubmit,
+        setSubmitDisabled,
+        restoreSubmitDisabled,
+        setError(message) {
+            const error = query('#account-form-error');
+            if (error)
+                error.textContent = message;
+        },
+        focusUsername: () => usernameInput?.focus({ preventScroll: true }),
+        installSubmit: onSubmit => accountForm?.addEventListener('submit', onSubmit),
+    };
+}
 export function createAccountDialog(host) {
     const { hasClientRenderer, renderClientSlot, openSurface, closeSurface, focusSurface, setSurfaceReturnFocus, emitAccountRequest, beginAccountAuthTransition, getAccountAuthGeneration, updateAccountFromResponse, } = host;
     const $ = (selector) => document.querySelector(selector);
@@ -199,47 +251,6 @@ export function createAccountDialog(host) {
     let accountEntryRequestPending = false;
     function currentAccountEntry(gate) {
         return accountEntryView?.active && accountEntryView.gate === gate && accountEntryView.target.isConnected;
-    }
-    function createUsernameGate(mode, preview) {
-        const usernameInput = $("#account-username-input");
-        const usernameStatus = $("#account-username-status");
-        const accountForm = $("#account-form");
-        const submit = accountForm?.querySelector("button[type=submit]");
-        const checks = createAvailabilityCheck({
-            input: usernameInput, status: usernameStatus, mode, emit: emitAccountRequest, onReadingChanged: syncSubmit,
-        });
-        function setSubmitDisabled(disabled) {
-            if (submit)
-                submit.disabled = disabled;
-        }
-        function syncSubmit() {
-            if (!preview && mode !== "register")
-                return;
-            const entryPending = preview && accountEntryRequestPending;
-            const usernameBlocked = mode === "register" && (checks.pending() || checks.availability() === false);
-            setSubmitDisabled(entryPending || usernameBlocked);
-        }
-        function restoreSubmitDisabled() {
-            if (preview)
-                syncSubmit();
-            else
-                setSubmitDisabled(accountModalMode === "register" && checks.availability() === false);
-        }
-        return {
-            ...checks,
-            preview,
-            mode,
-            syncSubmit,
-            setSubmitDisabled,
-            restoreSubmitDisabled,
-            setError(message) {
-                const error = $("#account-form-error");
-                if (error)
-                    error.textContent = message;
-            },
-            focusUsername: () => usernameInput?.focus({ preventScroll: true }),
-            installSubmit: onSubmit => accountForm?.addEventListener("submit", onSubmit),
-        };
     }
     function markTakenIfRejected(response, gate, mode) {
         if (mode !== "register")
@@ -379,7 +390,7 @@ export function createAccountDialog(host) {
         $("#account-modal-close")?.addEventListener("click", closeAccountModal);
         $("#account-tab-register")?.addEventListener("click", () => openAccountModal("register"));
         $("#account-tab-login")?.addEventListener("click", () => openAccountModal("login"));
-        const gate = createUsernameGate(mode, Boolean(entryTarget));
+        const gate = createUsernameGate({ mode, preview: Boolean(entryTarget), query: $, currentMode: () => accountModalMode, entryPending: () => accountEntryRequestPending, emit: emitAccountRequest });
         if (entryTarget)
             accountEntryView = { target: entryTarget, gate, active: true, releaseTimer: null };
         gate.installCheck();

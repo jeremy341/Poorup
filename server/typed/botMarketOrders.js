@@ -83,10 +83,15 @@ function marketSellCandidate(game, player, id, position) {
         fee: quoteForecast.fee
     };
 }
-export function marketBuyCandidates(game, player) {
+function canFundSpotPurchase(game, player) {
     if (!marketBuyEligible(game, player) || game.hasLoanBackedCash?.(player))
-        return [];
+        return false;
     if (engineTableObligationPending(game) || game.marginMaintenanceDue?.(player) || Number(player.shortDefaultDebt) > 0)
+        return false;
+    return true;
+}
+export function marketBuyCandidates(game, player) {
+    if (!canFundSpotPurchase(game, player))
         return [];
     return Object.entries(game.marketQuotes || {}).flatMap(([instrumentId, rawQuote]) => {
         const quote = Number(rawQuote);

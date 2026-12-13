@@ -376,6 +376,23 @@ function walletProjection(card, player, view) {
         onUpgrade: submitReactWalletUpgrade,
     };
 }
+function finishWalletUpgrade(context) {
+    if (syncItemContext() !== context || pendingUpgradeContext !== context)
+        return false;
+    pendingUpgradeContext = null;
+    renderWalletModal();
+    return true;
+}
+function handleUpgradeReply(context, response) {
+    if (!finishWalletUpgrade(context))
+        return;
+    if (response?.success === false) {
+        host.notice?.(response.error || "Account upgrade could not be completed.");
+        return;
+    }
+    host.renderRightRail();
+    host.renderHud();
+}
 function submitReactWalletUpgrade() {
     const context = syncItemContext();
     if (pendingUpgradeContext || !walletAccount(localPlayer()).next?.available)
@@ -383,26 +400,12 @@ function submitReactWalletUpgrade() {
     pendingUpgradeContext = context;
     renderWalletModal();
     const requestId = host.createRequestId?.("bank-account");
-    const clear = () => {
-        if (syncItemContext() !== context || pendingUpgradeContext !== context)
-            return false;
-        pendingUpgradeContext = null;
-        renderWalletModal();
-        return true;
-    };
     emitWithTimeout(host.emitServer, "upgrade-bank-account", { requestId }, {
         onResponse: (response) => {
-            if (!clear())
-                return;
-            if (response?.success === false) {
-                host.notice?.(response.error || "Account upgrade could not be completed.");
-                return;
-            }
-            host.renderRightRail();
-            host.renderHud();
+            handleUpgradeReply(context, response);
         },
         onTimeout: () => {
-            if (clear())
+            if (finishWalletUpgrade(context))
                 host.notice?.("Account upgrade timed out. Your wallet will refresh when the connection returns.");
         },
     });

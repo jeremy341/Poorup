@@ -236,28 +236,35 @@ export function processContracts(game: LifecycleGame): void {
   game.playerContracts.forEach(contract => processContract(game, contract));
 }
 
-export function settleEquityShares(game: LifecycleGame, tile: Deed | null | undefined, owner: LifecyclePlayer | null | undefined, amountPaid: number, payer: LifecyclePlayer | null = null): void {
-  // Expiry takes effect at the recorded round even before the round sweep runs.
+function expireRentShareContractsOnTile(game: LifecycleGame, tile: Deed | null | undefined): void {
   for (const contract of game.playerContracts || []) {
     if (isRentShareContract(contract) && Number(contract.propertyIndex) === Number(tile?.index)) expireEquityContract(game, contract);
   }
-  if (!Array.isArray(tile?.equityShares) || !tile.equityShares.length) return;
-  if (!owner) return;
-  if (owner.bankrupt) return;
-  if (amountPaid <= 0) return;
-  // The shares of one deed can never add up to more than 100% of its rent: a stale or hand-edited tile would otherwise pay out
-  // more than was collected. Each entry is paid from the rent still unallocated, so one deed's payouts never exceed its rent.
+}
+
+function settleEquityShareEntries(game: LifecycleGame, owner: LifecyclePlayer, shares: EquityShare[], amountPaid: number, payer: LifecyclePlayer | null): LifecyclePlayer[] {
   let unallocated = 100;
   const paid: LifecyclePlayer[] = [];
-  tile.equityShares.forEach(share => {
+  for (const share of shares) {
     const payable = equitySharePayable(game, share);
-    if (!payable) return;
+    if (!payable) continue;
     const sharePct = Math.min(payable.sharePct, Math.max(0, unallocated));
-    if (sharePct <= 0) return;
+    if (sharePct <= 0) continue;
     unallocated -= sharePct;
-    const holder = settleEquityPayout(game, owner, share, amountPaid, payer, sharePct);
+    const holder = settleEquityPayout({ game, owner, share, amountPaid, payer, effectiveSharePct: sharePct });
     if (holder) paid.push(holder);
-  });
+  }
+  return paid;
+}
+
+export function settleEquityShares(game: LifecycleGame, tile: Deed | null | undefined, owner: LifecyclePlayer | null | undefined, amountPaid: number, payer: LifecyclePlayer | null = null): void {
+  // Expiry takes effect at the recorded round even before the round sweep runs.
+  expireRentShareContractsOnTile(game, tile);
+  if (!Array.isArray(tile?.equityShares) || !tile.equityShares.length) return;
+  if (!owner || owner.bankrupt || amountPaid <= 0) return;
+  // The shares of one deed can never add up to more than 100% of its rent: a stale or hand-edited tile would otherwise pay out
+  // more than was collected. Each entry is paid from the rent still unallocated, so one deed's payouts never exceed its rent.
+  const paid = settleEquityShareEntries(game, owner, tile.equityShares, amountPaid, payer);
   // The parked-debt retry waits until the loop is over: settling it from
   // inside the loop would re-enter settlePendingEquityShares and pay the
   // same shares twice for one rent.
@@ -270,7 +277,34 @@ export function settleEquityShares(game: LifecycleGame, tile: Deed | null | unde
 //
 // Rent is scored to whoever keeps the money: the owner had already been credited the full rent, so a part-sold deed scored the
 // holder zero. Both sides go through the player-level rent facts, so the holder can reach maxRentPayersInRound.
-function settleEquityPayout(game: LifecycleGame, owner: LifecyclePlayer, share: EquityShare, amountPaid: number, payer: LifecyclePlayer | null, effectiveSharePct: number | null = null): LifecyclePlayer | null {
+interface EquityPayoutContext {
+  game: LifecycleGame;
+  owner: LifecyclePlayer;
+  share: EquityShare;
+  amountPaid: number;
+  payer: LifecyclePlayer | null;
+  effectiveSharePct?: number | null;
+}
+
+function creditEquityPayout(game: LifecycleGame, owner: LifecyclePlayer, holder: LifecyclePlayer, payer: LifecyclePlayer | null, payout: number): void {
+  if (payer && typeof game.creditRentTo === 'function') {
+    game.creditRentTo(holder, payer, payout);
+  } else {
+    // No identified payer (a direct internal settle): still book the rent so
+    // the holder is not scored at zero, just without the payer bookkeeping.
+    holder.cash += payout;
+    holder.rentCollected = (holder.rentCollected || 0) + payout;
+  }
+  owner.rentCollected = Math.max(0, (owner.rentCollected || 0) - payout);
+}
+
+function updateEquityPayoutCarry(contract: LifecycleContract, owed: number, payout: number): void {
+  const stillOwed = owed - payout;
+  if (stillOwed > 0) contract.unpaidRentShare = stillOwed;
+  else if (contract.unpaidRentShare) contract.unpaidRentShare = 0;
+}
+
+function settleEquityPayout({ game, owner, share, amountPaid, payer, effectiveSharePct = null }: EquityPayoutContext): LifecyclePlayer | null {
   const payable = equitySharePayable(game, share);
   if (!payable) return null;
   const sharePct = effectiveSharePct == null ? payable.sharePct : effectiveSharePct;
@@ -280,23 +314,9 @@ function settleEquityPayout(game: LifecycleGame, owner: LifecyclePlayer, share: 
   const payout = Math.min(Math.max(0, owner.cash), owed);
   if (payout > 0) {
     owner.cash -= payout;
-    if (payer && typeof game.creditRentTo === 'function') {
-      game.creditRentTo(payable.holder, payer, payout);
-    } else {
-      // No identified payer (a direct internal settle): still book the rent so
-      // the holder is not scored at zero, just without the payer bookkeeping.
-      payable.holder.cash += payout;
-      payable.holder.rentCollected = (payable.holder.rentCollected || 0) + payout;
-    }
-    // The owner keeps only what the share did not take. Clamped so a carried
-    // payout can never drive the running total negative.
-    owner.rentCollected = Math.max(0, (owner.rentCollected || 0) - payout);
+    creditEquityPayout(game, owner, payable.holder, payer, payout);
     payable.contract.rentCollected = (payable.contract.rentCollected || 0) + payout;
   }
-  const stillOwed = owed - payout;
-  if (stillOwed > 0) payable.contract.unpaidRentShare = stillOwed;
-  else if (payable.contract.unpaidRentShare) payable.contract.unpaidRentShare = 0;
-  // The holder is reported back so the caller can retry that holder's own
-  // parked debt once the whole share loop is done.
+  updateEquityPayoutCarry(payable.contract, owed, payout);
   return payout > 0 ? payable.holder : null;
 }

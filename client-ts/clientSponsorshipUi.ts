@@ -153,16 +153,17 @@ function localServerId() {
   return state.players[0]?.serverId || null;
 }
 
+function eligibleSponsor(player: FundingSeat | null, buyerId: string | null): player is FundingSeat {
+  if (!player || player.bankrupt || player.online === false) return false;
+  if (player.disconnected || player.spectating) return false;
+  return String(player.serverId || player.id || "") !== buyerId;
+}
+
 export function sponsorshipAudienceNames(players: readonly (FundingSeat | null)[] = state.players, buyerId: string | null = localServerId()) {
   const recipientId = buyerId == null ? null : String(buyerId);
   const candidates: readonly (FundingSeat | null)[] = Array.isArray(players) ? players : [];
   return candidates
-    .filter((player): player is FundingSeat => Boolean(player
-      && String(player.serverId || player.id || "") !== recipientId
-      && !player.bankrupt
-      && player.online !== false
-      && !player.disconnected
-      && !player.spectating))
+    .filter(player => eligibleSponsor(player, recipientId))
     .map(player => String(player.name || player.nickname || player.displayName || "").trim())
     .filter(Boolean);
 }

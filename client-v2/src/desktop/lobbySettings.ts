@@ -28,7 +28,17 @@ export interface LobbySettingsModel {
 
 type Settings = Record<string, SettingValue> & { maxPlayers: number; bots: number };
 type SettingInput = { key?: string; value?: SettingValue; checked?: boolean; inputType?: string };
+type AppliedSettingInput = { key: string; value: string; checked: boolean | undefined; inputType: string };
 type SettingResult = { readonly valid: false } | { readonly valid: true; readonly value: SettingValue };
+type ToggleInput = { readonly id: string; readonly value: SettingValue };
+type StepperInput = Omit<Stepper, 'kind'>;
+type SelectInput = Omit<Select, 'kind' | 'value'> & { readonly value: SettingValue };
+type SettingRowInput = { readonly label: string; readonly description: string; readonly control: Control };
+type LobbyLockState = { readonly locked: boolean; readonly hostLocked: boolean };
+type LobbyRailState = LobbyLockState & { readonly settings: Settings };
+type StepUpdate = { readonly key: string; readonly direction: number };
+type NumericRange = { readonly value: number; readonly min: number; readonly max: number };
+type StepperLimitContext = { readonly settings: Settings; readonly key: string };
 interface LobbyControlsHost {
   readonly state: {
     readonly phase: string;
@@ -44,7 +54,7 @@ interface LobbyControlsHost {
   updateServerSetting(key: string, value: SettingValue): void;
 }
 
-function clamp(value: number, min: number, max: number): number {
+function clamp({ value, min, max }: NumericRange): number {
   return Math.min(max, Math.max(min, value));
 }
 
@@ -63,14 +73,18 @@ export function normalizeSettingValue({ key = "", value, checked, inputType }: S
   return { valid: true, value: inputType === "checkbox" ? checked : value };
 }
 
-export function stepperLimitsFor(settings: Settings, key: string): [number, number] {
+function stepperBoundsFor({ settings, key }: StepperLimitContext): [number, number] {
   if (key === "maxPlayers") return [2, settings.boardVariant === "metro-52" ? 6 : 4];
   if (key === "bots") return [0, Math.max(0, Number(settings.maxPlayers) - 1)];
   return [0, 999];
 }
 
+export function stepperLimitsFor(settings: Settings, key: string): [number, number] {
+  return stepperBoundsFor({ settings, key });
+}
+
 export function clampLobbyBots(settings: Settings): void {
-  settings.bots = clamp(Number(settings.bots) || 0, 0, Math.max(0, settings.maxPlayers - 1));
+  settings.bots = clamp({ value: Number(settings.bots) || 0, min: 0, max: Math.max(0, settings.maxPlayers - 1) });
 }
 
 export function isStepperEnabled(button: HTMLButtonElement | null): button is HTMLButtonElement {
@@ -84,33 +98,33 @@ export function isSettingField(element: Element | null): element is HTMLSelectEl
 export function createLobbySettingsController(host: LobbyControlsHost) {
   const { state, escape: esc, renderClientSlot } = host;
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => host.getDocument().querySelector<T>(selector);
-  const stepperLimits = (key: string) => stepperLimitsFor(state.settings, key);
+  const stepperLimits = (key: string) => stepperBoundsFor({ settings: state.settings, key });
 
-  function tog(id: string, value: SettingValue): Toggle {
+  function tog({ id, value }: ToggleInput): Toggle {
     return { kind: "toggle", id, value: Boolean(value) };
   }
 
-  function stepper(id: StepperId, value: number, min: number, max: number): Stepper {
+  function stepper({ id, value, min, max }: StepperInput): Stepper {
     return { kind: "stepper", id, value, min, max };
   }
 
-  function sel(id: string, value: SettingValue, options: Select["options"]): Select {
+  function sel({ id, value, options }: SelectInput): Select {
     return { kind: "select", id, value: String(value), options };
   }
 
-  function settingRow(label: string, description: string, control: Control): LobbyRow {
+  function settingRow({ label, description, control }: SettingRowInput): LobbyRow {
     return { label, description, ...control };
   }
 
-  function settingRowNum(label: string, description: string, control: Control): LobbyRow {
-    return { ...settingRow(label, description, control), numeric: true };
+  function settingRowNum(input: SettingRowInput): LobbyRow {
+    return { ...settingRow(input), numeric: true };
   }
 
-  function lobbySection(title: string, rows: readonly LobbyRow[]): LobbySection {
+  function lobbySection({ title, rows }: LobbySection): LobbySection {
     return { title, rows };
   }
 
-  function legacyToggle(id: string, value: boolean) {
+  function legacyToggle({ id, value }: Toggle) {
     const label = id.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase());
     return `<button class="tog${value ? " is-on" : ""}" data-setting="${id}" aria-label="${label}" aria-pressed="${value}" title="${label}"></button>`;
   }
@@ -131,7 +145,7 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
   }
 
   function legacyControl(row: LobbyRow) {
-    if (row.kind === "toggle") return legacyToggle(row.id, row.value);
+    if (row.kind === "toggle") return legacyToggle(row);
     if (row.kind === "stepper") return legacyStepper(row);
     if (row.kind === "brain") return legacyBotBrain(row);
     return legacySelect(row);
@@ -152,7 +166,7 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
     </div>`;
   }
 
-  function lobbySetupNotice(locked: boolean, hostLocked: boolean) {
+  function lobbySetupNotice({ locked, hostLocked }: LobbyLockState) {
     if (locked) {
       return `<div class="settings-rule lobby-lock-note">
             <strong style="color:var(--gold-300)">FINISH SETUP TO CONTINUE</strong><br>
@@ -190,53 +204,53 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
     $("#right-rail-game")?.classList.toggle("is-hidden", preGame);
     $("#right-rail-lobby")?.classList.toggle("is-hidden", !preGame);
     if (!preGame) return;
-    return renderLobbyRailContent(
-      state.settings,
-      state.phase === "setup",
-      state.phase === "lobby" && !readinessView(state.players, state).isHost,
-    );
+    return renderLobbyRailContent({
+      settings: state.settings,
+      locked: state.phase === "setup",
+      hostLocked: state.phase === "lobby" && !readinessView(state.players, state).isHost,
+    });
   }
 
-  function lobbyTableRules(s: Settings) {
-    return lobbySection("Table Rules", [
-      settingRow("Starting Preset", "Choose a starting point, then customize every rule below.", sel("rulesProfile", s.rulesProfile || "standard", [["standard", "STANDARD"], ["advanced", "ADVANCED"]])),
-      settingRow("Board Variant", "Standard: 40 spaces. Metro: 52 spaces, up to 6 players.", sel("boardVariant", s.boardVariant || "standard-40", [["standard-40", "STANDARD · 40"], ["metro-52", "METRO · 52 / 6 SEATS"]])),
-      settingRowNum("Max Players", "Seats at the table.", stepper("maxPlayers", s.maxPlayers, 2, s.boardVariant === "metro-52" ? 6 : 4)),
-      settingRowNum("Computer players", "Add computer players to fill empty seats.", stepper("bots", s.bots, 0, Math.max(0, s.maxPlayers - 1))),
-      settingRow("Computer Brain", "AI when available, offline otherwise.", botBrainControl(s)),
-      settingRow("Computer Difficulty", "How hard computer players think.", sel("botDifficulty", s.botDifficulty, [["house","HOUSE"],["table","TABLE"],["expert","EXPERT"]])),
-      settingRowNum("Starting Cash", "Bank hands this to each player at start.", sel("startingCash", s.startingCash, [["500","$500"],["1000","$1,000"],["1500","$1,500"],["2000","$2,000"],["2500","$2,500"],["3000","$3,000"]])),
-      settingRow("Vacation Pool", "Taxes fill free parking. First to land claims it.", tog("vacationPool", s.vacationPool)),
-      settingRow("Double GO", "Landing exactly on GO pays $400 instead of $200.", tog("doubleGo", s.doubleGo)),
-    ]);
+  function lobbyTableRules(settings: Settings) {
+    return lobbySection({ title: "Table Rules", rows: [
+      settingRow({ label: "Starting Preset", description: "Choose a starting point, then customize every rule below.", control: sel({ id: "rulesProfile", value: settings.rulesProfile || "standard", options: [["standard", "STANDARD"], ["advanced", "ADVANCED"]] }) }),
+      settingRow({ label: "Board Variant", description: "Standard: 40 spaces. Metro: 52 spaces, up to 6 players.", control: sel({ id: "boardVariant", value: settings.boardVariant || "standard-40", options: [["standard-40", "STANDARD · 40"], ["metro-52", "METRO · 52 / 6 SEATS"]] }) }),
+      settingRowNum({ label: "Max Players", description: "Seats at the table.", control: stepper({ id: "maxPlayers", value: settings.maxPlayers, min: 2, max: settings.boardVariant === "metro-52" ? 6 : 4 }) }),
+      settingRowNum({ label: "Computer players", description: "Add computer players to fill empty seats.", control: stepper({ id: "bots", value: settings.bots, min: 0, max: Math.max(0, settings.maxPlayers - 1) }) }),
+      settingRow({ label: "Computer Brain", description: "AI when available, offline otherwise.", control: botBrainControl(settings) }),
+      settingRow({ label: "Computer Difficulty", description: "How hard computer players think.", control: sel({ id: "botDifficulty", value: settings.botDifficulty, options: [["house", "HOUSE"], ["table", "TABLE"], ["expert", "EXPERT"]] }) }),
+      settingRowNum({ label: "Starting Cash", description: "Bank hands this to each player at start.", control: sel({ id: "startingCash", value: settings.startingCash, options: [["500", "$500"], ["1000", "$1,000"], ["1500", "$1,500"], ["2000", "$2,000"], ["2500", "$2,500"], ["3000", "$3,000"]] }) }),
+      settingRow({ label: "Vacation Pool", description: "Taxes fill free parking. First to land claims it.", control: tog({ id: "vacationPool", value: settings.vacationPool }) }),
+      settingRow({ label: "Double GO", description: "Landing exactly on GO pays $400 instead of $200.", control: tog({ id: "doubleGo", value: settings.doubleGo }) }),
+    ] });
   }
 
-  function lobbyEconomy(s: Settings) {
-    return lobbySection("Economy", [
-      settingRow("Trading", "Players may propose trades.", tog("trading", s.trading)),
-      settingRow("Auction", "Unowned deeds go to auction if buyer passes.", tog("auction", s.auction)),
-      settingRow("No Rent In Jail", "Owner in jail can't collect rent that turn.", tog("noRentInJail", s.noRentInJail)),
-    ]);
+  function lobbyEconomy(settings: Settings) {
+    return lobbySection({ title: "Economy", rows: [
+      settingRow({ label: "Trading", description: "Players may propose trades.", control: tog({ id: "trading", value: settings.trading }) }),
+      settingRow({ label: "Auction", description: "Unowned deeds go to auction if buyer passes.", control: tog({ id: "auction", value: settings.auction }) }),
+      settingRow({ label: "No Rent In Jail", description: "Owner in jail can't collect rent that turn.", control: tog({ id: "noRentInJail", value: settings.noRentInJail }) }),
+    ] });
   }
 
   // Optional systems start off. They always show as their own section below the core rules.
-  function lobbyAdvancedSystems(s: Settings) {
+  function lobbyAdvancedSystems(settings: Settings) {
     const rows = [
-    settingRow("Player Finance", "Player loans, temporary rent shares, and purchase funding.", tog("playerFinance", s.playerFinance)),
-    settingRow("Bank Loans", "Emergency credit with collateral and a hard maturity.", tog("bankLoans", s.bankLoans)),
-    settingRow("Loan Severity", "Premium applied to emergency bank credit.", sel("bankLoanSeverity", s.bankLoanSeverity, [["fair","FAIR"],["predatory","PREDATORY"],["extreme","EXTREME"]])),
-    settingRow("Casino Access", "Virtual-money European roulette. No cash-out or loan-funded bets.", tog("casino", s.casino)),
-    settingRow("Airport Flights", "Fly airport to airport. Airport owners set the departure and arrival fees.", tog("flights", s.flights)),
-    settingRow("Bank Accounts", "Buy a tier in the wallet. Higher tiers rebate fees on market orders and flights.", tog("bankAccountUpgrades", s.bankAccountUpgrades)),
-    settingRow("Item Rewards", "Surprise and Treasure can award bonds and keepsakes. Manage them in Wallet & Items.", tog("itemRewards", s.itemRewards)),
-    settingRow("Market Access", "Fictional indexes with visible prices and a small trading fee.", tog("market", s.market)),
-    settingRow("Market Complexity", "Unlock margin, shorting, or derivatives in staged order.", sel("marketComplexity", s.marketComplexity || "basic", [["basic", "BASIC"], ["margin", "MARGIN"], ["shorting", "SHORTING"], ["derivatives", "DERIVATIVES"]])),
-    settingRow("Global Events", "Rare, escalating headlines. Timing and severity scale with the round.", tog("globalEvents", Boolean(s.globalEvents))),
+      settingRow({ label: "Player Finance", description: "Player loans, temporary rent shares, and purchase funding.", control: tog({ id: "playerFinance", value: settings.playerFinance }) }),
+      settingRow({ label: "Bank Loans", description: "Emergency credit with collateral and a hard maturity.", control: tog({ id: "bankLoans", value: settings.bankLoans }) }),
+      settingRow({ label: "Loan Severity", description: "Premium applied to emergency bank credit.", control: sel({ id: "bankLoanSeverity", value: settings.bankLoanSeverity, options: [["fair", "FAIR"], ["predatory", "PREDATORY"], ["extreme", "EXTREME"]] }) }),
+      settingRow({ label: "Casino Access", description: "Virtual-money European roulette. No cash-out or loan-funded bets.", control: tog({ id: "casino", value: settings.casino }) }),
+      settingRow({ label: "Airport Flights", description: "Fly airport to airport. Airport owners set the departure and arrival fees.", control: tog({ id: "flights", value: settings.flights }) }),
+      settingRow({ label: "Bank Accounts", description: "Buy a tier in the wallet. Higher tiers rebate fees on market orders and flights.", control: tog({ id: "bankAccountUpgrades", value: settings.bankAccountUpgrades }) }),
+      settingRow({ label: "Item Rewards", description: "Surprise and Treasure can award bonds and keepsakes. Manage them in Wallet & Items.", control: tog({ id: "itemRewards", value: settings.itemRewards }) }),
+      settingRow({ label: "Market Access", description: "Fictional indexes with visible prices and a small trading fee.", control: tog({ id: "market", value: settings.market }) }),
+      settingRow({ label: "Market Complexity", description: "Unlock margin, shorting, or derivatives in staged order.", control: sel({ id: "marketComplexity", value: settings.marketComplexity || "basic", options: [["basic", "BASIC"], ["margin", "MARGIN"], ["shorting", "SHORTING"], ["derivatives", "DERIVATIVES"]] }) }),
+      settingRow({ label: "Global Events", description: "Rare, escalating headlines. Timing and severity scale with the round.", control: tog({ id: "globalEvents", value: Boolean(settings.globalEvents) }) }),
     ];
-    return lobbySection("Advanced Systems", rows);
+    return lobbySection({ title: "Advanced Systems", rows });
   }
 
-  function renderLobbyReadinessAndStart(locked: boolean, hostLocked: boolean) {
+  function renderLobbyReadinessAndStart({ locked, hostLocked }: LobbyLockState) {
     const view = readinessView(state.players, state);
     const copy = renderLobbyReadiness(host.getDocument(), view, locked);
     const waitingOnGuests = view.isHost && copy.startBlocked;
@@ -250,7 +264,7 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
     }
   }
 
-  function renderLobbyRailContent(settings: Settings, locked: boolean, hostLocked: boolean) {
+  function renderLobbyRailContent({ settings, locked, hostLocked }: LobbyRailState) {
     const body = $("#lobby-settings-body");
     const sections = [lobbyTableRules(settings), lobbyEconomy(settings), lobbyAdvancedSystems(settings)];
     const rendered = renderClientSlot("lobbySettings", body, {
@@ -258,12 +272,12 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
       setupLocked: locked,
       hostLocked,
       onToggle: toggleLobbySetting,
-      onStep: stepLobbySetting,
-      onSelect: (key, value) => applyLobbySetting(key, value, undefined, "value"),
+      onStep: (key, direction) => stepLobbySetting({ key, direction }),
+      onSelect: (key, value) => applyLobbySetting({ key, value, checked: undefined, inputType: "value" }),
     });
-    renderLobbyReadinessAndStart(locked, hostLocked);
+    renderLobbyReadinessAndStart({ locked, hostLocked });
     if (rendered || !body) return;
-    body.innerHTML = lobbySetupNotice(locked, hostLocked) + sections.map(legacySection).join("");
+    body.innerHTML = lobbySetupNotice({ locked, hostLocked }) + sections.map(legacySection).join("");
     body.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("[data-setting], [data-step]").forEach(control => {
       control.disabled = locked || hostLocked;
       if (control.disabled) control.setAttribute("aria-disabled", "true");
@@ -282,7 +296,7 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
   function addComputerPlayer() {
     const [, max] = stepperLimits("bots");
     if ((Number(state.settings.bots) || 0) >= max) return;
-    state.settings.bots = clamp((Number(state.settings.bots) || 0) + 1, 0, max);
+    state.settings.bots = clamp({ value: (Number(state.settings.bots) || 0) + 1, min: 0, max });
     host.updateServerSetting("bots", state.settings.bots);
     renderLobbyRail();
   }
@@ -313,20 +327,20 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
     if (!togBtn.disabled && togBtn.dataset.setting) toggleLobbySetting(togBtn.dataset.setting);
   }
 
-  function stepLobbySetting(key: string, dir: number) {
+  function stepLobbySetting({ key, direction }: StepUpdate) {
     if (lobbyControlsLocked()) return;
     const [mn, mx] = stepperLimits(key);
-    state.settings[key] = clamp((Number(state.settings[key]) || 0) + dir, mn, mx);
+    state.settings[key] = clamp({ value: (Number(state.settings[key]) || 0) + direction, min: mn, max: mx });
     if (key === "maxPlayers") clampLobbyBots(state.settings);
     host.updateServerSetting(key, state.settings[key]);
     renderLobbyRail();
   }
 
   function onStepperSetting(stepBtn: HTMLButtonElement) {
-    if (stepBtn.dataset.step) stepLobbySetting(stepBtn.dataset.step, Number(stepBtn.dataset.dir));
+    if (stepBtn.dataset.step) stepLobbySetting({ key: stepBtn.dataset.step, direction: Number(stepBtn.dataset.dir) });
   }
 
-  function applyLobbySetting(key: string, value: string, checked: boolean | undefined, inputType: string) {
+  function applyLobbySetting({ key, value, checked, inputType }: AppliedSettingInput) {
     if (lobbyControlsLocked()) return;
     const setting = normalizeSettingValue({ key, value, checked, inputType });
     if (!setting.valid) return;
@@ -340,7 +354,7 @@ export function createLobbySettingsController(host: LobbyControlsHost) {
     const sel = e.target.closest("[data-setting]");
     if (!isSettingField(sel) || sel.disabled || !sel.dataset.setting) return;
     const checkbox = sel.tagName === "INPUT" && (sel as HTMLInputElement).type === "checkbox";
-    applyLobbySetting(sel.dataset.setting, sel.value, checkbox ? (sel as HTMLInputElement).checked : undefined, checkbox ? "checkbox" : "value");
+    applyLobbySetting({ key: sel.dataset.setting, value: sel.value, checked: checkbox ? (sel as HTMLInputElement).checked : undefined, inputType: checkbox ? "checkbox" : "value" });
   }
 
   function bindLobbySettingsControls() {

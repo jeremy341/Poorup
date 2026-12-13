@@ -285,7 +285,9 @@ export function createBotPreferences({
   function tradeCashDeliverable(game: PolicyGame, trade: Trade, from: MaybeSeat, to: MaybeSeat) {
     if (to && spendableCashOf(game, to) < Number(trade.requestCash || 0)) return false;
     // The engine checks the proposer's raw cash against giveCash at settlement.
-    if (from && Number(from.cash || 0) < Number(trade.giveCash || 0)) return false;
+    if (!from) return true;
+    const available = Number(from.cash || 0);
+    if (available < Number(trade.giveCash || 0)) return false;
     return true;
   }
 

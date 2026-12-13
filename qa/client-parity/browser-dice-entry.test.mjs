@@ -50,7 +50,7 @@ class Element extends Target {
 
 function createEnvironment({ reduced = false, webgl = false } = {}) {
   const timers = new Map(), frames = new Map(), media = new Target(), doc = new Target(), win = new Target();
-  const draws = [], builds = [], released = [];
+  const draws = [], builds = [], released = [], prewarms = [];
   let now = 0, id = 0, rendererLoads = 0, resize = null;
   media.matches = reduced;
   win.performance = { now: () => now };
@@ -75,6 +75,7 @@ function createEnvironment({ reduced = false, webgl = false } = {}) {
   doc.makeRenderer = () => {
     rendererLoads++;
     return {
+      prewarm(width, height, dpr) { prewarms.push([width, height, dpr]); },
       build(event, placement) {
         builds.push({ event, placement });
         return { faces: event.faces, contacts: [
@@ -92,7 +93,7 @@ function createEnvironment({ reduced = false, webgl = false } = {}) {
     };
   };
   return {
-    doc, win, host, root, media, draws, builds, released,
+    doc, win, host, root, media, draws, builds, released, prewarms,
     get rendererLoads() { return rendererLoads; },
     setNow(value) { now = value; },
     frame(value) {
@@ -249,6 +250,11 @@ for (const [label, publicPath] of sources) {
     env.doc.head.children[0].fire('load');
     assert.equal(await ready, 'ready');
     assert.equal(env.rendererLoads, 1);
+    if (label === 'current') {
+      assert.deepEqual(env.prewarms, [[env.host.clientWidth, env.host.clientHeight, env.win.devicePixelRatio]]);
+      assert.equal(overlay.inspect().visible, false, 'prewarming must not show a roll');
+      assert.equal(overlay.inspect().presentations, 0);
+    }
     assert.equal(overlay.receive(snapshot(0)).reason, 'baseline');
     assert.equal(overlay.receive(snapshot(1)).rendered, 'webgl2');
     assert.equal(env.draws.length, 0, 'GPU does not run inline in the room callback');

@@ -97,6 +97,10 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
     camera.updateProjectionMatrix();
     return true;
   }
+  function prewarm(cssWidth: number, cssHeight: number, deviceScale?: number) {
+    resize(cssWidth, cssHeight, deviceScale);
+    renderer.render(scene, camera);
+  }
   function build(event: DiceRenderEvent, placement: DicePlacement) {
     // Legacy controls occupy the center; the redesigned host can reserve the middle of
     // the felt again. The same geometry, seat paths and settled rotations serve both.
@@ -135,5 +139,5 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
     renderer.dispose();
     renderer.forceContextLoss();
   }
-  return { build, draw, dispose };
+  return { build, draw, prewarm, dispose };
 }
