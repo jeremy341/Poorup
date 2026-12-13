@@ -58,11 +58,8 @@ export function createBotAdvisorRuntime({
     return status === 'projected' || status === 'neutral';
   }
 
-  function deterministicChoice(candidates: readonly LocalCandidate[] = [], difficulty: unknown = 'table', context: AdvisorContext = {}) {
-    const safeDifficulty = normalizeDifficulty(difficulty);
-    const config = DIFFICULTY_CONFIG[safeDifficulty];
-    const rolloutBudget = normalizeRolloutBudget(context?.rolloutBudget, config.rolloutBudget);
-    const planned = plannerEvaluations({ ...context, botDifficulty: safeDifficulty }, candidates);
+  function scoreCandidates(candidates: readonly LocalCandidate[], context: AdvisorContext) {
+    const planned = plannerEvaluations(context, candidates);
     const evaluated = candidates.map((candidate, index) => {
       const future = planned?.get(candidate.id);
       return { candidate, index, future };
@@ -77,6 +74,14 @@ export function createBotAdvisorRuntime({
       return { candidate, score, index, future };
     });
     scored.sort(compareScoredChoices);
+    return scored;
+  }
+
+  function deterministicChoice(candidates: readonly LocalCandidate[] = [], difficulty: unknown = 'table', context: AdvisorContext = {}) {
+    const safeDifficulty = normalizeDifficulty(difficulty);
+    const config = DIFFICULTY_CONFIG[safeDifficulty];
+    const rolloutBudget = normalizeRolloutBudget(context?.rolloutBudget, config.rolloutBudget);
+    const scored = scoreCandidates(candidates, { ...context, botDifficulty: safeDifficulty });
     const selected = scored[0]?.candidate || null;
     if (!selected) return null;
     const strategicScore = scored[0]?.future?.score;
@@ -98,18 +103,29 @@ export function createBotAdvisorRuntime({
     return candidates.some(candidate => (candidate.actionId || candidate.id) === actionId) ? actionId : '';
   }
 
+  function isAllowedParameter(key: string, value: unknown, schema: ProviderCandidate['parameterRanges'], candidate: ProviderCandidate | undefined): value is number {
+    const range = schema?.[key];
+    if (!range || range.type !== 'integer') return false;
+    if (typeof value !== 'number' || !Number.isInteger(value)) return false;
+    if (value < range.minimum || value > range.maximum) return false;
+    if (key !== 'amount' || !Array.isArray(candidate?.amountOptions)) return true;
+    return candidate.amountOptions.includes(value);
+  }
+
   function advisorParameters(payload: UntrustedReply, candidate: ProviderCandidate | undefined) {
     const supplied = payload?.parameters;
     const schema = candidate?.parameterRanges;
     if (supplied == null) return schema && Object.keys(schema).length ? null : {};
+    return validateSuppliedParameters(supplied, candidate, schema);
+  }
+
+  function validateSuppliedParameters(supplied: unknown, candidate: ProviderCandidate | undefined, schema: ProviderCandidate['parameterRanges']) {
     if (!supplied || typeof supplied !== 'object' || Array.isArray(supplied)) return null;
     const allowedKeys = new Set(Object.keys(schema || {}));
     if (Object.keys(supplied).some(key => !allowedKeys.has(key))) return null;
     const parameters: Record<string, number> = {};
     for (const [key, value] of Object.entries(supplied as Record<string, unknown>)) {
-      const range = schema?.[key];
-      if (range?.type !== 'integer' || typeof value !== 'number' || !Number.isInteger(value) || value < range.minimum || value > range.maximum) return null;
-      if (key === 'amount' && Array.isArray(candidate?.amountOptions) && !candidate.amountOptions.includes(value)) return null;
+      if (!isAllowedParameter(key, value, schema, candidate)) return null;
       parameters[key] = value;
     }
     return parameters;
@@ -485,6 +501,11 @@ export function createBotAdvisorRuntime({
       return this.publishProviderStatus();
     }
 
+    private updateProviderLimits(config: ConfiguredAdvisorOptions) {
+      if (Number.isFinite(Number(config.timeoutMs))) this.timeoutMs = Math.max(1_000, Math.min(60_000, Math.floor(Number(config.timeoutMs))));
+      if (Number.isFinite(Number(config.maxDecisionsPerGame))) this.maxDecisionsPerGame = Math.max(1, Math.min(10_000, Math.floor(Number(config.maxDecisionsPerGame))));
+    }
+
     configureProvider(config: ConfiguredAdvisorOptions = {}) {
       const previousConnection = providerConnection(this);
       this.apiKey = String(config.apiKey || '');
@@ -492,8 +513,7 @@ export function createBotAdvisorRuntime({
       this.model = String(config.model || this.model || 'deepseek-v4-flash').slice(0, 120);
       this.protocol = normalizeProviderProtocol(config.protocol);
       this.providerName = String(config.providerName || this.providerName || 'deepseek').slice(0, 80) || 'deepseek';
-      if (Number.isFinite(Number(config.timeoutMs))) this.timeoutMs = Math.max(1_000, Math.min(60_000, Math.floor(Number(config.timeoutMs))));
-      if (Number.isFinite(Number(config.maxDecisionsPerGame))) this.maxDecisionsPerGame = Math.max(1, Math.min(10_000, Math.floor(Number(config.maxDecisionsPerGame))));
+      this.updateProviderLimits(config);
       // Only a different connection invalidates the answers that are in flight
       // and the health of the provider that was running.
       if (providerConnection(this) !== previousConnection) {
@@ -648,13 +668,21 @@ export function createBotAdvisorRuntime({
     };
   }
 
+  function firstEnvironmentSetting(env: NodeJS.ProcessEnv | null, primary: string, fallbackKey: string | null, fallback: string | number) {
+    return env?.[primary] || (fallbackKey ? env?.[fallbackKey] : undefined) || fallback;
+  }
+
+  function shadowEnabled(value: unknown) {
+    return ['true', '1', 'on'].includes(String(value || '').trim().toLowerCase());
+  }
+
   function advisorEnvironmentBudget(env: NodeJS.ProcessEnv | null) {
     return {
-      timeoutMs: env?.POORUP_AI_TIMEOUT_MS || env?.DEEPSEEK_TIMEOUT_MS || DEFAULT_TIMEOUT_MS,
-      maxTokens: env?.POORUP_AI_MAX_TOKENS || env?.DEEPSEEK_MAX_TOKENS || 500,
-      maxDecisionsPerGame: env?.POORUP_AI_DECISIONS || env?.POORUP_BOT_AI_DECISIONS || DEFAULT_MAX_DECISIONS_PER_GAME,
-      maxCallsPerHour: env?.POORUP_AI_CALLS_PER_HOUR || DEFAULT_MAX_CALLS_PER_HOUR,
-      shadow: ['true', '1', 'on'].includes(String(env?.POORUP_BOT_AI_SHADOW || '').trim().toLowerCase())
+      timeoutMs: firstEnvironmentSetting(env, 'POORUP_AI_TIMEOUT_MS', 'DEEPSEEK_TIMEOUT_MS', DEFAULT_TIMEOUT_MS),
+      maxTokens: firstEnvironmentSetting(env, 'POORUP_AI_MAX_TOKENS', 'DEEPSEEK_MAX_TOKENS', 500),
+      maxDecisionsPerGame: firstEnvironmentSetting(env, 'POORUP_AI_DECISIONS', 'POORUP_BOT_AI_DECISIONS', DEFAULT_MAX_DECISIONS_PER_GAME),
+      maxCallsPerHour: firstEnvironmentSetting(env, 'POORUP_AI_CALLS_PER_HOUR', null, DEFAULT_MAX_CALLS_PER_HOUR),
+      shadow: shadowEnabled(env?.POORUP_BOT_AI_SHADOW)
     };
   }
 

@@ -107,16 +107,19 @@ function minutesAgo(iso: string | null | undefined, nowMs: number) {
   return Number.isFinite(at) ? Math.max(0, Math.round((nowMs - at) / 60_000)) : null;
 }
 
-function backupCheck(backup: Backup | null, intervalMs: number | null, nowMs: number) {
-  const label = 'Backups';
-  if (!backup?.configured) return check('backup', label, 'unknown', 'No backup directory is configured on this server.');
+function backupConfiguredCheck(backup: Backup, intervalMs: number | null, nowMs: number) {
   const failures = Math.max(0, Number(backup.failures) || 0);
-  if (!backup.fresh) return check('backup', label, 'bad', `The latest backup run failed (${failures} failed run${failures === 1 ? '' : 's'} since start).`);
+  if (!backup.fresh) return check('backup', 'Backups', 'bad', `The latest backup run failed (${failures} failed run${failures === 1 ? '' : 's'} since start).`);
   const age = minutesAgo(backup.lastRunAt, nowMs);
   const overdue = typeof intervalMs === 'number' && Number.isFinite(intervalMs) && intervalMs > 0 && age !== null && age * 60_000 > intervalMs * 2 + 60_000;
-  if (overdue) return check('backup', label, 'warn', `The last backup ran ${age} minutes ago, later than expected.`);
-  if (failures > 0) return check('backup', label, 'warn', `The latest run succeeded; ${failures} earlier run${failures === 1 ? '' : 's'} failed since start.`);
-  return check('backup', label, 'ok', age === null ? 'Backups are fresh.' : `Last backup ${age} minute${age === 1 ? '' : 's'} ago.`);
+  if (overdue) return check('backup', 'Backups', 'warn', `The last backup ran ${age} minutes ago, later than expected.`);
+  if (failures > 0) return check('backup', 'Backups', 'warn', `The latest run succeeded; ${failures} earlier run${failures === 1 ? '' : 's'} failed since start.`);
+  return check('backup', 'Backups', 'ok', age === null ? 'Backups are fresh.' : `Last backup ${age} minute${age === 1 ? '' : 's'} ago.`);
+}
+
+function backupCheck(backup: Backup | null, intervalMs: number | null, nowMs: number) {
+  if (!backup?.configured) return check('backup', 'Backups', 'unknown', 'No backup directory is configured on this server.');
+  return backupConfiguredCheck(backup, intervalMs, nowMs);
 }
 
 function errorsCheck(metrics: Metrics | null) {
@@ -178,30 +181,42 @@ function sinceStart(metrics: Metrics | null, name: keyof Metrics) {
 
 // The registry supplies the bounded percentile with its own limits. Hand-built summaries (tests,
 // other callers) get the same threshold applied to their fields rather than a bare P95.
+function finiteLatency(value: unknown) {
+  return value == null || !Number.isFinite(Number(value)) ? null : Number(value);
+}
+
+// A counter below its threshold is withheld on both registry and hand-built paths.
+function normalizeLatencyView(source: {
+  sampleSize?: unknown;
+  minimumSamples?: unknown;
+  p95Ms?: unknown;
+  window?: unknown;
+  maxSamples?: unknown;
+}, defaults: { minimumSamples: number; window: string; maxSamples: number }) {
+  const sampleSize = nonNegativeInt(source.sampleSize);
+  const minimumSamples = nonNegativeInt(source.minimumSamples) || defaults.minimumSamples;
+  const p95 = finiteLatency(source.p95Ms);
+  return {
+    p95Ms: sampleSize >= minimumSamples ? p95 : null,
+    sampleSize,
+    minimumSamples,
+    window: typeof source.window === 'string' && source.window ? source.window : defaults.window,
+    maxSamples: nonNegativeInt(source.maxSamples) || defaults.maxSamples,
+  };
+}
+
 function recentActionLatencyView(metrics: Metrics | null) {
   const supplied = metrics?.recentActionLatency;
-  if (supplied && typeof supplied === 'object') {
-    const sampleSize = nonNegativeInt(supplied.sampleSize);
-    const minimumSamples = nonNegativeInt(supplied.minimumSamples) || MIN_PERCENTILE_SAMPLES;
-    const p95 = supplied.p95Ms == null || !Number.isFinite(Number(supplied.p95Ms)) ? null : Number(supplied.p95Ms);
-    return {
-      // Withheld below the sample threshold here too, not only on the registry path.
-      p95Ms: sampleSize >= minimumSamples && p95 !== null ? p95 : null,
-      sampleSize,
-      minimumSamples,
-      window: typeof supplied.window === 'string' && supplied.window ? supplied.window : 'recent-actions-since-process-start',
-      maxSamples: nonNegativeInt(supplied.maxSamples) || MAX_LATENCY_SAMPLES,
-    };
-  }
-  const sampleSize = nonNegativeInt(metrics?.latencySamples);
-  const p95 = metrics?.latencyP95Ms == null || !Number.isFinite(Number(metrics.latencyP95Ms)) ? null : Number(metrics.latencyP95Ms);
-  return {
-    p95Ms: sampleSize >= MIN_PERCENTILE_SAMPLES ? p95 : null,
-    sampleSize,
+  const defaults = {
     minimumSamples: MIN_PERCENTILE_SAMPLES,
     window: 'recent-actions-since-process-start',
     maxSamples: MAX_LATENCY_SAMPLES,
   };
+  if (supplied && typeof supplied === 'object') return normalizeLatencyView(supplied, defaults);
+  return normalizeLatencyView({
+    sampleSize: metrics?.latencySamples,
+    p95Ms: metrics?.latencyP95Ms,
+  }, defaults);
 }
 
 // operatorPassword says only whether POORUP_MAINTENANCE_PASSWORD is set; this
@@ -237,7 +252,8 @@ function runtimeSummary(runtime: Runtime) {
   };
 }
 
-export function buildOpsStatus({ now = Date.now(), runtime = {}, metrics = null, backup = null, backupIntervalMs = null, storage = {}, maintenance = null, operatorPassword = false, processStartedAt = null }: StatusOptions = {}) {
+export function buildOpsStatus(options: StatusOptions = {}) {
+  const { now = Date.now(), runtime = {}, metrics = null, backup = null, backupIntervalMs = null, storage = {}, maintenance = null, operatorPassword = false, processStartedAt = null } = options;
   const nowMs = toEpochMs(now);
   const checks = [
     backupCheck(backup, backupIntervalMs, nowMs),
@@ -477,14 +493,20 @@ function botTotals(providers: ReturnType<typeof providerRow>[]) {
 // Only what the rollup can state. Provider attempts, post-attempt fallbacks, preflight skips and house-engine
 // decisions are not recorded in the historical rollup, so they are not reported as null placeholders either;
 // the metric definitions say so.
+function oldestRollupTime(rollup: BotOptions['rollup']) {
+  if (typeof rollup?.query !== 'function') return null;
+  const report = rollup.query(normalizeAnalyticsQuery({})) as { quality?: { oldestAt?: unknown } } | null;
+  const at = report?.quality?.oldestAt;
+  return typeof at === 'string' ? at : null;
+}
+
 function aiOutcomeView(provider: ReturnType<typeof providerView>, rollup: BotOptions['rollup']) {
   let oldestAt = null;
   let pendingWrites = null;
   try {
     const health = typeof rollup?.health === 'function' ? rollup.health() : null;
     if (typeof health?.pendingWrites === 'number' && Number.isFinite(health.pendingWrites)) pendingWrites = nonNegative(health.pendingWrites);
-    const quality = typeof rollup?.query === 'function' ? (rollup.query(normalizeAnalyticsQuery({})) as { quality?: { oldestAt?: unknown } } | null)?.quality : null;
-    if (typeof quality?.oldestAt === 'string') oldestAt = quality.oldestAt;
+    oldestAt = oldestRollupTime(rollup);
   } catch { /* storage reporting is best effort and never changes the report */ }
   return {
     providerState: provider?.state || 'unknown',
