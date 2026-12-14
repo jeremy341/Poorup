@@ -25,7 +25,9 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = .98;
-  renderer.shadowMap.enabled = true;
+  // Each die already has a contact shadow. On small CPU budgets use those
+  // alone, avoiding a second scene pass and a full-board shadow receiver.
+  renderer.shadowMap.enabled = !limited;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   const half = 5.8;
@@ -36,10 +38,9 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
   scene.add(new THREE.HemisphereLight(0xffefd7, 0x829288, 1.35));
   const key = new THREE.DirectionalLight(0xffe6c6, 2.50);
   key.position.set(-5.3, 9, -3.6);
-  key.castShadow = true;
+  key.castShadow = !limited;
   Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .1, far: 28 });
-  const shadowSize = limited ? 256 : 512;
-  key.shadow.mapSize.set(shadowSize, shadowSize);
+  key.shadow.mapSize.set(512, 512);
   key.shadow.bias = -.00022;
   key.shadow.normalBias = .018;
   scene.add(key, key.target);
@@ -54,7 +55,7 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   ground.renderOrder = -2;
-  scene.add(ground);
+  if (!limited) scene.add(ground);
   const texCanvas = canvas.ownerDocument.createElement('canvas');
   texCanvas.width = texCanvas.height = 96;
   // A missing texture context throws through the optional mount's existing

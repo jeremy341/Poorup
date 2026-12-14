@@ -50,7 +50,7 @@ async function openCase(label) {
   state.settings.auction = false;
   state.settings.playerFinance = true;
   local.cash = 1450;
-  if (label.startsWith('purchase-')) {
+  function purchaseCase() {
     state.pendingBuyTile = 5;
     const tile = { ...board.STANDARD_TILES[5], canSeekSponsorship: label === 'purchase-funding' };
     if (label === 'purchase-pass-card') {
@@ -64,19 +64,19 @@ async function openCase(label) {
     ui.presentPurchaseChoice(tile);
     return;
   }
-  if (label.startsWith('payment-')) {
+  function paymentCase() {
     if (label !== 'payment-covered') local.cash = 35;
     state.pendingDebt = { playerId: local.serverId, creditorId: other.id, amountRemaining: 310, reason: 'Airport rent is due' };
     click('#game-retire-btn');
     if (label === 'payment-armed') click('#bank-declare');
     return;
   }
-  if (label.startsWith('retire-')) {
+  function retireCase() {
     click('#game-retire-btn');
     if (label === 'retire-armed') click('#bank-retire-confirm');
     return;
   }
-  if (label.startsWith('offer-')) {
+  function offerCase() {
     const offer = { ...f.tradeOffer, id: label };
     state.offers = [offer];
     state.pendingTrade = offer;
@@ -90,7 +90,7 @@ async function openCase(label) {
     }
     return;
   }
-  if (label.startsWith('result-')) {
+  function resultCase() {
     const away = label === 'result-guest-score-details';
     local.isHost = !away;
     state.hostId = away ? other.serverId : local.serverId;
@@ -103,6 +103,11 @@ async function openCase(label) {
     if (away) click('.go-score-details summary');
     return;
   }
+  if (label.startsWith('purchase-')) return purchaseCase();
+  if (label.startsWith('payment-')) return paymentCase();
+  if (label.startsWith('retire-')) return retireCase();
+  if (label.startsWith('offer-')) return offerCase();
+  if (label.startsWith('result-')) return resultCase();
   if (label === 'card-gallery') {
     ui.openCardGallery();
     return;

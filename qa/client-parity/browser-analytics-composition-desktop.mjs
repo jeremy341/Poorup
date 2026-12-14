@@ -54,27 +54,55 @@ const observations = [];
 const captures = [];
 const errors = [];
 
+function recordAnalyticsRequest(request, url, reads, authorization) {
+  reads.push(Object.fromEntries(url.searchParams));
+  if (request.headers()['x-poorup-session-token']) authorization.push('session token');
+}
+
+async function interceptAnalytics(context, { server, reads, writes, authorization, useFixture }) {
+  await context.route('**/*', route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.origin !== server.url) return route.abort();
+    if (request.method() !== 'GET') {
+      if (url.pathname.startsWith('/admin/')) writes.push([request.method(), url.pathname]);
+      return route.abort();
+    }
+    if (url.pathname === endpoint) recordAnalyticsRequest(request, url, reads, authorization);
+    if (!useFixture) return route.continue();
+    if (url.pathname === '/admin/ops/status') return route.fulfill({ json: health });
+    if (url.pathname === endpoint) return route.fulfill({ json: report(url.searchParams.get('range')) });
+    return route.continue();
+  });
+}
+
+async function captureAnalyticsSurface({ page, viewport, renderer, label, state }) {
+  await page.mouse.move(1, viewport.height - 1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  const file = `${viewport.width}x${viewport.height}-${renderer}-${label}-${state}.png`;
+  await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
+  captures.push({ ...viewport, label, renderer, state, file });
+  const surface = await page.locator('#admin-analytics-main').evaluate(root => {
+    const bounds = node => { const { x, y, width, height } = node.getBoundingClientRect(); return { x, y, width, height }; };
+    const relevant = [...root.querySelectorAll('#admin-analytics-status,[data-section="report-matches"],.analytics-chart-engine')];
+    return {
+      focus: document.activeElement?.getAttribute('aria-label'), bounds: [bounds(root), ...relevant.map(bounds)],
+      status: root.querySelector('#admin-analytics-status')?.outerHTML,
+      rows: [...root.querySelectorAll('[data-section="report-matches"] tbody tr')].map(row => row.textContent),
+    };
+  });
+  return { surface };
+}
+
 async function run(checkout, label, viewport, renderer, useFixture) {
   const server = await serverFixture({ checkout });
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' });
   try {
     const reads = [], writes = [], authorization = [];
-    await context.route('**/*', route => {
-      const request = route.request(), url = new URL(request.url());
-      if (url.origin !== server.url) return route.abort();
-      if (request.method() !== 'GET') {
-        if (url.pathname.startsWith('/admin/')) writes.push([request.method(), url.pathname]);
-        return route.abort();
-      }
-      if (url.pathname === endpoint) {
-        reads.push(Object.fromEntries(url.searchParams));
-        if (request.headers()['x-poorup-session-token']) authorization.push('session token');
-      }
-      if (!useFixture) return route.continue();
-      if (url.pathname === '/admin/ops/status') return route.fulfill({ json: health });
-      if (url.pathname === endpoint) return route.fulfill({ json: report(url.searchParams.get('range')) });
-      return route.continue();
-    });
+    await interceptAnalytics(context, { server, reads, writes, authorization, useFixture });
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date(stamp));
     page.on('pageerror', error => errors.push({ label, viewport, renderer, useFixture, error: error.message }));
@@ -131,24 +159,7 @@ async function run(checkout, label, viewport, renderer, useFixture) {
       assert.equal(deepLink.hash, '#report');
       state = 'hourly-partial-match-chart';
     }
-    await page.mouse.move(1, viewport.height - 1);
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
-      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-    });
-    const file = `${viewport.width}x${viewport.height}-${renderer}-${label}-${state}.png`;
-    await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
-    captures.push({ ...viewport, label, renderer, state, file });
-    const surface = await page.locator('#admin-analytics-main').evaluate(root => {
-      const bounds = node => { const { x, y, width, height } = node.getBoundingClientRect(); return { x, y, width, height }; };
-      const relevant = [...root.querySelectorAll('#admin-analytics-status,[data-section="report-matches"],.analytics-chart-engine')];
-      return {
-        focus: document.activeElement?.getAttribute('aria-label'), bounds: [bounds(root), ...relevant.map(bounds)],
-        status: root.querySelector('#admin-analytics-status')?.outerHTML,
-        rows: [...root.querySelectorAll('[data-section="report-matches"] tbody tr')].map(row => row.textContent),
-      };
-    });
+    const { surface } = await captureAnalyticsSurface({ page, viewport, renderer, label, state });
     if (useFixture) {
       const previousReads = reads.length;
       await page.goto(`${server.url}/?client=${renderer}`, { waitUntil: 'domcontentloaded' });

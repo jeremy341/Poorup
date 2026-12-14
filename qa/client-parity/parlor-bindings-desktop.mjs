@@ -26,8 +26,7 @@ let browser, missingBundle = 0;
 
 try {
   browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BROWSER || undefined });
-  async function seat(label, { react = false, fallback = false } = {}) {
-    const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  async function configureRoutes(context, fallback) {
     await context.route('**/*', route => {
       const target = new URL(route.request().url());
       if (target.origin !== server.url) return target.protocol === 'data:' || target.protocol === 'blob:' ? route.continue() : route.abort();
@@ -37,6 +36,11 @@ try {
       }
       return route.continue();
     });
+  }
+
+  async function seat(label, { react = false, fallback = false } = {}) {
+    const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    await configureRoutes(context, fallback);
     const page = await context.newPage();
     page.setDefaultTimeout(14_000);
     page.on('pageerror', err => errors.push([label, err.message]));

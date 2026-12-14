@@ -91,7 +91,8 @@ try {
   const noGPU = twoSeats ? null : await openSeat('Sam Static', { noWebGL: true });
   const observers = [reduced, noGPU].filter(Boolean);
   const seats = [host, guest, ...observers];
-  checkpoint(`${seats.length} real client shells open; home loaded without Three.js`);
+  const cores = await host.page.evaluate(() => navigator.hardwareConcurrency);
+  checkpoint(`${seats.length} real client shells open; home loaded without Three.js (${cores} logical cores)`);
   const room = 'DICE82';
   await host.page.locator('#open-create-btn').click();
   await host.page.locator('#room-create-visibility-selector [data-vis="private"]').click();

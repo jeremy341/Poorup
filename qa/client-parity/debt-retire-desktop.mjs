@@ -26,6 +26,52 @@ const read = page => page.evaluate(async () => {
   };
 });
 
+function observeDebtActions(page, alias, intents) {
+  page.on('websocket', ws => ws.on('framesent', ({ payload }) => {
+    if (typeof payload !== 'string' || !/^42\d*\["(?:purchase-property|decline-property|manage-property|declare-bankruptcy)"/.test(payload)) return;
+    const [event, data] = JSON.parse(payload.slice(payload.indexOf('[')));
+    intents.push({ alias, event, tileIndex: data?.tileIndex ?? null, action: data?.action ?? null });
+  }));
+}
+
+async function setupRoom(seat, hostRenderer, guestRenderer) {
+  const host = await seat('ALEX', hostRenderer);
+  await host.locator('#open-create-btn').click();
+  await host.locator('[data-vis=private]').click();
+  await host.locator('#room-create-code').fill('DBTQA1');
+  await expect(host.locator('#room-create-code-status')).toHaveText('READY');
+  await host.locator('#room-create-btn').click();
+  await host.locator('#setup-start-btn').click();
+  await host.locator('select[data-setting="startingCash"]').selectOption('500');
+  const auction = host.locator('[data-setting=auction]');
+  if (await auction.getAttribute('aria-pressed') === 'true') await auction.click();
+  await expect(auction).toHaveAttribute('aria-pressed','false');
+  const guest = await seat('MORGAN', guestRenderer);
+  await guest.locator('#open-join-btn').click();
+  await guest.locator('#room-join').fill('DBTQA1');
+  await guest.locator('#join-nickname').fill('MORGAN');
+  await guest.locator('#join-room-submit').click();
+  await guest.locator('#setup-grid [data-app="1"]').click();
+  await guest.locator('#setup-start-btn').click();
+  await expect(host.locator('#player-list')).toContainText('MORGAN');
+  await host.locator('#lobby-start-btn').click();
+  return { host, guest };
+}
+
+function createSeat({ browser, width, height, pages, errors, match, intents }) {
+  return async (alias, mode) => {
+    const page = await browser.newPage({ viewport: { width, height }, locale: 'en-US', reducedMotion: 'reduce', timezoneId: 'UTC' });
+    pages.push(page);
+    page.on('pageerror', err => errors.push(err.message));
+    observeDebtActions(page, alias, intents);
+    await page.goto(match.url + '/?client=' + mode);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
+    await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
+    await page.locator('#home-alias').fill(alias);
+    return page;
+  };
+}
+
 async function live(checkout, width, hostRenderer) {
   const height = width === 1920 ? 1080 : 1440;
   const guestRenderer = hostRenderer === 'react' ? 'legacy' : 'react';
@@ -34,21 +80,7 @@ async function live(checkout, width, hostRenderer) {
   const intents = [];
   const pages = [];
   let phase = 'lobby';
-  const seat = async (alias, mode) => {
-    const page = await browser.newPage({ viewport: { width, height }, locale: 'en-US', reducedMotion: 'reduce', timezoneId: 'UTC' });
-    pages.push(page);
-    page.on('pageerror', err => errors.push(err.message));
-    page.on('websocket', ws => ws.on('framesent', ({ payload }) => {
-      if (typeof payload !== 'string' || !/^42\d*\["(?:purchase-property|decline-property|manage-property|declare-bankruptcy)"/.test(payload)) return;
-      const [event, data] = JSON.parse(payload.slice(payload.indexOf('[')));
-      intents.push({ alias, event, tileIndex: data?.tileIndex ?? null, action: data?.action ?? null });
-    }));
-    await page.goto(match.url + '/?client=' + mode);
-    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
-    await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
-    await page.locator('#home-alias').fill(alias);
-    return page;
-  };
+  const seat = createSeat({ browser, width, height, pages, errors, match, intents });
   const roll = p => p.locator('#roll-btn').filter({ hasText: /roll dice/i });
   const end = p => p.locator('#roll-btn').filter({ hasText: /end turn/i });
   const waitOn = (p, value) => expect.poll(() => read(p)).toMatchObject(value);
@@ -62,26 +94,7 @@ async function live(checkout, width, hostRenderer) {
     await end(p).click();
   }
   try {
-    const host = await seat('ALEX', hostRenderer);
-    await host.locator('#open-create-btn').click();
-    await host.locator('[data-vis=private]').click();
-    await host.locator('#room-create-code').fill('DBTQA1');
-    await expect(host.locator('#room-create-code-status')).toHaveText('READY');
-    await host.locator('#room-create-btn').click();
-    await host.locator('#setup-start-btn').click();
-    await host.locator('select[data-setting="startingCash"]').selectOption('500');
-    const auction = host.locator('[data-setting=auction]');
-    if (await auction.getAttribute('aria-pressed') === 'true') await auction.click();
-    await expect(auction).toHaveAttribute('aria-pressed','false');
-    const guest = await seat('MORGAN', guestRenderer);
-    await guest.locator('#open-join-btn').click();
-    await guest.locator('#room-join').fill('DBTQA1');
-    await guest.locator('#join-nickname').fill('MORGAN');
-    await guest.locator('#join-room-submit').click();
-    await guest.locator('#setup-grid [data-app="1"]').click();
-    await guest.locator('#setup-start-btn').click();
-    await expect(host.locator('#player-list')).toContainText('MORGAN');
-    await host.locator('#lobby-start-btn').click();
+    const { host, guest } = await setupRoom(seat, hostRenderer, guestRenderer);
     await waitOn(host, { cash: 500 });
 
     phase = 'normal buy and pass';

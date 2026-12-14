@@ -43,6 +43,16 @@ async function run(browser,{checkout,revision,width,mode}) {
   if (output) await mkdir(resolve(output,directory),{recursive:true});
   let phase='open the ordinary public Social entry';
 
+  function observeSocialMessages(page, alias) {
+    page.on('websocket',ws=>ws.on('framesent',({payload})=>{
+      if (typeof payload!=='string' || !/^42\d*\[/.test(payload)) return;
+      const [event,data]=JSON.parse(payload.slice(payload.indexOf('[')));
+      if (!events.has(event)) return;
+      const kind=event==='get-public-player-card' ? data?.roomPlayerId ? 'room seat' : 'account' : null;
+      wire.push({alias,event,kind,accept:data?.accept ?? null,scope:event==='get-leaderboard-snapshot' ? data?.scope : null});
+    }));
+  }
+
   async function seat(alias,{clockFixture=false}={}) {
     const ctx=await browser.newContext({viewport:{width,height},locale:'en-US',timezoneId:'UTC',reducedMotion:'reduce',serviceWorkers:'block'});
     contexts.push(ctx);
@@ -52,13 +62,7 @@ async function run(browser,{checkout,revision,width,mode}) {
     if (clockFixture) await page.clock.install({time:stamp});
     else await page.clock.setFixedTime(stamp);
     page.on('pageerror',err=>errors.push({alias,message:err.message}));
-    page.on('websocket',ws=>ws.on('framesent',({payload})=>{
-      if (typeof payload!=='string' || !/^42\d*\[/.test(payload)) return;
-      const [event,data]=JSON.parse(payload.slice(payload.indexOf('[')));
-      if (!events.has(event)) return;
-      const kind=event==='get-public-player-card' ? data?.roomPlayerId ? 'room seat' : 'account' : null;
-      wire.push({alias,event,kind,accept:data?.accept ?? null,scope:event==='get-leaderboard-snapshot' ? data?.scope : null});
-    }));
+    observeSocialMessages(page, alias);
     await page.goto(`${server.url}/?client=${mode}`,{waitUntil:'domcontentloaded'});
     await expect(page.locator('html')).toHaveAttribute('data-poorup-client',mode);
     await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');

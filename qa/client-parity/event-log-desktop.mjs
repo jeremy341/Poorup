@@ -16,18 +16,8 @@ const modes = (process.env.POORUP_EVENT_LOG_MODES || 'react,legacy').split(',');
 assert(widths.every(width => width === 1920 || width === 2560));
 assert(modes.every(mode => ['react','legacy'].includes(mode)));
 
-async function run(browser,{ checkout, revision, width, mode }) {
-  const height = width === 1920 ? 1080 : 1440;
-  const match = await serverFixture({ checkout, neutralMarket:true, dice:[1,2] });
-  const contexts = [];
-  const actions = [];
-  const errors = [];
-  const captures = [];
-  const directory = `${revision}/${mode}/${width}x${height}`;
-  if (output) await mkdir(resolve(output,directory),{ recursive:true });
-  let phase = 'entry';
-
-  async function seat(alias) {
+function createSeat({ browser, width, height, contexts, errors, actions, match, mode }) {
+  return async function seat(alias) {
     const context = await browser.newContext({ viewport:{ width,height }, locale:'en-US', reducedMotion:'reduce', timezoneId:'UTC', serviceWorkers:'block' });
     contexts.push(context);
     await context.route('**/*',route => new URL(route.request().url()).origin === match.url ? route.continue() : route.abort());
@@ -44,8 +34,11 @@ async function run(browser,{ checkout, revision, width, mode }) {
     await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
     await page.locator('#home-alias').fill(alias);
     return page;
-  }
-  async function capture(page,label,selector) {
+  };
+}
+
+function createCapture({ width, height, directory, captures }) {
+  return async function capture(page,label,selector) {
     if (!output) return;
     await page.bringToFront();
     await page.mouse.move(0,0);
@@ -65,7 +58,171 @@ async function run(browser,{ checkout, revision, width, mode }) {
     const file = `${directory}/${label}.png`;
     await writeFile(resolve(output,file),bytes);
     captures.push({ label,viewport:`${width}x${height}`,width,height,file,semantic,sha256:createHash('sha256').update(bytes).digest('hex') });
-  }
+  };
+}
+
+async function playRoundAndInspectLog({ host, guest, toggle, boardRows, capture, log, dismiss, rows, count, mode, drawerBody, readState, board, setPhase }) {
+  setPhase('actual private two-seat round and accepted property purchase');
+  await host.locator('#open-create-btn').click();
+  await host.locator('[data-vis=private]').click();
+  await host.locator('#room-create-code').fill('LOGQA1');
+  await expect(host.locator('#room-create-code-status')).toHaveText('READY');
+  await host.locator('#room-create-btn').click();
+  await host.locator('#setup-start-btn').click();
+  await guest.locator('#open-join-btn').click();
+  await guest.locator('#room-join').fill('LOGQA1');
+  await guest.locator('#join-nickname').fill('MORGAN');
+  await guest.locator('#join-room-submit').click();
+  await guest.locator('#setup-grid [data-app="1"]').click();
+  await guest.locator('#setup-start-btn').click();
+  await expect(host.locator('#player-list')).toContainText('MORGAN');
+  await host.locator('#lobby-start-btn').click();
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await host.locator('#roll-btn').filter({ hasText:/roll dice/i }).click();
+  const buy = host.locator('#choice-buy:visible,#hud-choice-buy:visible').first();
+  await expect(buy).toBeVisible();
+  await expect.poll(() => host.evaluate(async () => (await import('/clientState.js')).state.presentationBusy)).toBe(false);
+  await buy.click();
+  await expect.poll(() => readState(guest)).toEqual({ mortgaged:false,cash:1440 });
+  await expect(boardRows.first()).toContainText(/purchased rio for \$60/i);
+  await expect(boardRows.first()).toHaveAttribute('data-age','0');
+  await expect(boardRows.first().locator('.log-num')).toHaveText('$60');
+  await expect(guest.locator('#board-feed')).toBeVisible();
+  await capture(guest,'live-board-feed-after-purchase','#board-feed-lines');
+
+  setPhase('opens as a nonmodal region from header and restores focus on Escape');
+  await toggle.click();
+  await expect(log).toBeVisible();
+  await expect(log).toHaveAttribute('role','region');
+  assert.equal(await log.getAttribute('aria-modal'),null);
+  await expect(log).toHaveAttribute('aria-hidden','false');
+  await expect(log).toHaveJSProperty('inert',false);
+  await expect(guest.locator('#board-frame')).toHaveJSProperty('inert',false);
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(dismiss).toBeFocused();
+  await expect(rows.first()).toContainText(/purchased rio for \$60/i);
+  await expect(rows.first().locator('.log-num')).toHaveText('$60');
+  const originalCount = await rows.count();
+  await expect(count).toHaveText(`${originalCount} ENTRIES`);
+  await expect(rows.first().locator('.log-n')).toHaveText(String(originalCount).padStart(2,'0'));
+  await expect(rows.last().locator('.log-n')).toHaveText('01');
+  if (mode === 'react') {
+    await expect(board).toHaveAttribute('data-client-renderer','react');
+    await expect(drawerBody).toHaveAttribute('data-client-renderer','react');
+  } else assert.equal(await drawerBody.getAttribute('data-client-renderer'),null);
+  await capture(guest,'live-drawer-numbered-purchase','#log-drawer');
+  await guest.keyboard.press('Escape');
+  await expect(log).toBeHidden();
+  await expect(log).toHaveAttribute('aria-hidden','true');
+  await expect(log).toHaveJSProperty('inert',true);
+  await expect(toggle).toBeFocused();
+  return { originalCount };
+}
+
+async function verifyHiddenRailAndIncomingNotice({ guest, rail, panelPrefs, log, dismiss, toggle, rows, count, scrollState, height, drawerBody, status, host, mortgages, boardRows, capture, readState, setPhase }) {
+  setPhase('drawer remains accessible with the saved right rail hidden');
+  await guest.locator('#panels-btn').click();
+  await guest.locator('[data-panel-toggle="rightRail"]').uncheck();
+  await guest.locator('#panel-menu-close').click();
+  await expect(rail).toBeHidden();
+  assert.equal(await panelPrefs(),false);
+  // Existing shortcuts ignore focused buttons. Use the real table skip
+  // link to focus the waiting player's game surface before pressing L.
+  await guest.keyboard.press('l');
+  await expect(log).toBeHidden();
+  await guest.locator('#skip-to-action').press('Enter');
+  await expect(guest.locator('#game-main')).toBeFocused();
+  await guest.keyboard.press('l');
+  await expect(log).toBeVisible();
+  await expect(dismiss).toBeFocused();
+  await expect(guest.locator('#board-frame')).toHaveJSProperty('inert',false);
+  assert.equal(await panelPrefs(),false);
+  await guest.keyboard.press('Escape');
+  await expect(rail).toBeHidden();
+  await expect(toggle).toBeFocused();
+
+  setPhase('seed normally formatted past notices and watch a real incoming mortgage while scrolled');
+  // Fill only the reader's past display notices. New receipts, cash, room,
+  // and turn remain authoritative and use the real browser/server paths.
+  await guest.evaluate(async () => {
+    const { state } = await import('/clientState.js');
+    const { syncLog } = await import('/clientStateSync.js');
+    state.activityRoomCode = state.roomCode;
+    state.activityNotices = Array.from({ length:40 },(_,i) => ({ id:`qa-history-${i}`, timestamp:i+1,
+      text:`Table Journal ${String(i+1).padStart(2,'0')} · Bank cleared ${1_000+i} in settled property receipts. Copies stay in the local ledger until the closing balance is verified.` }));
+    syncLog({ feed:state.lastGameFeed });
+  });
+  await guest.locator('#skip-to-action').press('Enter');
+  await expect(guest.locator('#game-main')).toBeFocused();
+  await guest.keyboard.press('l');
+  await expect(log).toBeVisible();
+  await expect(dismiss).toBeFocused();
+  await expect(rows).toHaveCount(40);
+  await expect(count).toHaveText('40 ENTRIES');
+  const overflow = await scrollState();
+  assert.ok(overflow.max > 200,`fixture history should overflow the actual ${height}px drawer; received ${overflow.max}`);
+  await drawerBody.evaluate(el => { el.scrollTop = 137; });
+  assert.equal((await scrollState()).top,137);
+  await status.evaluate(el => {
+    const text = [];
+    globalThis.qaLogAnnouncements = text;
+    new MutationObserver(list => {
+      for (const change of list) {
+        for (const n of change.addedNodes) if (n.textContent) text.push(n.textContent);
+      }
+    }).observe(el,{ childList:true });
+  });
+  await host.getByRole('button',{ name:'Manage RIO' }).click();
+  await expect(mortgages).toContainText('MORTGAGE +$30');
+  await mortgages.press('Enter');
+  await expect.poll(() => readState(guest)).toEqual({ mortgaged:true,cash:1470 });
+  await expect(rows.first()).toContainText(/mortgaged rio for \$30/i);
+  await expect(boardRows.first()).toContainText(/mortgaged rio for \$30/i);
+  await expect(boardRows).toHaveCount(40);
+  assert.equal((await scrollState()).top,137);
+  await expect.poll(() => guest.evaluate(() => globalThis.qaLogAnnouncements.includes('NEW ENTRIES AVAILABLE'))).toBe(true);
+  await expect(status).toHaveAttribute('aria-live','polite');
+  await expect(status).toHaveAttribute('aria-atomic','true');
+  await capture(guest,'drawer-reading-after-live-mortgage','#log-drawer');
+}
+
+async function verifyPinnedLogTail({ drawerBody, scrollState, mortgages, rows, boardRows, status, capture, guest, dismiss, log, rail, toggle, panelPrefs, readState, setPhase }) {
+  setPhase('scroll tail remains pinned after the next real receipt');
+  await drawerBody.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  let location = await scrollState();
+  assert.ok(location.max-location.top<=1);
+  await expect(mortgages).toHaveText('UNMORTGAGE $33');
+  await mortgages.press('Enter');
+  await expect.poll(() => readState(guest)).toEqual({ mortgaged:false,cash:1437 });
+  await expect(rows.first()).toContainText(/unmortgaged rio/i);
+  await expect(boardRows.first()).toContainText(/unmortgaged rio/i);
+  location = await scrollState();
+  assert.ok(location.max-location.top<=1);
+  await expect(status).toBeEmpty();
+  await expect(rows.last().locator('.log-n')).toHaveText('01');
+  await capture(guest,'drawer-pinned-tail-after-live-unmortgage','#log-drawer');
+  await dismiss.click();
+  await expect(log).toBeHidden();
+  await expect(rail).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(toggle).toBeFocused();
+  assert.equal(await panelPrefs(),false);
+  await capture(guest,'drawer-close-keeps-saved-hidden-rail','#center-field');
+}
+
+async function run(browser,{ checkout, revision, width, mode }) {
+  const height = width === 1920 ? 1080 : 1440;
+  const match = await serverFixture({ checkout, neutralMarket:true, dice:[1,2] });
+  const contexts = [];
+  const actions = [];
+  const errors = [];
+  const captures = [];
+  const directory = `${revision}/${mode}/${width}x${height}`;
+  if (output) await mkdir(resolve(output,directory),{ recursive:true });
+  let phase = 'entry';
+
+  const seat = createSeat({ browser, width, height, contexts, errors, actions, match, mode });
+  const capture = createCapture({ width, height, directory, captures });
 
   try {
     const host = await seat('ALEX');
@@ -88,148 +245,9 @@ async function run(browser,{ checkout, revision, width, mode }) {
       return { mortgaged:Boolean(state.mortgaged[3]), cash:state.players.find(p => p.name === 'ALEX')?.cash };
     });
 
-    phase = 'actual private two-seat round and accepted property purchase';
-    await host.locator('#open-create-btn').click();
-    await host.locator('[data-vis=private]').click();
-    await host.locator('#room-create-code').fill('LOGQA1');
-    await expect(host.locator('#room-create-code-status')).toHaveText('READY');
-    await host.locator('#room-create-btn').click();
-    await host.locator('#setup-start-btn').click();
-    await guest.locator('#open-join-btn').click();
-    await guest.locator('#room-join').fill('LOGQA1');
-    await guest.locator('#join-nickname').fill('MORGAN');
-    await guest.locator('#join-room-submit').click();
-    await guest.locator('#setup-grid [data-app="1"]').click();
-    await guest.locator('#setup-start-btn').click();
-    await expect(host.locator('#player-list')).toContainText('MORGAN');
-    await host.locator('#lobby-start-btn').click();
-    await expect(toggle).toHaveAttribute('aria-expanded','false');
-    await host.locator('#roll-btn').filter({ hasText:/roll dice/i }).click();
-    const buy = host.locator('#choice-buy:visible,#hud-choice-buy:visible').first();
-    await expect(buy).toBeVisible();
-    await expect.poll(() => host.evaluate(async () => (await import('/clientState.js')).state.presentationBusy)).toBe(false);
-    await buy.click();
-    await expect.poll(() => readState(guest)).toEqual({ mortgaged:false,cash:1440 });
-    await expect(boardRows.first()).toContainText(/purchased rio for \$60/i);
-    await expect(boardRows.first()).toHaveAttribute('data-age','0');
-    await expect(boardRows.first().locator('.log-num')).toHaveText('$60');
-    await expect(guest.locator('#board-feed')).toBeVisible();
-    await capture(guest,'live-board-feed-after-purchase','#board-feed-lines');
-
-    phase = 'opens as a nonmodal region from header and restores focus on Escape';
-    await toggle.click();
-    await expect(log).toBeVisible();
-    await expect(log).toHaveAttribute('role','region');
-    assert.equal(await log.getAttribute('aria-modal'),null);
-    await expect(log).toHaveAttribute('aria-hidden','false');
-    await expect(log).toHaveJSProperty('inert',false);
-    await expect(guest.locator('#board-frame')).toHaveJSProperty('inert',false);
-    await expect(toggle).toHaveAttribute('aria-expanded','true');
-    await expect(dismiss).toBeFocused();
-    await expect(rows.first()).toContainText(/purchased rio for \$60/i);
-    await expect(rows.first().locator('.log-num')).toHaveText('$60');
-    const originalCount = await rows.count();
-    await expect(count).toHaveText(`${originalCount} ENTRIES`);
-    await expect(rows.first().locator('.log-n')).toHaveText(String(originalCount).padStart(2,'0'));
-    await expect(rows.last().locator('.log-n')).toHaveText('01');
-    if (mode === 'react') {
-      await expect(board).toHaveAttribute('data-client-renderer','react');
-      await expect(drawerBody).toHaveAttribute('data-client-renderer','react');
-    } else assert.equal(await drawerBody.getAttribute('data-client-renderer'),null);
-    await capture(guest,'live-drawer-numbered-purchase','#log-drawer');
-    await guest.keyboard.press('Escape');
-    await expect(log).toBeHidden();
-    await expect(log).toHaveAttribute('aria-hidden','true');
-    await expect(log).toHaveJSProperty('inert',true);
-    await expect(toggle).toBeFocused();
-
-    phase = 'drawer remains accessible with the saved right rail hidden';
-    await guest.locator('#panels-btn').click();
-    await guest.locator('[data-panel-toggle="rightRail"]').uncheck();
-    await guest.locator('#panel-menu-close').click();
-    await expect(rail).toBeHidden();
-    assert.equal(await panelPrefs(),false);
-    // Existing shortcuts ignore focused buttons. Use the real table skip
-    // link to focus the waiting player's game surface before pressing L.
-    await guest.keyboard.press('l');
-    await expect(log).toBeHidden();
-    await guest.locator('#skip-to-action').press('Enter');
-    await expect(guest.locator('#game-main')).toBeFocused();
-    await guest.keyboard.press('l');
-    await expect(log).toBeVisible();
-    await expect(dismiss).toBeFocused();
-    await expect(guest.locator('#board-frame')).toHaveJSProperty('inert',false);
-    assert.equal(await panelPrefs(),false);
-    await guest.keyboard.press('Escape');
-    await expect(rail).toBeHidden();
-    await expect(toggle).toBeFocused();
-
-    phase = 'seed normally formatted past notices and watch a real incoming mortgage while scrolled';
-    // Fill only the reader's past display notices. New receipts, cash, room,
-    // and turn remain authoritative and use the real browser/server paths.
-    await guest.evaluate(async () => {
-      const { state } = await import('/clientState.js');
-      const { syncLog } = await import('/clientStateSync.js');
-      state.activityRoomCode = state.roomCode;
-      state.activityNotices = Array.from({ length:40 },(_,i) => ({ id:`qa-history-${i}`, timestamp:i+1,
-        text:`Table Journal ${String(i+1).padStart(2,'0')} · Bank cleared $${1_000+i} in settled property receipts. Copies stay in the local ledger until the closing balance is verified.` }));
-      syncLog({ feed:state.lastGameFeed });
-    });
-    await guest.locator('#skip-to-action').press('Enter');
-    await expect(guest.locator('#game-main')).toBeFocused();
-    await guest.keyboard.press('l');
-    await expect(log).toBeVisible();
-    await expect(dismiss).toBeFocused();
-    await expect(rows).toHaveCount(40);
-    await expect(count).toHaveText('40 ENTRIES');
-    const overflow = await scrollState();
-    assert.ok(overflow.max > 200,`fixture history should overflow the actual ${height}px drawer; received ${overflow.max}`);
-    await drawerBody.evaluate(el => { el.scrollTop = 137; });
-    assert.equal((await scrollState()).top,137);
-    await status.evaluate(el => {
-      const text = [];
-      globalThis.qaLogAnnouncements = text;
-      new MutationObserver(list => {
-        for (const change of list) {
-          for (const n of change.addedNodes) if (n.textContent) text.push(n.textContent);
-        }
-      }).observe(el,{ childList:true });
-    });
-    await host.getByRole('button',{ name:'Manage RIO' }).click();
-    await expect(mortgages).toContainText('MORTGAGE +$30');
-    await mortgages.press('Enter');
-    await expect.poll(() => readState(guest)).toEqual({ mortgaged:true,cash:1470 });
-    await expect(rows.first()).toContainText(/mortgaged rio for \$30/i);
-    await expect(boardRows.first()).toContainText(/mortgaged rio for \$30/i);
-    await expect(boardRows).toHaveCount(40);
-    assert.equal((await scrollState()).top,137);
-    await expect.poll(() => guest.evaluate(() => globalThis.qaLogAnnouncements.includes('NEW ENTRIES AVAILABLE'))).toBe(true);
-    await expect(status).toHaveAttribute('aria-live','polite');
-    await expect(status).toHaveAttribute('aria-atomic','true');
-    await capture(guest,'drawer-reading-after-live-mortgage','#log-drawer');
-
-    phase = 'scroll tail remains pinned after the next real receipt';
-    await drawerBody.evaluate(el => { el.scrollTop = el.scrollHeight; });
-    let location = await scrollState();
-    assert.ok(location.max-location.top<=1);
-    await expect(mortgages).toHaveText('UNMORTGAGE $33');
-    await mortgages.press('Enter');
-    await expect.poll(() => readState(guest)).toEqual({ mortgaged:false,cash:1437 });
-    await expect(rows.first()).toContainText(/unmortgaged rio/i);
-    await expect(boardRows.first()).toContainText(/unmortgaged rio/i);
-    location = await scrollState();
-    assert.ok(location.max-location.top<=1);
-    await expect(status).toBeEmpty();
-    await expect(rows.last().locator('.log-n')).toHaveText('01');
-    await capture(guest,'drawer-pinned-tail-after-live-unmortgage','#log-drawer');
-    await dismiss.click();
-    await expect(log).toBeHidden();
-    await expect(rail).toBeHidden();
-    await expect(toggle).toHaveAttribute('aria-expanded','false');
-    await expect(toggle).toBeFocused();
-    assert.equal(await panelPrefs(),false);
-    await capture(guest,'drawer-close-keeps-saved-hidden-rail','#center-field');
-
+    const { originalCount } = await playRoundAndInspectLog({ host, guest, toggle, boardRows, capture, log, dismiss, rows, count, mode, drawerBody, readState, board, setPhase: value => { phase = value; } });
+    await verifyHiddenRailAndIncomingNotice({ guest, rail, panelPrefs, log, dismiss, toggle, rows, count, scrollState, height, drawerBody, status, host, mortgages, boardRows, capture, readState, setPhase: value => { phase = value; } });
+    await verifyPinnedLogTail({ drawerBody, scrollState, mortgages, rows, boardRows, status, capture, guest, dismiss, log, rail, toggle, panelPrefs, readState, setPhase: value => { phase = value; } });
     const expected = [
       { alias:'ALEX',event:'start-game',tile:null,action:null },
       { alias:'ALEX',event:'roll-dice',tile:null,action:null },

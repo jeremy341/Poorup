@@ -17,18 +17,8 @@ const modes = (process.env.POORUP_FOCUS_MODES || 'react,legacy').split(',');
 assert(widths.every(width => width === 1920 || width === 2560));
 assert(modes.every(mode => ['react','legacy'].includes(mode)));
 
-async function run(browser, { checkout, revision, width, mode }) {
-  const height = width === 1920 ? 1080 : 1440;
-  const server = await serverFixture({ checkout, dice: [2,3], neutralMarket: true });
-  const errors = [];
-  const contexts = [];
-  const actions = [];
-  const captures = [];
-  const directory = `${revision}/${mode}/${width}x${height}`;
-  if (output) await mkdir(resolve(output, directory), { recursive: true });
-  let phase = 'entry';
-
-  async function seat(alias, renderer) {
+function createSeat({ browser, width, height, contexts, errors, actions, server }) {
+  return async function seat(alias, renderer) {
     const context = await browser.newContext({
       viewport: { width, height }, locale: 'en-US', reducedMotion: 'reduce', timezoneId: 'UTC', serviceWorkers: 'block',
     });
@@ -46,9 +36,11 @@ async function run(browser, { checkout, revision, width, mode }) {
     await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
     await page.locator('#home-alias').fill(alias);
     return page;
-  }
+  };
+}
 
-  async function capture(page, label, selector) {
+function createCapture({ width, height, directory, captures, mode }) {
+  return async function capture(page, label, selector) {
     if (!output) return;
     const target = page.locator(selector);
     await page.bringToFront();
@@ -64,7 +56,173 @@ async function run(browser, { checkout, revision, width, mode }) {
     const file = `${directory}/${label}.png`;
     await writeFile(resolve(output, file), data);
     captures.push({ width, height, mode, label, semantic, file, sha256: createHash('sha256').update(data).digest('hex') });
-  }
+  };
+}
+
+async function verifyHomeAndCreateTable({ alias, rooms, host, menuBtn, keys, home, roomTab, capture, setPhase }) {
+  setPhase('typing suppresses ordinary single-key shortcuts');
+  await alias.fill('');
+  await alias.press('c');
+  await alias.press('j');
+  await alias.press('l');
+  await expect(alias).toHaveValue(/cjl/i);
+  await expect(rooms).toBeHidden();
+  await expect(host.locator('#log-drawer')).not.toHaveClass(/is-open/);
+  await alias.fill('ALEX');
+
+  setPhase('turn off saved shortcuts through Settings, then re-enable');
+  await menuBtn.click();
+  await expect(keys).toHaveText('KEYS: ON');
+  await keys.click();
+  if (await keys.isVisible()) await host.keyboard.press('Escape');
+  await home.focus();
+  await host.keyboard.press('c');
+  await expect(rooms).toBeHidden();
+  await menuBtn.click();
+  await expect(keys).toHaveText('KEYS: OFF');
+  await keys.click();
+  if (await keys.isVisible()) await host.keyboard.press('Escape');
+  await home.focus();
+  await host.keyboard.press('c');
+  await expect(rooms).toBeVisible();
+  await expect(roomTab('create')).toHaveAttribute('aria-selected','true');
+  await expect(roomTab('create')).toHaveAttribute('tabindex','0');
+  await expect(roomTab('join')).toHaveAttribute('tabindex','-1');
+  await inert(home).toBe(true);
+
+  setPhase('native room tab arrows, Escape and modal focus wrap');
+  await roomTab('create').focus();
+  await host.keyboard.press('End');
+  await expect(roomTab('join')).toHaveAttribute('aria-selected','true');
+  await expect(roomTab('join')).toHaveAttribute('tabindex','0');
+  await expect(roomTab('create')).toHaveAttribute('tabindex','-1');
+  await host.keyboard.press('Escape');
+  await expect(rooms).toBeHidden();
+  await inert(home).toBe(false);
+  await host.locator('#open-join-btn').click();
+  await expect(host.locator('#room-join')).toBeFocused();
+  await host.keyboard.press('Escape');
+  await expect(rooms).toBeHidden();
+  await expect(host.locator('#open-join-btn')).toBeFocused();
+
+  await host.locator('#open-create-btn').click();
+  await host.locator('[data-vis=private]').click();
+  await host.locator('#room-create-code').fill('FOCUS1');
+  await expect(host.locator('#room-create-code-status')).toHaveText('READY');
+  const create = host.locator('#room-create-btn');
+  const closeRooms = host.locator('#rooms-close');
+  await closeRooms.focus();
+  await host.keyboard.press('Shift+Tab');
+  await expect(create).toBeFocused();
+  await capture(host, 'create-dialog-keyboard-wrap', '#rooms-card');
+  await host.keyboard.press('Tab');
+  await expect(closeRooms).toBeFocused();
+  await create.click();
+  await host.locator('#setup-start-btn').click();
+  const auctionSetting = host.locator('[data-setting=auction]');
+  if (await auctionSetting.getAttribute('aria-pressed') !== 'true') await auctionSetting.click();
+  await expect(auctionSetting).toHaveAttribute('aria-pressed','true');
+}
+
+async function verifyChatAndLeavePrompt({ host, actions, guest, capture, setPhase }) {
+  setPhase('normal game chat typing never rolls or opens table log');
+  const input = host.locator('#chat-input');
+  const chatToggle = host.locator('#chat-toggle');
+  if ((await chatToggle.getAttribute('aria-expanded')) !== 'true') await chatToggle.click();
+  await expect(input).toBeVisible();
+  await input.focus();
+  await expect(input).toBeFocused();
+  await host.keyboard.type('r l');
+  await expect(input).toHaveValue('r l');
+  await expect(host.locator('#log-drawer')).not.toHaveClass(/is-open/);
+  assert.equal(actions.filter(item => item.event === 'roll-dice').length, 0);
+  await host.keyboard.press('Enter');
+  await expect(guest.locator('#chat-body')).toContainText(/r l/i);
+  assert.deepEqual(actions.filter(item => item.event === 'send-chat'), [{ alias: 'ALEX', event: 'send-chat', text: 'r l' }]);
+
+  setPhase('visibly painted leave prompt wraps focus without leaving the room');
+  const brand = host.locator('#brand-home');
+  const confirm = host.locator('#confirm-modal');
+  const accept = host.locator('#confirm-accept');
+  const cancel = host.locator('#confirm-cancel');
+  await brand.click();
+  await expect(confirm).toContainText('Leave active round?');
+  await expect(cancel).toBeFocused();
+  await host.keyboard.press('Shift+Tab');
+  await expect(accept).toBeFocused();
+  assert.equal(await accept.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }), true, 'the screenshot shows a genuinely frontmost confirmation');
+  await capture(host, 'leave-confirmation-keyboard-wrap', '#confirm-card');
+  await host.keyboard.press('Tab');
+  await expect(cancel).toBeFocused();
+  await host.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(brand).toBeFocused();
+  assert.equal(actions.filter(item => item.event === 'leave-room').length, 0);
+  return { confirm, accept, cancel };
+}
+
+async function verifyAuctionFocus({ roll, host, guest, confirm, cancel, accept, actions, setPhase }) {
+  setPhase('actual auction, nested Escape, trapping and neutral focus return');
+  await roll.click();
+  const startAuction = host.locator('#choice-auction:visible,#hud-choice-auction:visible').first();
+  await expect(startAuction).toBeVisible();
+  await expect.poll(() => host.evaluate(async () => (await import('/clientState.js')).state.presentationBusy)).toBe(false);
+  await Promise.all([host.evaluate(() => document.fonts.ready), guest.evaluate(() => document.fonts.ready)]);
+  await startAuction.click();
+  const auction = host.locator('#auction-modal');
+  await expect(auction).toBeVisible();
+  await expect(host.locator('#auction-close')).toBeFocused();
+  await host.keyboard.press('Escape');
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText('Leave the auction?');
+  await expect(cancel).toBeFocused();
+  await expect(auction).toHaveJSProperty('inert', true);
+  await inert(host.locator('#game-main')).toBe(true);
+  await host.keyboard.press('Shift+Tab');
+  await expect(accept).toBeFocused();
+  // Existing paint order leaves the auction above this logical focus owner.
+  // The visible leave prompt above is the gallery example, not this stack.
+  await host.keyboard.press('Tab');
+  await expect(cancel).toBeFocused();
+  await host.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(auction).toBeVisible();
+  await expect(auction).toHaveJSProperty('inert', false);
+  await expect(host.locator('#auction-close')).toBeFocused();
+  await host.keyboard.press('Escape');
+  await expect(cancel).toBeFocused();
+  await accept.press('Enter');
+  await expect(confirm).toBeHidden();
+  await expect(auction).toBeHidden();
+  await expect(roll).toBeFocused();
+  await expect(roll).toContainText(/auction/i);
+  assert.equal(actions.filter(item => ['auction-bid','auction-pass','purchase-property'].includes(item.event)).length, 0);
+  await roll.press('Enter');
+  await expect(auction).toBeVisible();
+  await expect(host.locator('#auction-close')).toBeFocused();
+  assert.equal(actions.filter(item => item.event === 'decline-property').length, 1);
+  await expect(guest.locator('#auction-modal')).toBeHidden({ timeout: 10000 });
+  await expect(auction).toBeHidden();
+  await expect.poll(() => host.evaluate(async () => !(await import('/clientState.js')).state.auction)).toBe(true);
+}
+
+async function run(browser, { checkout, revision, width, mode }) {
+  const height = width === 1920 ? 1080 : 1440;
+  const server = await serverFixture({ checkout, dice: [2,3], neutralMarket: true });
+  const errors = [];
+  const contexts = [];
+  const actions = [];
+  const captures = [];
+  const directory = `${revision}/${mode}/${width}x${height}`;
+  if (output) await mkdir(resolve(output, directory), { recursive: true });
+  let phase = 'entry';
+
+  const seat = createSeat({ browser, width, height, contexts, errors, actions, server });
+
+  const capture = createCapture({ width, height, directory, captures, mode });
 
   try {
     const host = await seat('ALEX', mode);
@@ -75,69 +233,7 @@ async function run(browser, { checkout, revision, width, mode }) {
     const menuBtn = host.locator('#home-menu-btn');
     const keys = host.locator('#home-shortcut-toggle-btn');
 
-    phase = 'typing suppresses ordinary single-key shortcuts';
-    await alias.fill('');
-    await alias.press('c');
-    await alias.press('j');
-    await alias.press('l');
-    await expect(alias).toHaveValue(/cjl/i);
-    await expect(rooms).toBeHidden();
-    await expect(host.locator('#log-drawer')).not.toHaveClass(/is-open/);
-    await alias.fill('ALEX');
-
-    phase = 'turn off saved shortcuts through Settings, then re-enable';
-    await menuBtn.click();
-    await expect(keys).toHaveText('KEYS: ON');
-    await keys.click();
-    if (await keys.isVisible()) await host.keyboard.press('Escape');
-    await home.focus();
-    await host.keyboard.press('c');
-    await expect(rooms).toBeHidden();
-    await menuBtn.click();
-    await expect(keys).toHaveText('KEYS: OFF');
-    await keys.click();
-    if (await keys.isVisible()) await host.keyboard.press('Escape');
-    await home.focus();
-    await host.keyboard.press('c');
-    await expect(rooms).toBeVisible();
-    await expect(roomTab('create')).toHaveAttribute('aria-selected','true');
-    await expect(roomTab('create')).toHaveAttribute('tabindex','0');
-    await expect(roomTab('join')).toHaveAttribute('tabindex','-1');
-    await inert(home).toBe(true);
-
-    phase = 'native room tab arrows, Escape and modal focus wrap';
-    await roomTab('create').focus();
-    await host.keyboard.press('End');
-    await expect(roomTab('join')).toHaveAttribute('aria-selected','true');
-    await expect(roomTab('join')).toHaveAttribute('tabindex','0');
-    await expect(roomTab('create')).toHaveAttribute('tabindex','-1');
-    await host.keyboard.press('Escape');
-    await expect(rooms).toBeHidden();
-    await inert(home).toBe(false);
-    await host.locator('#open-join-btn').click();
-    await expect(host.locator('#room-join')).toBeFocused();
-    await host.keyboard.press('Escape');
-    await expect(rooms).toBeHidden();
-    await expect(host.locator('#open-join-btn')).toBeFocused();
-
-    await host.locator('#open-create-btn').click();
-    await host.locator('[data-vis=private]').click();
-    await host.locator('#room-create-code').fill('FOCUS1');
-    await expect(host.locator('#room-create-code-status')).toHaveText('READY');
-    const create = host.locator('#room-create-btn');
-    const closeRooms = host.locator('#rooms-close');
-    await closeRooms.focus();
-    await host.keyboard.press('Shift+Tab');
-    await expect(create).toBeFocused();
-    await capture(host, 'create-dialog-keyboard-wrap', '#rooms-card');
-    await host.keyboard.press('Tab');
-    await expect(closeRooms).toBeFocused();
-    await create.click();
-    await host.locator('#setup-start-btn').click();
-    const auctionSetting = host.locator('[data-setting=auction]');
-    if (await auctionSetting.getAttribute('aria-pressed') !== 'true') await auctionSetting.click();
-    await expect(auctionSetting).toHaveAttribute('aria-pressed','true');
-
+    await verifyHomeAndCreateTable({ alias, rooms, host, menuBtn, keys, home, roomTab, capture, setPhase: value => { phase = value; } });
     phase = 'two actual seats and Skip to game action, with fallback off turn';
     const guest = await seat('MORGAN', mode === 'react' ? 'legacy' : 'react');
     await guest.locator('#open-join-btn').click();
@@ -162,86 +258,8 @@ async function run(browser, { checkout, revision, width, mode }) {
     await expect(guest.locator('#game-main')).toBeFocused();
     await capture(guest, 'waiting-seat-focus-fallback', '#game-main');
 
-    phase = 'normal game chat typing never rolls or opens table log';
-    const input = host.locator('#chat-input');
-    const chatToggle = host.locator('#chat-toggle');
-    if ((await chatToggle.getAttribute('aria-expanded')) !== 'true') await chatToggle.click();
-    await expect(input).toBeVisible();
-    await input.focus();
-    await expect(input).toBeFocused();
-    await host.keyboard.type('r l');
-    await expect(input).toHaveValue('r l');
-    await expect(host.locator('#log-drawer')).not.toHaveClass(/is-open/);
-    assert.equal(actions.filter(item => item.event === 'roll-dice').length, 0);
-    await host.keyboard.press('Enter');
-    await expect(guest.locator('#chat-body')).toContainText(/r l/i);
-    assert.deepEqual(actions.filter(item => item.event === 'send-chat'), [{ alias: 'ALEX', event: 'send-chat', text: 'r l' }]);
-
-    phase = 'visibly painted leave prompt wraps focus without leaving the room';
-    const brand = host.locator('#brand-home');
-    const confirm = host.locator('#confirm-modal');
-    const accept = host.locator('#confirm-accept');
-    const cancel = host.locator('#confirm-cancel');
-    await brand.click();
-    await expect(confirm).toContainText('Leave active round?');
-    await expect(cancel).toBeFocused();
-    await host.keyboard.press('Shift+Tab');
-    await expect(accept).toBeFocused();
-    assert.equal(await accept.evaluate(el => {
-      const r = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-    }), true, 'the screenshot shows a genuinely frontmost confirmation');
-    await capture(host, 'leave-confirmation-keyboard-wrap', '#confirm-card');
-    await host.keyboard.press('Tab');
-    await expect(cancel).toBeFocused();
-    await host.keyboard.press('Escape');
-    await expect(confirm).toBeHidden();
-    await expect(brand).toBeFocused();
-    assert.equal(actions.filter(item => item.event === 'leave-room').length, 0);
-
-    phase = 'actual auction, nested Escape, trapping and neutral focus return';
-    await roll.click();
-    const startAuction = host.locator('#choice-auction:visible,#hud-choice-auction:visible').first();
-    await expect(startAuction).toBeVisible();
-    await expect.poll(() => host.evaluate(async () => (await import('/clientState.js')).state.presentationBusy)).toBe(false);
-    await Promise.all([host.evaluate(() => document.fonts.ready), guest.evaluate(() => document.fonts.ready)]);
-    await startAuction.click();
-    const auction = host.locator('#auction-modal');
-    await expect(auction).toBeVisible();
-    await expect(host.locator('#auction-close')).toBeFocused();
-    await host.keyboard.press('Escape');
-    await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText('Leave the auction?');
-    await expect(cancel).toBeFocused();
-    await expect(auction).toHaveJSProperty('inert', true);
-    await inert(host.locator('#game-main')).toBe(true);
-    await host.keyboard.press('Shift+Tab');
-    await expect(accept).toBeFocused();
-    // Existing paint order leaves the auction above this logical focus owner.
-    // The visible leave prompt above is the gallery example, not this stack.
-    await host.keyboard.press('Tab');
-    await expect(cancel).toBeFocused();
-    await host.keyboard.press('Escape');
-    await expect(confirm).toBeHidden();
-    await expect(auction).toBeVisible();
-    await expect(auction).toHaveJSProperty('inert', false);
-    await expect(host.locator('#auction-close')).toBeFocused();
-    await host.keyboard.press('Escape');
-    await expect(cancel).toBeFocused();
-    await accept.press('Enter');
-    await expect(confirm).toBeHidden();
-    await expect(auction).toBeHidden();
-    await expect(roll).toBeFocused();
-    await expect(roll).toContainText(/auction/i);
-    assert.equal(actions.filter(item => ['auction-bid','auction-pass','purchase-property'].includes(item.event)).length, 0);
-    await roll.press('Enter');
-    await expect(auction).toBeVisible();
-    await expect(host.locator('#auction-close')).toBeFocused();
-    assert.equal(actions.filter(item => item.event === 'decline-property').length, 1);
-    await expect(guest.locator('#auction-modal')).toBeHidden({ timeout: 10000 });
-    await expect(auction).toBeHidden();
-    await expect.poll(() => host.evaluate(async () => !(await import('/clientState.js')).state.auction)).toBe(true);
-
+    const { confirm, accept, cancel } = await verifyChatAndLeavePrompt({ host, actions, guest, capture, setPhase: value => { phase = value; } });
+    await verifyAuctionFocus({ roll, host, guest, confirm, cancel, accept, actions, setPhase: value => { phase = value; } });
     phase = 'real Results remains non-dismissible without a gameplay action';
     const result = host.locator('#gameover-modal');
     await host.locator('#game-retire-btn').click();
