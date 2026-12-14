@@ -82,7 +82,9 @@ try {
   checkpoint('isolated loopback server online');
   await mkdir(screenshots, { recursive: true });
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN || undefined,
-    args: ['--no-proxy-server', '--renderer-process-limit=4', '--num-raster-threads=2', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader'] });
+    // Reserve SwiftShader for actual WebGL draws. Four full-size pages sharing
+    // software GPU compositing otherwise contend with the dice for every frame.
+    args: ['--no-proxy-server', '--disable-gpu-compositing', '--disable-gpu-rasterization', '--num-raster-threads=2', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader'] });
   const host = await openSeat('Alex');
   const guest = await openSeat('Morgan');
   const reduced = twoSeats ? null : await openSeat('Jo Reduced', { reduce: true });
