@@ -61,7 +61,7 @@ async function waitForRoll(seat, id, type, faces) {
   assert.equal(result.last.total, faces[0] + faces[1]);
   assert.equal(result.presentations, id);
   assert.equal(snapshot.lead, 1240);
-  if (type === 'settled') assert.ok(result.last.frames > 3, `${seat.label}: there must be actual moving WebGL frames`);
+  if (type === 'settled') assert.ok(result.last.frames > 3, `${seat.label}: there must be actual moving WebGL frames (received ${result.last.frames})`);
   else assert.equal(result.last.frames, 0);
   records.push([seat.label, id, type, result.last.frames, result.last.edge, result.canvas]);
   return result;

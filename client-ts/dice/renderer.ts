@@ -16,6 +16,10 @@ export interface DiceRenderEvent {
 // Draw transparent 3D objects and their contact footprints over the existing 2D board.
 // This module is never imported by the default portal or the static/reduced-motion path.
 export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2RenderingContext) {
+  // Keep the allocation stable for the whole roll. A backing-store resize
+  // on the landing frame can take longer than the animation on software WebGL.
+  const cores = canvas.ownerDocument.defaultView?.navigator.hardwareConcurrency;
+  const limited = cores !== undefined && cores > 0 && cores <= 4;
   const renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
   renderer.setClearColor(0, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -34,7 +38,8 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
   key.position.set(-5.3, 9, -3.6);
   key.castShadow = true;
   Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .1, far: 28 });
-  key.shadow.mapSize.set(512, 512);
+  const shadowSize = limited ? 256 : 512;
+  key.shadow.mapSize.set(shadowSize, shadowSize);
   key.shadow.bias = -.00022;
   key.shadow.normalBias = .018;
   scene.add(key, key.target);
@@ -83,7 +88,7 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
   function resize(w: number, h: number, deviceScale: number | undefined) {
     if (!w || !h) return false;
     const small = w < 480;
-    const pixelBudget = small ? 325000 : 940000;
+    const pixelBudget = small || limited ? 325000 : 940000;
     const scale = Math.min(deviceScale || 1, small ? 1.55 : 1.75, Math.sqrt(pixelBudget / (w * h)));
     const W = Math.max(1, Math.floor(w * scale)), H = Math.max(1, Math.floor(h * scale));
     const ratio = w / h;
