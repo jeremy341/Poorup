@@ -447,17 +447,13 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
     function clearReclaimedTimer(previousClientId, reclaimedRoom) {
         runtime.clearDisconnectTimer(previousClientId, reclaimedRoom, { reconnected: true });
     }
-    function handleRestoreSession(payload = {}, callback) {
-        const account = runtime.social.accountForSocket(socket, payload);
-        const clientId = normalizeClientId(payload.clientId);
-        if (!clientId)
-            return reply(callback, { success: false, error: 'No active session found.' });
+    function restoreFailureReporter(clientId, account) {
         // Empty "restore-session" requests are normal on a fresh tab. Only count
         // failures when the registry had a retained seat that this socket could
         // reasonably be trying to restore.
         const hadRestoreCandidate = Boolean(roomManager.findRestoreRoomFor?.(clientId, socket.id)
             || (account?.id && roomManager.findDisconnectedAccountSeat?.(account.id)));
-        const recordRestoreFailure = () => {
+        return () => {
             if (!hadRestoreCandidate)
                 return;
             try {
@@ -465,6 +461,13 @@ function registerAccountSocketHandlers(listen, socket, runtime) {
             }
             catch { /* metrics must not affect a reconnect */ }
         };
+    }
+    function handleRestoreSession(payload = {}, callback) {
+        const account = runtime.social.accountForSocket(socket, payload);
+        const clientId = normalizeClientId(payload.clientId);
+        if (!clientId)
+            return reply(callback, { success: false, error: 'No active session found.' });
+        const recordRestoreFailure = restoreFailureReporter(clientId, account);
         let room;
         try {
             room = roomManager.restoreConnection(clientId, socket.id, account?.id, clearReclaimedTimer);

@@ -32,6 +32,23 @@ export function collectReadiness({ roomManager, maintenance, analyticsRollupStor
         releaseId: snapshot.releaseId || env.POORUP_RELEASE_ID || 'local',
     };
 }
+function maintenanceState(mode) {
+    if (mode === 'normal')
+        return 'ok';
+    return mode === 'draining' ? 'warn' : 'fail';
+}
+function backupState(backup) {
+    if (!backup?.configured)
+        return null;
+    return backup.fresh ? 'ok' : 'fail';
+}
+function rollupState(rollup) {
+    if (rollup?.loaded === false)
+        return 'warn';
+    if (rollup?.fresh === false && rollup?.empty !== true)
+        return 'warn';
+    return 'ok';
+}
 function safeState(run) {
     try {
         const value = run();
@@ -49,12 +66,12 @@ function safeState(run) {
 export function readinessSample(collected, { processStartedAt = null } = {}) {
     const { snapshot, rollup, backup, storesLoaded, ready } = collected;
     const checks = [
-        { id: 'mode', state: safeState(() => snapshot.mode === 'normal' ? 'ok' : (snapshot.mode === 'draining' ? 'warn' : 'fail')) },
+        { id: 'mode', state: safeState(() => maintenanceState(snapshot.mode)) },
         { id: 'stores', state: safeState(() => storesLoaded ? 'ok' : 'fail') },
-        { id: 'backup', state: safeState(() => !backup?.configured ? null : (backup.fresh ? 'ok' : 'fail')) },
+        { id: 'backup', state: safeState(() => backupState(backup)) },
         // The rollup is not part of the legacy `ready` predicate (/readyz is unchanged), so an unloaded rollup is a warning
         // beside the overall state, never a `fail` that sits next to an `ok` overall state.
-        { id: 'analyticsRollup', state: safeState(() => rollup?.loaded === false ? 'warn' : (rollup?.fresh === false && rollup?.empty !== true ? 'warn' : 'ok')) },
+        { id: 'analyticsRollup', state: safeState(() => rollupState(rollup)) },
     ];
     return {
         state: ready ? 'ok' : (snapshot.mode === 'draining' ? 'warn' : 'fail'),

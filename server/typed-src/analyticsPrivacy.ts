@@ -142,20 +142,37 @@ function sanitizeAnalyticsValue(value: unknown, key: string, policy: AnalyticsVa
   return result;
 }
 
+function rowPseudonym(fields: FieldMap, { pseudonymizer, scope, trusted }: RowOptions) {
+  if (trusted && typeof fields.pseudonymId === 'string' && fields.pseudonymId) return fields.pseudonymId.slice(0, 40);
+  if (!pseudonymizer || !scope || !fields.accountId) return null;
+  return pseudonymizer.pseudonymize(fields.accountId, scope);
+}
+
+function publicRowKey(key: string) {
+  if (key === 'accountId' || key === 'pseudonymId') return false;
+  return ALLOWED_ROW_KEYS.has(key) && !FORBIDDEN_KEYS.has(key.toLowerCase());
+}
+
+function copyPublicRowFields(fields: FieldMap, output: SanitizedRow) {
+  Object.entries(fields).forEach(([key, value]) => {
+    if (!publicRowKey(key)) return;
+    const clean = sanitizeAnalyticsValue(value, key, ROW_VALUE_POLICY);
+    if (clean !== undefined) output[key] = clean;
+  });
+}
+
 export function sanitizeAnalyticsRow(row: unknown = {}, { pseudonymizer, scope, trusted = false }: RowOptions = {}): SanitizedRow {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return suppressedRow('INVALID_ROW');
   const fields = row as FieldMap;
   const output: SanitizedRow = {};
-  let pseudonymId = trusted && typeof fields.pseudonymId === 'string' ? fields.pseudonymId.slice(0, 40) : null;
-  if (!pseudonymId && pseudonymizer && scope && fields.accountId) pseudonymId = pseudonymizer.pseudonymize(fields.accountId, scope);
+  const pseudonymId = rowPseudonym(fields, { pseudonymizer, scope, trusted });
   if (pseudonymId) output.pseudonymId = pseudonymId;
-  Object.entries(fields).forEach(([key, value]) => {
-    if (key === 'accountId' || key === 'pseudonymId' || FORBIDDEN_KEYS.has(key.toLowerCase())) return;
-    if (!ALLOWED_ROW_KEYS.has(key)) return;
-    const clean = sanitizeAnalyticsValue(value, key, ROW_VALUE_POLICY);
-    if (clean !== undefined) output[key] = clean;
-  });
+  copyPublicRowFields(fields, output);
   return output;
+}
+
+function isPseudonymCollision(previous: unknown, source: unknown) {
+  return Boolean(previous && source && previous !== source);
 }
 
 export function sanitizeAnalyticsRows(rows: unknown, options: RowOptions = {}) {
@@ -166,7 +183,8 @@ export function sanitizeAnalyticsRows(rows: unknown, options: RowOptions = {}) {
     if (!clean.pseudonymId) return clean;
     const previous = pseudonyms.get(clean.pseudonymId);
     const source = (row as FieldMap | null | undefined)?.accountId;
-    if (previous && source && previous !== source && options.pseudonymizer && options.scope) {
+    const collision = isPseudonymCollision(previous, source);
+    if (collision && options.pseudonymizer && options.scope) {
       clean.pseudonymId = options.pseudonymizer.pseudonymizeExpanded(source, options.scope);
     } else if (source) {
       pseudonyms.set(clean.pseudonymId, source);
