@@ -32,7 +32,7 @@ async function capture(page, focus, label) {
   screenshots.push({ file:label + '.png', sha256:createHash('sha256').update(bytes).digest('hex') });
 }
 
-async function live(browser, checkout, stage, viewport, guestMode, botMode) {
+async function live(browser, checkout, stage, [viewport, guestMode, botMode]) {
   const match = await serverFixture({ checkout });
   const contexts=[], errors=[], sent=[];
   const pageFor = async (label, mode) => {
@@ -164,8 +164,8 @@ try {
     [{ width:2560,height:1440 }, 'legacy', 'react'],
   ];
   for (const layout of layouts) {
-    const before = baseline ? await live(browser, resolve(baseline), 'before', ...layout) : null;
-    const after = await live(browser, undefined, 'after', ...layout);
+    const before = baseline ? await live(browser, resolve(baseline), 'before', layout) : null;
+    const after = await live(browser, undefined, 'after', layout);
     if (before) assert.deepEqual(after, before);
     runs.push({ before, after });
     console.log(JSON.stringify({ before, after }));

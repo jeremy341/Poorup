@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createRuntime } from './typed/socketRuntimeFactory.js';
 import { createRoomPresenceRuntime } from './typed/roomPresenceRuntime.js';
 
-test('runtime stages domain hooks and reinstates the recovered host before resuming timers', () => {
+function recoveryFixture() {
   const calls = [];
   const capture = (name, ...args) => { calls.push([name, ...args]); };
   const host = { id: 'old-host', isHost: false, isBot: false, bankrupt: false, disconnected: false };
@@ -78,6 +78,11 @@ test('runtime stages domain hooks and reinstates the recovered host before resum
     },
     safeBotProviderStatus: ({ state }) => ({ state, revision: 1, reason: null }),
   });
+  return { calls, runtime, peer, room, host, getAdmins, providerListener, timeouts, intervals, domains, recoveryCallbacks };
+}
+
+test('runtime stages domain hooks and reinstates the recovered host before resuming timers', () => {
+  const { calls, runtime, peer, room, host, getAdmins, providerListener, timeouts, intervals, domains, recoveryCallbacks } = recoveryFixture();
 
   assert.deepEqual(calls.slice(0, 4), [['live-actions'], ['domains'], ['vote-runtime'], ['gate']]);
   assert.equal(getAdmins(), undefined);

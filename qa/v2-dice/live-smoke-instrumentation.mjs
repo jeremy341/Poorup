@@ -66,15 +66,23 @@ async function setupPageInstrumentation(reactClient) {
     });
   }
 
+  function rollSummary(presentation) {
+    return {
+      pair: presentation?.dice,
+      id: presentation?.id,
+      lead: presentation?.segments?.[0]?.offsetMs,
+    };
+  }
+
   function summarizeRoom(snapshot) {
+    const game = snapshot?.game;
+    const presentation = game?.presentation;
     return {
       roomCode: snapshot?.room?.roomCode,
-      started: snapshot?.game?.started,
-      pair: snapshot?.game?.presentation?.dice,
-      id: snapshot?.game?.presentation?.id,
-      lead: snapshot?.game?.presentation?.segments?.[0]?.offsetMs,
-      turn: snapshot?.game?.currentPlayerId,
-      groups: snapshot?.game?.players?.map(player => [player.id, player.nickname, player.position]),
+      started: game?.started,
+      ...rollSummary(presentation),
+      turn: game?.currentPlayerId,
+      groups: game?.players?.map(player => [player.id, player.nickname, player.position]),
       locked: state.presentationBusy,
     };
   }

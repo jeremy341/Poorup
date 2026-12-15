@@ -28,8 +28,7 @@ const tracked = ['send-chat','restore-session','roll-dice','decline-property','a
 
 try {
   browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BROWSER || undefined });
-  async function seat(alias, fallback) {
-    const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId:'UTC', deviceScaleFactor:1, reducedMotion:'reduce' });
+  async function configureRoutes(context, fallback) {
     await context.route('**/*', route => {
       const target = new URL(route.request().url());
       if (target.origin === server.url) {
@@ -41,6 +40,11 @@ try {
       }
       return target.protocol === 'data:' || target.protocol === 'blob:' ? route.continue() : route.abort();
     });
+  }
+
+  async function seat(alias, fallback) {
+    const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId:'UTC', deviceScaleFactor:1, reducedMotion:'reduce' });
+    await configureRoutes(context, fallback);
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
     page.on('pageerror', error => errors.push([alias,error.message]));

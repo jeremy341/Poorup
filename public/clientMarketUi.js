@@ -538,7 +538,7 @@ function setMarketTicketText(card, selector, value) {
         element.textContent = value;
 }
 function updateLegacyMarketTicket(card, view) {
-    const { pending, quantityError, quote, gross, fee, total, side, restricted, submit } = view;
+    const { pending, quantityError, quote, gross, fee, total, restricted, submit } = view;
     card.querySelectorAll("#market-desk-quantity, [data-market-order-side]").forEach(control => { control.disabled = pending; });
     const input = card.querySelector("#market-desk-quantity");
     input?.setAttribute("aria-invalid", String(view.quantity == null));

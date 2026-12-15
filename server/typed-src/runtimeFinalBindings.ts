@@ -109,6 +109,22 @@ type Shutdown = Timers & {
   stopReadinessHistory?(): void;
 };
 
+function closeRuntimeServices(deps: Shutdown) {
+  deps.roomPersistence?.flush({ force: true });
+  deps.social.dispose?.();
+  deps.maintenance.dispose();
+  deps.retentionJob.stop();
+  deps.runtime.unsubscribeBotProviderStatus?.();
+  deps.runtime.dispose();
+  deps.pubsubAdapter.close?.();
+}
+
+async function flushStore(store: Shutdown['telemetryStore'] | Shutdown['analyticsRollupStore'], label: string) {
+  try { await store.close?.(); } catch (error) {
+    console.error(label, (error as { message?: unknown } | null)?.message || 'unknown error');
+  }
+}
+
 export function listenAndManageRuntime(deps: Shutdown) {
   startServerLifecycle({
     port: deps.port,
@@ -122,24 +138,10 @@ export function listenAndManageRuntime(deps: Shutdown) {
       clearInterval(deps.roomActivityTimer);
       deps.stopReadinessHistory?.();
       if (deps.roomPersistenceTimer) clearInterval(deps.roomPersistenceTimer);
-      deps.roomPersistence?.flush({ force: true });
-      deps.social.dispose?.();
-      deps.maintenance.dispose();
-      deps.retentionJob.stop();
-      deps.runtime.unsubscribeBotProviderStatus?.();
-      deps.runtime.dispose();
-      deps.pubsubAdapter.close?.();
+      closeRuntimeServices(deps);
     },
-    flushTelemetry: async () => {
-      try { await deps.telemetryStore.close?.(); } catch (error) {
-        console.error('Telemetry flush failed:', (error as { message?: unknown } | null)?.message || 'unknown error');
-      }
-    },
-    flushAnalytics: async () => {
-      try { await deps.analyticsRollupStore.close?.(); } catch (error) {
-        console.error('Analytics rollup flush failed:', (error as { message?: unknown } | null)?.message || 'unknown error');
-      }
-    },
+    flushTelemetry: () => flushStore(deps.telemetryStore, 'Telemetry flush failed:'),
+    flushAnalytics: () => flushStore(deps.analyticsRollupStore, 'Analytics rollup flush failed:'),
     closeNetwork: deps.closeNetwork,
   });
 }

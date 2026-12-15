@@ -91,7 +91,13 @@ export function createAnalyticsTabStrip(pages, { root = globalThis.document?.que
     function onKeydown(event) {
         const current = event.currentTarget;
         const target = pageForKey(event.key, current?.getAttribute?.(tabAttr), pages);
-        if (!target || event.altKey || event.ctrlKey || event.metaKey)
+        if (!target)
+            return;
+        if (event.altKey)
+            return;
+        if (event.ctrlKey)
+            return;
+        if (event.metaKey)
             return;
         event.preventDefault();
         setPage(target, { focus: true });

@@ -120,7 +120,10 @@ export function createAnalyticsTabStrip<T extends string>(pages: readonly T[], {
   function onKeydown(event: KeyboardEvent) {
     const current = event.currentTarget as HTMLElement | null;
     const target = pageForKey(event.key, current?.getAttribute?.(tabAttr), pages);
-    if (!target || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!target) return;
+    if (event.altKey) return;
+    if (event.ctrlKey) return;
+    if (event.metaKey) return;
     event.preventDefault();
     setPage(target, { focus: true });
   }

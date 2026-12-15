@@ -292,7 +292,7 @@ export function createAccountSessionCoordinator(host: AccountSessionHost) {
     return Promise.race([request, deadline]).finally(() => clearTimeout(timeout));
   }
   function acceptCookieAccount(account: AccountRecord, exchange: AccountExchangeContext) {
-    const { token, accountId, generation } = exchange;
+    const { token, accountId } = exchange;
     if (!account || account.id !== accountId || !isCurrentAccountExchange(exchange)) return false;
     updateAccountFromResponse({ account, sessionToken: "", logoutToken: token });
     publishAccountSessionReady(accountId);
@@ -312,7 +312,7 @@ export function createAccountSessionCoordinator(host: AccountSessionHost) {
   }
 
   async function replaceCookieForOtherAccount(exchange: CookieExchangeContext): Promise<SessionStatus> {
-    const { token, accountId, generation, previousAccountId, previousLogoutToken } = exchange;
+    const { token, accountId, previousAccountId, previousLogoutToken } = exchange;
     // A still-valid cookie wins over the legacy header on /account/session.
     // Clear that cookie before retrying the new account's unconsumed bearer.
     const session = getSession();
@@ -329,7 +329,7 @@ export function createAccountSessionCoordinator(host: AccountSessionHost) {
   }
 
   async function exchangeCookieSession(exchange: CookieExchangeContext): Promise<SessionStatus> {
-    const { token, accountId, previousAccountId, previousLogoutToken } = exchange;
+    const { token, accountId } = exchange;
     if (!isCurrentAccountExchange(exchange) || typeof fetch !== "function") return null;
     saveCookieSessionCredential(token);
     let result;

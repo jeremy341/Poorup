@@ -49,28 +49,26 @@ export function createAccountRecovery({ accountStore, mailAdapter, sessionStore 
             return;
         writeJson(filePath, [...tokens.values()].map(entry => ({ ...entry })));
     }
+    function restoreToken(entry) {
+        const candidate = Number(entry.generation);
+        // Entries written before generation tracking remain usable until the
+        // account has a durable watermark. Thereafter they fail closed because
+        // their position relative to a successful reset cannot be established.
+        const entryGeneration = Number.isSafeInteger(candidate) && candidate >= 0 ? candidate : 0;
+        const account = getAccount(entry.accountId);
+        const watermark = Number(account?.consumedPasswordResetGeneration) || 0;
+        if (entry.kind === 'password-reset' && watermark > 0 && entryGeneration <= watermark)
+            return true;
+        tokens.set(entry.tokenHash, { ...entry, generation: entryGeneration });
+        generation = Math.max(generation, entryGeneration);
+        return false;
+    }
     function loadTokens() {
         if (!filePath || !fs.existsSync(filePath))
             return;
         const loaded = loadJson(filePath, value => Array.isArray(value)).value || [];
         generation = Math.max(generation, accountGenerationFloor());
-        let removedConsumedReset = false;
-        loaded.filter(isLoadedToken)
-            .slice(0, 5000).forEach((entry) => {
-            const candidate = Number(entry.generation);
-            // Entries written before generation tracking remain usable until the
-            // account has a durable watermark. Thereafter they fail closed because
-            // their position relative to a successful reset cannot be established.
-            const entryGeneration = Number.isSafeInteger(candidate) && candidate >= 0 ? candidate : 0;
-            const account = getAccount(entry.accountId);
-            const watermark = Number(account?.consumedPasswordResetGeneration) || 0;
-            if (entry.kind === 'password-reset' && watermark > 0 && entryGeneration <= watermark) {
-                removedConsumedReset = true;
-                return;
-            }
-            tokens.set(entry.tokenHash, { ...entry, generation: entryGeneration });
-            generation = Math.max(generation, entryGeneration);
-        });
+        const removedConsumedReset = loaded.filter(isLoadedToken).slice(0, 5000).map(restoreToken).some(Boolean);
         if (removedConsumedReset) {
             try {
                 persistTokens();
@@ -153,6 +151,17 @@ export function createAccountRecovery({ accountStore, mailAdapter, sessionStore 
             return false;
         }
     }
+    function discardUndeliveredVerification(tokenHash) {
+        tokens.delete(tokenHash);
+        try {
+            persistTokens();
+        }
+        catch { /* No matching pending account state can confirm this entry. */ }
+    }
+    function newerVerificationExists(account, issuedGeneration) {
+        const latest = latestEmailVerificationGeneration.get(account.id) || 0;
+        return latest > issuedGeneration || pendingGeneration(account) >= issuedGeneration;
+    }
     async function requestEmailVerification({ accountId, currentPassword, email } = {}) {
         const account = getAccount(accountId);
         // A pending deletion is final for the account's contact details.
@@ -173,21 +182,16 @@ export function createAccountRecovery({ accountStore, mailAdapter, sessionStore 
         const delivered = await deliver({ to: address, subject: 'Verify your Poorup recovery email', template: 'recovery-email-verification', variables: { actionUrl: actionLink('/account/recovery/verify', issued.token), username: account.username } });
         if (!delivered) {
             // A failed send must not leave a live token nobody received.
-            tokens.delete(issued.tokenHash);
-            try {
-                persistTokens();
-            }
-            catch { /* no pending account state refers to this token */ }
+            discardUndeliveredVerification(issued.tokenHash);
             return { success: false, code: 'RECOVERY_MAIL_UNAVAILABLE', error: 'The verification email could not be sent. Try again shortly.' };
         }
+        return savePendingVerification(account, address, issued);
+    }
+    function savePendingVerification(account, address, issued) {
         // The pending state belongs to the newest request: a slow older delivery
         // must not take it back, even if the newer link was already consumed.
-        if ((latestEmailVerificationGeneration.get(account.id) || 0) > issued.generation || pendingGeneration(account) >= issued.generation) {
-            tokens.delete(issued.tokenHash);
-            try {
-                persistTokens();
-            }
-            catch { /* the newer pending state still stands */ }
+        if (newerVerificationExists(account, issued.generation)) {
+            discardUndeliveredVerification(issued.tokenHash);
             return { success: true, expiresAt: issued.expiresAt };
         }
         const previous = {
@@ -203,11 +207,7 @@ export function createAccountRecovery({ accountStore, mailAdapter, sessionStore 
         }
         catch {
             Object.assign(account, previous);
-            tokens.delete(issued.tokenHash);
-            try {
-                persistTokens();
-            }
-            catch { /* the restored pending hash rejects the orphan after restart */ }
+            discardUndeliveredVerification(issued.tokenHash);
             return { success: false, code: 'RECOVERY_MAIL_UNAVAILABLE', error: 'The verification request could not be saved. Try again shortly.' };
         }
         latestEmailVerificationGeneration.set(account.id, issued.generation);
@@ -225,21 +225,36 @@ export function createAccountRecovery({ accountStore, mailAdapter, sessionStore 
     // An owner-bound caller (the signed-in socket) must match the requesting
     // account. The mail link has no session, so the token itself proves the
     // mailbox and is checked without an account binding.
-    async function consumeEmailVerification(token, { accountId = null } = {}) {
+    function unexpiredToken(token, kind) {
         const entry = tokens.get(hashToken(token));
-        if (!entry || entry.kind !== 'email-verification' || Number(entry.expiresAt) <= (Number(now()) || Date.now()))
+        if (!entry || entry.kind !== kind)
+            return null;
+        if (Number(entry.expiresAt) <= (Number(now()) || Date.now()))
+            return null;
+        return entry;
+    }
+    function ownsVerification(account, entry) {
+        if (account.pendingRecoveryEmail !== entry.email)
+            return false;
+        if (entry.generation > 0 || account.pendingRecoveryEmailTokenHash) {
+            return account.pendingRecoveryEmailTokenHash === entry.tokenHash;
+        }
+        return true;
+    }
+    async function consumeEmailVerification(token, { accountId = null } = {}) {
+        const entry = unexpiredToken(token, 'email-verification');
+        if (!entry)
             return false;
         if (accountId && entry.accountId !== accountId)
             return false;
         const account = getAccount(entry.accountId);
         if (account?.accountDeactivated === true)
             return false;
-        if (!account || account.pendingRecoveryEmail !== entry.email)
+        if (!account || !ownsVerification(account, entry))
             return false;
-        // Only the request that owns the pending state may confirm it: an older
-        // link of the same address must not.
-        if ((entry.generation > 0 || account.pendingRecoveryEmailTokenHash) && account.pendingRecoveryEmailTokenHash !== entry.tokenHash)
-            return false;
+        return confirmRecoveryAddress(account, entry);
+    }
+    async function confirmRecoveryAddress(account, entry) {
         const previous = {
             recoveryEmail: account.recoveryEmail,
             recoveryEmailVerified: account.recoveryEmailVerified,
@@ -264,10 +279,7 @@ export function createAccountRecovery({ accountStore, mailAdapter, sessionStore 
             persistTokens();
         }
         catch { /* the durable account state rejects this stale token after restart */ }
-        try {
-            await mailAdapter?.send?.({ to: entry.email, subject: 'Poorup recovery email verified', template: 'recovery-email-verified', variables: { username: account.username } });
-        }
-        catch { /* notification is best effort */ }
+        await deliver({ to: entry.email, subject: 'Poorup recovery email verified', template: 'recovery-email-verified', variables: { username: account.username } });
         return true;
     }
     async function requestPasswordReset({ username, email } = {}) {
@@ -322,22 +334,24 @@ export function createAccountRecovery({ accountStore, mailAdapter, sessionStore 
         });
         return { success: true, sent: true, expiresAt: issued.expiresAt };
     }
-    async function consumePasswordReset(token, newPassword) {
-        const entry = tokens.get(hashToken(token));
-        if (!entry || entry.kind !== 'password-reset' || Number(entry.expiresAt) <= (Number(now()) || Date.now()) || !validPassword(newPassword))
-            return false;
-        const account = getAccount(entry.accountId);
-        if (!account)
-            return false;
-        if (typeof accountStore?.updatePasswordForRecovery !== 'function')
-            return false;
+    function activePasswordReset(token, newPassword) {
+        const entry = unexpiredToken(token, 'password-reset');
+        if (!entry || !validPassword(newPassword))
+            return null;
+        return entry;
+    }
+    function nextConsumedGeneration(account, entry) {
         const marker = Number(account.consumedPasswordResetGeneration) || 0;
         const entryGeneration = Number(entry.generation) || 0;
         if (entryGeneration > 0 && entryGeneration <= marker)
-            return false;
+            return null;
         // A legacy token without a generation consumes the next durable value;
         // this also invalidates every reset token issued before the completion.
-        const consumedGeneration = Math.max(generation, accountGenerationFloor(), marker, entryGeneration) + (entryGeneration === 0 ? 1 : 0);
+        return Math.max(generation, accountGenerationFloor(), marker, entryGeneration) + (entryGeneration === 0 ? 1 : 0);
+    }
+    function applyPasswordReset(account, newPassword, consumedGeneration) {
+        if (typeof accountStore?.updatePasswordForRecovery !== 'function')
+            return false;
         try {
             if (sessionStore) {
                 if (typeof sessionStore.revokeAllForAccount !== 'function')
@@ -346,12 +360,22 @@ export function createAccountRecovery({ accountStore, mailAdapter, sessionStore 
                 // the password and token remain untouched so the user can retry.
                 sessionStore.revokeAllForAccount(account.id);
             }
-            if (accountStore.updatePasswordForRecovery(account.id, newPassword, consumedGeneration) !== true)
-                return false;
+            return accountStore.updatePasswordForRecovery(account.id, newPassword, consumedGeneration) === true;
         }
         catch {
             return false;
         }
+    }
+    async function consumePasswordReset(token, newPassword) {
+        const entry = activePasswordReset(token, newPassword);
+        if (!entry)
+            return false;
+        const account = getAccount(entry.accountId);
+        if (!account)
+            return false;
+        const consumedGeneration = nextConsumedGeneration(account, entry);
+        if (consumedGeneration === null || !applyPasswordReset(account, newPassword, consumedGeneration))
+            return false;
         generation = Math.max(generation, consumedGeneration);
         tokens.delete(entry.tokenHash);
         // The account write is the durable consumed-token marker. This cleanup

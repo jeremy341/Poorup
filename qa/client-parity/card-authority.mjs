@@ -20,7 +20,7 @@ const read = (page, destination) => page.evaluate(async index => {
   };
 }, destination);
 
-async function play(width, height, renderer, board, size, destination) {
+async function play({ width, height, renderer }, { board, size, destination }) {
   const fixture = await serverFixture({ dice: [3, 4, 1, 1], cardIndex: 0 });
   const errors = [], pages = [], reveals = { ALEX: [], MORGAN: [] };
   let phase = 'lobby';
@@ -102,8 +102,8 @@ async function play(width, height, renderer, board, size, destination) {
 
 try {
   for (const [width, height, renderer] of [[1920, 1080, 'react'], [2560, 1440, 'legacy']]) {
-    await play(width, height, renderer, 'standard-40', 40, 39);
-    await play(width, height, renderer, 'metro-52', 52, 48);
+    await play({ width, height, renderer }, { board: 'standard-40', size: 40, destination: 39 });
+    await play({ width, height, renderer }, { board: 'metro-52', size: 52, destination: 48 });
   }
 } finally {
   await browser.close();

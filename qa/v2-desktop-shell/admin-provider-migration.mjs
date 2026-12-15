@@ -60,32 +60,20 @@ async function run(checkout, label, viewport, renderer) {
     let draft = { ...fixtureDraft }, added = null, active = environment, testAttempts = 0;
     const reads = { roster: 0, audit: 0 };
     const writes = [], unexpectedWrites = [], auditEntries = [];
-    await context.routeWebSocket('**/*', socket => socket.close());
-    await context.route('**/*', async route => {
-      const http = route.request(), url = new URL(http.url());
-      if (url.origin !== local.url) return route.abort();
-      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-      const path = url.pathname, method = http.method();
-      // Block transport handshakes as well as WebSocket; leave the Socket.IO script available.
-      if (path === '/socket.io/' && url.searchParams.has('transport')) return route.abort();
-      if (method === 'GET') {
-        if (path === '/admin/analytics/balance') return json(analytics);
-        if (path === '/admin/ops/status') return json(healthy);
-        if (path === '/admin/ops/bots') return json(usage);
-        if (path === '/admin/ops/audit') { reads.audit++; return json({ success: true, entries: auditEntries }); }
-        if (path === '/admin/ai/providers') {
-          reads.roster++;
-          // The extra fake field is a redaction sentinel, not a credential and never used.
-          return json({ success: true, active, providers: [environment, draft, ...(added ? [added] : [])], provider: { state: 'healthy' } });
-        }
-        return route.continue();
+    function serveRead(path, json, route) {
+      if (path === '/admin/analytics/balance') return json(analytics);
+      if (path === '/admin/ops/status') return json(healthy);
+      if (path === '/admin/ops/bots') return json(usage);
+      if (path === '/admin/ops/audit') { reads.audit++; return json({ success: true, entries: auditEntries }); }
+      if (path === '/admin/ai/providers') {
+        reads.roster++;
+        // The extra fake field is a redaction sentinel, not a credential and never used.
+        return json({ success: true, active, providers: [environment, draft, ...(added ? [added] : [])], provider: { state: 'healthy' } });
       }
-      if (!path.startsWith('/admin/ai/providers')) {
-        unexpectedWrites.push([method, path]);
-        return route.abort();
-      }
-      const body = JSON.parse(http.postData() || '{}');
-      writes.push({ method, path, body });
+      return route.continue();
+    }
+
+    async function handleProviderWrite({ method, path, body, json, route }) {
       if (method === 'PATCH' && path === '/admin/ai/providers/fixture-draft') {
         draft = { ...draft, ...body, lastTest: null };
         auditEntries.unshift({ at: time, area: 'provider', action: 'update', target: draft.label, actor: 'admin-aabb1100', outcome: 'ok' });
@@ -109,6 +97,24 @@ async function run(checkout, label, viewport, renderer) {
       }
       unexpectedWrites.push([method, path]);
       return route.abort();
+    }
+
+    await context.routeWebSocket('**/*', socket => socket.close());
+    await context.route('**/*', async route => {
+      const http = route.request(), url = new URL(http.url());
+      if (url.origin !== local.url) return route.abort();
+      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const path = url.pathname, method = http.method();
+      // Block transport handshakes as well as WebSocket; leave the Socket.IO script available.
+      if (path === '/socket.io/' && url.searchParams.has('transport')) return route.abort();
+      if (method === 'GET') return serveRead(path, json, route);
+      if (!path.startsWith('/admin/ai/providers')) {
+        unexpectedWrites.push([method, path]);
+        return route.abort();
+      }
+      const body = JSON.parse(http.postData() || '{}');
+      writes.push({ method, path, body });
+      return handleProviderWrite({ method, path, body, json, route });
     });
 
     const page = await context.newPage();

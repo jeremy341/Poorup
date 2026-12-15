@@ -97,6 +97,22 @@ function sanitize(value: unknown, depth = 0): SafeValue | undefined {
   return result;
 }
 
+function telemetryDimensions(versions: Input, payload: SafeObject) {
+  const dimensions: Record<string, unknown> = {};
+  ALLOWED_ANALYTICS_DIMENSIONS.filter(name => !['seasonId', 'rulesetRevision', 'balanceRevision', 'boardVariant', 'eventId'].includes(name)).forEach(name => {
+    const value = versions[name] ?? payload?.[name];
+    if (value === undefined || value === null || value === '') return;
+    dimensions[name] = typeof value === 'number' ? Math.max(0, Math.floor(Number(value) || 0)) : String(value).trim().slice(0, 80);
+  });
+  return dimensions;
+}
+
+function eventDimensions(versions: Input, data: SafeObject) {
+  const dimensions = { ...(versions || {}) };
+  ALLOWED_ANALYTICS_DIMENSIONS.forEach(name => { if (dimensions[name] === undefined && data[name] !== undefined) dimensions[name] = data[name]; });
+  return dimensions;
+}
+
 function telemetryEntry(eventKind: string, payload: SafeObject, versions: Input): PendingEvent {
   const entry: PendingEvent = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
@@ -109,11 +125,7 @@ function telemetryEntry(eventKind: string, payload: SafeObject, versions: Input)
     eventId: versions.eventId ? String(versions.eventId).slice(0, 80) : null,
     data: (sanitize(payload) || {}) as SafeObject
   };
-  ALLOWED_ANALYTICS_DIMENSIONS.filter(name => !['seasonId', 'rulesetRevision', 'balanceRevision', 'boardVariant', 'eventId'].includes(name)).forEach(name => {
-    const value = versions[name] ?? payload?.[name];
-    if (value === undefined || value === null || value === '') return;
-    entry[name] = typeof value === 'number' ? Math.max(0, Math.floor(Number(value) || 0)) : String(value).trim().slice(0, 80);
-  });
+  Object.assign(entry, telemetryDimensions(versions, payload));
   return entry;
 }
 
@@ -176,13 +188,8 @@ function copyLoadedAnalyticsDimensions(entry: Input, clean: EventRow) {
   });
 }
 
-function sanitizeLoadedEntry(input: unknown): EventRow | null {
-  if (!input || typeof input !== 'object') return null;
-  const entry = input as Input;
-  if (!ALLOWED_KINDS.has(entry.kind as string)) return null;
-  const payload = sanitizePayloadForKind(entry.kind as string, entry.data || {});
-  if (!payload.valid) return null;
-  const clean: EventRow = {
+function loadedEventMetadata(entry: Input) {
+  return {
     kind: entry.kind as string,
     createdAt: typeof entry.createdAt === 'string' ? entry.createdAt.slice(0, 40) : new Date(0).toISOString(),
     seasonId: String(entry.seasonId || 'unseasoned').slice(0, 80),
@@ -190,8 +197,16 @@ function sanitizeLoadedEntry(input: unknown): EventRow | null {
     balanceRevision: Math.max(0, Math.floor(Number(entry.balanceRevision) || 0)),
     boardVariant: String(entry.boardVariant || 'standard-40').slice(0, 40),
     eventId: entry.eventId ? String(entry.eventId).slice(0, 80) : null,
-    data: payload.data
   };
+}
+
+function sanitizeLoadedEntry(input: unknown): EventRow | null {
+  if (!input || typeof input !== 'object') return null;
+  const entry = input as Input;
+  if (!ALLOWED_KINDS.has(entry.kind as string)) return null;
+  const payload = sanitizePayloadForKind(entry.kind as string, entry.data || {});
+  if (!payload.valid) return null;
+  const clean: EventRow = { ...loadedEventMetadata(entry), data: payload.data };
   copyLoadedAnalyticsDimensions(entry, clean);
   return clean;
 }
@@ -247,6 +262,10 @@ export class TelemetryStore {
   persist(): unknown {
     if (!this.pendingEvents.length && !this.persistenceDirty) return this.flushRollup();
     if (this.persistInFlight) return this.persistInFlight;
+    return this.persistBatch();
+  }
+
+  private persistBatch() {
     const pendingBatch = this.pendingEvents.slice();
     const snapshot = this.events.slice(-MAX_EVENTS);
     const revision = this.persistenceRevision;
@@ -257,14 +276,17 @@ export class TelemetryStore {
       this.boundPendingEvents();
       throw error;
     }
-    if (isDeferred(result)) {
-      this.persistInFlight = Promise.resolve(result).then(() => {
-        this.removePendingBatch(pendingBatch);
-        if (this.persistenceRevision === revision) this.persistenceDirty = false;
-        return this.flushRollup();
-      }).finally(() => { this.persistInFlight = null; if (this.pendingEvents.length || this.persistenceDirty) this.scheduleFlush(); });
-      return this.persistInFlight;
-    }
+    if (isDeferred(result)) return this.trackDeferredWrite(result, pendingBatch, revision);
+    return this.completePersistence(pendingBatch, revision);
+  }
+
+  private trackDeferredWrite(result: unknown, pendingBatch: PendingEvent[], revision: number) {
+    this.persistInFlight = Promise.resolve(result).then(() => this.completePersistence(pendingBatch, revision))
+      .finally(() => { this.persistInFlight = null; if (this.pendingEvents.length || this.persistenceDirty) this.scheduleFlush(); });
+    return this.persistInFlight;
+  }
+
+  private completePersistence(pendingBatch: PendingEvent[], revision: number) {
     this.removePendingBatch(pendingBatch);
     if (this.persistenceRevision === revision) this.persistenceDirty = false;
     return this.flushRollup();
@@ -321,12 +343,17 @@ export class TelemetryStore {
     if (!ALLOWED_KINDS.has(eventKind)) return { success: false, recorded: false, error: 'Telemetry kind is not allowed.' };
     const payloadResult = sanitizePayloadForKind(eventKind, payload);
     if (!payloadResult.valid) return { success: false, recorded: false, error: 'Telemetry payload key is not allowed.' };
-    const dimensions = { ...(versions || {}) };
-    ALLOWED_ANALYTICS_DIMENSIONS.forEach(name => { if (dimensions[name] === undefined && payloadResult.data[name] !== undefined) dimensions[name] = payloadResult.data[name]; });
+    const dimensions = eventDimensions(versions, payloadResult.data);
     if (!validateAnalyticsDimensions(dimensions)) return { success: false, recorded: false, error: 'Telemetry version is not allowed.' };
     const entry = telemetryEntry(eventKind, payloadResult.data, dimensions);
     this.events.push(entry);
     trimTelemetry(this.events);
+    this.recordRollup(entry);
+    this.enqueueEvent(entry);
+    return { success: true, recorded: true, event: { ...entry } };
+  }
+
+  private recordRollup(entry: PendingEvent) {
     try {
       const rollup = this.rollupStore?.record(entry) || null;
       this.onRollup?.(entry, rollup);
@@ -334,13 +361,15 @@ export class TelemetryStore {
       // Analytics persistence is a shadow path. A rollup outage must not
       // reject an otherwise valid telemetry event or affect game state.
     }
+  }
+
+  private enqueueEvent(entry: PendingEvent) {
     this.pendingEvents.push(entry);
     this.boundPendingEvents();
     if (this.pendingEvents.length >= this.maxPending) {
       try { const result = this.persist(); (result as Partial<Deferred> | null | undefined)?.catch?.(() => this.scheduleFlush()); } catch { this.scheduleFlush(); }
     }
     else this.scheduleFlush();
-    return { success: true, recorded: true, event: { ...entry } };
   }
 
   scheduleFlush() {
@@ -349,44 +378,45 @@ export class TelemetryStore {
     this.flushTimer.unref?.();
   }
 
+  private hasPendingWrites(): boolean {
+    return this.pendingEvents.length > 0 || this.persistenceDirty;
+  }
+
+  private afterFlush(): Awaitable<Flush> {
+    return this.hasPendingWrites() ? this.flush() : { flushed: true, pending: 0 };
+  }
+
   flush(): Awaitable<Flush> {
-    if (this.persistInFlight) return this.persistInFlight.then(() => this.pendingEvents.length || this.persistenceDirty ? this.flush() : ({ flushed: true, pending: 0 }));
+    if (this.persistInFlight) return this.persistInFlight.then(() => this.afterFlush());
     const result = this.persist();
-    if (isDeferred(result)) return result.then(() => this.pendingEvents.length || this.persistenceDirty ? this.flush() : ({ flushed: true, pending: 0 }));
+    if (isDeferred(result)) return result.then(() => this.afterFlush());
     return { flushed: true, pending: this.pendingEvents.length };
+  }
+
+  private cancelScheduledFlush() {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+  }
+
+  private closeRollup(): unknown {
+    this.cancelScheduledFlush();
+    try { return this.rollupStore?.close?.(); } catch { return null; }
+  }
+
+  // Bound retries during shutdown even if the persistence layer stays dirty.
+  private drainOnClose(attempts: number): unknown {
+    if (attempts > 3) return this.closeRollup();
+    let result: unknown;
+    try { result = this.flush(); } catch { return this.closeRollup(); }
+    const finish = () => this.hasPendingWrites() ? this.drainOnClose(attempts + 1) : this.closeRollup();
+    if (isDeferred(result)) return result.then(finish, () => this.closeRollup());
+    return finish();
   }
 
   close(): unknown {
     this.closing = true;
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    this.flushTimer = null;
-    // Bounded drain: a persist path that never settles must not spin the
-    // shutdown path forever. After the cap, close the rollup and walk away;
-    // the events already landed in the capped in-memory log.
-    const finish = (attempts = 0): unknown => {
-      const closeRollup = () => {
-        if (this.flushTimer) clearTimeout(this.flushTimer);
-        this.flushTimer = null;
-        try { return this.rollupStore?.close?.(); } catch { return null; }
-      };
-      if (attempts > 3) {
-        return closeRollup();
-      }
-      let result: unknown;
-      try {
-        result = this.flush();
-      } catch {
-        return closeRollup();
-      }
-      if (isDeferred(result)) {
-        return result.then(
-          () => (this.pendingEvents.length || this.persistenceDirty ? finish(attempts + 1) : closeRollup()),
-          () => closeRollup()
-        );
-      }
-      return this.pendingEvents.length || this.persistenceDirty ? finish(attempts + 1) : closeRollup();
-    };
-    return finish();
+    this.cancelScheduledFlush();
+    return this.drainOnClose(0);
   }
 
   summary({ kind, eventId }: { kind?: string; eventId?: string } = {}) {

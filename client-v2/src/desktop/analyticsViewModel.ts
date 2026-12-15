@@ -74,13 +74,16 @@ export function normalizeAnalyticsQuery(input: unknown = {}): AnalyticsQuery {
   };
 }
 
-function cleanSafeValue(value: unknown, key = '', depth = 0, parentKey = ''): SafeValue | undefined {
-  if (FORBIDDEN_KEYS.has(String(key).toLowerCase()) || depth > 20) return undefined;
-  if (value === null || typeof value === 'boolean') return value;
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (Array.isArray(value)) return value.slice(0, 200).map(item => cleanSafeValue(item, '', depth + 1, key)).filter(item => item !== undefined);
-  if (!value || typeof value !== 'object') return undefined;
+function safePrimitive(value: unknown): SafeValue | undefined {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function cleanSafeArray(values: readonly unknown[], key: string, depth: number) {
+  return values.slice(0, 200).map(item => cleanSafeValue(item, '', depth + 1, key)).filter(item => item !== undefined);
+}
+
+function cleanSafeObject(value: object, key: string, depth: number, parentKey: string) {
   const output: Record<string, SafeValue> = {};
   Object.entries(value).slice(0, 200).forEach(([childKey, childValue]) => {
     if (!ALLOWED_CLIENT_FIELDS.has(childKey) && !DYNAMIC_CLIENT_FIELDS.has(key) && !DYNAMIC_CLIENT_FIELDS.has(parentKey)) return;
@@ -88,6 +91,15 @@ function cleanSafeValue(value: unknown, key = '', depth = 0, parentKey = ''): Sa
     if (child !== undefined) output[childKey] = child;
   });
   return output;
+}
+
+function cleanSafeValue(value: unknown, key = '', depth = 0, parentKey = ''): SafeValue | undefined {
+  if (FORBIDDEN_KEYS.has(String(key).toLowerCase()) || depth > 20) return undefined;
+  const primitive = safePrimitive(value);
+  if (primitive !== undefined || value === null) return primitive;
+  if (Array.isArray(value)) return cleanSafeArray(value, key, depth);
+  if (!value || typeof value !== 'object') return undefined;
+  return cleanSafeObject(value, key, depth, parentKey);
 }
 
 interface MetricEntry {
@@ -101,18 +113,26 @@ interface MetricEntry {
   value?: number;
 }
 
-function cleanMetricEntry(value: unknown): MetricEntry | null {
-  if (!value || Object.prototype.toString.call(value) !== '[object Object]') return null;
-  const source = reportFields(value);
-  const output: MetricEntry = {};
+function copyMetricTextFields(source: AnalyticsRecord, output: MetricEntry) {
   for (const key of ['type', 'updatedAt'] as const) {
     const text = source[key];
     if (typeof text === 'string') output[key] = text.slice(0, 80);
   }
+}
+
+function copyMetricNumberFields(source: AnalyticsRecord, output: MetricEntry) {
   for (const key of ['count', 'total', 'last', 'min', 'max', 'value'] as const) {
     const number = finite(source[key]);
     if (number !== null) output[key] = number;
   }
+}
+
+function cleanMetricEntry(value: unknown): MetricEntry | null {
+  if (!value || Object.prototype.toString.call(value) !== '[object Object]') return null;
+  const source = reportFields(value);
+  const output: MetricEntry = {};
+  copyMetricTextFields(source, output);
+  copyMetricNumberFields(source, output);
   return output;
 }
 

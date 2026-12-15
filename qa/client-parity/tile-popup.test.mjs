@@ -31,31 +31,37 @@ function paint(app,tile,step) {
   return app.popup.popupCardHTML({tile,owner,buyable,unowned:buyable && !owner,level});
 }
 
+function compareBaseline(variant, tile, step, label, markup) {
+  const previous=baseline.board.TILES[tile.i];
+  assert.equal(markup,paint(baseline,previous,step),`${variant} ${tile.i} · ${label}`);
+  for (const helper of ['kindLabel','accentOf','effectText','popIconHTML'])
+    assert.equal(candidate.popup[helper](tile),baseline.popup[helper](previous),`${helper} ${variant} ${tile.i}`);
+}
+
+function checkInspector(variant, tile, step, label) {
+  const markup=paint(candidate,tile,step);
+  assert.match(markup,/id="popup-card-title"/);
+  assert.ok(markup.includes(tile.name));
+  assert.match(markup,/aria-label="Close property details"/);
+  if (kinds.includes(tile.kind)) {
+    assert.match(markup,/RENT SCHEDULE/);
+    if (step===3) {
+      assert.match(markup,/AUCTION RULES ON - BUY WHEN YOU LAND HERE/);
+      assert.doesNotMatch(markup,/id="pop-buy"/);
+    }
+    if (step===1) assert.match(markup,/id="pop-manage"/);
+    if (step===2) assert.doesNotMatch(markup,/id="pop-manage"|id="pop-buy"/);
+  } else assert.doesNotMatch(markup,/RENT SCHEDULE|id="pop-buy"|id="pop-manage"/);
+  if (baseline) compareBaseline(variant, tile, step, label, markup);
+}
+
 test('all Standard and Metro tile inspectors keep their shared icon, palette, effect, rent and action markup',()=>{
   let count=0;
   for (const variant of ['standard-40','metro-52']) {
     candidate.board.setBoardVariant(variant);
     baseline?.board.setBoardVariant(variant);
     for (const tile of candidate.board.TILES) for (const [step,label] of labels.entries()) {
-      const markup=paint(candidate,tile,step);
-      assert.match(markup,/id="popup-card-title"/);
-      assert.ok(markup.includes(tile.name));
-      assert.match(markup,/aria-label="Close property details"/);
-      if (kinds.includes(tile.kind)) {
-        assert.match(markup,/RENT SCHEDULE/);
-        if (step===3) {
-          assert.match(markup,/AUCTION RULES ON - BUY WHEN YOU LAND HERE/);
-          assert.doesNotMatch(markup,/id="pop-buy"/);
-        }
-        if (step===1) assert.match(markup,/id="pop-manage"/);
-        if (step===2) assert.doesNotMatch(markup,/id="pop-manage"|id="pop-buy"/);
-      } else assert.doesNotMatch(markup,/RENT SCHEDULE|id="pop-buy"|id="pop-manage"/);
-      if (baseline) {
-        const previous=baseline.board.TILES[tile.i];
-        assert.equal(markup,paint(baseline,previous,step),`${variant} ${tile.i} · ${label}`);
-        for (const helper of ['kindLabel','accentOf','effectText','popIconHTML'])
-          assert.equal(candidate.popup[helper](tile),baseline.popup[helper](previous),`${helper} ${variant} ${tile.i}`);
-      }
+      checkInspector(variant, tile, step, label);
       count+=1;
     }
   }

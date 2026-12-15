@@ -108,14 +108,17 @@ try {
       let snapshot;
       roomIngress.observeApplied(next => { if (next.room.roomCode === state.roomCode) snapshot = next; });
       socket.onAnyOutgoing(event => { if (event === 'roll-dice') outgoing.push(event); });
+      const rollTiming = roll => ({
+        lead: roll?.segments?.[0]?.offsetMs,
+        elapsed: Date.now() + (state.serverTimeOffset || 0) - (roll?.startedAt || 0),
+      });
       const observe = () => {
         const { renderer, last, canvas } = preview.inspect();
         const phase = stage.dataset.phase ?? 'cleared';
         if (!last || trace.at(-1)?.phase === phase) return;
         const roll = snapshot?.game?.presentation;
         trace.push({
-          phase, renderer, last, canvas, pair: roll?.dice, lead: roll?.segments?.[0]?.offsetMs,
-          elapsed: Date.now() + (state.serverTimeOffset || 0) - (roll?.startedAt || 0), locked: state.presentationBusy,
+          phase, renderer, last, canvas, pair: roll?.dice, ...rollTiming(roll), locked: state.presentationBusy,
         });
       };
       new MutationObserver(observe).observe(stage, { attributes: true, attributeFilter: ['data-phase', 'hidden'] });

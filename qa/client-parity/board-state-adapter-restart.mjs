@@ -96,7 +96,28 @@ async function capture(page, label) {
   return { file:label + '.png', sha256:createHash('sha256').update(bytes).digest('hex') };
 }
 
-async function run(browser, checkout, stage, viewport, hostMode, guestMode, variant) {
+function recordCommands(page, sent) {
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== '/socket.io/') return;
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const hit = /^42\d*\["(start-game|roll-dice|purchase-property|end-turn)"/.exec(payload);
+      if (hit) sent.push(hit[1]);
+    });
+  });
+}
+
+async function checkpointBeforeRestart(host, guest, data) {
+  const before = await Promise.all([host,guest].map(view));
+  assert.deepEqual(before[0].players, [{ name:'ALEX',cash:1300,pos:5 }, { name:'MORGAN',cash:1500,pos:0 }]);
+  assert.ok(before.every(seat => seat.match && seat.seat && seat.owner === 'ALEX' && seat.active === 'MORGAN'));
+  assert.notEqual(before[0].seat, before[1].seat);
+  const journal = JSON.parse(await readFile(join(data, 'rooms.json'), 'utf8'));
+  assert.equal(journal.BCSYNC.snapshot.kind, 'live-round');
+  return before;
+}
+
+async function run(browser, checkout, stage, { viewport, hostMode, guestMode, variant }) {
   const tileCount = variant === 'metro-52' ? 52 : 40;
   const port = await freePort();
   const data = await mkdtemp(join(tmpdir(), 'poorup-board-sync-'));
@@ -108,14 +129,7 @@ async function run(browser, checkout, stage, viewport, hostMode, guestMode, vari
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
     page.on('pageerror', e => errors.push(e.message));
-    page.on('websocket', socket => {
-      if (new URL(socket.url()).pathname !== '/socket.io/') return;
-      socket.on('framesent', ({ payload }) => {
-        if (typeof payload !== 'string') return;
-        const hit = /^42\d*\["(start-game|roll-dice|purchase-property|end-turn)"/.exec(payload);
-        if (hit) sent[label].push(hit[1]);
-      });
-    });
+    recordCommands(page, sent[label]);
     await page.goto(server.url + '/?client=' + mode);
     await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
     await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
@@ -158,12 +172,7 @@ async function run(browser, checkout, stage, viewport, hostMode, guestMode, vari
     await expect(ownershipTile(host)).toHaveAccessibleName(/owned by alex/i);
     await turnButton(host, /end turn/i).click();
     await expect(turnButton(guest, /roll dice/i)).toBeEnabled();
-    const before = await Promise.all([host,guest].map(view));
-    assert.deepEqual(before[0].players, [{ name:'ALEX',cash:1300,pos:5 }, { name:'MORGAN',cash:1500,pos:0 }]);
-    assert.ok(before.every(seat => seat.match && seat.seat && seat.owner === 'ALEX' && seat.active === 'MORGAN'));
-    assert.notEqual(before[0].seat, before[1].seat);
-    const journal = JSON.parse(await readFile(join(data, 'rooms.json'), 'utf8'));
-    assert.equal(journal.BCSYNC.snapshot.kind, 'live-round');
+    const before = await checkpointBeforeRestart(host, guest, data);
 
     assert.equal((await server.kill()).signal, 'SIGKILL');
     server = await start(checkout, data, port);
@@ -215,7 +224,7 @@ try {
   ];
   for (const [stage,checkout] of [...(baseline ? [['before',resolve(baseline)]] : []), ['after',ownRepo]]) {
     for (const [viewport, host, guest, variant] of layouts) {
-      const result = await run(browser, checkout, stage, viewport, host, guest, variant);
+      const result = await run(browser, checkout, stage, { viewport, hostMode: host, guestMode: guest, variant });
       results.push(result);
       console.log(JSON.stringify(result));
     }

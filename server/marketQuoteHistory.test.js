@@ -59,7 +59,7 @@ const cases = [
     assert.equal(game.marketRound, 0);
   }],
   ['snapshotsCloneHistoryForEverySeat', () => {
-    const { room, game, a, b } = startedRoom();
+    const { game, a, b } = startedRoom();
     game.advanceRound();
     const first = game.economySnapshot(a.id).market;
     const second = game.economySnapshot(b.id).market;
@@ -83,7 +83,7 @@ const cases = [
     assert.deepEqual(game.economySnapshot(a.id).market.quoteHistory, snapshot.quoteHistory);
   }],
   ['marketOrdersDoNotMutateSharedQuotesOrHistory', () => {
-    const { room, game, a } = startedRoom();
+    const { room, game } = startedRoom();
     const beforeQuotes = { ...game.marketQuotes };
     const beforeHistory = structuredClone(game.marketQuoteHistory);
     const result = room.tradeMarket('a', 'brazil', 'buy', 1);

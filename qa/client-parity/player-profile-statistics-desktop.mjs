@@ -54,6 +54,16 @@ async function run(browser, checkout, revision, width) {
   if (directory) await mkdir(directory, { recursive: true });
   let phase = 'registration';
 
+  function observeProfileMessages(page, role) {
+    page.on('websocket', ws => ws.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string' || !/^42\d*\[/.test(payload)) return;
+      const [event, data] = JSON.parse(payload.slice(payload.indexOf('[')));
+      if (!tracked.has(event)) return;
+      wire.push({ role, event, ...(event === 'purchase-property' ? { tile: data?.tileIndex } : {}),
+        ...(event === 'get-public-player-card' || event === 'get-match-history' ? { target: data?.accountId } : {}) });
+    }));
+  }
+
   async function seat(role, mode) {
     const actor = actors[role];
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -71,13 +81,7 @@ async function run(browser, checkout, revision, width) {
       if (modules.includes(path)) responses.push([path, response.status()]);
     });
     page.on('pageerror', err => errors.push([role, err.message]));
-    page.on('websocket', ws => ws.on('framesent', ({ payload }) => {
-      if (typeof payload !== 'string' || !/^42\d*\[/.test(payload)) return;
-      const [event, data] = JSON.parse(payload.slice(payload.indexOf('[')));
-      if (!tracked.has(event)) return;
-      wire.push({ role, event, ...(event === 'purchase-property' ? { tile: data?.tileIndex } : {}),
-        ...(event === 'get-public-player-card' || event === 'get-match-history' ? { target: data?.accountId } : {}) });
-    }));
+    observeProfileMessages(page, role);
     await page.goto(`${server.url}/?client=${mode}`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
     await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');

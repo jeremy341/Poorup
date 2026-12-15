@@ -1,5 +1,5 @@
 # Poorup desktop client: React and TypeScript
-This is an opt-in presentation port, not a cutover. It uses the original CSS, fonts, sprites, screen layout, game server, and Socket.IO endpoint. The original client remains the default. No server, schema, deployment, or published site changes are required.
+React is the default desktop renderer. The original renderer remains available as a fallback. Both share the CSS, fonts, sprites, game server and Socket.IO endpoint.
 
 ## Try it locally
 
@@ -15,6 +15,12 @@ Open `http://127.0.0.1:8080/?client=react`; use `?client=legacy` to switch back.
 ## Boundaries
 
 The client renders room creation and joining, the lobby and seat list, board tiles, turn and jail controls, chat and events, rules, rankings, achievements, profile surfaces, purchase/auction/debt decisions, deeds, trades, wallet, and market views. The component registry mounts React only at explicit DOM boundaries; the same controllers supply view models to both renderers. The existing logic still owns turn timing, session/reconnect, animations, permissions, economic decisions and game actions. The game server still decides dice rolls, balance changes and ownership. This is not a rewrite of every JavaScript controller, and opting in does not grant an extra socket connection.
+
+## Browser packaging
+
+The root install generates the desktop bundle and Three.js r180 files from the exact versions in the lockfile. Both `npm ci` and `npm ci --omit=dev` run this step. If lifecycle scripts are disabled, run `npm run build:browser-assets` before starting the server. A source-only deployment uses `node server/server.js` after the production install.
+
+Run `npm run check:client-build` to compare the installed files and license notices with an independent build. The Docker build runs the build explicitly before copying the public directory into its runtime image.
 
 ## Verify the port
 

@@ -35,21 +35,29 @@ function normalizedWindow(value) {
         return 60_000;
     return Math.min(86_400_000, Math.max(1_000, Math.floor(parsed)));
 }
-export function assertRateLimitConfig(env = process.env) {
-    const development = String(env?.NODE_ENV || '').trim().toLowerCase() !== 'production';
-    const httpLimit = effectiveHttpLimit(env);
-    const socketRaw = env?.POORUP_SOCKET_RATE_LIMIT;
-    const socketConfigured = socketRaw !== undefined && socketRaw !== null && String(socketRaw).trim() !== '';
-    const socketLimit = socketConfigured ? normalizedLimit(socketRaw) : 240;
+function socketRateLimitSetting(value) {
+    const configured = value !== undefined && value !== null && String(value).trim() !== '';
+    return { configured, limit: configured ? normalizedLimit(value) : 240 };
+}
+function assertSocketRateLimit(setting) {
     // A zero socket budget would refuse every event, not disable the budget. The per-identity budgets read 0 as "off"; this global
     // guard does not, so reject the value instead of leaving an operator with a server that answers RATE_LIMITED to everything.
-    if (socketConfigured && socketLimit <= 0) {
+    if (setting.configured && setting.limit <= 0) {
         throw new Error('POORUP_SOCKET_RATE_LIMIT must be a positive number: 0 would refuse every socket event. Unset it for the 240 per 10 s default, or set a positive limit.');
     }
+}
+function assertProductionRateLimits(development, httpLimit, socketLimit) {
     if (!development && (!httpLimit || !socketLimit)) {
         throw new Error('Production HTTP and socket rate limits must be positive.');
     }
-    return { development, httpLimit, socketLimit };
+}
+export function assertRateLimitConfig(env = process.env) {
+    const development = String(env?.NODE_ENV || '').trim().toLowerCase() !== 'production';
+    const httpLimit = effectiveHttpLimit(env);
+    const socket = socketRateLimitSetting(env?.POORUP_SOCKET_RATE_LIMIT);
+    assertSocketRateLimit(socket);
+    assertProductionRateLimits(development, httpLimit, socket.limit);
+    return { development, httpLimit, socketLimit: socket.limit };
 }
 function requestIp(req, trustProxy) {
     const forwardedIp = trustProxy ? req.ip : null;
