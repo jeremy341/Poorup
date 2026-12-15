@@ -50,6 +50,35 @@ async function run(checkout, label, viewport, renderer) {
     const writes = [], unexpectedWrites = [];
     const entries = [{ at: stamp, area: 'provider', action: 'test', target: 'OTHER_AREA_MUST_NOT_RENDER', actor: 'admin-1133aabb', outcome: 'ok' }];
     const append = (action, target, outcome = 'ok') => entries.unshift({ at: new Date(now).toISOString(), area: 'release', action, target, actor: 'admin-aabb1100', outcome });
+    function serveRead(path, json, route) {
+      if (path === '/admin/ops/audit') { reads.audit++; return json({ success: true, entries }); }
+      if (path === '/admin/ops/status') {
+        reads.status++;
+        // Simulate the server reaching the deadline, rather than a browser changing mode.
+        if (maintenance.mode === 'draining' && now >= Date.parse(maintenance.drainDeadline)) {
+          maintenance = { ...maintenance, mode: 'maintenance' };
+          append('mode', 'deadline-reached');
+        }
+        return json({ success: true, generatedAt: new Date(now).toISOString(), health: healthy, maintenance });
+      }
+      return route.continue();
+    }
+
+    async function writeMaintenance(body, json) {
+      if (body.mode === 'normal' && denyResume) {
+        denyResume = false;
+        append('mode', 'normal', 'failed');
+        return json({ success: false, error: 'Fixture operator access for resume was removed.' }, 403);
+      }
+      if (body.mode === 'draining') await drainGate;
+      maintenance = {
+        mode: body.mode, activeRounds: 3, operatorPassword: true, lockout: false,
+        message: body.message, releaseId: body.releaseId, drainDeadline: body.deadline,
+      };
+      append('mode', body.mode);
+      return json({ success: true, maintenance });
+    }
+
     await context.routeWebSocket('**/*', socket => socket.close());
     await context.route('**/*', async route => {
       const http = route.request(), url = new URL(http.url());
@@ -57,39 +86,14 @@ async function run(checkout, label, viewport, renderer) {
       const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
       const path = url.pathname, method = http.method();
       if (path === '/socket.io/' && url.searchParams.has('transport')) return route.abort();
-      if (method === 'GET') {
-        if (path === '/admin/ops/audit') { reads.audit++; return json({ success: true, entries }); }
-        if (path === '/admin/ops/status') {
-          reads.status++;
-          // Simulate the server reaching the deadline, rather than a browser changing mode.
-          if (maintenance.mode === 'draining' && now >= Date.parse(maintenance.drainDeadline)) {
-            maintenance = { ...maintenance, mode: 'maintenance' };
-            append('mode', 'deadline-reached');
-          }
-          return json({ success: true, generatedAt: new Date(now).toISOString(), health: healthy, maintenance });
-        }
-        return route.continue();
-      }
+      if (method === 'GET') return serveRead(path, json, route);
       if (method !== 'POST' || !['/admin/ops/maintenance', '/admin/ops/lockout'].includes(path)) {
         unexpectedWrites.push([method, path]);
         return route.abort();
       }
       const body = JSON.parse(http.postData() || '{}');
       writes.push({ path, body });
-      if (path === '/admin/ops/maintenance') {
-        if (body.mode === 'normal' && denyResume) {
-          denyResume = false;
-          append('mode', 'normal', 'failed');
-          return json({ success: false, error: 'Fixture operator access for resume was removed.' }, 403);
-        }
-        if (body.mode === 'draining') await drainGate;
-        maintenance = {
-          mode: body.mode, activeRounds: 3, operatorPassword: true, lockout: false,
-          message: body.message, releaseId: body.releaseId, drainDeadline: body.deadline,
-        };
-        append('mode', body.mode);
-        return json({ success: true, maintenance });
-      }
+      if (path === '/admin/ops/maintenance') return writeMaintenance(body, json);
       if (body.enabled) {
         maintenance = {
           mode: 'maintenance', activeRounds: 3, operatorPassword: false, lockout: true,

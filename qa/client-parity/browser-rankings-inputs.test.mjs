@@ -71,59 +71,80 @@ async function openFixture(run) {
 
 const fresh = { accountId: 'fresh-qa', username: 'qa_fresh', displayName: 'FRESH QA RECEIPT', value: 3 };
 const stale = { accountId: 'stale-qa', username: 'qa_stale', displayName: 'STALE QA RECEIPT', value: 9 };
+function expectCalls(calls, expected) {
+  assert.deepEqual(calls.splice(0), expected);
+}
+
 const wire = (metric, scope) => ['emit', 'get-leaderboard-snapshot', { scope, metric }];
 
+function ignoreExpiredRequest({ pending, getLeaderboardRequestTimer, state, calls }, oldTimeout) {
+  oldTimeout();
+  pending[0]({ success: true, scope: 'friends', metrics: { rent: [stale] } });
+  assert.equal(getLeaderboardRequestTimer(), 2);
+  assert.equal(state.leaderboard.loading, true);
+  assert.equal(state.leaderboard.scope, 'month');
+  expectCalls(calls, []);
+}
+
+function requestNewerMetric(fixture) {
+  const { state, calls, timers, page, requestLeaderboardSnapshot, getLeaderboardRequestTimer, setActive } = fixture;
+  requestLeaderboardSnapshot(screen);
+  expectCalls(calls, [['clear', null], ['render', screen], ['arm', 1, 8000], wire('wins', 'all')]);
+  assert.match(page.innerHTML, /SYNCING VERIFIED RECORDS/);
+  const oldTimeout = timers.get(1);
+  state.leaderboard.metric = 'rent';
+  state.leaderboard.scope = 'month';
+  setActive('picker');
+  requestLeaderboardSnapshot(screen);
+  assert.ok(!timers.has(1));
+  expectCalls(calls, [['clear', 1], ['render', screen], ['focus-picker'], ['arm', 2, 8000], wire('rent', 'month')]);
+  assert.equal(getLeaderboardRequestTimer(), 2);
+  ignoreExpiredRequest(fixture, oldTimeout);
+}
+
+function assertFreshRows({ state, page, getLeaderboardRequestTimer }) {
+  assert.deepEqual(state.leaderboard.rows, [fresh]);
+  assert.equal(state.leaderboard.loading, false);
+  assert.equal(state.leaderboard.stale, false);
+  assert.equal(getLeaderboardRequestTimer(), null);
+  assert.match(page.innerHTML, /FRESH QA RECEIPT/);
+}
+
 test('verified ranking requests render before wiring, and only the latest can clear its timer or replace rows', async () => {
-  await openFixture(({ state, calls, pending, timers, page, requestLeaderboardSnapshot, getLeaderboardRequestTimer, setActive, runFrames }) => {
-    requestLeaderboardSnapshot(screen);
-    assert.deepEqual(calls.splice(0), [['clear', null], ['render', screen], ['arm', 1, 8000], wire('wins', 'all')]);
-    assert.match(page.innerHTML, /SYNCING VERIFIED RECORDS/);
-    const oldTimeout = timers.get(1);
-    state.leaderboard.metric = 'rent';
-    state.leaderboard.scope = 'month';
-    setActive('picker');
-    requestLeaderboardSnapshot(screen);
-    assert.ok(!timers.has(1));
-    assert.deepEqual(calls.splice(0), [['clear', 1], ['render', screen], ['focus-picker'], ['arm', 2, 8000], wire('rent', 'month')]);
-    assert.equal(getLeaderboardRequestTimer(), 2);
-
-    oldTimeout();
-    pending[0]({ success: true, scope: 'friends', metrics: { rent: [stale] } });
-    assert.equal(getLeaderboardRequestTimer(), 2);
-    assert.equal(state.leaderboard.loading, true);
-    assert.equal(state.leaderboard.scope, 'month');
-    assert.deepEqual(calls.splice(0), []);
-
+  await openFixture(fixture => {
+    const { calls, pending, page, runFrames } = fixture;
+    requestNewerMetric(fixture);
     pending[1]({ success: true, scope: 'month', metrics: { rent: [fresh] } });
-    assert.deepEqual(calls.splice(0), [['clear', 2], ['render', screen], ['focus-picker']]);
+    expectCalls(calls, [['clear', 2], ['render', screen], ['focus-picker']]);
     runFrames();
-    assert.deepEqual(calls.splice(0), []);
-    assert.deepEqual(state.leaderboard.rows, [fresh]);
-    assert.equal(state.leaderboard.loading, false);
-    assert.equal(state.leaderboard.stale, false);
-    assert.equal(getLeaderboardRequestTimer(), null);
-    assert.match(page.innerHTML, /FRESH QA RECEIPT/);
+    expectCalls(calls, []);
+    assertFreshRows(fixture);
     pending[0]({ success: false, error: 'superseded failure' });
-    assert.deepEqual(calls.splice(0), []);
+    expectCalls(calls, []);
     assert.doesNotMatch(page.innerHTML, /STALE QA RECEIPT|superseded failure/);
   });
 });
 
-test('the current timeout retains verified rows, and a table ACK never steals page focus', async () => {
-  await openFixture(({ state, calls, pending, timers, page, room, requestLeaderboardSnapshot, setActive, runFrames }) => {
-    state.leaderboard.snapshots = { wins: [fresh] };
-    setActive('body');
-    requestLeaderboardSnapshot(screen);
-    assert.equal(state.leaderboard.stale, true);
-    timers.get(1)();
-    runFrames();
-    assert.match(page.innerHTML, /Rankings sync timed out\. Try again\. LAST VERIFIED SNAPSHOT SHOWN\./);
-    assert.match(page.innerHTML, /FRESH QA RECEIPT/);
-    assert.equal(state.leaderboard.loading, false);
-    assert.equal(state.leaderboard.stale, true);
-    assert.ok(calls.some(([kind]) => kind === 'focus-stage'));
-    calls.length = 0;
+function timeOutWithCachedRows(fixture) {
+  const { state, calls, timers, page, requestLeaderboardSnapshot, setActive, runFrames } = fixture;
+  state.leaderboard.snapshots = { wins: [fresh] };
+  setActive('body');
+  requestLeaderboardSnapshot(screen);
+  assert.equal(state.leaderboard.stale, true);
+  timers.get(1)();
+  runFrames();
+  assert.match(page.innerHTML, /Rankings sync timed out\. Try again\. LAST VERIFIED SNAPSHOT SHOWN\./);
+  assert.match(page.innerHTML, /FRESH QA RECEIPT/);
+  assert.equal(state.leaderboard.loading, false);
+  assert.equal(state.leaderboard.stale, true);
+  assert.ok(calls.some(([kind]) => kind === 'focus-stage'));
+  calls.length = 0;
+}
 
+test('the current timeout retains verified rows, and a table ACK never steals page focus', async () => {
+  await openFixture(fixture => {
+    const { calls, pending, room, requestLeaderboardSnapshot, runFrames } = fixture;
+    timeOutWithCachedRows(fixture);
     requestLeaderboardSnapshot(modal);
     pending[1]({ success: true, scope: 'all', metrics: { wins: [fresh] } });
     runFrames();
@@ -132,7 +153,7 @@ test('the current timeout retains verified rows, and a table ACK never steals pa
   });
 });
 
-test('keyboard metrics keep stage-only wrap, native select and explicit page/modal order', t => {
+function keyboardFixture(t) {
   class RankingElement {
     constructor({ id = '', metric = false, onStage = false } = {}) {
       this.id = id;
@@ -178,30 +199,39 @@ test('keyboard metrics keep stage-only wrap, native select and explicit page/mod
   const nextFrame = () => frames.shift()?.();
   const focus = surface => ['focus', surface + ' [data-ranking-metric]', { preventScroll: true }];
 
-  press(room, 'ArrowLeft');
-  assert.equal(state.leaderboard.metric, 'rent');
-  assert.equal(state.leaderboard.page, 2, 'keyboard navigation does not apply the native picker page reset');
-  assert.deepEqual(calls.splice(0), [['prevent'], ['render', modal, 'rent'], ['request', modal, 'rent'], ['queue-focus']]);
-  nextFrame();
-  assert.deepEqual(calls.splice(0), [focus(modal)]);
+  return { page, room, native, state, calls, press, nextFrame, focus, order, RankingElement };
+}
 
-  press(page, 'Home');
-  nextFrame();
-  assert.deepEqual(calls.splice(0), [['prevent'], ['open', 'wins', 'friends'], ['queue-focus'], focus(screen)]);
-  press(page, 'ArrowRight', native);
-  press(page, 'End', new RankingElement());
-  press(page, 'Enter');
-  assert.deepEqual(calls.splice(0), []);
-  assert.equal(state.leaderboard.metric, 'wins');
-
+function verifyHomeNavigation({ state, order, calls, press, page, room, nextFrame, focus }) {
   state.phase = 'home';
   press(room, 'End');
   nextFrame();
-  assert.deepEqual(calls.splice(0), [['prevent'], ['open', 'rent', 'friends'], ['queue-focus'], focus(modal)]);
+  expectCalls(calls, [['prevent'], ['open', 'rent', 'friends'], ['queue-focus'], focus(modal)]);
   order.length = 0;
   press(page, 'Home');
-  assert.deepEqual(calls.splice(0), []);
+  expectCalls(calls, []);
   press(page, 'ArrowRight');
   nextFrame();
-  assert.deepEqual(calls.splice(0), [['prevent'], ['open', 'wins', 'friends'], ['queue-focus'], focus(screen)]);
+  expectCalls(calls, [['prevent'], ['open', 'wins', 'friends'], ['queue-focus'], focus(screen)]);
+}
+
+test('keyboard metrics keep stage-only wrap, native select and explicit page/modal order', t => {
+  const { page, room, native, state, calls, press, nextFrame, focus, order, RankingElement } = keyboardFixture(t);
+  press(room, 'ArrowLeft');
+  assert.equal(state.leaderboard.metric, 'rent');
+  assert.equal(state.leaderboard.page, 2, 'keyboard navigation does not apply the native picker page reset');
+  expectCalls(calls, [['prevent'], ['render', modal, 'rent'], ['request', modal, 'rent'], ['queue-focus']]);
+  nextFrame();
+  expectCalls(calls, [focus(modal)]);
+
+  press(page, 'Home');
+  nextFrame();
+  expectCalls(calls, [['prevent'], ['open', 'wins', 'friends'], ['queue-focus'], focus(screen)]);
+  press(page, 'ArrowRight', native);
+  press(page, 'End', new RankingElement());
+  press(page, 'Enter');
+  expectCalls(calls, []);
+  assert.equal(state.leaderboard.metric, 'wins');
+
+  verifyHomeNavigation({ state, order, calls, press, page, room, nextFrame, focus });
 });

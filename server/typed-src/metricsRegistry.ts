@@ -118,10 +118,7 @@ export function createMetricsRegistry({ now = () => Date.now(), maxMetrics = 64 
     return metrics.get(name);
   }
 
-  function recordMetric(name: string, value: unknown = 1, labels: unknown = {}) {
-    const entry = ensureEntry(name, labels);
-    if (!entry || entry.type !== 'counter') return null;
-    const safeValue = boundedValue(value);
+  function recordSeries(entry: MetricEntry, labels: unknown, safeValue: number) {
     // Per-label breakdown: a single entry must never silently merge counts
     // recorded under different label sets. Cap series to bound memory.
     const series = seriesKey(labels);
@@ -133,6 +130,13 @@ export function createMetricsRegistry({ now = () => Date.now(), maxMetrics = 64 
       entry.byLabels[series].count += 1;
       entry.byLabels[series].total = boundedValue(entry.byLabels[series].total + safeValue);
     }
+  }
+
+  function recordMetric(name: string, value: unknown = 1, labels: unknown = {}) {
+    const entry = ensureEntry(name, labels);
+    if (!entry || entry.type !== 'counter') return null;
+    const safeValue = boundedValue(value);
+    recordSeries(entry, labels, safeValue);
     entry.labels = sanitizeLabels(labels);
     entry.count += 1;
     entry.total = boundedValue(entry.total + safeValue);
@@ -282,22 +286,32 @@ function countErrorSource(entry: MetricRead | null | undefined, source: string) 
  * The live numbers the admin console reads, in one place so the status route and analytics KPIs cannot disagree.
  * Everything is since process start; a value the registry cannot know is null, never zero.
  */
+function gaugeValue(metrics: Record<string, MetricRead | null>, name: string) {
+  const entry = metrics[name];
+  return entry && Number.isFinite(Number(entry.value)) ? Number(entry.value) : null;
+}
+
+function counterValue(metrics: Record<string, MetricRead | null>, name: string) {
+  return metrics[name] ? Math.max(0, Number(metrics[name]?.count) || 0) : null;
+}
+
+function latencySummary(registry: RuntimeRegistry | null | undefined) {
+  const latency = typeof registry?.quantile === 'function' ? registry.quantile('action-latency-ms', 0.95) : { value: null, sampleSize: 0 };
+  const enoughSamples = latency.sampleSize >= MIN_PERCENTILE_SAMPLES && Number.isFinite(latency.value);
+  return { p95Ms: enoughSamples ? latency.value : null, sampleSize: latency.sampleSize };
+}
+
 export function summarizeRuntimeMetrics(registry: RuntimeRegistry | null | undefined) {
   const metrics = registry?.snapshotMetrics?.('hour')?.metrics;
   if (!metrics || typeof metrics !== 'object') return null;
-  const gauge = (name: string) => {
-    const entry = metrics[name];
-    return entry && Number.isFinite(Number(entry.value)) ? Number(entry.value) : null;
-  };
-  const counter = (name: string) => (metrics[name] ? Math.max(0, Number(metrics[name].count) || 0) : null);
-  const latency = typeof registry?.quantile === 'function' ? registry.quantile('action-latency-ms', 0.95) : { value: null, sampleSize: 0 };
-  const enough = latency.sampleSize >= MIN_PERCENTILE_SAMPLES && Number.isFinite(latency.value);
+  const latency = latencySummary(registry);
+  const counter = (name: string) => counterValue(metrics, name);
   const totalErrors = counter('error-count') ?? 0;
   const httpErrorCount = countErrorSource(metrics['error-count'], 'http');
   return {
-    activeSockets: gauge('active-sockets'),
-    activeRooms: gauge('active-rooms'),
-    activeRounds: gauge('active-rounds'),
+    activeSockets: gaugeValue(metrics, 'active-sockets'),
+    activeRooms: gaugeValue(metrics, 'active-rooms'),
+    activeRounds: gaugeValue(metrics, 'active-rounds'),
     peakSockets24h: typeof registry?.peak === 'function' ? registry.peak('active-sockets') : null,
     actionCount: counter('action-latency-ms') ?? 0,
     errorCount: totalErrors,
@@ -309,10 +323,10 @@ export function summarizeRuntimeMetrics(registry: RuntimeRegistry | null | undef
     // Null until the first event: a counter nothing has incremented is "not recorded yet", never a measured zero.
     roomReconnects: counter('room-reconnects'),
     botFallbacks: counter('bot-fallbacks'),
-    latencyP95Ms: enough ? latency.value : null,
+    latencyP95Ms: latency.p95Ms,
     latencySamples: latency.sampleSize,
     recentActionLatency: {
-      p95Ms: enough ? latency.value : null,
+      p95Ms: latency.p95Ms,
       sampleSize: latency.sampleSize,
       minimumSamples: MIN_PERCENTILE_SAMPLES,
       window: 'recent-actions-since-process-start',

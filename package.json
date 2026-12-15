@@ -24,7 +24,7 @@
     "test:bot-campaign": "node server/bot-simulation.test.js",
     "timings:refresh": "node scripts/refresh-test-timings.mjs",
     "typecheck:client": "node node_modules/typescript/bin/tsc -p client-v2/tsconfig.json --noEmit && node node_modules/typescript/bin/tsc -p client-entry/tsconfig.json",
-    "build:client": "node node_modules/typescript/bin/tsc -p client-v2/tsconfig.json --noEmit && vite build --config client-v2/vite.config.mjs",
+    "build:client": "node node_modules/typescript/bin/tsc -p client-v2/tsconfig.json --noEmit && npm run build:browser-assets",
     "check:client-build": "node scripts/check-client-build.mjs",
     "test:client-parity": "node --experimental-strip-types --test qa/client-parity/*.test.mjs",
     "test:client-desktop": "node --experimental-strip-types qa/client-parity/desktop.mjs",
@@ -41,11 +41,17 @@
     "admin:build": "npm --prefix admin run build",
     "test:admin-desk": "npm run admin:build && node qa/admin-desk-run.mjs",
     "build:shared-browser": "node scripts/build-shared-browser.mjs",
-    "check:shared-browser": "node scripts/build-shared-browser.mjs --check"
+    "check:shared-browser": "node scripts/build-shared-browser.mjs --check",
+    "build:browser-assets": "node scripts/build-browser-assets.mjs",
+    "postinstall": "node scripts/build-browser-assets.mjs"
   },
   "dependencies": {
+    "esbuild": "0.28.2",
     "express": "^5.3.0",
-    "socket.io": "^4.8.4"
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "socket.io": "^4.8.4",
+    "three": "0.180.0"
   },
   "overrides": {
     "qs": "6.17.0"
@@ -59,12 +65,9 @@
     "c8": "^12.0.0",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
-    "react": "19.2.0",
-    "react-dom": "19.2.0",
     "socket.io-client": "^4.8.4",
     "typescript": "7.0.2",
-    "typescript-legacy": "npm:typescript@5.9.3",
-    "vite": "7.3.8"
+    "typescript-legacy": "npm:typescript@5.9.3"
   },
   "engines": {
     "node": "22.x"

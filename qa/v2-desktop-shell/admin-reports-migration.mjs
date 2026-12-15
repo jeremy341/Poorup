@@ -81,6 +81,22 @@ async function run(checkout, label, viewport, renderer) {
     let roomsMode = 'populated', auditEmpty = false;
     const reads = { rooms: 0, bots: [], audit: 0 };
     const adminWrites = [];
+    function replyWithAudit(json) {
+      reads.audit++;
+      return json({ success: true, entries: auditEmpty ? [] : audit,
+        health: auditEmpty ? { state: 'ok' } : { state: 'corrupt', message: 'Fixture change log restarted after a checksum failure.' } });
+    }
+
+    function replyWithRooms(json) {
+      reads.rooms++;
+      if (roomsMode === 'unavailable') return json({ success: false, error: 'Fixture rooms are temporarily unavailable.' }, 503);
+      if (roomsMode === 'denied') return json({ success: false, error: 'Fixture operator access was removed.' }, 403);
+      const active = roomsMode === 'empty' ? [] : rooms;
+      return json({ success: true, generatedAt: stamp, rooms: active,
+        totals: { rooms: active.length, lobby: active.length / 2, playing: active.length / 2, humans: active.length ? 95 : 0, bots: active.length / 2 },
+        sinceStart: { reconnects: null } });
+    }
+
     await context.route('**/*', route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin !== server.url) return route.abort();
@@ -92,25 +108,13 @@ async function run(checkout, label, viewport, renderer) {
       switch (url.pathname) {
         case '/admin/analytics/balance': return json(balance);
         case '/admin/ops/status': return json(status);
-        case '/admin/ops/rooms': {
-          reads.rooms++;
-          if (roomsMode === 'unavailable') return json({ success: false, error: 'Fixture rooms are temporarily unavailable.' }, 503);
-          if (roomsMode === 'denied') return json({ success: false, error: 'Fixture operator access was removed.' }, 403);
-          const active = roomsMode === 'empty' ? [] : rooms;
-          return json({ success: true, generatedAt: stamp, rooms: active,
-            totals: { rooms: active.length, lobby: active.length / 2, playing: active.length / 2, humans: active.length ? 95 : 0, bots: active.length / 2 },
-            sinceStart: { reconnects: null } });
-        }
+        case '/admin/ops/rooms': return replyWithRooms(json);
         case '/admin/ops/bots': {
           const range = url.searchParams.get('range');
           reads.bots.push(range);
           return json(usage(range));
         }
-        case '/admin/ops/audit': {
-          reads.audit++;
-          return json({ success: true, entries: auditEmpty ? [] : audit,
-            health: auditEmpty ? { state: 'ok' } : { state: 'corrupt', message: 'Fixture change log restarted after a checksum failure.' } });
-        }
+        case '/admin/ops/audit': return replyWithAudit(json);
         case '/admin/ai/providers': return json({ success: true, active: null, providers: [] });
         default: return route.continue();
       }

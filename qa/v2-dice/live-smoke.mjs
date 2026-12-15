@@ -61,7 +61,7 @@ async function waitForRoll(seat, id, type, faces) {
   assert.equal(result.last.total, faces[0] + faces[1]);
   assert.equal(result.presentations, id);
   assert.equal(snapshot.lead, 1240);
-  if (type === 'settled') assert.ok(result.last.frames > 3, `${seat.label}: there must be actual moving WebGL frames`);
+  if (type === 'settled') assert.ok(result.last.frames > 3, `${seat.label}: there must be actual moving WebGL frames (received ${result.last.frames})`);
   else assert.equal(result.last.frames, 0);
   records.push([seat.label, id, type, result.last.frames, result.last.edge, result.canvas]);
   return result;
@@ -82,14 +82,17 @@ try {
   checkpoint('isolated loopback server online');
   await mkdir(screenshots, { recursive: true });
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN || undefined,
-    args: ['--no-proxy-server', '--renderer-process-limit=4', '--num-raster-threads=2', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader'] });
+    // Reserve SwiftShader for actual WebGL draws. Four full-size pages sharing
+    // software GPU compositing otherwise contend with the dice for every frame.
+    args: ['--no-proxy-server', '--disable-gpu-compositing', '--disable-gpu-rasterization', '--num-raster-threads=2', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader'] });
   const host = await openSeat('Alex');
   const guest = await openSeat('Morgan');
   const reduced = twoSeats ? null : await openSeat('Jo Reduced', { reduce: true });
   const noGPU = twoSeats ? null : await openSeat('Sam Static', { noWebGL: true });
   const observers = [reduced, noGPU].filter(Boolean);
   const seats = [host, guest, ...observers];
-  checkpoint(`${seats.length} real client shells open; home loaded without Three.js`);
+  const cores = await host.page.evaluate(() => navigator.hardwareConcurrency);
+  checkpoint(`${seats.length} real client shells open; home loaded without Three.js (${cores} logical cores)`);
   const room = 'DICE82';
   await host.page.locator('#open-create-btn').click();
   await host.page.locator('#room-create-visibility-selector [data-vis="private"]').click();

@@ -54,10 +54,7 @@ test('one board view retains original art and refreshes the accessible deed as s
   assert.equal(specialPlateName(STANDARD_TILES[5]), 'board-airport');
 });
 
-test('board view invalidates only the affected cached tile and uses the current owner seat for its avatar', () => {
-  const alice = { id: 'p1', color: '#112233', name: 'ALICE', avatarGrid: [['#112233']] };
-  const bob = { id: 'p2', color: '#445566', name: 'BOB' };
-  const state = { players: [alice, bob], owners: { 0: 'p1', 1: 'p1', 5: 'departed' }, houses: { 0: 5, 1: 4, 5: 5 }, mortgaged: {}, highlight: 1 };
+function trackedTileView(state) {
   const calls = [];
   const view = createBoardTileView(state, {
     groupColors: GROUP_COLOR, houseLimit: MAX_HOUSES, hotelLevel: HOTEL_LEVEL, house: 'house', hotel: 'hotel',
@@ -66,6 +63,14 @@ test('board view invalidates only the affected cached tile and uses the current 
     avatar(player, size, index) { calls.push(['avatar', player.id, size, index]); return { index, color: player.avatarGrid[0][0] }; },
     artwork,
   });
+  return { calls, view };
+}
+
+test('board view invalidates only the affected cached tile and uses the current owner seat for its avatar', () => {
+  const alice = { id: 'p1', color: '#112233', name: 'ALICE', avatarGrid: [['#112233']] };
+  const bob = { id: 'p2', color: '#445566', name: 'BOB' };
+  const state = { players: [alice, bob], owners: { 0: 'p1', 1: 'p1', 5: 'departed' }, houses: { 0: 5, 1: 4, 5: 5 }, mortgaged: {}, highlight: 1 };
+  const { calls, view } = trackedTileView(state);
   const [go, deed] = STANDARD_TILES;
   const airport = STANDARD_TILES[5];
   const goView = view(go);

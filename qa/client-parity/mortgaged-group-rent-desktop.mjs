@@ -22,6 +22,33 @@ const view = (page, index) => page.evaluate(async index => {
   };
 }, index);
 
+async function enterRoom(seat, hostRenderer, board) {
+  const host = await seat(hostRenderer, 'ALEX');
+  await host.locator('#open-create-btn').click();
+  await host.locator('[data-vis="private"]').click();
+  await host.locator('#room-create-code').fill('RENTQA');
+  await expect(host.locator('#room-create-code-status')).toHaveText('READY');
+  await host.locator('#room-create-btn').click();
+  await host.locator('#setup-start-btn').click();
+  await host.locator('select[data-setting=boardVariant]').selectOption(board);
+  const auction = host.locator('[data-setting=auction]');
+  if (await auction.getAttribute('aria-pressed') === 'true') await auction.click();
+  await expect(auction).toHaveAttribute('aria-pressed', 'false');
+
+  const guest = await seat(hostRenderer === 'react' ? 'legacy' : 'react', 'MORGAN');
+  await guest.locator('#play-now-btn').click();
+  await guest.locator('#room-join').fill('RENTQA');
+  await guest.locator('#join-nickname').fill('MORGAN');
+  await guest.locator('#join-room-submit').click();
+  await guest.locator('#setup-grid [data-app="1"]').click();
+  await guest.locator('#setup-start-btn').click();
+  await expect(host.locator('#player-list')).toContainText('MORGAN');
+  const ready = guest.locator('#lobby-ready-btn');
+  if (await ready.getAttribute('aria-pressed') === 'false') await ready.click();
+  await host.locator('#lobby-start-btn').click();
+  return { host, guest };
+}
+
 async function play({ width, height, hostRenderer }) {
   const board = 'standard-40', index = 15;
   const fixture = await serverFixture({ dice: [2, 3, 1, 2, 4, 6, 6, 6], neutralMarket: true });
@@ -44,30 +71,7 @@ async function play({ width, height, hostRenderer }) {
       await page.locator('#home-alias').fill(name);
       return page;
     }
-    const host = await seat(hostRenderer, 'ALEX');
-    await host.locator('#open-create-btn').click();
-    await host.locator('[data-vis="private"]').click();
-    await host.locator('#room-create-code').fill('RENTQA');
-    await expect(host.locator('#room-create-code-status')).toHaveText('READY');
-    await host.locator('#room-create-btn').click();
-    await host.locator('#setup-start-btn').click();
-    await host.locator('select[data-setting=boardVariant]').selectOption(board);
-    const auction = host.locator('[data-setting=auction]');
-    if (await auction.getAttribute('aria-pressed') === 'true') await auction.click();
-    await expect(auction).toHaveAttribute('aria-pressed', 'false');
-
-    const guest = await seat(hostRenderer === 'react' ? 'legacy' : 'react', 'MORGAN');
-    await guest.locator('#play-now-btn').click();
-    await guest.locator('#room-join').fill('RENTQA');
-    await guest.locator('#join-nickname').fill('MORGAN');
-    await guest.locator('#join-room-submit').click();
-    await guest.locator('#setup-grid [data-app="1"]').click();
-    await guest.locator('#setup-start-btn').click();
-    await expect(host.locator('#player-list')).toContainText('MORGAN');
-    const ready = guest.locator('#lobby-ready-btn');
-    if (await ready.getAttribute('aria-pressed') === 'false') await ready.click();
-    await host.locator('#lobby-start-btn').click();
-
+    const { host, guest } = await enterRoom(seat, hostRenderer, board);
     const sync = (page, fields) => expect.poll(() => view(page, index)).toMatchObject(fields);
     const both = fields => Promise.all([host, guest].map(page => sync(page, fields)));
     const roll = page => page.locator('#roll-btn').filter({ hasText: /roll dice/i }).click();

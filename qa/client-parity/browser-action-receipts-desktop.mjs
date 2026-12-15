@@ -28,6 +28,34 @@ async function run(browser, { checkout, revision, width, mode }) {
   const directory = `${revision}/${mode}/${width}x${height}`;
   if (output) await mkdir(resolve(output, directory), { recursive: true });
 
+  function recordReceipt(alias, event, packet) {
+    actions.push({
+      alias, event,
+      durableId: typeof packet?.actionId === 'string' && packet.actionId.length > 0,
+      matchingRequestId: packet?.requestId ? packet.requestId === packet.actionId : null,
+      tile: packet?.tileIndex ?? null,
+    });
+  }
+
+  function observeCommands(page, alias) {
+    let restores = 0;
+    function observePacket(payload) {
+      if (typeof payload !== 'string' || !/^42\d*\[/.test(payload)) return;
+      const [event, packet] = JSON.parse(payload.slice(payload.indexOf('[')));
+      if (event === 'restore-session') restores++;
+      if (!gameEvents.has(event)) return;
+      recordReceipt(alias, event, packet);
+    }
+    page.on('websocket', ws => ws.on('framesent', ({ payload }) => observePacket(payload)));
+    // A cold reconnect may send its first intent before the WebSocket upgrades.
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname !== '/socket.io/' || url.searchParams.get('transport') !== 'polling' || request.method() !== 'POST') return;
+      request.postData()?.split('\x1e').forEach(observePacket);
+    });
+    return () => restores;
+  }
+
   async function seat(alias, renderer) {
     const context = await browser.newContext({
       viewport: { width, height }, deviceScaleFactor: 1, locale: 'en-US',
@@ -38,37 +66,18 @@ async function run(browser, { checkout, revision, width, mode }) {
       new URL(route.request().url()).origin === server.url ? route.continue() : route.abort());
     const page = await context.newPage();
     const seen = new Set();
-    let restores = 0;
     page.on('pageerror', err => errors.push({ alias, message: err.message }));
     page.on('response', response => {
       const file = new URL(response.url()).pathname;
       if (publicModules.includes(file) && response.ok()) seen.add(file);
     });
-    function observePacket(payload) {
-      if (typeof payload !== 'string' || !/^42\d*\[/.test(payload)) return;
-      const [event, packet] = JSON.parse(payload.slice(payload.indexOf('[')));
-      if (event === 'restore-session') restores++;
-      if (!gameEvents.has(event)) return;
-      actions.push({
-        alias, event,
-        durableId: typeof packet?.actionId === 'string' && packet.actionId.length > 0,
-        matchingRequestId: packet?.requestId ? packet.requestId === packet.actionId : null,
-        tile: packet?.tileIndex ?? null,
-      });
-    }
-    page.on('websocket', ws => ws.on('framesent', ({ payload }) => observePacket(payload)));
-    // A cold reconnect may send its first intent before the WebSocket upgrades.
-    page.on('request', request => {
-      const url = new URL(request.url());
-      if (url.pathname !== '/socket.io/' || url.searchParams.get('transport') !== 'polling' || request.method() !== 'POST') return;
-      request.postData()?.split('\x1e').forEach(observePacket);
-    });
+    const restores = observeCommands(page, alias);
     await page.goto(server.url + '/?client=' + renderer);
     await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
     await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
     await page.locator('#home-alias').fill(alias);
     assert.deepEqual([...seen].sort(), publicModules, 'both unchanged public module paths serve the real browser');
-    return { page, restores: () => restores, renderer };
+    return { page, restores, renderer };
   }
 
   const model = page => page.evaluate(async () => {

@@ -16,7 +16,8 @@ FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc
 # needs neither the TypeScript compiler nor development dependencies.
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+# The explicit client build below runs after the browser sources are copied.
+RUN npm ci --ignore-scripts
 COPY tsconfig.server.json ./
 COPY server ./server
 COPY public ./public
@@ -29,7 +30,8 @@ RUN npm run build:server && npm run build:typed-clients && npm run build:client
 FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# The parity stage supplies the exact compiled assets.
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # The runtime needs both independently compiled browser trees.
 COPY --from=parity-build /app/public ./public

@@ -26,8 +26,7 @@ const errors = [], warnings = [], captures = [];
 
 try {
   browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BROWSER || undefined });
-  async function seat(alias, fallback) {
-    const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  async function configureRoutes(context, fallback) {
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin !== server.url) return url.protocol === 'data:' || url.protocol === 'blob:' ? route.continue() : route.abort();
@@ -37,6 +36,11 @@ try {
       }
       return route.continue();
     });
+  }
+
+  async function seat(alias, fallback) {
+    const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    await configureRoutes(context, fallback);
     const page = await context.newPage();
     page.setDefaultTimeout(14_000);
     page.on('pageerror', error => errors.push([alias, error.message]));

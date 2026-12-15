@@ -80,11 +80,14 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
         if: steps.node-modules.outputs.cache-hit != 'true'
+      - name: Rebuild browser assets on a dependency cache hit
+        if: steps.node-modules.outputs.cache-hit == 'true'
+        run: npm run build:browser-assets
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
       - name: Verify typed source and checked runtime outputs
         run: npm run typecheck:server && npm run check:server-build && npm run check:typed-clients
-      - name: Verify the browser bundle shipped in source archives
+      - name: Verify browser assets against the pinned production build
         run: npm run check:client-build
       - run: npm run lint
       - run: npm run lint:client
@@ -164,6 +167,9 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
         if: steps.node-modules.outputs.cache-hit != 'true'
+      - name: Rebuild browser assets on a dependency cache hit
+        if: steps.node-modules.outputs.cache-hit == 'true'
+        run: npm run build:browser-assets
       - name: Run one deterministic manifest shard with server coverage
         # Suites are independent processes with isolated stores and distinct
         # ports, so shards run four at a time; POORUP_TEST_PARALLELISM=1 is
@@ -213,6 +219,9 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
         if: steps.node-modules.outputs.cache-hit != 'true'
+      - name: Rebuild browser assets on a dependency cache hit
+        if: steps.node-modules.outputs.cache-hit == 'true'
+        run: npm run build:browser-assets
       - name: Download all test-shard coverage data
         uses: actions/download-artifact@v7
         with:
@@ -263,13 +272,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/cache@v6
-        id: node-modules
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - run: npm ci
-        if: steps.node-modules.outputs.cache-hit != 'true'
+      - name: Install only production dependencies and verify generated browser assets
+        run: |
+          npm ci --omit=dev
+          npm run check:client-build
       - name: The shipped package manifest parses
         run: node -e "JSON.parse(require('fs').readFileSync('package.json'))"
       - name: Server boots and serves the app shell in production mode
@@ -291,6 +297,10 @@ jobs:
           curl -fsS localhost:8099/ | grep -qi poorup
           curl -fsS localhost:8099/healthz | grep -q '"status":"ok"'
           curl -fsS localhost:8099/readyz | grep -q '"status":"ready"'
+          for asset in client-v2-dist/entry.js vendor/three-dice-r180/three.module.min.js vendor/three-dice-r180/three.core.min.js; do
+            curl -fsS "localhost:8099/$asset" -o "$BOOT_DIR/asset.js"
+            cmp "public/$asset" "$BOOT_DIR/asset.js"
+          done
           kill $SERVER_PID
 
   docker:
@@ -317,6 +327,32 @@ jobs:
       - name: Container logs on failure
         if: failure()
         run: docker logs poorup-ci
+
+  live-dice:
+    name: Live dice at ${{ matrix.width }}px
+    runs-on: ubuntu-latest
+    needs: [plan]
+    if: needs.plan.outputs.tier == 'full'
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --user root --shm-size=2g
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [1920, 2560]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify the full private-room roll and recovery journey
+        env:
+          POORUP_DICE_DESKTOP_WIDTH: ${{ matrix.width }}
+          POORUP_DICE_SCREENSHOTS: '0'
+        run: node qa/v2-dice/live-smoke.mjs
 
   browser-shards:
     name: browser QA shard ${{ matrix.shard }}/4
@@ -347,6 +383,9 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
         if: steps.node-modules.outputs.cache-hit != 'true'
+      - name: Rebuild browser assets on a dependency cache hit
+        if: steps.node-modules.outputs.cache-hit == 'true'
+        run: npm run build:browser-assets
       - name: Start the local parlor
         run: |
           PORT=8099 POORUP_ADMIN_UI=legacy node server/server.js > /tmp/poorup-browser.log 2>&1 &
@@ -393,6 +432,9 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
         if: steps.node-modules.outputs.cache-hit != 'true'
+      - name: Rebuild browser assets on a dependency cache hit
+        if: steps.node-modules.outputs.cache-hit == 'true'
+        run: npm run build:browser-assets
       - name: Download Playwright shard reports
         if: needs.browser-shards.result == 'failure'
         uses: actions/download-artifact@v7

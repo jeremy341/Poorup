@@ -27,17 +27,25 @@ const commands = ['restore-session', 'start-game', 'roll-dice', 'purchase-proper
 
 try {
   browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BROWSER || undefined });
+  function handleExternalRequest(route, url) {
+    return url.protocol === 'data:' || url.protocol === 'blob:' ? route.continue() : route.abort();
+  }
+
+  function isHandshake(url) {
+    return url.pathname === '/socket.io/' && url.searchParams.has('EIO');
+  }
+
   async function seat(label, fallback = false) {
     const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block' });
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
-      if (url.origin !== server.url) return url.protocol === 'data:' || url.protocol === 'blob:' ? route.continue() : route.abort();
+      if (url.origin !== server.url) return handleExternalRequest(route, url);
       if (fallback && url.pathname === '/client-v2-dist/entry.js') {
         missingBundle++;
         return route.abort();
       }
       const gate = handshake;
-      if (!fallback && gate && url.pathname === '/socket.io/' && url.searchParams.has('EIO')) {
+      if (!fallback && gate && isHandshake(url)) {
         held++;
         await gate;
       }

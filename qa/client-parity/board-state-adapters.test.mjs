@@ -8,11 +8,12 @@ globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
 const { state } = await import('../../public/clientState.js');
 const board = await import('../../public/clientBoardRender.js');
 const sync = await import('../../public/clientStateSync.js');
+const noop = () => {};
 const callbacks = {
-  setConnectionStatus() {}, gameViewVisible: () => false, showView() {}, renderAll() {},
-  startPieceWalk() {}, placePiecesSoon() {}, openAuctionSurface() {}, closeAuctionSurface() {},
-  retireButton: () => null, bankruptcyHidden: () => true, hideBankruptcyModal() {},
-  openBankruptcyModal() {}, showGameOver() {},
+  setConnectionStatus: noop, gameViewVisible: () => false, showView: noop, renderAll: noop,
+  startPieceWalk: noop, placePiecesSoon: noop, openAuctionSurface: noop, closeAuctionSurface: noop,
+  retireButton: () => null, bankruptcyHidden: () => true, hideBankruptcyModal: noop,
+  openBankruptcyModal: noop, showGameOver: noop,
 };
 const update = (code, economy, extraGame = {}) => sync.applyServerState({
   room: { roomCode: code, settings: { boardVariant: 'standard-40' } },

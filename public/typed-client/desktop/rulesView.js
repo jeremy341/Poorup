@@ -104,6 +104,15 @@ export function createRulesView({ state, sections: RULES_SECTIONS, findRoot, fin
             scroller.scrollTop += anchor.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
         }));
     }
+    function renderRulesBookSurface({ root, active, activeIndex, indexExpanded, prevNav, nextNav }) {
+        const location = getLocation();
+        const initialHash = active && location?.pathname === "/rules"
+            && location.hash === "#rules-" + active.id && root.querySelector(".rules-book-page-head");
+        renderRulesBook(root, rulesPageModel(active, activeIndex, indexExpanded, prevNav, nextNav));
+        hydrateSprites(root);
+        if (initialHash && active)
+            preserveInitialRulesFragment(root, active.id);
+    }
     function renderRulesSurface(target = "#rules-page-content") {
         const root = findRoot(target);
         if (!root)
@@ -119,13 +128,7 @@ export function createRulesView({ state, sections: RULES_SECTIONS, findRoot, fin
         const nextNav = rulesNextNav(next);
         const indexExpanded = state.rulesIndexExpanded === true;
         if (hasRulesBook()) {
-            const location = getLocation();
-            const initialHash = active && location?.pathname === "/rules"
-                && location.hash === "#rules-" + active.id && root.querySelector(".rules-book-page-head");
-            renderRulesBook(root, rulesPageModel(active, activeIndex, indexExpanded, prevNav, nextNav));
-            hydrateSprites(root);
-            if (initialHash && active)
-                preserveInitialRulesFragment(root, active.id);
+            renderRulesBookSurface({ root, active, activeIndex, indexExpanded, prevNav, nextNav });
             return;
         }
         const article = active ? rulesArticleHTML(active, activeIndex, prevNav, nextNav) : rulesEmptyArticleHTML();

@@ -91,6 +91,31 @@ export function summarizePolicyComparison(matchRows = [], leftPolicyId, rightPol
         placementDeltaCI95: intervalStatus === 'available' ? bootstrapInterval(placementDeltas, 0x6d2b79) : null
     };
 }
+function summarizeIncomeComposition(rows) {
+    const composed = rows.filter(row => Boolean(row.incomeComposition?.totals));
+    const seatTotals = { rent: 0, market: 0, casino: 0, loans: 0 };
+    let composedSeats = 0;
+    composed.forEach(row => {
+        const totals = row.incomeComposition.totals;
+        const seats = Math.max(1, Array.isArray(row.policyBySeat) ? row.policyBySeat.length : 0);
+        seatTotals.rent += Number(totals.rent) || 0;
+        seatTotals.market += Number(totals.market) || 0;
+        seatTotals.casino += Number(totals.casino) || 0;
+        seatTotals.loans += Number(totals.loans) || 0;
+        composedSeats += seats;
+    });
+    return composedSeats > 0
+        ? {
+            measuredGames: composed.length,
+            perSeat: {
+                rent: Math.round(seatTotals.rent / composedSeats),
+                market: Math.round(seatTotals.market / composedSeats),
+                casino: Math.round(seatTotals.casino / composedSeats),
+                loans: Math.round(seatTotals.loans / composedSeats),
+            },
+        }
+        : null;
+}
 export function summarizeBalanceCampaign(results = []) {
     const rows = simulationRows(results);
     const games = rows.length;
@@ -108,32 +133,8 @@ export function summarizeBalanceCampaign(results = []) {
     const gamesWithBankruptcy = rows.filter(row => Math.floor(nonNegative(row.bankruptcies)) > 0).length;
     const featureKeys = new Set(rows.flatMap(row => Object.keys(row.featureUsage || {})));
     const featureAdoption = Object.fromEntries([...featureKeys].sort().map(key => [key, ratio(rows.filter(row => row.featureUsage?.[key] === true).length, games)]));
-    // Income composition answers "where does a bot's money actually come from",
-    // which feature adoption cannot: a 100%-adopted market can still be a pure
-    // expense. Averaged per seat across every simulated game.
-    const composed = rows.filter((row) => Boolean(row.incomeComposition?.totals));
-    const seatTotals = { rent: 0, market: 0, casino: 0, loans: 0 };
-    let composedSeats = 0;
-    composed.forEach(row => {
-        const totals = row.incomeComposition.totals;
-        const seats = Math.max(1, Array.isArray(row.policyBySeat) ? row.policyBySeat.length : 0);
-        seatTotals.rent += Number(totals.rent) || 0;
-        seatTotals.market += Number(totals.market) || 0;
-        seatTotals.casino += Number(totals.casino) || 0;
-        seatTotals.loans += Number(totals.loans) || 0;
-        composedSeats += seats;
-    });
-    const incomeComposition = composedSeats > 0
-        ? {
-            measuredGames: composed.length,
-            perSeat: {
-                rent: Math.round(seatTotals.rent / composedSeats),
-                market: Math.round(seatTotals.market / composedSeats),
-                casino: Math.round(seatTotals.casino / composedSeats),
-                loans: Math.round(seatTotals.loans / composedSeats),
-            },
-        }
-        : null;
+    // Income composition answers where bot money comes from, averaged by seat.
+    const incomeComposition = summarizeIncomeComposition(rows.filter((row) => Boolean(row.incomeComposition?.totals)));
     return {
         schemaVersion: 1,
         games,

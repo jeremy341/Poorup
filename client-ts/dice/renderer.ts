@@ -16,12 +16,18 @@ export interface DiceRenderEvent {
 // Draw transparent 3D objects and their contact footprints over the existing 2D board.
 // This module is never imported by the default portal or the static/reduced-motion path.
 export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2RenderingContext) {
+  // Keep the allocation stable for the whole roll. A backing-store resize
+  // on the landing frame can take longer than the animation on software WebGL.
+  const cores = canvas.ownerDocument.defaultView?.navigator.hardwareConcurrency;
+  const limited = cores !== undefined && cores > 0 && cores <= 4;
   const renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
   renderer.setClearColor(0, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = .98;
-  renderer.shadowMap.enabled = true;
+  // Each die already has a contact shadow. On small CPU budgets use those
+  // alone, avoiding a second scene pass and a full-board shadow receiver.
+  renderer.shadowMap.enabled = !limited;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   const half = 5.8;
@@ -32,7 +38,7 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
   scene.add(new THREE.HemisphereLight(0xffefd7, 0x829288, 1.35));
   const key = new THREE.DirectionalLight(0xffe6c6, 2.50);
   key.position.set(-5.3, 9, -3.6);
-  key.castShadow = true;
+  key.castShadow = !limited;
   Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .1, far: 28 });
   key.shadow.mapSize.set(512, 512);
   key.shadow.bias = -.00022;
@@ -49,7 +55,7 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   ground.renderOrder = -2;
-  scene.add(ground);
+  if (!limited) scene.add(ground);
   const texCanvas = canvas.ownerDocument.createElement('canvas');
   texCanvas.width = texCanvas.height = 96;
   // A missing texture context throws through the optional mount's existing
@@ -83,7 +89,7 @@ export function createDiceRenderer(canvas: HTMLCanvasElement, context: WebGL2Ren
   function resize(w: number, h: number, deviceScale: number | undefined) {
     if (!w || !h) return false;
     const small = w < 480;
-    const pixelBudget = small ? 325000 : 940000;
+    const pixelBudget = small || limited ? 325000 : 940000;
     const scale = Math.min(deviceScale || 1, small ? 1.55 : 1.75, Math.sqrt(pixelBudget / (w * h)));
     const W = Math.max(1, Math.floor(w * scale)), H = Math.max(1, Math.floor(h * scale));
     const ratio = w / h;

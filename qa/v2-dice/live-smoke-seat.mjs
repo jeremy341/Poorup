@@ -57,7 +57,7 @@ async function openLegacyProbe(context, origin) {
   const probe = await context.newPage();
   const defaultRequests = [];
   probe.on('request', request => defaultRequests.push(new URL(request.url()).pathname));
-  await probe.goto(`${origin}/?client=legacy`, { waitUntil: 'commit', timeout: 60000 });
+  await probe.goto(`${origin}/?client=legacy`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await expect(probe.locator('html')).toHaveAttribute('data-poorup-client', 'legacy', { timeout: 25000 });
   await expect(probe.locator('#home-alias')).toBeVisible();
   assert.ok(!defaultRequests.some(isDiceRendererRequest), 'The legacy override downloads no dice overlay or Three.js.');
@@ -86,7 +86,7 @@ function observePageActivity(page) {
 
 async function verifyBuiltPreview(page, requests, previewURL, useBuiltPreview, parlor) {
   if (!useBuiltPreview) return;
-  await page.goto(previewURL, { waitUntil: 'domcontentloaded' });
+  await page.goto(previewURL, { waitUntil: 'load' });
   await expect(page.locator('html')).toHaveAttribute('data-poorup-client', 'react');
   if (parlor) await expect(page.locator('html')).toHaveAttribute('data-poorup-preview', 'parlor');
   await expect(page.locator('.poorup-dice-stage')).toHaveCount(1);

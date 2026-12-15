@@ -165,7 +165,7 @@ export function createProfileOverview(host: ProfileOverviewHost) {
     return { account, subject: null, name: sourceName(account), color, grid, designName: design ? profileDesignName(design) : meta.label };
   }
 
-  function avatarMarkup(grid: FaceGrid | null | undefined, color: string, size: number) {
+  function avatarMarkup({ grid, color, size }: { readonly grid: FaceGrid | null | undefined; readonly color: string; readonly size: number }) {
     return grid ? spriteFromGrid(grid, size) : avatarHTML({ color }, size, 0);
   }
 
@@ -174,13 +174,13 @@ export function createProfileOverview(host: ProfileOverviewHost) {
     const heroActionLabel = $("#profile-hero-account-btn")?.querySelector(".t-label");
     const bits = heroLabelBits(source, heroActionLabel?.textContent || "ACCOUNT");
     const root = $("#profile-main > .profile-hero");
-    setHTML("#profile-overview-avatar", avatarMarkup(grid, color, 5));
+    setHTML("#profile-overview-avatar", avatarMarkup({ grid, color, size: 5 }));
     replaceText("#profile-overview-name", displayName);
     if (root && host.hasClientRenderer("profileHeader")) {
       host.renderClientSlot("profileHeader", root, { ...bits, name: displayName, face: avatarFaceView({ avatarGrid: grid, color }, 6, 0) });
       return;
     }
-    setHTML("#profile-hero-avatar", avatarMarkup(grid, color, 6));
+    setHTML("#profile-hero-avatar", avatarMarkup({ grid, color, size: 6 }));
     replaceText("#profile-hero-name", displayName);
     setText("#profile-hero-handle", bits.handle);
     const stateLabel = $("#profile-hero-state");
@@ -246,7 +246,7 @@ export function createProfileOverview(host: ProfileOverviewHost) {
 
   function renderSignedAccountPanel(account: DisplayAccount) {
     const visual = profileDisplaySource();
-    setHTML("#account-avatar", avatarMarkup(visual.grid, visual.color, 4));
+    setHTML("#account-avatar", avatarMarkup({ grid: visual.grid, color: visual.color, size: 4 }));
     replaceText("#account-display-name", account.displayName);
     replaceText("#account-username", `@${account.username}`);
     replaceText("#account-games", String(account.stats?.gamesPlayed || 0));
@@ -305,11 +305,11 @@ export function createProfileOverview(host: ProfileOverviewHost) {
 
     document.querySelectorAll("[data-global-you-name]").forEach((node) => { node.textContent = name; });
     document.querySelectorAll("[data-global-you-avatar]").forEach((node) => {
-      node.innerHTML = avatarMarkup(avatarSource?.avatarGrid, color, 3);
+      node.innerHTML = avatarMarkup({ grid: avatarSource?.avatarGrid, color, size: 3 });
     });
 
     setText("#chair-name", `that's you, ${name}`);
-    setHTML("#chair-avatar", avatarMarkup(avatarSource?.avatarGrid, color, 4));
+    setHTML("#chair-avatar", avatarMarkup({ grid: avatarSource?.avatarGrid, color, size: 4 }));
     const resume = $("#resume-btn");
     if (resume) resume.classList.toggle("is-hidden", !host.loadSavedGame());
     renderGuestAliasField();

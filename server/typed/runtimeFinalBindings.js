@@ -42,6 +42,23 @@ export function bindRuntimeSockets(deps) {
         disconnect: socket => runtime.handleSocketDisconnect(socket),
     });
 }
+function closeRuntimeServices(deps) {
+    deps.roomPersistence?.flush({ force: true });
+    deps.social.dispose?.();
+    deps.maintenance.dispose();
+    deps.retentionJob.stop();
+    deps.runtime.unsubscribeBotProviderStatus?.();
+    deps.runtime.dispose();
+    deps.pubsubAdapter.close?.();
+}
+async function flushStore(store, label) {
+    try {
+        await store.close?.();
+    }
+    catch (error) {
+        console.error(label, error?.message || 'unknown error');
+    }
+}
 export function listenAndManageRuntime(deps) {
     startServerLifecycle({
         port: deps.port,
@@ -56,30 +73,10 @@ export function listenAndManageRuntime(deps) {
             deps.stopReadinessHistory?.();
             if (deps.roomPersistenceTimer)
                 clearInterval(deps.roomPersistenceTimer);
-            deps.roomPersistence?.flush({ force: true });
-            deps.social.dispose?.();
-            deps.maintenance.dispose();
-            deps.retentionJob.stop();
-            deps.runtime.unsubscribeBotProviderStatus?.();
-            deps.runtime.dispose();
-            deps.pubsubAdapter.close?.();
+            closeRuntimeServices(deps);
         },
-        flushTelemetry: async () => {
-            try {
-                await deps.telemetryStore.close?.();
-            }
-            catch (error) {
-                console.error('Telemetry flush failed:', error?.message || 'unknown error');
-            }
-        },
-        flushAnalytics: async () => {
-            try {
-                await deps.analyticsRollupStore.close?.();
-            }
-            catch (error) {
-                console.error('Analytics rollup flush failed:', error?.message || 'unknown error');
-            }
-        },
+        flushTelemetry: () => flushStore(deps.telemetryStore, 'Telemetry flush failed:'),
+        flushAnalytics: () => flushStore(deps.analyticsRollupStore, 'Analytics rollup flush failed:'),
         closeNetwork: deps.closeNetwork,
     });
 }

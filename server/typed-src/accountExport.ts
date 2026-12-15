@@ -79,21 +79,31 @@ function safeDesign(entry: Fields = {}) {
   };
 }
 
+function boundedRows<T>(value: unknown, fallback: readonly T[], max: number): readonly T[] {
+  return (Array.isArray(value) ? value : fallback).slice(0, max);
+}
+
+function socialCounts(social: ExportOptions['social']) {
+  return {
+    friendCount: boundedRows(social?.friends, [], Number.MAX_SAFE_INTEGER).length,
+    requestCount: boundedRows(social?.requests, [], Number.MAX_SAFE_INTEGER).length,
+    notificationCount: boundedRows(social?.notifications, [], Number.MAX_SAFE_INTEGER).length
+  };
+}
+
+function safeStatistics(value: unknown) {
+  const stats = value && typeof value === 'object' ? value as Fields : {};
+  return Object.fromEntries(Object.entries(stats).slice(0, 40).map(([key, entry]) => [text(key, 40), number(entry)]));
+}
+
 export function buildAccountExport({ account, social = {}, retiredData = {}, matches = [], now = Date.now }: ExportOptions = {}) {
   if (!isExportAccount(account)) throw new TypeError('An authenticated account is required.');
-  const historyRows: readonly Fields[] = Array.isArray(account.history) ? account.history : [];
-  const history = historyRows.slice(0, MAX_HISTORY).map(safeHistoryEntry);
-  const matchRows: readonly Fields[] = Array.isArray(account.matchHistory) ? account.matchHistory : matches;
-  const matchHistory = matchRows.slice(0, MAX_HISTORY).map(entry => safeMatch(entry, account.id));
-  const designRows: readonly Fields[] = Array.isArray(account.designs) ? account.designs : [];
-  const designs = designRows.slice(0, MAX_DESIGNS).map(safeDesign);
-  const achievementRows: readonly (Fields | null | undefined)[] = Array.isArray(account.achievements) ? account.achievements : [];
-  const achievements = achievementRows.slice(0, MAX_ACHIEVEMENTS).map(entry => ({ id: text(entry?.id, 80), unlockedAt: safeDate(entry?.unlockedAt) }));
-  const friendCount = Array.isArray(social.friends) ? social.friends.length : 0;
-  const requestCount = Array.isArray(social.requests) ? social.requests.length : 0;
-  const notificationCount = Array.isArray(social.notifications) ? social.notifications.length : 0;
-  const ownStats = account.stats && typeof account.stats === 'object' ? account.stats : {};
-  const statistics = Object.fromEntries(Object.entries(ownStats).slice(0, 40).map(([key, value]) => [text(key, 40), number(value)]));
+  const history = boundedRows<Fields>(account.history, [], MAX_HISTORY).map(safeHistoryEntry);
+  const matchHistory = boundedRows<Fields>(account.matchHistory, matches, MAX_HISTORY).map(entry => safeMatch(entry, account.id));
+  const designs = boundedRows<Fields>(account.designs, [], MAX_DESIGNS).map(safeDesign);
+  const achievements = boundedRows<Fields | null | undefined>(account.achievements, [], MAX_ACHIEVEMENTS).map(entry => ({ id: text(entry?.id, 80), unlockedAt: safeDate(entry?.unlockedAt) }));
+  const { friendCount, requestCount, notificationCount } = socialCounts(social);
+  const statistics = safeStatistics(account.stats);
   return {
     schemaVersion: 1 as const,
     generatedAt: new Date(Number(now()) || Date.now()).toISOString(),

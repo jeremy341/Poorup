@@ -26,6 +26,13 @@ const view = page => page.evaluate(async () => {
   };
 });
 
+function observeBotActions(page, sent) {
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    if (typeof payload !== 'string' || !/^42\d*\["(?:propose-player-contract|auction-bid)"/.test(payload)) return;
+    sent.push(JSON.parse(payload.slice(payload.indexOf('['))));
+  }));
+}
+
 async function play({ board, width, height, renderer }) {
   const fixture = await serverFixture({ dice: [2, 3] });
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
@@ -34,10 +41,7 @@ async function play({ board, width, height, renderer }) {
   let phase = 'lobby';
   try {
     page.on('pageerror', error => errors.push(error.message));
-    page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
-      if (typeof payload !== 'string' || !/^42\d*\["(?:propose-player-contract|auction-bid)"/.test(payload)) return;
-      sent.push(JSON.parse(payload.slice(payload.indexOf('['))));
-    }));
+    observeBotActions(page, sent);
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       return url.origin === fixture.url || url.protocol === 'data:' || url.protocol === 'blob:'

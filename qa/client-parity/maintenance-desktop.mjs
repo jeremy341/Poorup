@@ -72,6 +72,161 @@ async function isolatedParlor(checkout = checkoutRoot, { withOperator = true } =
   }
 }
 
+function createOpenFixture({ browser, width, height, contexts, errors, snapshots }) {
+  return async function openFixture(fixture, renderer, watchRetry = false) {
+    const context = await browser.newContext({
+      viewport: { width, height }, locale: 'en-US', reducedMotion: 'reduce', timezoneId: 'UTC', serviceWorkers: 'block',
+    });
+    contexts.push(context);
+    await context.route('**/*', route => new URL(route.request().url()).origin === fixture.origin ? route.continue() : route.abort());
+    const page = await context.newPage();
+    page.on('pageerror', err => errors.push(err.message));
+    if (watchRetry) page.on('websocket', ws => ws.on('framesent', ({ payload }) => {
+      if (typeof payload === 'string' && /^42\d*\["get-maintenance-state"/.test(payload)) snapshots.push('get-maintenance-state');
+    }));
+    await page.goto(fixture.origin + '/?client=' + renderer);
+    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+    if (!watchRetry) await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
+    return page;
+  };
+}
+
+async function startRoundAndDrain({ visitor, panel, chip, main, a, b, server, transitions, banner, capture, setPhase }) {
+  await expect(visitor.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
+  await expect(panel(visitor)).toBeHidden();
+  await expect(chip(visitor)).toBeHidden();
+  await expect(main(visitor)).not.toHaveAttribute('inert','');
+  await a.locator('#home-alias').fill('ALEX');
+  await a.locator('#open-create-btn').click();
+  await a.locator('[data-vis=private]').click();
+  await a.locator('#room-create-code').fill('MNT001');
+  await expect(a.locator('#room-create-code-status')).toHaveText('READY');
+  await a.locator('#room-create-btn').click();
+  await a.locator('#setup-start-btn').click();
+  await b.locator('#open-join-btn').click();
+  await b.locator('#room-join').fill('MNT001');
+  await b.locator('#join-nickname').fill('MORGAN');
+  await b.locator('#join-room-submit').click();
+  await b.locator('#setup-grid [data-app="1"]').click();
+  await b.locator('#setup-start-btn').click();
+  await expect(a.locator('#player-list')).toContainText('MORGAN');
+  await a.locator('#lobby-start-btn').click();
+  const roll = a.locator('#roll-btn').filter({ hasText: /roll dice/i });
+  await expect(roll).toBeEnabled();
+
+  setPhase('drain notice on visitor and live active-round banner');
+  const drain = await server.release({ mode: 'draining', message: 'Scheduled desktop maintenance',
+    releaseId: 'desktop-test', deadline: new Date(Date.now() + 300_000).toISOString() });
+  assert.equal(drain.activeRounds, 1);
+  transitions.push(drain.mode);
+  await expect(panel(visitor)).toBeVisible();
+  await expect(panel(visitor)).toHaveAttribute('data-maintenance-kind','window');
+  await expect(panel(visitor)).toContainText('ACTIVE ROUNDS: 1');
+  await expect(panel(visitor)).toContainText('RELEASE desktop-test');
+  await expect(main(visitor)).toHaveAttribute('inert','');
+  await expect(visitor.locator('#maintenance-home-title')).toBeFocused();
+  await expect(visitor.locator('[data-operator-disclosure]')).toBeHidden();
+  await expect(banner(a)).toBeVisible();
+  await expect(banner(a)).toContainText('CURRENT ROUNDS CONTINUE');
+  await expect(banner(b)).toContainText('ACTIVE ROUNDS: 1');
+  await capture(visitor, 'visitor-drain-window', '#maintenance-home');
+  await capture(a, 'live-table-drain-banner', '#maintenance-game');
+  await roll.click();
+  await expect.poll(() => a.evaluate(async () => {
+    const { state } = await import('/clientState.js');
+    return { position: state.players[0]?.pos, offer: state.pendingBuyTile, busy: Boolean(state.presentationBusy) };
+  })).toEqual({ position: 5, offer: 5, busy: false });
+  await expect(a.locator('#choice-buy:visible,#hud-choice-buy:visible').first()).toBeVisible();
+}
+
+async function verifyOperatorLockout({ server, transitions, panel, visitor, main, form, capture, snapshots, chip, banner, a, setPhase }) {
+  setPhase('lockout, one real Retry and native keyboard disclosure');
+  const locked = await server.release({ mode: 'maintenance', lockout: true, message: 'Back after the update', releaseId: 'desktop-lock' });
+  transitions.push(locked.mode + ':lockout');
+  await expect(panel(visitor)).toHaveAttribute('data-maintenance-kind','lockout');
+  await expect(panel(visitor)).toContainText('Back after the update');
+  await expect(main(visitor)).toHaveAttribute('inert','');
+  const title = visitor.locator('#maintenance-home-title');
+  const retry = visitor.locator('[data-maintenance-retry]');
+  const disclosure = visitor.locator('[data-operator-disclosure]');
+  const toggle = visitor.locator('[data-operator-toggle]');
+  const password = visitor.getByLabel('Operator password');
+  const submit = visitor.locator('[data-operator-submit]');
+  const announce = visitor.locator('[data-operator-status]');
+  await expect(title).toBeFocused();
+  await expect(toggle).toBeVisible();
+  await expect(form(visitor)).toBeHidden();
+  await capture(visitor, 'visitor-lockout', '#maintenance-home');
+  await visitor.keyboard.press('Tab');
+  await expect(retry).toBeFocused();
+  const retryAt = snapshots.length;
+  await visitor.keyboard.press('Enter');
+  await expect.poll(() => snapshots.length - retryAt).toBe(1);
+  await expect(retry).toBeEnabled();
+  await expect(retry).not.toHaveAttribute('aria-busy','true');
+  await visitor.keyboard.press('Tab');
+  await expect(toggle).toBeFocused();
+  await visitor.keyboard.press('Enter');
+  await expect(disclosure).toHaveJSProperty('open', true);
+  await expect(password).toBeFocused();
+
+  setPhase('normal operator form validation with disposable credentials');
+  await password.press('Enter');
+  await expect(announce).toHaveText('Enter the operator password.');
+  await visitor.getByRole('button',{name:'SHOW',exact:true}).click();
+  await expect(password).toHaveAttribute('type','text');
+  await visitor.getByRole('button',{name:'HIDE',exact:true}).click();
+  await expect(password).toHaveAttribute('type','password');
+  await password.fill('deliberately-incorrect-fixture-value');
+  await password.press('Enter');
+  await expect(announce).toHaveText('Sign-in failed. Check the password and try again.');
+  await expect(announce).toHaveAttribute('role','alert');
+  await expect(password).toHaveValue('');
+  await expect(password).toBeFocused();
+  await expect(submit).toBeEnabled();
+  await capture(visitor, 'operator-credential-refused', '#maintenance-home');
+
+  setPhase('normal local operator signs in through the form, then signs out');
+  await password.fill(server.password);
+  await password.press('Enter');
+  await expect(panel(visitor)).toBeHidden();
+  await expect(chip(visitor)).toBeVisible();
+  await expect(main(visitor)).not.toHaveAttribute('inert','');
+  await expect(main(visitor)).toBeFocused();
+  await expect(password).toHaveValue('');
+  const ctx = visitor.context();
+  const cookie = (await ctx.cookies()).find(value => value.name === 'poorup_operator');
+  assert.ok(cookie?.httpOnly && cookie.sameSite === 'Strict', 'operator access stays in the server-issued HttpOnly cookie');
+  assert.equal(await visitor.evaluate(() => document.cookie.includes('poorup_operator')), false);
+  await capture(visitor, 'operator-open-site', '#operator-chip');
+  await chip(visitor).getByRole('button',{name:'Sign out of operator mode'}).click();
+  await expect(panel(visitor)).toBeVisible();
+  await expect(chip(visitor)).toBeHidden();
+  assert.ok(!(await ctx.cookies()).some(value => value.name === 'poorup_operator'));
+  await expect(main(visitor)).toHaveAttribute('inert','');
+  const reopened = await server.release({ mode: 'normal' });
+  transitions.push(reopened.mode);
+  await expect(panel(visitor)).toBeHidden();
+  await expect(main(visitor)).not.toHaveAttribute('inert','');
+  await expect(banner(a)).toBeHidden();
+  await expect(chip(visitor)).toBeHidden();
+}
+
+async function verifyUnavailableOperator({ checkout, openFixture, mode, panel, form, capture, setPhase }) {
+  setPhase('real server with no configured operator access');
+  const without = await isolatedParlor(checkout, { withOperator: false });
+  try {
+    await without.release({ mode: 'maintenance', lockout: true, message: 'Offline for maintenance', releaseId: 'no-operator' });
+    const p = await openFixture(without, mode, true);
+    await expect(panel(p)).toBeVisible();
+    await expect(panel(p)).toContainText('Operator sign-in is not available on this server.');
+    await expect(form(p)).toBeHidden();
+    await expect(p.locator('[data-maintenance-retry]')).toBeEnabled();
+    await capture(p, 'visitor-no-operator-available', '#maintenance-home');
+    await p.context().close();
+  } finally { await without.close(); }
+}
+
 async function run(browser, { checkout, revision, width, mode }) {
   const height = width === 1920 ? 1080 : 1440;
   const server = await isolatedParlor(checkout);
@@ -107,73 +262,13 @@ async function run(browser, { checkout, revision, width, mode }) {
     images.push({ width, height, mode, label, semantic, file, sha256: createHash('sha256').update(data).digest('hex') });
   }
 
-  async function openFixture(fixture, renderer, watchRetry = false) {
-    const context = await browser.newContext({
-      viewport: { width, height }, locale: 'en-US', reducedMotion: 'reduce', timezoneId: 'UTC', serviceWorkers: 'block',
-    });
-    contexts.push(context);
-    await context.route('**/*', route => new URL(route.request().url()).origin === fixture.origin ? route.continue() : route.abort());
-    const page = await context.newPage();
-    page.on('pageerror', err => errors.push(err.message));
-    if (watchRetry) page.on('websocket', ws => ws.on('framesent', ({ payload }) => {
-      if (typeof payload === 'string' && /^42\d*\["get-maintenance-state"/.test(payload)) snapshots.push('get-maintenance-state');
-    }));
-    await page.goto(fixture.origin + '/?client=' + renderer);
-    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
-    if (!watchRetry) await expect(page.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
-    return page;
-  }
+  const openFixture = createOpenFixture({ browser, width, height, contexts, errors, snapshots });
 
   try {
     const a = await openFixture(server, mode);
     const b = await openFixture(server, mode === 'react' ? 'legacy' : 'react');
     const visitor = await openFixture(server, mode, true);
-    await expect(visitor.locator('[data-global-connection-label]').first()).toHaveText('ONLINE');
-    await expect(panel(visitor)).toBeHidden();
-    await expect(chip(visitor)).toBeHidden();
-    await expect(main(visitor)).not.toHaveAttribute('inert','');
-    await a.locator('#home-alias').fill('ALEX');
-    await a.locator('#open-create-btn').click();
-    await a.locator('[data-vis=private]').click();
-    await a.locator('#room-create-code').fill('MNT001');
-    await expect(a.locator('#room-create-code-status')).toHaveText('READY');
-    await a.locator('#room-create-btn').click();
-    await a.locator('#setup-start-btn').click();
-    await b.locator('#open-join-btn').click();
-    await b.locator('#room-join').fill('MNT001');
-    await b.locator('#join-nickname').fill('MORGAN');
-    await b.locator('#join-room-submit').click();
-    await b.locator('#setup-grid [data-app="1"]').click();
-    await b.locator('#setup-start-btn').click();
-    await expect(a.locator('#player-list')).toContainText('MORGAN');
-    await a.locator('#lobby-start-btn').click();
-    const roll = a.locator('#roll-btn').filter({ hasText: /roll dice/i });
-    await expect(roll).toBeEnabled();
-
-    phase = 'drain notice on visitor and live active-round banner';
-    const drain = await server.release({ mode: 'draining', message: 'Scheduled desktop maintenance',
-      releaseId: 'desktop-test', deadline: new Date(Date.now() + 300_000).toISOString() });
-    assert.equal(drain.activeRounds, 1);
-    transitions.push(drain.mode);
-    await expect(panel(visitor)).toBeVisible();
-    await expect(panel(visitor)).toHaveAttribute('data-maintenance-kind','window');
-    await expect(panel(visitor)).toContainText('ACTIVE ROUNDS: 1');
-    await expect(panel(visitor)).toContainText('RELEASE desktop-test');
-    await expect(main(visitor)).toHaveAttribute('inert','');
-    await expect(visitor.locator('#maintenance-home-title')).toBeFocused();
-    await expect(visitor.locator('[data-operator-disclosure]')).toBeHidden();
-    await expect(banner(a)).toBeVisible();
-    await expect(banner(a)).toContainText('CURRENT ROUNDS CONTINUE');
-    await expect(banner(b)).toContainText('ACTIVE ROUNDS: 1');
-    await capture(visitor, 'visitor-drain-window', '#maintenance-home');
-    await capture(a, 'live-table-drain-banner', '#maintenance-game');
-    await roll.click();
-    await expect.poll(() => a.evaluate(async () => {
-      const { state } = await import('/clientState.js');
-      return { position: state.players[0]?.pos, offer: state.pendingBuyTile, busy: Boolean(state.presentationBusy) };
-    })).toEqual({ position: 5, offer: 5, busy: false });
-    await expect(a.locator('#choice-buy:visible,#hud-choice-buy:visible').first()).toBeVisible();
-
+    await startRoundAndDrain({ visitor, panel, chip, main, a, b, server, transitions, banner, capture, setPhase: value => { phase = value; } });
     phase = 'plain maintenance has no operator form';
     const plain = await server.release({ mode: 'maintenance', lockout: false, message: 'Applying the desktop update', releaseId: 'desktop-test' });
     transitions.push(plain.mode);
@@ -184,89 +279,8 @@ async function run(browser, { checkout, revision, width, mode }) {
     await expect(panel(visitor)).toBeHidden();
     await expect(main(visitor)).not.toHaveAttribute('inert','');
 
-    phase = 'lockout, one real Retry and native keyboard disclosure';
-    const locked = await server.release({ mode: 'maintenance', lockout: true, message: 'Back after the update', releaseId: 'desktop-lock' });
-    transitions.push(locked.mode + ':lockout');
-    await expect(panel(visitor)).toHaveAttribute('data-maintenance-kind','lockout');
-    await expect(panel(visitor)).toContainText('Back after the update');
-    await expect(main(visitor)).toHaveAttribute('inert','');
-    const title = visitor.locator('#maintenance-home-title');
-    const retry = visitor.locator('[data-maintenance-retry]');
-    const disclosure = visitor.locator('[data-operator-disclosure]');
-    const toggle = visitor.locator('[data-operator-toggle]');
-    const password = visitor.getByLabel('Operator password');
-    const submit = visitor.locator('[data-operator-submit]');
-    const announce = visitor.locator('[data-operator-status]');
-    await expect(title).toBeFocused();
-    await expect(toggle).toBeVisible();
-    await expect(form(visitor)).toBeHidden();
-    await capture(visitor, 'visitor-lockout', '#maintenance-home');
-    await visitor.keyboard.press('Tab');
-    await expect(retry).toBeFocused();
-    const retryAt = snapshots.length;
-    await visitor.keyboard.press('Enter');
-    await expect.poll(() => snapshots.length - retryAt).toBe(1);
-    await expect(retry).toBeEnabled();
-    await expect(retry).not.toHaveAttribute('aria-busy','true');
-    await visitor.keyboard.press('Tab');
-    await expect(toggle).toBeFocused();
-    await visitor.keyboard.press('Enter');
-    await expect(disclosure).toHaveJSProperty('open', true);
-    await expect(password).toBeFocused();
-
-    phase = 'normal operator form validation with disposable credentials';
-    await password.press('Enter');
-    await expect(announce).toHaveText('Enter the operator password.');
-    await visitor.getByRole('button',{name:'SHOW',exact:true}).click();
-    await expect(password).toHaveAttribute('type','text');
-    await visitor.getByRole('button',{name:'HIDE',exact:true}).click();
-    await expect(password).toHaveAttribute('type','password');
-    await password.fill('deliberately-incorrect-fixture-value');
-    await password.press('Enter');
-    await expect(announce).toHaveText('Sign-in failed. Check the password and try again.');
-    await expect(announce).toHaveAttribute('role','alert');
-    await expect(password).toHaveValue('');
-    await expect(password).toBeFocused();
-    await expect(submit).toBeEnabled();
-    await capture(visitor, 'operator-credential-refused', '#maintenance-home');
-
-    phase = 'normal local operator signs in through the form, then signs out';
-    await password.fill(server.password);
-    await password.press('Enter');
-    await expect(panel(visitor)).toBeHidden();
-    await expect(chip(visitor)).toBeVisible();
-    await expect(main(visitor)).not.toHaveAttribute('inert','');
-    await expect(main(visitor)).toBeFocused();
-    await expect(password).toHaveValue('');
-    const ctx = visitor.context();
-    const cookie = (await ctx.cookies()).find(value => value.name === 'poorup_operator');
-    assert.ok(cookie?.httpOnly && cookie.sameSite === 'Strict', 'operator access stays in the server-issued HttpOnly cookie');
-    assert.equal(await visitor.evaluate(() => document.cookie.includes('poorup_operator')), false);
-    await capture(visitor, 'operator-open-site', '#operator-chip');
-    await chip(visitor).getByRole('button',{name:'Sign out of operator mode'}).click();
-    await expect(panel(visitor)).toBeVisible();
-    await expect(chip(visitor)).toBeHidden();
-    assert.ok(!(await ctx.cookies()).some(value => value.name === 'poorup_operator'));
-    await expect(main(visitor)).toHaveAttribute('inert','');
-    const reopened = await server.release({ mode: 'normal' });
-    transitions.push(reopened.mode);
-    await expect(panel(visitor)).toBeHidden();
-    await expect(main(visitor)).not.toHaveAttribute('inert','');
-    await expect(banner(a)).toBeHidden();
-    await expect(chip(visitor)).toBeHidden();
-
-    phase = 'real server with no configured operator access';
-    const without = await isolatedParlor(checkout, { withOperator: false });
-    try {
-      await without.release({ mode: 'maintenance', lockout: true, message: 'Offline for maintenance', releaseId: 'no-operator' });
-      const p = await openFixture(without, mode, true);
-      await expect(panel(p)).toBeVisible();
-      await expect(panel(p)).toContainText('Operator sign-in is not available on this server.');
-      await expect(form(p)).toBeHidden();
-      await expect(p.locator('[data-maintenance-retry]')).toBeEnabled();
-      await capture(p, 'visitor-no-operator-available', '#maintenance-home');
-      await p.context().close();
-    } finally { await without.close(); }
+    await verifyOperatorLockout({ server, transitions, panel, visitor, main, form, capture, snapshots, chip, banner, a, setPhase: value => { phase = value; } });
+    await verifyUnavailableOperator({ checkout, openFixture, mode, panel, form, capture, setPhase: value => { phase = value; } });
 
     assert.deepEqual(errors, [], 'no app errors during the maintenance UI workflow');
     return { behavior: { transitions, drainRoundContinued: true, realRetry: true, credentialCleared: true,

@@ -1,6 +1,6 @@
 # Three.js board roll
 
-The normal desktop client uses the 3D roll. It reads Poorup's existing server-authoritative results and neither emits rolls nor delays movement, turns, or decisions. It uses the same room receiver after a snapshot has been validated and applied. There is no new runtime service, socket, package dependency, or CDN.
+The normal desktop client uses the 3D roll. It reads Poorup's existing server-authoritative results and neither emits rolls nor delays movement, turns, or decisions. It uses the same room receiver after a snapshot has been validated and applied. The renderer uses the pinned local Three.js package without a separate service, socket or CDN.
 
 ## Run locally
 
@@ -23,7 +23,7 @@ These runners start a disposable loopback Poorup server with synthetic data. The
 
 The authoritative roll pair is keyed by room, match start and roll sequence. Joining, reconnecting and seeing repeat snapshots must not reanimate an old roll. The mesh contains 21 recessed pip wells, and the sampled toss settles the actual server pair within the existing 800 ms dice window. Context loss, reduced motion or failed rendering uses static faces instead. The live region is kept; duplicate sound is suppressed only after an audible contact is scheduled. Muted clients remain muted.
 
-The unmodified `three@0.180.0` module/core are under `public/vendor/three-dice-r180` with Three.js authors' MIT notice. They are dynamically loaded only for the optional WebGL renderer.
+The install copies the unmodified `three@0.180.0` module and core into `public/vendor/three-dice-r180` with Three.js authors' MIT notice. They are dynamically loaded only for the optional WebGL renderer.
 
 ## Motion and mesh parity
 

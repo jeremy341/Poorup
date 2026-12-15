@@ -264,6 +264,39 @@ async function run(mode, checkout) {
 // These panels paint translucent gradients over the live board. Chromium can round a few
 // near-black pixels differently even across two unchanged reference runs. Do not ignore
 // shape/text shifts: dimensions must match, <=32 pixels can differ, by <=2/255 each.
+async function compareImages(page, label) {
+  const buffers = [rendered.after.get(label), rendered.before.get(label)].map((x) => x.toString('base64'));
+  return page.evaluate(async (images) => {
+    const decoded = await Promise.all(
+      images.map(async (data) => {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return {
+          width: canvas.width,
+          height: canvas.height,
+          data: ctx.getImageData(0, 0, canvas.width, canvas.height).data,
+        };
+      }),
+    );
+    const [a, b] = decoded;
+    if (a.width !== b.width || a.height !== b.height) throw new Error('Surface dimensions differ');
+    let pixels = 0,
+      maxChannel = 0;
+    for (let i = 0; i < a.data.length; i += 4) {
+      const delta = Math.max(...[0, 1, 2, 3].map((c) => Math.abs(a.data[i + c] - b.data[i + c])));
+      if (delta) {
+        pixels++;
+        maxChannel = Math.max(maxChannel, delta);
+      }
+    }
+    return { pixels, maxChannel };
+  }, buffers);
+}
+
 async function compareScreenshots() {
   const comparison = {};
   assert.deepEqual(Object.keys(captures.after).sort(), Object.keys(captures.before).sort());
@@ -274,36 +307,7 @@ async function compareScreenshots() {
         comparison[label] = { pixels: 0, maxChannel: 0 };
         continue;
       }
-      const buffers = [rendered.after.get(label), rendered.before.get(label)].map((x) => x.toString('base64'));
-      const result = await page.evaluate(async (images) => {
-        const decoded = await Promise.all(
-          images.map(async (data) => {
-            const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-            const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(bitmap, 0, 0);
-            bitmap.close();
-            return {
-              width: canvas.width,
-              height: canvas.height,
-              data: ctx.getImageData(0, 0, canvas.width, canvas.height).data,
-            };
-          }),
-        );
-        const [a, b] = decoded;
-        if (a.width !== b.width || a.height !== b.height) throw new Error('Surface dimensions differ');
-        let pixels = 0,
-          maxChannel = 0;
-        for (let i = 0; i < a.data.length; i += 4) {
-          const delta = Math.max(...[0, 1, 2, 3].map((c) => Math.abs(a.data[i + c] - b.data[i + c])));
-          if (delta) {
-            pixels++;
-            maxChannel = Math.max(maxChannel, delta);
-          }
-        }
-        return { pixels, maxChannel };
-      }, buffers);
+      const result = await compareImages(page, label);
       comparison[label] = result;
       assert(
         result.pixels <= 32 && result.maxChannel <= 2,

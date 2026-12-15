@@ -109,13 +109,7 @@ async function withTable(browser, { checkout, width, hostRenderer, guestRenderer
   }
 }
 
-async function liveRail({ host, guest, step, intents, economyReads }) {
-  const choose = page => page.locator('#right-rail-body');
-  const status = host.locator('#error-announcer');
-  const waitOn = (page, values) => expect.poll(() => read(page)).toMatchObject(values);
-  const fees = host.locator('.finance-bank');
-  await waitOn(host, { alex: 500, morgan: 500 });
-
+async function checkRailRouting(host, choose, step, economyReads) {
   step('rail tabs, wallet and desk routing');
   await expect(choose(host)).toHaveAttribute('aria-labelledby', 'tab-holdings');
   await host.locator('[data-wallet-open=account]').click();
@@ -143,6 +137,16 @@ async function liveRail({ host, guest, step, intents, economyReads }) {
   assert.ok(economyReads.filter(name => name === 'ALEX').length >= 3, 'entering and switching Activity refreshes the actual server snapshot');
   await host.locator('#tab-activity').press('ArrowLeft');
   await expect(choose(host)).toHaveAttribute('aria-labelledby', 'tab-deals');
+}
+
+async function liveRail({ host, guest, step, intents, economyReads }) {
+  const choose = page => page.locator('#right-rail-body');
+  const status = host.locator('#error-announcer');
+  const waitOn = (page, values) => expect.poll(() => read(page)).toMatchObject(values);
+  const fees = host.locator('.finance-bank');
+  await waitOn(host, { alex: 500, morgan: 500 });
+
+  await checkRailRouting(host, choose, step, economyReads);
 
   step('live contract is listed under Outgoing, then repaid directly from Active');
   await host.locator('[data-finance-open=loan]').click();

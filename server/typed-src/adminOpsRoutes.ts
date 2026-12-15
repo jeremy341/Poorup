@@ -313,34 +313,47 @@ export function registerAdminOpsRoutes<
     return value;
   }
 
+  function pipelineHealth() {
+    try { return typeof rollup?.health === 'function' ? rollup.health() : null; } catch { return null; }
+  }
+
+  function finiteCounter(value: unknown) {
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : null;
+  }
+
+  function pipelineStatus(loaded: boolean, empty: boolean, fresh: boolean | undefined, pending: number | null, hasHealth: boolean) {
+    if (!loaded) return 'down';
+    if (empty || !hasHealth) return 'unknown';
+    if (fresh === false || (pending !== null && pending > 50)) return 'degraded';
+    return 'ok';
+  }
+
+  function timestampOrNull(value: unknown) {
+    return typeof value === 'string' ? value : null;
+  }
+
   function analyticsPipelineView() {
-    let health = null;
-    try { health = typeof rollup?.health === 'function' ? rollup.health() : null; } catch { /* health is best effort */ }
+    const health = pipelineHealth();
     const quality = pipelineQuality();
     const loaded = health ? health.loaded !== false : Boolean(rollup);
-    const pending = typeof health?.pendingWrites === 'number' && Number.isFinite(health.pendingWrites) ? Math.max(0, Math.floor(health.pendingWrites)) : null;
-    const lagSeconds = typeof health?.lagSeconds === 'number' && Number.isFinite(health.lagSeconds) ? Math.max(0, Math.floor(health.lagSeconds)) : null;
+    const pending = finiteCounter(health?.pendingWrites);
+    const lagSeconds = finiteCounter(health?.lagSeconds);
     const empty = health?.empty === true;
     // A verdict about the write pipeline only. The legacy analytics balance/drilldown
     // stale-503 gate is not read, changed or bypassed by this endpoint.
-    let pipelineHealth = 'unknown';
-    if (!loaded) pipelineHealth = 'down';
-    else if (empty) pipelineHealth = 'unknown';
-    else if (health?.fresh === false || (pending !== null && pending > 50)) pipelineHealth = 'degraded';
-    else if (health) pipelineHealth = 'ok';
     return {
       success: true,
       generatedAt: new Date(now()).toISOString(),
-      pipelineHealth,
+      pipelineHealth: pipelineStatus(loaded, empty, health?.fresh, pending, Boolean(health)),
       rollupLagSeconds: lagSeconds,
-      lastGameplayActivityAt: typeof quality?.latestAt === 'string' ? quality.latestAt : null,
+      lastGameplayActivityAt: timestampOrNull(quality?.latestAt),
       rollup: {
         loaded,
         fresh: health?.fresh ?? null,
         empty: health?.empty ?? null,
         pendingWrites: pending,
         rejectedEvents: health?.rejectedEvents ?? null,
-        oldestAt: typeof quality?.oldestAt === 'string' ? quality.oldestAt : null,
+        oldestAt: timestampOrNull(quality?.oldestAt),
       },
       scope: 'analytics-rollup',
     };

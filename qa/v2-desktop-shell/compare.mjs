@@ -86,7 +86,7 @@ async function verifyFooterAbout(page, home, header, shot) {
   await expect(home).toBeVisible();
   await expect(link).toBeFocused();
 }
-async function visitRooms(page, viewport, header, home, events, shot) {
+async function visitRooms(page, viewport, { header, home, events, shot }) {
   for (const vis of ['private','public']) {
     await page.locator('#open-create-btn').click();
     await page.locator(`[data-vis="${vis}"]`).click();
@@ -161,7 +161,7 @@ async function journey(url, mode, viewport) {
     await page.keyboard.press('Escape');
     await expect(page.locator('#rooms-modal')).toBeHidden();
 
-    await visitRooms(page, viewport, header, home, events, shot);
+    await visitRooms(page, viewport, { header, home, events, shot });
     await page.goto(url + '/admin/analytics?client=' + mode,{waitUntil:'domcontentloaded'});
     await expect(page.locator('#view-admin-analytics')).toBeVisible();
     await expect(page.locator('.view:not(.is-hidden)')).toHaveCount(1);
