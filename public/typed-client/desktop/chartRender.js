@@ -259,8 +259,9 @@ export function layoutChart(spec, { width = 360, height = 240 } = {}) {
         return isHorizontal(spec) ? layoutHorizontalBars({ spec, width: w, height: h }) : layoutVerticalBars({ spec, width: w, height: h });
     return layoutLines({ spec, width: w, height: h, kind: spec.kind });
 }
-/** Index of the category nearest a pixel position along the chart's category axis. */
-export function nearestIndex(model, { x, y }) {
+export function nearestIndex(...args) {
+    const [model, pointOrX, positionalY] = args;
+    const { x, y } = typeof pointOrX === "number" ? { x: pointOrX, y: positionalY } : pointOrX;
     const positions = model.axis === "y" ? model.ys : model.xs;
     if (!positions?.length)
         return -1;

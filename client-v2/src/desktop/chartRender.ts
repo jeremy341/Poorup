@@ -305,7 +305,11 @@ export type ChartLayout = ReturnType<typeof layoutChart>;
 type PopulatedLayout = Exclude<ChartLayout, { readonly empty: true }>;
 
 /** Index of the category nearest a pixel position along the chart's category axis. */
-export function nearestIndex(model: ChartLayout, { x, y }: Point) {
+type NearestIndexArgs = [model: ChartLayout, point: Point] | [model: ChartLayout, x: number, y: number];
+
+export function nearestIndex(...args: NearestIndexArgs) {
+  const [model, pointOrX, positionalY] = args;
+  const { x, y } = typeof pointOrX === "number" ? { x: pointOrX, y: positionalY as number } : pointOrX;
   const positions = model.axis === "y" ? model.ys : model.xs;
   if (!positions?.length) return -1;
   const target = model.axis === "y" ? y : x;

@@ -7,11 +7,17 @@ export function finite(value) {
     const number = Number(value);
     return Number.isFinite(number) ? number : null;
 }
-export function clamp(value, { low, high }) {
+export function clamp(...args) {
+    const [value, boundsOrLow, positionalHigh] = args;
+    const { low, high } = typeof boundsOrLow === "number"
+        ? { low: boundsOrLow, high: positionalHigh }
+        : boundsOrLow;
     return Math.min(high, Math.max(low, value));
 }
-/** 1 / 2 / 5 x 10^n step that yields roughly `targetTicks` gridlines over `range`. */
-export function niceStep({ range, targetTicks = 5 }) {
+export function niceStep(...args) {
+    const [input, positionalTargetTicks] = args;
+    const range = typeof input === "number" ? input : input.range;
+    const targetTicks = typeof input === "number" ? positionalTargetTicks ?? 5 : input.targetTicks ?? 5;
     if (!(range > 0))
         return 1;
     const rough = range / Math.max(1, targetTicks);
@@ -27,12 +33,17 @@ function tidy(value, step) {
 function presentNumbers(values) {
     return values.filter((value) => typeof value === "number" && Number.isFinite(value));
 }
+function normalizeUnitValues(args) {
+    const [input, unit] = args;
+    return Array.isArray(input) ? { values: input, unit } : input;
+}
 /**
  * Limits the data cannot cross, so axis padding never invents impossible values:
  * no negative ticks for money or counts that were never negative, no tick past 100%.
  * Only the natural limits 0 and 100 are used, and every nice step divides both.
  */
-export function naturalLimits({ values, unit }) {
+export function naturalLimits(...args) {
+    const { values, unit } = normalizeUnitValues(args);
     const numbers = presentNumbers(values);
     const limits = {};
     if (numbers.length && numbers.every(value => value >= 0))
@@ -45,7 +56,8 @@ export function naturalLimits({ values, unit }) {
  * Bars of a share are measured against the whole (0 to 100%), so an 8% rate looks like 8%
  * and not like a full bar. Anything outside 0 to 100 falls back to the data-driven scale.
  */
-export function barDomain({ values, unit }) {
+export function barDomain(...args) {
+    const { values, unit } = normalizeUnitValues(args);
     const numbers = presentNumbers(values);
     const share = unitKind(unit) === "percent" && numbers.length && numbers.every(value => value >= 0 && value <= 100);
     return share ? [0, 100] : null;
@@ -98,18 +110,30 @@ export function niceScale(values, { zero = false, targetTicks = 5, pad = 0, floo
     const ticks = Array.from({ length: count + 1 }, (_, index) => tidy(low + index * step, step));
     return { min: ticks[0], max: ticks[ticks.length - 1], step, ticks };
 }
-export function linearScale({ domain, range }) {
+function normalizeLinearScale(args) {
+    const [input, domainEnd, rangeStart, rangeEnd] = args;
+    if (typeof input !== "number")
+        return input;
+    return { domain: [input, domainEnd], range: [rangeStart, rangeEnd] };
+}
+export function linearScale(...args) {
+    const { domain, range } = normalizeLinearScale(args);
     const [domainStart, domainEnd] = domain;
     const [rangeStart, rangeEnd] = range;
     const span = domainEnd - domainStart || 1;
     return (value) => rangeStart + ((value - domainStart) / span) * (rangeEnd - rangeStart);
 }
-/**
- * Which category labels fit along an axis. `slotWidth` is the pixel distance
- * between neighbouring labels; the first label always shows and the last one
- * joins it when there is room, so a long series never collides or hides its end.
- */
-export function visibleLabelIndices(labels, { slotWidth, charWidth = 7.2, gap = 10 }) {
+function normalizeVisibleLabelArgs(args) {
+    const [labels, optionsOrWidth, legacyOptions = {}] = args;
+    const options = typeof optionsOrWidth === "number"
+        ? { ...legacyOptions, slotWidth: optionsOrWidth }
+        : optionsOrWidth;
+    return {
+        labels, slotWidth: options.slotWidth, charWidth: options.charWidth ?? 7.2, gap: options.gap ?? 10,
+    };
+}
+export function visibleLabelIndices(...args) {
+    const { labels, slotWidth, charWidth, gap } = normalizeVisibleLabelArgs(args);
     const count = labels.length;
     if (!count)
         return [];
@@ -125,7 +149,9 @@ export function visibleLabelIndices(labels, { slotWidth, charWidth = 7.2, gap = 
         indices.push(last);
     return indices;
 }
-export function truncateLabel(label, { maxChars }) {
+export function truncateLabel(...args) {
+    const [label, optionsOrMaxChars] = args;
+    const maxChars = typeof optionsOrMaxChars === "number" ? optionsOrMaxChars : optionsOrMaxChars.maxChars;
     const text = String(label ?? "");
     if (maxChars < 2 || text.length <= maxChars)
         return text;
@@ -146,8 +172,12 @@ export function unitKind(unit) {
 function formatNumber(value, maximumFractionDigits = 1) {
     return value.toLocaleString(undefined, { maximumFractionDigits });
 }
-/** Full-precision value for tables and hover readouts. A share written as 0..1 reads as a percentage. */
-export function formatValue({ value, unit }) {
+function normalizeValueFormat(args) {
+    const [input, unit] = args;
+    return args.length === 1 ? input : { value: input, unit };
+}
+export function formatValue(...args) {
+    const { value, unit } = normalizeValueFormat(args);
     const number = finite(value);
     if (number === null)
         return "N/A";
@@ -163,8 +193,12 @@ export function formatValue({ value, unit }) {
     return formatNumber(number, 2);
 }
 const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-/** Short axis label. The value is already in display units (percent charts are pre-scaled). */
-export function formatTick({ value, unit }) {
+function normalizeTickFormat(args) {
+    const [input, unit] = args;
+    return typeof input === "number" ? { value: input, unit: unit } : input;
+}
+export function formatTick(...args) {
+    const { value, unit } = normalizeTickFormat(args);
     const kind = unitKind(unit);
     if (kind === "percent")
         return `${formatNumber(value, 1)}%`;
