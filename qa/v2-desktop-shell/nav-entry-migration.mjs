@@ -35,17 +35,150 @@ const captures = [], runs = [], errors = [];
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BROWSER || undefined });
 
+async function installNavigationRoute(context, server, connection) {
+  await context.route('**/*', route => {
+    const address = new URL(route.request().url());
+    if (address.origin !== server.url || (connection.offline && address.pathname === '/socket.io/')) return route.abort();
+    return route.continue();
+  });
+}
+
+function header(page, name) {
+  return page.locator(`#view-${name} > header[data-page-header="${name}"]`);
+}
+
+function activeNavigation(page, name) {
+  return header(page, name).locator('[data-global-nav] [aria-current="page"]');
+}
+
+async function shot(page, key, viewport, label, renderer) {
+  const file = `${viewport.width}x${viewport.height}-${renderer}-${label}-${key}.png`;
+  await page.mouse.move(1, viewport.height - 1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
+  captures.push({ ...viewport, label, renderer, state: key, file });
+}
+
+async function disconnectLocalSocket(page) {
+  await page.evaluate(async () => {
+    const node = document.querySelector('#system-announcer');
+    window.qaHeaderAnnouncements = [];
+    new MutationObserver(() => window.qaHeaderAnnouncements.push(node.textContent)).observe(node, { childList: true, subtree: true, characterData: true });
+    const { socket } = await import('/clientSocketAdapter.js');
+    if (!socket?.connected || !socket.io.engine) throw Error('The local QA transport never connected');
+    socket.io.engine.close();
+  });
+}
+
+function allHeadersShowOffline(labels) {
+  return labels.length >= 5 && labels.every(text => text === 'OFFLINE');
+}
+
+async function verifyRoomsNavigation(page) {
+  const headerFor = name => header(page, name);
+  const active = name => activeNavigation(page, name);
+  const openRooms = headerFor('home').locator('[data-home-tab="rooms"]');
+  const rooms = page.locator('#rooms-modal');
+  const closeRooms = rooms.locator('#rooms-close');
+  await expect(active('home')).toHaveText('PLAY');
+  await openRooms.press('Enter');
+  await expect(rooms).toBeVisible();
+  await expect(closeRooms).toBeFocused();
+  await expect(active('home')).toHaveText('ROOMS');
+  await closeRooms.press('Enter');
+  await expect(rooms).toBeHidden();
+  await expect(openRooms).toBeFocused();
+  await expect(active('home')).toHaveText('PLAY');
+}
+
+async function verifyProfileConnectionDrop({ page, connection, viewport, renderer, label }) {
+  const headerFor = name => header(page, name);
+  const active = name => activeNavigation(page, name);
+  const openProfile = headerFor('home').locator('[data-home-tab="profile"]');
+  await openProfile.press('Enter');
+  await expect(headerFor('profile')).toBeVisible();
+  await expect(active('profile')).toHaveText('PROFILE');
+  await expect(page.locator('#profile-hero-name')).toBeFocused();
+  const trigger = headerFor('profile').locator('[data-settings-toggle]');
+  const settings = headerFor('profile').locator('[data-settings-menu]');
+  const status = settings.locator('[data-global-connection-label]');
+  await trigger.press('Enter');
+  await expect(settings).toBeVisible();
+  await expect(status).toHaveText('ONLINE');
+
+  const note = page.locator('[data-home-signal=sync]');
+  const spoken = () => page.evaluate(() => window.qaHeaderAnnouncements);
+  connection.offline = true;
+  await disconnectLocalSocket(page);
+  await expect(status).toHaveText('OFFLINE');
+  await expect(note).toHaveAttribute('data-connection', 'offline');
+  await expect(note).toHaveAttribute('aria-label', 'SYNC: OFFLINE — refresh the live room directory');
+  await expect.poll(spoken).toContain(expectedAnnouncements[1]);
+  const labels = await page.locator('[data-global-connection-label]').allTextContents();
+  assert(allHeadersShowOffline(labels));
+  await expect(trigger).toBeFocused();
+  await expect(active('profile')).toHaveText('PROFILE');
+  const state = 'profile-settings-offline-after-local-connection-drop';
+  await shot(page, state, viewport, label, renderer);
+
+  const about = settings.locator('[data-about-link]');
+  await about.press('Enter');
+  await expect(headerFor('about')).toBeVisible();
+  assert.equal(new URL(page.url()).pathname, '/about');
+  await expect(page.locator('#about-heading')).toBeFocused();
+  await expect(active('about')).toHaveCount(0);
+  await headerFor('about').locator('[data-page-back]').press('Enter');
+  assert.equal(new URL(page.url()).pathname, '/');
+  await expect(headerFor('profile')).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await expect(active('profile')).toHaveText('PROFILE');
+  connection.offline = false;
+  await expect(status).toHaveText('ONLINE');
+  await expect.poll(spoken).toContain(expectedAnnouncements[2]);
+  const announcements = (await spoken()).filter(line => expectedAnnouncements.includes(line));
+  assert.deepEqual(announcements, expectedAnnouncements);
+  await expect(trigger).toBeFocused();
+  return announcements;
+}
+
+async function verifyPrivateLobbyHeader({ page, viewport, renderer, label }) {
+  const headerFor = name => header(page, name);
+  const active = name => activeNavigation(page, name);
+  await headerFor('profile').locator('[data-page-back]').press('Enter');
+  await expect(headerFor('home')).toBeVisible();
+  await expect(active('home')).toHaveText('PLAY');
+  await page.locator('#home-alias').fill('NAV QA');
+  await page.locator('#open-create-btn').click();
+  const rooms = page.locator('#rooms-modal');
+  await rooms.locator('#room-create-name').fill('Navigation Fixture');
+  await rooms.locator('[data-vis="private"]').click();
+  await rooms.locator('#room-create-code').fill('HDRPRV');
+  await expect(rooms.locator('#room-create-code-status')).toHaveText('READY');
+  await rooms.locator('#room-create-btn').click();
+  const setup = page.locator('#setup-start-btn');
+  const turn = page.locator('#topnav-turn-label');
+  const copy = page.locator('#topnav-room-copy');
+  await expect(setup).toBeVisible();
+  await expect(turn).toHaveAttribute('aria-label', 'Current turn: SETUP');
+  await setup.click();
+  await expect(turn).toHaveText('LOBBY');
+  await expect(turn).toHaveAttribute('aria-label', 'Current turn: LOBBY');
+  await expect(page.locator('#topnav-online')).toHaveText('1 ONLINE');
+  await expect(copy).toHaveAccessibleName('Copy room code HDRPRV');
+  await expect(copy).toBeEnabled();
+}
+
 async function run(checkout, label, viewport, renderer) {
   const server = await serverFixture({ checkout });
   let context;
+  const connection = { offline: false };
   try {
     context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, reducedMotion: 'reduce' });
-    let offline = false;
-    await context.route('**/*', route => {
-      const address = new URL(route.request().url());
-      if (address.origin !== server.url || (offline && address.pathname === '/socket.io/')) return route.abort();
-      return route.continue();
-    });
+    await installNavigationRoute(context, server, connection);
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
     await page.clock.setFixedTime(new Date(stamp));
@@ -53,102 +186,11 @@ async function run(checkout, label, viewport, renderer) {
     await page.goto(server.url + '/?client=' + renderer, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
     await expect(page.locator('#home-signal-sync-value')).toHaveText('LIVE SERVER');
-    const header = name => page.locator(`#view-${name} > header[data-page-header="${name}"]`);
-    const active = name => header(name).locator('[data-global-nav] [aria-current="page"]');
-    const openRooms = header('home').locator('[data-home-tab="rooms"]');
-    const rooms = page.locator('#rooms-modal');
-    const closeRooms = rooms.locator('#rooms-close');
-    await expect(active('home')).toHaveText('PLAY');
-    await openRooms.press('Enter');
-    await expect(rooms).toBeVisible();
-    await expect(closeRooms).toBeFocused();
-    await expect(active('home')).toHaveText('ROOMS');
-    await closeRooms.press('Enter');
-    await expect(rooms).toBeHidden();
-    await expect(openRooms).toBeFocused();
-    await expect(active('home')).toHaveText('PLAY');
 
-    const openProfile = header('home').locator('[data-home-tab="profile"]');
-    await openProfile.press('Enter');
-    await expect(header('profile')).toBeVisible();
-    await expect(active('profile')).toHaveText('PROFILE');
-    await expect(page.locator('#profile-hero-name')).toBeFocused();
-    const trigger = header('profile').locator('[data-settings-toggle]');
-    const settings = header('profile').locator('[data-settings-menu]');
-    const status = settings.locator('[data-global-connection-label]');
-    await trigger.press('Enter');
-    await expect(settings).toBeVisible();
-    await expect(status).toHaveText('ONLINE');
-
-    const note = page.locator('[data-home-signal=sync]');
-    const spoken = () => page.evaluate(() => window.qaHeaderAnnouncements);
-    offline = true;
-    await page.evaluate(async () => {
-      const node = document.querySelector('#system-announcer');
-      window.qaHeaderAnnouncements = [];
-      new MutationObserver(() => window.qaHeaderAnnouncements.push(node.textContent)).observe(node, { childList: true, subtree: true, characterData: true });
-      const { socket } = await import('/clientSocketAdapter.js');
-      if (!socket?.connected || !socket.io.engine) throw Error('The local QA transport never connected');
-      socket.io.engine.close();
-    });
-    await expect(status).toHaveText('OFFLINE');
-    await expect(note).toHaveAttribute('data-connection', 'offline');
-    await expect(note).toHaveAttribute('aria-label', 'SYNC: OFFLINE — refresh the live room directory');
-    await expect.poll(spoken).toContain(expectedAnnouncements[1]);
-    const labels = await page.locator('[data-global-connection-label]').allTextContents();
-    assert(labels.length >= 5 && labels.every(text => text === 'OFFLINE'));
-    await expect(trigger).toBeFocused();
-    await expect(active('profile')).toHaveText('PROFILE');
-    const state = 'profile-settings-offline-after-local-connection-drop';
-    const file = `${viewport.width}x${viewport.height}-${renderer}-${label}-${state}.png`;
-    await page.mouse.move(1, viewport.height - 1);
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
-      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-    });
-    await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
-    captures.push({ ...viewport, label, renderer, state, file });
-
-    const about = settings.locator('[data-about-link]');
-    await about.press('Enter');
-    await expect(header('about')).toBeVisible();
-    assert.equal(new URL(page.url()).pathname, '/about');
-    await expect(page.locator('#about-heading')).toBeFocused();
-    await expect(active('about')).toHaveCount(0);
-    await header('about').locator('[data-page-back]').press('Enter');
-    assert.equal(new URL(page.url()).pathname, '/');
-    await expect(header('profile')).toBeVisible();
-    await expect(trigger).toBeFocused();
-    await expect(active('profile')).toHaveText('PROFILE');
-    offline = false;
-    await expect(status).toHaveText('ONLINE');
-    await expect.poll(spoken).toContain(expectedAnnouncements[2]);
-    const announcements = (await spoken()).filter(line => expectedAnnouncements.includes(line));
-    assert.deepEqual(announcements, expectedAnnouncements);
-    await expect(trigger).toBeFocused();
-
-    await header('profile').locator('[data-page-back]').press('Enter');
-    await expect(header('home')).toBeVisible();
-    await expect(active('home')).toHaveText('PLAY');
-    await page.locator('#home-alias').fill('NAV QA');
-    await page.locator('#open-create-btn').click();
-    await rooms.locator('#room-create-name').fill('Navigation Fixture');
-    await rooms.locator('[data-vis="private"]').click();
-    await rooms.locator('#room-create-code').fill('HDRPRV');
-    await expect(rooms.locator('#room-create-code-status')).toHaveText('READY');
-    await rooms.locator('#room-create-btn').click();
-    const setup = page.locator('#setup-start-btn');
-    const turn = page.locator('#topnav-turn-label');
-    const copy = page.locator('#topnav-room-copy');
-    await expect(setup).toBeVisible();
-    await expect(turn).toHaveAttribute('aria-label', 'Current turn: SETUP');
-    await setup.click();
-    await expect(turn).toHaveText('LOBBY');
-    await expect(turn).toHaveAttribute('aria-label', 'Current turn: LOBBY');
-    await expect(page.locator('#topnav-online')).toHaveText('1 ONLINE');
-    await expect(copy).toHaveAccessibleName('Copy room code HDRPRV');
-    await expect(copy).toBeEnabled();
+    await verifyRoomsNavigation(page);
+    const scenario = { page, connection, viewport, renderer, label };
+    const announcements = await verifyProfileConnectionDrop(scenario);
+    await verifyPrivateLobbyHeader(scenario);
     runs.push({ label, viewport, renderer, announcements, roomsReturnFocus: true,
       settingsFocusWhenOfflineAndReturned: true, aboutHeadingFocus: true, roomStatus: '1 ONLINE', roomTurn: 'LOBBY' });
     console.log(`PASS ${label} ${renderer} ${viewport.width}x${viewport.height}: Rooms focus, Profile/About navigation, transport drop/recovery copy, live private lobby header`);

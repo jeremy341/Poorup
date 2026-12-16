@@ -101,6 +101,69 @@ const browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BR
 const results = [];
 const errors = [];
 
+function captureDocumentAnnouncements() {
+  // The same live region also announces connections and table events.
+  // Record the actual written text even when another event replaces it.
+  window.qaDocumentAnnouncements = [];
+  new MutationObserver(records => {
+    const additions = records
+      .filter(record => record.target instanceof Element && record.target.matches('[data-document-announcer]'))
+      .flatMap(record => [...record.addedNodes].map(addition => addition.textContent))
+      .filter(Boolean);
+    window.qaDocumentAnnouncements.push(...additions);
+  }).observe(document, { subtree: true, childList: true });
+}
+
+async function verifyPublicPages({ raw, pathFor, open, page, announce, evidence }) {
+  for (const route of publicRoutes) {
+    await raw.goto(pathFor(route), { waitUntil: 'domcontentloaded' });
+    await expect(raw).toHaveTitle(route.title);
+    const served = await readHead(raw);
+    assert.deepEqual(served.canonical, [syntheticOrigin + route.path]);
+    assert.deepEqual(served.ogUrl, served.canonical);
+    assert.deepEqual(served.ogTitle, [route.title]);
+    assert.equal(served.descriptions.length, 1);
+    assert(served.descriptions[0].length > 80);
+    assert.deepEqual(served.ogDescription, served.descriptions);
+    assert.match(served.robots[0], /^index,follow/);
+    assert.deepEqual(served.ogImage, [syntheticOrigin + '/assets/social/poorup-og-1200x630.png']);
+    assert.deepEqual([served.ogWidth[0], served.ogHeight[0], served.ogImageType[0]], ['1200', '630', 'image/png']);
+    assert.deepEqual(served.twitterCard, ['summary_large_image']);
+    assert.deepEqual(served.twitterImage, served.ogImage);
+    assert.deepEqual(served.structured.flatMap(item => item['@graph']?.map(node => node['@type']) || [item['@type']]), route.types);
+
+    await open(route);
+    await expect(page.locator('#view-' + route.view)).toBeVisible();
+    await expect(page).toHaveTitle(route.title);
+    await announce(route.announcement);
+    assert.deepEqual(await readHead(page), served, route.path + ': no SSR metadata rewritten on bootstrap');
+    evidence.public.push({ path: route.path, head: served, announcement: route.announcement });
+  }
+}
+
+async function verifyPrivateRoutes({ raw, pathFor, open, page, announce, evidence }) {
+  const closedRoutes = [
+    { path: '/profile', view: 'profile', title: 'Poorup | Profile', click: '#home-profile-tab' },
+    { path: '/social', params: '&surface=social', view: 'social', title: 'Poorup | Parlor social' },
+    { path: '/rankings', params: '&surface=rankings', view: 'rankings', title: 'Poorup | Rankings' },
+    { path: '/admin/analytics', view: 'admin-analytics', title: 'Poorup | Analytics' },
+  ];
+  for (const route of closedRoutes) {
+    await raw.goto(pathFor(route), { waitUntil: 'domcontentloaded' });
+    const served = await readHead(raw);
+    assert.deepEqual(served.robots, ['noindex,nofollow'], route.path);
+    assert.deepEqual(served.structured, [], route.path);
+    assert.deepEqual(served.alternate, [], route.path);
+    await open(route);
+    if (route.click) await page.locator(route.click).click();
+    await expect(page.locator('#view-' + route.view)).toBeVisible();
+    await expect(page).toHaveTitle(route.title);
+    await announce(route.title);
+    assert.deepEqual(await readHead(page), { ...served, title: route.title });
+    evidence.restricted.push({ path: route.path, head: await readHead(page), announcement: route.title });
+  }
+}
+
 async function run(checkout, label, viewport, renderer) {
   const local = await indexedFixture(checkout);
   const contexts = [];
@@ -110,21 +173,7 @@ async function run(checkout, label, viewport, renderer) {
       const context = await browser.newContext({ viewport, javaScriptEnabled, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
       contexts.push(context);
       await context.route('**/*', route => new URL(route.request().url()).origin === local.url ? route.continue() : route.abort());
-      if (javaScriptEnabled) {
-        await context.addInitScript(() => {
-          // The same live region also announces connections and table events.
-          // Record the actual written text even when another event replaces it.
-          window.qaDocumentAnnouncements = [];
-          new MutationObserver(records => {
-            for (const record of records) {
-              if (!(record.target instanceof Element) || !record.target.matches('[data-document-announcer]')) continue;
-              for (const addition of record.addedNodes) {
-                if (addition.textContent) window.qaDocumentAnnouncements.push(addition.textContent);
-              }
-            }
-          }).observe(document, { subtree: true, childList: true });
-        });
-      }
+      if (javaScriptEnabled) await context.addInitScript(captureDocumentAnnouncements);
       return context;
     }
     const raw = await (await contextFor(false)).newPage();
@@ -150,30 +199,7 @@ async function run(checkout, label, viewport, renderer) {
       assert.equal(new URL(page.url()).pathname, pathname);
       evidence.transitions.push({ step, title, announcement, pathname, head: await readHead(page) });
     }
-    for (const route of publicRoutes) {
-      await raw.goto(pathFor(route), { waitUntil: 'domcontentloaded' });
-      await expect(raw).toHaveTitle(route.title);
-      const served = await readHead(raw);
-      assert.deepEqual(served.canonical, [syntheticOrigin + route.path]);
-      assert.deepEqual(served.ogUrl, served.canonical);
-      assert.deepEqual(served.ogTitle, [route.title]);
-      assert.equal(served.descriptions.length, 1);
-      assert(served.descriptions[0].length > 80);
-      assert.deepEqual(served.ogDescription, served.descriptions);
-      assert.match(served.robots[0], /^index,follow/);
-      assert.deepEqual(served.ogImage, [syntheticOrigin + '/assets/social/poorup-og-1200x630.png']);
-      assert.deepEqual([served.ogWidth[0], served.ogHeight[0], served.ogImageType[0]], ['1200', '630', 'image/png']);
-      assert.deepEqual(served.twitterCard, ['summary_large_image']);
-      assert.deepEqual(served.twitterImage, served.ogImage);
-      assert.deepEqual(served.structured.flatMap(item => item['@graph']?.map(node => node['@type']) || [item['@type']]), route.types);
-
-      await open(route);
-      await expect(page.locator('#view-' + route.view)).toBeVisible();
-      await expect(page).toHaveTitle(route.title);
-      await announce(route.announcement);
-      assert.deepEqual(await readHead(page), served, route.path + ': no SSR metadata rewritten on bootstrap');
-      evidence.public.push({ path: route.path, head: served, announcement: route.announcement });
-    }
+    await verifyPublicPages({ raw, pathFor, open, page, announce, evidence });
 
     // Same-document About history must not replace the first document's
     // canonical/structured data, and going back restores its served title.
@@ -190,26 +216,7 @@ async function run(checkout, label, viewport, renderer) {
     await record('back-home', homeTitle, 'Poorup | Home', '/');
     assert.deepEqual(await readHead(page), firstHead);
 
-    const closedRoutes = [
-      { path: '/profile', view: 'profile', title: 'Poorup | Profile', click: '#home-profile-tab' },
-      { path: '/social', params: '&surface=social', view: 'social', title: 'Poorup | Parlor social' },
-      { path: '/rankings', params: '&surface=rankings', view: 'rankings', title: 'Poorup | Rankings' },
-      { path: '/admin/analytics', view: 'admin-analytics', title: 'Poorup | Analytics' },
-    ];
-    for (const route of closedRoutes) {
-      await raw.goto(pathFor(route), { waitUntil: 'domcontentloaded' });
-      const served = await readHead(raw);
-      assert.deepEqual(served.robots, ['noindex,nofollow'], route.path);
-      assert.deepEqual(served.structured, [], route.path);
-      assert.deepEqual(served.alternate, [], route.path);
-      await open(route);
-      if (route.click) await page.locator(route.click).click();
-      await expect(page.locator('#view-' + route.view)).toBeVisible();
-      await expect(page).toHaveTitle(route.title);
-      await announce(route.title);
-      assert.deepEqual(await readHead(page), { ...served, title: route.title });
-      evidence.restricted.push({ path: route.path, head: await readHead(page), announcement: route.title });
-    }
+    await verifyPrivateRoutes({ raw, pathFor, open, page, announce, evidence });
 
     await open({ path: '/play' });
     await expect(page.locator('#home-signal-sync-value')).toHaveText('LIVE SERVER');

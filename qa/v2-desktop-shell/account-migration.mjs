@@ -38,6 +38,148 @@ const stamp = '2026-12-02T18:09:00Z';
 const username = 'qa_alex_card';
 const password = 'QA Account Fixture Only 27';
 
+async function shot(page, key, viewport, renderer, label) {
+  const file = `${viewport.width}x${viewport.height}-${renderer}-${label}-${key}.png`;
+  await page.mouse.move(1, viewport.height - 1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
+  captures.push({ ...viewport, label, renderer, state: key, file });
+}
+
+async function dismissNotice(page, message) {
+  const toast = page.locator('#toast-stack .parlor-toast', { hasText: message });
+  await expect(toast).toBeVisible();
+  await toast.getByRole('button', { name: 'Dismiss notification' }).click();
+  await expect(toast).toHaveCount(0);
+}
+
+async function cookieAccount(page) {
+  return page.evaluate(async () => {
+    const response = await fetch('/account/session', { credentials: 'include' });
+    if (!response.ok) return null;
+    const { account } = await response.json();
+    return account && { username: account.username, displayName: account.displayName, privacy: account.privacy };
+  });
+}
+
+function accountControls(page) {
+  const form = page.locator('#account-form');
+  return {
+    form,
+    modal: page.locator('#account-modal'),
+    submit: form.locator('button[type=submit]'),
+    user: form.locator('#account-username-input'),
+    pass: form.locator('#account-password-input'),
+    display: form.locator('#account-display-input'),
+    status: form.locator('#account-username-status'),
+    notice: form.locator('#account-form-error'),
+    create: page.locator('#account-register-btn'),
+    login: page.locator('#account-login-btn'),
+    signedIn: page.locator('#account-signed-state'),
+    edit: page.locator('#account-edit-btn'),
+  };
+}
+
+async function verifyRegistrationAndInitialLogin(scenario) {
+  const { page, label, renderer, viewport, controls } = scenario;
+  const { form, modal, submit, user, pass, display, status, create, signedIn } = controls;
+  await create.click();
+  await expect(modal).toBeVisible();
+  await expect(user).toBeFocused();
+  await expect(status).toContainText('Enter a username');
+  await expect(submit).toBeDisabled();
+  await shot(page, 'register-empty', viewport, renderer, label);
+  await user.fill('ab');
+  await expect(status).toContainText('Use 3–16');
+  await expect(user).toHaveAttribute('aria-invalid', 'true');
+  await shot(page, 'register-invalid', viewport, renderer, label);
+  await user.fill(username);
+  await display.fill('ALEX');
+  await expect(status).toContainText('Username is available');
+  await expect(submit).toBeEnabled();
+  await shot(page, 'register-available', viewport, renderer, label);
+  await page.locator('#account-tab-login').click();
+  await expect(user).toBeFocused();
+  await expect(pass).toHaveAttribute('autocomplete', 'current-password');
+  await expect(display).toHaveCount(0);
+  await shot(page, 'login-empty', viewport, renderer, label);
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(create).toBeFocused();
+  await create.click();
+  await user.fill(username);
+  await display.fill('ALEX');
+  await pass.fill(password);
+  await expect(status).toContainText('Username is available');
+  await submit.click();
+  await expect(modal).toBeHidden();
+  await expect(signedIn).toBeVisible();
+  await dismissNotice(page, 'Account created. Your identity is saved.');
+  await expect.poll(() => cookieAccount(page)).toMatchObject({ username, displayName: 'ALEX' });
+}
+
+async function verifyAccountEditing(scenario) {
+  const { page, label, renderer, viewport, controls } = scenario;
+  const { form, modal, user, display, edit } = controls;
+  await edit.click();
+  await expect(modal).toBeVisible();
+  await expect(display).toBeFocused();
+  await expect(user).toHaveAttribute('readonly', '');
+  await expect(user).toHaveValue(username);
+  await shot(page, 'edit-original', viewport, renderer, label);
+  await display.fill('ALEX TABLE');
+  await form.locator('[name=historyVisibility]').selectOption('private');
+  await form.locator('[name=achievementsVisibility]').selectOption('private');
+  await form.locator('[name=friendRequestsVisibility]').selectOption('friends');
+  await form.locator('[name=roomInvitesVisibility]').selectOption('nobody');
+  await controls.submit.click();
+  await expect(modal).toBeHidden();
+  await dismissNotice(page, 'Account name updated.');
+  await expect.poll(() => cookieAccount(page)).toMatchObject({
+    username, displayName: 'ALEX TABLE',
+    privacy: { history: 'private', achievements: 'private', friendRequests: 'friends', roomInvites: 'nobody' },
+  });
+  await edit.click();
+  await expect(display).toHaveValue('ALEX TABLE');
+  await expect(form.locator('[name=historyVisibility]')).toHaveValue('private');
+  await expect(display).toBeFocused();
+  await shot(page, 'edit-saved', viewport, renderer, label);
+  await page.locator('#account-modal-close').click();
+  await expect(modal).toBeHidden();
+  await expect(edit).toBeFocused();
+}
+
+async function verifyLogoutAndSignInRecovery(scenario) {
+  const { page, label, renderer, viewport, controls } = scenario;
+  const { signedIn, login, user, pass, submit, notice, edit, form, display } = controls;
+  await page.locator('#account-logout-btn').click();
+  await expect(signedIn).toBeHidden();
+  await dismissNotice(page, 'Signed out. Guest mode is active.');
+  await expect.poll(() => cookieAccount(page)).toBeNull();
+  await login.click();
+  await user.fill(username);
+  await pass.fill('incorrect fixture password');
+  await submit.click();
+  await expect(notice).toContainText(/password|credentials/i);
+  await expect(submit).toBeEnabled();
+  await shot(page, 'login-rejected', viewport, renderer, label);
+  await pass.fill(password);
+  await submit.click();
+  await expect(controls.modal).toBeHidden();
+  await expect(signedIn).toBeVisible();
+  await dismissNotice(page, 'Signed in. Your identity is ready.');
+  await expect.poll(() => cookieAccount(page)).toMatchObject({ username, displayName: 'ALEX TABLE' });
+  await edit.click();
+  await expect(form.locator('[name=roomInvitesVisibility]')).toHaveValue('nobody');
+  await expect(form.locator('[name=friendRequestsVisibility]')).toHaveValue('friends');
+  await expect(display).toBeFocused();
+  await shot(page, 'edit-after-sign-in', viewport, renderer, label);
+}
+
 async function run(checkout, label, viewport, renderer) {
   const server = await serverFixture({ checkout });
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
@@ -57,140 +199,16 @@ async function run(checkout, label, viewport, renderer) {
     await expect(page.locator('#view-profile')).toBeVisible();
     await page.locator('[data-profile-tab=account]').click();
 
-    async function shot(key) {
-      const file = `${viewport.width}x${viewport.height}-${renderer}-${label}-${key}.png`;
-      await page.mouse.move(1, viewport.height - 1);
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-        await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-      });
-      await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
-      captures.push({ ...viewport, label, renderer, state: key, file });
-    }
-
-    const form = page.locator('#account-form');
-    const modal = page.locator('#account-modal');
-    const submit = form.locator('button[type=submit]');
-    const user = form.locator('#account-username-input');
-    const pass = form.locator('#account-password-input');
-    const display = form.locator('#account-display-input');
-    const status = form.locator('#account-username-status');
-    const notice = form.locator('#account-form-error');
-    const create = page.locator('#account-register-btn');
-    const login = page.locator('#account-login-btn');
-    const signedIn = page.locator('#account-signed-state');
-
-    // Verify outcome feedback as part of the actual journey, then dismiss the
-    // prior action's toast normally so it cannot change the next dialog photo.
-    async function dismissNotice(message) {
-      const toast = page.locator('#toast-stack .parlor-toast', { hasText: message });
-      await expect(toast).toBeVisible();
-      await toast.getByRole('button', { name: 'Dismiss notification' }).click();
-      await expect(toast).toHaveCount(0);
-    }
-
-    await create.click();
-    await expect(modal).toBeVisible();
-    await expect(user).toBeFocused();
-    await expect(status).toContainText('Enter a username');
-    await expect(submit).toBeDisabled();
-    await shot('register-empty');
-    await user.fill('ab');
-    await expect(status).toContainText('Use 3–16');
-    await expect(user).toHaveAttribute('aria-invalid', 'true');
-    await shot('register-invalid');
-    await user.fill(username);
-    await display.fill('ALEX');
-    await expect(status).toContainText('Username is available');
-    await expect(submit).toBeEnabled();
-    await shot('register-available');
-    await page.locator('#account-tab-login').click();
-    await expect(user).toBeFocused();
-    await expect(pass).toHaveAttribute('autocomplete', 'current-password');
-    await expect(display).toHaveCount(0);
-    await shot('login-empty');
-    await page.keyboard.press('Escape');
-    await expect(modal).toBeHidden();
-    await expect(create).toBeFocused();
-    await create.click();
-    await user.fill(username);
-    await display.fill('ALEX');
-    await pass.fill(password);
-    await expect(status).toContainText('Username is available');
-    await submit.click();
-    await expect(modal).toBeHidden();
-    await expect(signedIn).toBeVisible();
-    await dismissNotice('Account created. Your identity is saved.');
-
-    async function cookieAccount() {
-      return page.evaluate(async () => {
-        const response = await fetch('/account/session', { credentials: 'include' });
-        if (!response.ok) return null;
-        const { account } = await response.json();
-        return account && { username: account.username, displayName: account.displayName, privacy: account.privacy };
-      });
-    }
-    await expect.poll(cookieAccount).toMatchObject({ username, displayName: 'ALEX' });
-
-    const edit = page.locator('#account-edit-btn');
-    await edit.click();
-    await expect(modal).toBeVisible();
-    await expect(display).toBeFocused();
-    await expect(user).toHaveAttribute('readonly', '');
-    await expect(user).toHaveValue(username);
-    await shot('edit-original');
-    await display.fill('ALEX TABLE');
-    await form.locator('[name=historyVisibility]').selectOption('private');
-    await form.locator('[name=achievementsVisibility]').selectOption('private');
-    await form.locator('[name=friendRequestsVisibility]').selectOption('friends');
-    await form.locator('[name=roomInvitesVisibility]').selectOption('nobody');
-    await submit.click();
-    await expect(modal).toBeHidden();
-    await dismissNotice('Account name updated.');
-    await expect.poll(cookieAccount).toMatchObject({
-      username, displayName: 'ALEX TABLE',
-      privacy: { history: 'private', achievements: 'private', friendRequests: 'friends', roomInvites: 'nobody' },
-    });
-    await edit.click();
-    await expect(display).toHaveValue('ALEX TABLE');
-    await expect(form.locator('[name=historyVisibility]')).toHaveValue('private');
-    await expect(display).toBeFocused();
-    await shot('edit-saved');
-    await page.locator('#account-modal-close').click();
-    await expect(modal).toBeHidden();
-    await expect(edit).toBeFocused();
-
-    await page.locator('#account-logout-btn').click();
-    await expect(signedIn).toBeHidden();
-    await dismissNotice('Signed out. Guest mode is active.');
-    await expect.poll(cookieAccount).toBeNull();
-    await login.click();
-    await user.fill(username);
-    await pass.fill('incorrect fixture password');
-    await submit.click();
-    await expect(notice).toContainText(/password|credentials/i);
-    await expect(submit).toBeEnabled();
-    await shot('login-rejected');
-    await pass.fill(password);
-    await submit.click();
-    await expect(modal).toBeHidden();
-    await expect(signedIn).toBeVisible();
-    await dismissNotice('Signed in. Your identity is ready.');
-    await expect.poll(cookieAccount).toMatchObject({ username, displayName: 'ALEX TABLE' });
-    await edit.click();
-    await expect(form.locator('[name=roomInvitesVisibility]')).toHaveValue('nobody');
-    await expect(form.locator('[name=friendRequestsVisibility]')).toHaveValue('friends');
-    await expect(display).toBeFocused();
-    await shot('edit-after-sign-in');
-
+    const scenario = { page, label, renderer, viewport, controls: accountControls(page) };
+    await verifyRegistrationAndInitialLogin(scenario);
+    await verifyAccountEditing(scenario);
+    await verifyLogoutAndSignInRecovery(scenario);
     console.log(`PASS ${label} ${renderer} ${viewport.width}x${viewport.height}: register, validate, settle requests, edit all privacy settings, sign out, reject incorrect login, sign back in and restore preferences`);
   } finally {
     await context.close();
     await server.close();
   }
 }
-
 try {
   for (const viewport of viewports) {
     for (const renderer of renderers) {

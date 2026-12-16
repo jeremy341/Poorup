@@ -25,7 +25,7 @@ export function patrolReplayResult(account, prior, misses, settlementId) {
 export function patrolEarnsJournal(score, cleanRun, projectedAceRuns) {
     return score >= 10 || (score > 0 && cleanRun === true) || projectedAceRuns >= 3;
 }
-function patrolAchievementIds(score, cleanRun, aceRuns) {
+function patrolAchievementIds({ score, cleanRun, aceRuns }) {
     return [
         ...(score >= 10 ? ['patrol-rookie'] : []),
         ...(score >= 50 ? ['patrol-regular'] : []),
@@ -33,7 +33,7 @@ function patrolAchievementIds(score, cleanRun, aceRuns) {
         ...(aceRuns >= 3 ? ['patrol-ace'] : [])
     ];
 }
-function applyPatrolScore(account, score, misses) {
+function applyPatrolScore(account, { score, misses }) {
     const stats = account.stats || (account.stats = {});
     const previousBest = Math.max(0, Number(stats.patrolVerifiedBest) || 0);
     const beatBest = score > previousBest;
@@ -41,11 +41,11 @@ function applyPatrolScore(account, score, misses) {
     stats.patrolVerifiedAceRuns = Math.max(0, Number(stats.patrolVerifiedAceRuns) || 0) + (beatBest && previousBest > 0 ? 1 : 0);
     return { success: true, score, misses, best: stats.patrolVerifiedBest, aceRuns: stats.patrolVerifiedAceRuns };
 }
-function journalPatrolSettlement(account, settlementId, score, aceRuns, cleanRun) {
+function journalPatrolSettlement(account, settlement) {
     const pending = sanitizePendingPatrolAchievementSettlements(account.pendingPatrolAchievementSettlements);
     account.pendingPatrolAchievementSettlements = [
-        ...pending.filter(entry => entry.id !== settlementId),
-        { id: settlementId, score, aceRuns, cleanRun: cleanRun === true }
+        ...pending.filter(entry => entry.id !== settlement.id),
+        settlement
     ];
 }
 export function normalizedSettlementId(settlementId) {
@@ -56,9 +56,10 @@ export function projectedPatrolAceRuns(account, safeScore) {
     return Math.max(0, Number(account.stats?.patrolVerifiedAceRuns) || 0) + (safeScore > priorBest && priorBest > 0 ? 1 : 0);
 }
 export function applyPatrolSettlement(account, { safeScore, safeMisses, safeSettlementId, cleanRun }) {
-    const result = applyPatrolScore(account, safeScore, safeMisses);
-    if (safeSettlementId && patrolAchievementIds(safeScore, cleanRun, result.aceRuns).length) {
-        journalPatrolSettlement(account, safeSettlementId, safeScore, result.aceRuns, cleanRun);
+    const result = applyPatrolScore(account, { score: safeScore, misses: safeMisses });
+    const stats = { score: safeScore, aceRuns: result.aceRuns, cleanRun: cleanRun === true };
+    if (safeSettlementId && patrolAchievementIds(stats).length) {
+        journalPatrolSettlement(account, { id: safeSettlementId, ...stats });
     }
     if (safeSettlementId)
         result.settlementId = safeSettlementId;

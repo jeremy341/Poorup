@@ -41,14 +41,14 @@ function normalizeSeriesList(input, labels) {
     });
 }
 // A 0..1 share is drawn as 0..100% so ticks, bars and tables read the same.
-function displayScale(unit, rawSeries) {
+function displayScale({ unit, rawSeries }) {
     const shares = rawSeries.length && rawSeries.every(series => series.raw.every(value => value === null || Math.abs(value) <= 1));
     return unitKind(unit) === "percent" && shares ? 100 : 1;
 }
 function isInteger(value) {
     return typeof value === "number" && Number.isInteger(value);
 }
-function normalizeMarker(value, labelCount, maxSeriesIndex) {
+function normalizeMarker({ value, labelCount, maxSeriesIndex }) {
     const marker = fields(value);
     const index = marker.index;
     if (!isInteger(index) || index < 0 || index >= labelCount)
@@ -57,16 +57,16 @@ function normalizeMarker(value, labelCount, maxSeriesIndex) {
         index,
         kind: member(MARKER_KINDS, marker.kind) ? marker.kind : "note",
         label: String(marker.label ?? "").slice(0, 60),
-        series: clamp(isInteger(marker.series) ? marker.series : 0, 0, maxSeriesIndex),
+        series: clamp(isInteger(marker.series) ? marker.series : 0, { low: 0, high: maxSeriesIndex }),
     };
 }
-function normalizeMarkers(input, labelCount, seriesCount) {
+function normalizeMarkers({ input, labelCount, seriesCount }) {
     const markers = [];
     if (!Array.isArray(input.markers))
         return markers;
     const maxSeriesIndex = Math.max(0, seriesCount - 1);
     for (const value of input.markers) {
-        const marker = normalizeMarker(value, labelCount, maxSeriesIndex);
+        const marker = normalizeMarker({ value, labelCount, maxSeriesIndex });
         if (!marker)
             continue;
         markers.push(marker);
@@ -81,9 +81,9 @@ export function normalizeChartSpec(value = {}) {
     const labels = (Array.isArray(input.labels) ? input.labels : []).slice(0, MAX_CHART_POINTS).map(label => String(label ?? "").slice(0, 80));
     const unit = String(input.unit || "value").slice(0, 24);
     const rawSeries = normalizeSeriesList(input, labels);
-    const scale = displayScale(unit, rawSeries);
+    const scale = displayScale({ unit, rawSeries });
     const series = rawSeries.map(entry => ({ ...entry, values: entry.raw.map(value => (value === null ? null : value * scale)) }));
-    const markers = normalizeMarkers(input, labels.length, series.length);
+    const markers = normalizeMarkers({ input, labelCount: labels.length, seriesCount: series.length });
     return {
         kind,
         title: String(input.title || "Chart").slice(0, 120),
@@ -109,13 +109,13 @@ export function preferredChartHeight(spec) {
     if (!isHorizontal(spec))
         return 240;
     const row = 24 + 14 * Math.max(0, spec.series.length - 1);
-    return clamp(64 + spec.labels.length * row, 150, 540);
+    return clamp(64 + spec.labels.length * row, { low: 150, high: 540 });
 }
 /* ---------- layout ---------- */
-function axisLeft(ticks, unit) {
-    return clamp(Math.max(1, ...ticks.map(tick => formatTick(tick, unit).length)) * CHAR + 16, 34, 76);
+function axisLeft({ ticks, unit }) {
+    return clamp(Math.max(1, ...ticks.map(value => formatTick({ value, unit }).length)) * CHAR + 16, { low: 34, high: 76 });
 }
-function legendEntries(spec, startX) {
+function legendEntries({ spec, startX }) {
     if (spec.series.length < 2)
         return [];
     let x = startX;
@@ -142,26 +142,26 @@ function segmentsOf(values, xs, yAt) {
     return segments;
 }
 const linePath = (points) => `M${points.map(point => `${r(point.x)} ${r(point.y)}`).join(" L")}`;
-const areaPath = (points, baselineY) => `${linePath(points)} L${r(points[points.length - 1].x)} ${r(baselineY)} L${r(points[0].x)} ${r(baselineY)} Z`;
-function layoutLines(spec, width, height, kind) {
+const areaPath = (points, { baselineY }) => `${linePath(points)} L${r(points[points.length - 1].x)} ${r(baselineY)} L${r(points[0].x)} ${r(baselineY)} Z`;
+function layoutLines({ spec, width, height, kind }) {
     const values = spec.series.flatMap(series => series.values);
-    const scale = niceScale(values, { zero: spec.baseline === "zero", pad: 0.1, targetTicks: height < 180 ? 3 : 5, ...naturalLimits(values, spec.unit) });
-    const left = axisLeft(scale.ticks, spec.unit);
-    const legend = legendEntries(spec, left);
+    const scale = niceScale(values, { zero: spec.baseline === "zero", pad: 0.1, targetTicks: height < 180 ? 3 : 5, ...naturalLimits({ values, unit: spec.unit }) });
+    const left = axisLeft({ ticks: scale.ticks, unit: spec.unit });
+    const legend = legendEntries({ spec, startX: left });
     const top = PAD.top + (legend.length ? 22 : 0);
     const plot = { x: left, y: top, w: width - left - PAD.right, h: height - top - PAD.bottom };
     const inset = 8;
     const count = spec.labels.length;
     const xs = spec.labels.map((_, index) => (count === 1 ? plot.x + plot.w / 2 : plot.x + inset + (index / (count - 1)) * (plot.w - inset * 2)));
-    const yAt = linearScale(scale.min, scale.max, plot.y + plot.h, plot.y);
-    const baselineY = yAt(clamp(0, scale.min, scale.max));
+    const yAt = linearScale({ domain: [scale.min, scale.max], range: [plot.y + plot.h, plot.y] });
+    const baselineY = yAt(clamp(0, { low: scale.min, high: scale.max }));
     const slot = count > 1 ? (plot.w - inset * 2) / (count - 1) : plot.w;
     const lines = spec.series.map((series, index) => {
         const segments = segmentsOf(series.values, xs, yAt);
         return {
             id: series.id, name: series.name, tone: series.tone, dash: DASHES[index % DASHES.length],
             d: segments.map(linePath).join(" "),
-            area: spec.kind === "area" ? segments.map(segment => areaPath(segment, baselineY)).join(" ") : "",
+            area: spec.kind === "area" ? segments.map(segment => areaPath(segment, { baselineY })).join(" ") : "",
             points: series.values.map((value, position) => (value === null ? null : { i: position, x: xs[position], y: yAt(value) })),
         };
     });
@@ -172,23 +172,23 @@ function layoutLines(spec, width, height, kind) {
     return {
         kind, width, height, plot, scale, axis: "x", xs, baselineY, lines, markers, legend,
         dots: count <= 40 ? "all" : "last",
-        yTicks: scale.ticks.map(tick => ({ pos: yAt(tick), label: formatTick(tick, spec.unit) })),
-        xTicks: visibleLabelIndices(spec.labels, slot).map(index => ({ pos: xs[index], label: spec.labels[index], index })),
+        yTicks: scale.ticks.map(value => ({ pos: yAt(value), label: formatTick({ value, unit: spec.unit }) })),
+        xTicks: visibleLabelIndices(spec.labels, { slotWidth: slot }).map(index => ({ pos: xs[index], label: spec.labels[index], index })),
     };
 }
-function layoutVerticalBars(spec, width, height) {
+function layoutVerticalBars({ spec, width, height }) {
     const values = spec.series.flatMap(series => series.values);
-    const domain = barDomain(values, spec.unit);
+    const domain = barDomain({ values, unit: spec.unit });
     const scale = niceScale(values, { zero: true, targetTicks: height < 180 ? 3 : 5, domain });
-    const left = axisLeft(scale.ticks, spec.unit);
-    const legend = legendEntries(spec, left);
+    const left = axisLeft({ ticks: scale.ticks, unit: spec.unit });
+    const legend = legendEntries({ spec, startX: left });
     const top = PAD.top + (legend.length ? 22 : 0) + 8;
     const plot = { x: left, y: top, w: width - left - PAD.right, h: height - top - PAD.bottom };
     const count = spec.labels.length;
     const slot = plot.w / count;
     const groupW = Math.min(slot * 0.7, 64 * spec.series.length);
     const barW = groupW / spec.series.length;
-    const yAt = linearScale(scale.min, scale.max, plot.y + plot.h, plot.y);
+    const yAt = linearScale({ domain: [scale.min, scale.max], range: [plot.y + plot.h, plot.y] });
     const zeroY = yAt(0);
     const xs = spec.labels.map((_, index) => plot.x + slot * (index + 0.5));
     const bars = [];
@@ -203,23 +203,23 @@ function layoutVerticalBars(spec, width, height) {
         });
     }));
     const withValues = spec.showValues && bars.length <= 14 && barW >= 18;
-    const shown = visibleLabelIndices(spec.labels, slot);
+    const shown = visibleLabelIndices(spec.labels, { slotWidth: slot });
     const every = shown.length > 1 ? shown[1] - shown[0] : 1;
     const maxChars = Math.max(3, Math.floor((slot * every - 6) / CHAR));
     return {
         kind: "bar", horizontal: false, width, height, plot, scale, axis: "x", xs, legend, bars, zeroPos: zeroY,
-        valueLabels: withValues ? bars.map(bar => ({ x: bar.x + bar.w / 2, y: bar.value >= 0 ? bar.y - 4 : bar.y + bar.h + 11, text: formatTick(bar.value, spec.unit) })) : [],
-        yTicks: scale.ticks.map(tick => ({ pos: yAt(tick), label: formatTick(tick, spec.unit) })),
-        xTicks: shown.map(index => ({ pos: xs[index], label: truncateLabel(spec.labels[index], maxChars), index })),
+        valueLabels: withValues ? bars.map(bar => ({ x: bar.x + bar.w / 2, y: bar.value >= 0 ? bar.y - 4 : bar.y + bar.h + 11, text: formatTick({ value: bar.value, unit: spec.unit }) })) : [],
+        yTicks: scale.ticks.map(value => ({ pos: yAt(value), label: formatTick({ value, unit: spec.unit }) })),
+        xTicks: shown.map(index => ({ pos: xs[index], label: truncateLabel(spec.labels[index], { maxChars }), index })),
     };
 }
-function layoutHorizontalBars(spec, width, height) {
+function layoutHorizontalBars({ spec, width, height }) {
     const values = spec.series.flatMap(series => series.values);
-    const domain = barDomain(values, spec.unit);
+    const domain = barDomain({ values, unit: spec.unit });
     const scale = niceScale(values, { zero: true, targetTicks: domain ? 5 : 4, domain });
-    const labelW = clamp(Math.max(1, ...spec.labels.map(label => label.length)) * CHAR + 14, 56, width * 0.4);
+    const labelW = clamp(Math.max(1, ...spec.labels.map(label => label.length)) * CHAR + 14, { low: 56, high: width * 0.4 });
     const maxChars = Math.floor((labelW - 12) / CHAR);
-    const legend = legendEntries(spec, labelW);
+    const legend = legendEntries({ spec, startX: labelW });
     const top = PAD.top + (legend.length ? 22 : 0);
     const valueRoom = spec.showValues ? 44 : 8;
     const plot = { x: labelW, y: top, w: Math.max(40, width - labelW - PAD.right - valueRoom), h: height - top - 24 };
@@ -227,7 +227,7 @@ function layoutHorizontalBars(spec, width, height) {
     const slot = plot.h / count;
     const groupH = Math.min(slot * 0.7, 26 * spec.series.length);
     const barH = groupH / spec.series.length;
-    const xAt = linearScale(scale.min, scale.max, plot.x, plot.x + plot.w);
+    const xAt = linearScale({ domain: [scale.min, scale.max], range: [plot.x, plot.x + plot.w] });
     const zeroX = xAt(0);
     const ys = spec.labels.map((_, index) => plot.y + slot * (index + 0.5));
     const bars = [];
@@ -244,10 +244,10 @@ function layoutHorizontalBars(spec, width, height) {
     return {
         kind: "bar", horizontal: true, width, height, plot, scale, axis: "y", ys, legend, bars, zeroPos: zeroX,
         valueLabels: spec.showValues ? bars.map(bar => (bar.value >= 0
-            ? { x: bar.x + bar.w + 5, y: bar.y + bar.h / 2 + 3.5, anchor: "start", text: formatTick(bar.value, spec.unit) }
-            : { x: bar.x - 5, y: bar.y + bar.h / 2 + 3.5, anchor: "end", text: formatTick(bar.value, spec.unit) })) : [],
-        rowLabels: spec.labels.map((label, index) => ({ y: ys[index] + 3.5, text: truncateLabel(label, maxChars), full: label })),
-        xTicks: scale.ticks.map(tick => ({ pos: xAt(tick), label: formatTick(tick, spec.unit) })),
+            ? { x: bar.x + bar.w + 5, y: bar.y + bar.h / 2 + 3.5, anchor: "start", text: formatTick({ value: bar.value, unit: spec.unit }) }
+            : { x: bar.x - 5, y: bar.y + bar.h / 2 + 3.5, anchor: "end", text: formatTick({ value: bar.value, unit: spec.unit }) })) : [],
+        rowLabels: spec.labels.map((label, index) => ({ y: ys[index] + 3.5, text: truncateLabel(label, { maxChars }), full: label })),
+        xTicks: scale.ticks.map(value => ({ pos: xAt(value), label: formatTick({ value, unit: spec.unit }) })),
     };
 }
 export function layoutChart(spec, { width = 360, height = 240 } = {}) {
@@ -256,11 +256,11 @@ export function layoutChart(spec, { width = 360, height = 240 } = {}) {
     if (!spec.labels.length || !spec.series.length)
         return { kind: spec.kind, width: w, height: h, empty: true, axis: "x", xs: [], legend: [] };
     if (spec.kind === "bar")
-        return isHorizontal(spec) ? layoutHorizontalBars(spec, w, h) : layoutVerticalBars(spec, w, h);
-    return layoutLines(spec, w, h, spec.kind);
+        return isHorizontal(spec) ? layoutHorizontalBars({ spec, width: w, height: h }) : layoutVerticalBars({ spec, width: w, height: h });
+    return layoutLines({ spec, width: w, height: h, kind: spec.kind });
 }
 /** Index of the category nearest a pixel position along the chart's category axis. */
-export function nearestIndex(model, x, y) {
+export function nearestIndex(model, { x, y }) {
     const positions = model.axis === "y" ? model.ys : model.xs;
     if (!positions?.length)
         return -1;
@@ -273,9 +273,9 @@ export function nearestIndex(model, x, y) {
     return best;
 }
 /* ---------- svg ---------- */
-function pointTitle(spec, seriesIndex, index) {
+function pointTitle(spec, { seriesIndex, index }) {
     const series = spec.series[seriesIndex];
-    return `${spec.labels[index]} · ${series.name}: ${formatValue(series.raw[index], spec.unit)}`;
+    return `${spec.labels[index]} · ${series.name}: ${formatValue({ value: series.raw[index], unit: spec.unit })}`;
 }
 function gridMarkup(model) {
     const { plot } = model;
@@ -304,7 +304,7 @@ function markerShape(marker) {
 }
 function seriesMarkup(model, spec) {
     if (model.kind === "bar") {
-        const bars = model.bars.map(bar => `<rect class="pc-bar pc-tone-${bar.tone}" data-i="${bar.i}" data-s="${bar.s}" x="${r(bar.x)}" y="${r(bar.y)}" width="${r(bar.w)}" height="${r(bar.h)}"><title>${esc(pointTitle(spec, bar.s, bar.i))}</title></rect>`).join("");
+        const bars = model.bars.map(bar => `<rect class="pc-bar pc-tone-${bar.tone}" data-i="${bar.i}" data-s="${bar.s}" x="${r(bar.x)}" y="${r(bar.y)}" width="${r(bar.w)}" height="${r(bar.h)}"><title>${esc(pointTitle(spec, { seriesIndex: bar.s, index: bar.i }))}</title></rect>`).join("");
         const values = model.valueLabels.map(label => `<text x="${r(label.x)}" y="${r(label.y)}" text-anchor="${("anchor" in label && label.anchor) || "middle"}">${esc(label.text)}</text>`).join("");
         return `<g class="pc-bars">${bars}</g><g class="pc-values">${values}</g>`;
     }
@@ -312,7 +312,7 @@ function seriesMarkup(model, spec) {
         const dots = model.dots === "all" ? line.points.filter(point => point !== null) : [...line.points].reverse().filter(point => point !== null).slice(0, 1);
         const area = line.area ? `<path class="pc-area" d="${line.area}"/>` : "";
         const path = line.d ? `<path class="pc-line" d="${line.d}"${line.dash ? ` stroke-dasharray="${line.dash}"` : ""}/>` : "";
-        const squares = dots.map(point => `<rect class="pc-dot" data-i="${point.i}" x="${r(point.x - 3)}" y="${r(point.y - 3)}" width="6" height="6"><title>${esc(pointTitle(spec, index, point.i))}</title></rect>`).join("");
+        const squares = dots.map(point => `<rect class="pc-dot" data-i="${point.i}" x="${r(point.x - 3)}" y="${r(point.y - 3)}" width="6" height="6"><title>${esc(pointTitle(spec, { seriesIndex: index, index: point.i }))}</title></rect>`).join("");
         return `<g class="pc-series pc-tone-${line.tone}">${area}${path}${squares}</g>`;
     }).join("");
     const markers = model.markers.map(marker => `<g class="pc-marker pc-marker-${marker.kind}" data-i="${marker.index}"><path d="${markerShape(marker)}"/><title>${esc(`${spec.labels[marker.index]} · ${marker.label || marker.kind}`)}</title></g>`).join("");
@@ -328,7 +328,7 @@ export function chartSVG(model, spec, { label = "", describedBy = "" } = {}) {
 }
 /** Markup for the hover/keyboard readout at category `index`: crosshair, point rings and a value box. */
 // Where the readout is anchored: over the point for a column chart, over the row for a bar chart.
-function hoverAnchor(model, index) {
+function hoverAnchor(model, { index }) {
     const yAxis = model.axis === "y";
     return {
         x: yAxis ? model.plot.x + model.plot.w / 2 : model.xs[index],
@@ -336,16 +336,16 @@ function hoverAnchor(model, index) {
     };
 }
 // The readout box beside the anchor, flipped to the left near the right edge and kept inside the chart.
-function hoverBox(model, lines, anchor) {
+function hoverBox({ model, lines, anchor }) {
     const boxW = Math.max(...lines.map(line => line.length)) * CHAR + 16;
     const boxH = lines.length * 14 + 10;
     const flip = anchor.x + 14 + boxW > model.width - 4;
-    const boxX = clamp(flip ? anchor.x - 14 - boxW : anchor.x + 14, 4, model.width - boxW - 4);
-    const boxY = clamp(model.axis === "y" ? anchor.y - boxH / 2 : anchor.y, 4, model.height - boxH - 4);
+    const boxX = clamp(flip ? anchor.x - 14 - boxW : anchor.x + 14, { low: 4, high: model.width - boxW - 4 });
+    const boxY = clamp(model.axis === "y" ? anchor.y - boxH / 2 : anchor.y, { low: 4, high: model.height - boxH - 4 });
     return { x: boxX, y: boxY, w: boxW, h: boxH };
 }
 // The vertical cursor and the rings on each series at this index. Only line charts on a column axis get them.
-function hoverCursorMarkup(model, index, anchorX) {
+function hoverCursorMarkup({ model, index, anchorX }) {
     if (model.axis !== "x" || model.kind === "bar")
         return "";
     return `<line class="pc-cursor" x1="${r(anchorX)}" y1="${r(model.plot.y)}" x2="${r(anchorX)}" y2="${r(model.plot.y + model.plot.h)}"/>`
@@ -357,11 +357,11 @@ function hoverCursorMarkup(model, index, anchorX) {
 export function hoverMarkup(model, spec, index) {
     if ("empty" in model || index < 0 || index >= spec.labels.length)
         return "";
-    const lines = [spec.labels[index], ...spec.series.map(series => (spec.series.length > 1 ? `${series.name}: ` : "") + formatValue(series.raw[index], spec.unit))];
+    const lines = [spec.labels[index], ...spec.series.map(series => (spec.series.length > 1 ? `${series.name}: ` : "") + formatValue({ value: series.raw[index], unit: spec.unit }))];
     spec.markers.filter(marker => marker.index === index && marker.label).forEach(marker => lines.push(marker.label));
-    const anchor = hoverAnchor(model, index);
-    const box = hoverBox(model, lines, anchor);
-    const cursor = hoverCursorMarkup(model, index, anchor.x);
+    const anchor = hoverAnchor(model, { index });
+    const box = hoverBox({ model, lines, anchor });
+    const cursor = hoverCursorMarkup({ model, index, anchorX: anchor.x });
     const text = lines.map((line, row) => `<text x="${r(box.x + 8)}" y="${r(box.y + 14 + row * 14)}">${esc(line)}</text>`).join("");
     return `${cursor}<g class="pc-readout"><rect x="${r(box.x)}" y="${r(box.y)}" width="${r(box.w)}" height="${r(box.h)}"/>${text}</g>`;
 }
@@ -369,7 +369,7 @@ export function hoverMarkup(model, spec, index) {
 export function readoutText(spec, index) {
     if (index < 0 || index >= spec.labels.length)
         return "";
-    const values = spec.series.map(series => `${spec.series.length > 1 ? `${series.name} ` : ""}${formatValue(series.raw[index], spec.unit)}`);
+    const values = spec.series.map(series => `${spec.series.length > 1 ? `${series.name} ` : ""}${formatValue({ value: series.raw[index], unit: spec.unit })}`);
     const notes = spec.markers.filter(marker => marker.index === index && marker.label).map(marker => marker.label);
     return [spec.labels[index], ...values, ...notes].join(", ");
 }
@@ -391,7 +391,7 @@ export function sparklineSVG(values, { width = 96, height = 24, tone = "primary"
     const low = Math.min(...present);
     const high = Math.max(...present);
     const inset = 3;
-    const yAt = linearScale(low === high ? low - 1 : low, low === high ? high + 1 : high, h - inset, inset);
+    const yAt = linearScale({ domain: [low === high ? low - 1 : low, low === high ? high + 1 : high], range: [h - inset, inset] });
     const xs = numbers.map((_, index) => inset + (index / (numbers.length - 1)) * (w - inset * 2));
     const path = segmentsOf(numbers, xs, yAt).map(linePath).join(" ");
     const lastIndex = numbers.map(value => value !== null).lastIndexOf(true);

@@ -64,34 +64,33 @@ interface AccountFence {
   readonly generation: number;
 }
 
+type AuthGeneration = () => number;
+type FenceValidator = (token: AccountFence | undefined) => boolean;
+
+function currentSocialFence(state: AccountState, getAuthGeneration: AuthGeneration, token: AccountFence | undefined) {
+  return Boolean(token?.accountId && token.accountId === state.account?.account?.id && token.generation === getAuthGeneration());
+}
+
+function beginSocialFriendRequest(state: AccountState, pending: Map<string, AccountFence>, id: string | number | undefined, token: () => AccountFence, isCurrent: FenceValidator) {
+  if (!id || !state.account?.account || isCurrent(pending.get(String(id)))) return null;
+  const request = token();
+  pending.set(String(id), request);
+  return request;
+}
+
+function finishSocialFriendRequest(pending: Map<string, AccountFence>, id: string | number | undefined, token: AccountFence, isCurrent: FenceValidator) {
+  if (pending.get(String(id)) !== token) return false;
+  pending.delete(String(id));
+  return isCurrent(token);
+}
+
 export function createSocialIdentity(state: AccountState, getAuthGeneration: () => number) {
   const pendingFriendRequests = new Map<string, AccountFence>();
-
-  function socialAuthToken(): AccountFence {
-    return { accountId: state.account?.account?.id, generation: getAuthGeneration() };
-  }
-
-  function socialAuthCurrent(token: AccountFence | undefined) {
-    return !!token?.accountId && token.accountId === state.account?.account?.id && token.generation === getAuthGeneration();
-  }
-
-  function friendRequestPending(id: string | number | undefined) {
-    return socialAuthCurrent(pendingFriendRequests.get(String(id)));
-  }
-
-  function beginFriendRequestAction(id: string | number | undefined) {
-    if (!id || !state.account?.account || friendRequestPending(id)) return null;
-    const token = socialAuthToken();
-    pendingFriendRequests.set(String(id), token);
-    return token;
-  }
-
-  function finishFriendRequestAction(id: string | number | undefined, token: AccountFence) {
-    if (pendingFriendRequests.get(String(id)) !== token) return false;
-    pendingFriendRequests.delete(String(id));
-    return socialAuthCurrent(token);
-  }
-
+  const socialAuthToken = (): AccountFence => ({ accountId: state.account?.account?.id, generation: getAuthGeneration() });
+  const socialAuthCurrent: FenceValidator = token => currentSocialFence(state, getAuthGeneration, token);
+  const friendRequestPending = (id: string | number | undefined) => socialAuthCurrent(pendingFriendRequests.get(String(id)));
+  const beginFriendRequestAction = (id: string | number | undefined) => beginSocialFriendRequest(state, pendingFriendRequests, id, socialAuthToken, socialAuthCurrent);
+  const finishFriendRequestAction = (id: string | number | undefined, token: AccountFence) => finishSocialFriendRequest(pendingFriendRequests, id, token, socialAuthCurrent);
   return { socialAuthToken, socialAuthCurrent, friendRequestPending, beginFriendRequestAction, finishFriendRequestAction };
 }
 
@@ -108,6 +107,38 @@ interface SocialSnapshotHost extends SocialTimers, Pick<SocialIdentity, "socialA
   renderSocialSurface: SocialDraw;
   focusSocialPage(): void;
   socialSnapshotHasRows(): boolean;
+}
+
+function settleSocialRequest({
+  requestId, latestRequest, session, response, host, state, renderSocialSurface, target, preserveFocus, timer, resetTimer,
+}: {
+  readonly requestId: number;
+  readonly latestRequest: number;
+  readonly session: AccountFence;
+  readonly response: SnapshotReply | undefined;
+  readonly host: SocialSnapshotHost;
+  readonly state: SocialState;
+  readonly renderSocialSurface: SocialDraw;
+  readonly target: SocialSurface;
+  readonly preserveFocus: boolean;
+  readonly timer: number | null;
+  readonly resetTimer: () => void;
+}) {
+  if (requestId !== latestRequest || !host.socialAuthCurrent(session)) return;
+  host.clearTimeout(timer);
+  resetTimer();
+  state.socialLoading = false;
+  if (response?.success && response.social) {
+    state.social = response.social;
+    state.socialError = "";
+    state.socialStale = false;
+    renderSocialSurface(target);
+    if (target === SOCIAL_PAGE && !preserveFocus) host.focusSocialPage();
+    return;
+  }
+  state.socialError = response?.error || "Social data is temporarily unavailable. Try again.";
+  state.socialStale = host.socialSnapshotHasRows();
+  renderSocialSurface(target);
 }
 
 export function createSocialSnapshot(host: SocialSnapshotHost) {
@@ -131,24 +162,9 @@ export function createSocialSnapshot(host: SocialSnapshotHost) {
     host.clearTimeout(timer);
     renderSocialSurface(target);
 
-    function settle(response: SnapshotReply | undefined) {
-      if (requestId !== latestRequest || !host.socialAuthCurrent(session)) return;
-      host.clearTimeout(timer);
-      timer = null;
-      state.socialLoading = false;
-      if (response?.success && response.social) {
-        state.social = response.social;
-        state.socialError = "";
-        state.socialStale = false;
-        renderSocialSurface(target);
-        if (target === SOCIAL_PAGE && !preserveFocus) host.focusSocialPage();
-      } else {
-        state.socialError = response?.error || "Social data is temporarily unavailable. Try again.";
-        state.socialStale = host.socialSnapshotHasRows();
-        renderSocialSurface(target);
-      }
-    }
-
+    const settle = (response: SnapshotReply | undefined) => settleSocialRequest({
+      requestId, latestRequest, session, response, host, state, renderSocialSurface, target, preserveFocus, timer, resetTimer: () => { timer = null; },
+    });
     timer = host.setTimeout(() => settle({ success: false, error: "Social sync timed out. Try again." }), SOCIAL_REQUEST_TIMEOUT_MS);
     host.emitServer("get-social-data", {}, settle);
   };

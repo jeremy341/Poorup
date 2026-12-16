@@ -8,12 +8,17 @@ export function finite(value: unknown) {
   return Number.isFinite(number) ? number : null;
 }
 
-export function clamp(value: number, low: number, high: number) {
+interface NumericBounds {
+  readonly low: number;
+  readonly high: number;
+}
+
+export function clamp(value: number, { low, high }: NumericBounds) {
   return Math.min(high, Math.max(low, value));
 }
 
 /** 1 / 2 / 5 x 10^n step that yields roughly `targetTicks` gridlines over `range`. */
-export function niceStep(range: number, targetTicks = 5) {
+export function niceStep({ range, targetTicks = 5 }: { readonly range: number; readonly targetTicks?: number }) {
   if (!(range > 0)) return 1;
   const rough = range / Math.max(1, targetTicks);
   const power = 10 ** Math.floor(Math.log10(rough));
@@ -42,12 +47,17 @@ interface ScaleOptions {
   domain?: Bounds | null;
 }
 
+interface UnitValues {
+  readonly values: readonly unknown[];
+  readonly unit: unknown;
+}
+
 /**
  * Limits the data cannot cross, so axis padding never invents impossible values:
  * no negative ticks for money or counts that were never negative, no tick past 100%.
  * Only the natural limits 0 and 100 are used, and every nice step divides both.
  */
-export function naturalLimits(values: readonly unknown[], unit: unknown): NaturalLimits {
+export function naturalLimits({ values, unit }: UnitValues): NaturalLimits {
   const numbers = presentNumbers(values);
   const limits: NaturalLimits = {};
   if (numbers.length && numbers.every(value => value >= 0)) limits.floor = 0;
@@ -59,7 +69,7 @@ export function naturalLimits(values: readonly unknown[], unit: unknown): Natura
  * Bars of a share are measured against the whole (0 to 100%), so an 8% rate looks like 8%
  * and not like a full bar. Anything outside 0 to 100 falls back to the data-driven scale.
  */
-export function barDomain(values: readonly unknown[], unit: unknown): Bounds | null {
+export function barDomain({ values, unit }: UnitValues): Bounds | null {
   const numbers = presentNumbers(values);
   const share = unitKind(unit) === "percent" && numbers.length && numbers.every(value => value >= 0 && value <= 100);
   return share ? [0, 100] : null;
@@ -77,7 +87,7 @@ function flatRangeBounds(value: number, zero: boolean): Bounds {
   return [value - bump, value + bump];
 }
 
-function scaleBounds(min: number, max: number, zero: boolean, pad: number): Bounds {
+function scaleBounds({ min, max, zero, pad }: { min: number; max: number; zero: boolean; pad: number }): Bounds {
   let low = min;
   let high = max;
   if (zero) {
@@ -99,11 +109,11 @@ export function niceScale(values: readonly unknown[], { zero = false, targetTick
   if (domain) {
     [min, max] = domain;
   } else {
-    [min, max] = scaleBounds(min, max, zero, pad);
+    [min, max] = scaleBounds({ min, max, zero, pad });
     if (floor !== null) min = Math.max(min, floor);
     if (ceil !== null) max = Math.min(max, ceil);
   }
-  const step = niceStep(max - min, targetTicks);
+  const step = niceStep({ range: max - min, targetTicks });
   const low = Math.floor(min / step + 1e-9) * step;
   const high = Math.ceil(max / step - 1e-9) * step;
   const count = Math.max(1, Math.round((high - low) / step));
@@ -111,7 +121,9 @@ export function niceScale(values: readonly unknown[], { zero = false, targetTick
   return { min: ticks[0]!, max: ticks[ticks.length - 1]!, step, ticks };
 }
 
-export function linearScale(domainStart: number, domainEnd: number, rangeStart: number, rangeEnd: number) {
+export function linearScale({ domain, range }: { readonly domain: Bounds; readonly range: Bounds }) {
+  const [domainStart, domainEnd] = domain;
+  const [rangeStart, rangeEnd] = range;
   const span = domainEnd - domainStart || 1;
   return (value: number) => rangeStart + ((value - domainStart) / span) * (rangeEnd - rangeStart);
 }
@@ -121,7 +133,7 @@ export function linearScale(domainStart: number, domainEnd: number, rangeStart: 
  * between neighbouring labels; the first label always shows and the last one
  * joins it when there is room, so a long series never collides or hides its end.
  */
-export function visibleLabelIndices(labels: readonly unknown[], slotWidth: number, { charWidth = 7.2, gap = 10 } = {}) {
+export function visibleLabelIndices(labels: readonly unknown[], { slotWidth, charWidth = 7.2, gap = 10 }: { readonly slotWidth: number; readonly charWidth?: number; readonly gap?: number }) {
   const count = labels.length;
   if (!count) return [];
   const longest = Math.max(1, ...labels.map(label => String(label).length));
@@ -135,7 +147,7 @@ export function visibleLabelIndices(labels: readonly unknown[], slotWidth: numbe
   return indices;
 }
 
-export function truncateLabel(label: unknown, maxChars: number) {
+export function truncateLabel(label: unknown, { maxChars }: { readonly maxChars: number }) {
   const text = String(label ?? "");
   if (maxChars < 2 || text.length <= maxChars) return text;
   return `${text.slice(0, Math.max(1, maxChars - 1))}…`;
@@ -155,7 +167,7 @@ function formatNumber(value: number, maximumFractionDigits = 1) {
 }
 
 /** Full-precision value for tables and hover readouts. A share written as 0..1 reads as a percentage. */
-export function formatValue(value: unknown, unit: unknown) {
+export function formatValue({ value, unit }: { readonly value: unknown; readonly unit: unknown }) {
   const number = finite(value);
   if (number === null) return "N/A";
   const kind = unitKind(unit);
@@ -169,7 +181,7 @@ export function formatValue(value: unknown, unit: unknown) {
 const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 
 /** Short axis label. The value is already in display units (percent charts are pre-scaled). */
-export function formatTick(value: number, unit: unknown) {
+export function formatTick({ value, unit }: { readonly value: number; readonly unit: unknown }) {
   const kind = unitKind(unit);
   if (kind === "percent") return `${formatNumber(value, 1)}%`;
   const text = Math.abs(value) >= 10000 ? COMPACT.format(value) : formatNumber(value, 2);

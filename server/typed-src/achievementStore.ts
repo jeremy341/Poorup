@@ -180,7 +180,8 @@ function resolveHistory(historyForAccount: AccountHistoryReader, accountId: stri
   return Array.isArray(historyResult) ? historyResult : [];
 }
 
-function countTreasureCards(history: AchievementMatch[], matchRecord: AchievementMatch, accountId: string) {
+function countTreasureCards(input: { history: AchievementMatch[]; matchRecord: AchievementMatch; accountId: string }) {
+  const { history, matchRecord, accountId } = input;
   const treasureCards = new Set();
   history.concat(matchRecord).forEach(record => {
     const owner = (record?.participants || []).find(entry => entry.accountId === accountId);
@@ -195,7 +196,8 @@ function countEventNames(history: AchievementMatch[], globalEvents: unknown[]) {
   return eventNames.size;
 }
 
-function othersCashSum(participants: Participant[], accountId: string) {
+function othersCashSum(input: { participants: Participant[]; accountId: string }) {
+  const { participants, accountId } = input;
   return participants
     .filter(entry => entry.accountId !== accountId)
     .reduce((sum, entry) => sum + (Number(entry.endingCash) || 0), 0);
@@ -207,11 +209,11 @@ function buildMatchContext(participant: Participant, shared: SharedContext, acco
   return {
     participant,
     isWinner: participant.finalPlacement === 1,
-    othersCash: othersCashSum(shared.participants, accountId),
+    othersCash: othersCashSum({ participants: shared.participants, accountId }),
     contracts: shared.contracts,
     globalEvents: shared.globalEvents,
     eventCombinations: shared.eventCombinations,
-    treasureCardCount: countTreasureCards(history, shared.matchRecord, accountId),
+    treasureCardCount: countTreasureCards({ history, matchRecord: shared.matchRecord, accountId }),
     eventCount: countEventNames(history, shared.globalEvents),
   };
 }

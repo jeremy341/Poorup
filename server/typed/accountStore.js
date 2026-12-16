@@ -441,14 +441,14 @@ export class AccountStore {
         this.loginFailures.clear(account.username);
         return updated;
     }
-    shouldRevokeLiveSession(owner, accountUsername, keepToken, token) {
+    shouldRevokeLiveSession(owner, { accountUsername, keepToken }, token) {
         if (owner !== accountUsername)
             return false;
         if (keepToken && token === keepToken)
             return false;
         return true;
     }
-    shouldRevokeHash(owner, accountUsername, keepToken, hash) {
+    shouldRevokeHash(owner, { accountUsername, keepToken }, hash) {
         if (owner !== accountUsername)
             return false;
         if (!keepToken)
@@ -460,10 +460,10 @@ export class AccountStore {
             return true;
         }
     }
-    revokeLiveSessionsForAccount(accountUsername, keepToken) {
+    revokeLiveSessionsForAccount(policy) {
         let revoked = 0;
         for (const [token, owner] of [...this.sessions]) {
-            if (!this.shouldRevokeLiveSession(owner, accountUsername, keepToken, token))
+            if (!this.shouldRevokeLiveSession(owner, policy, token))
                 continue;
             this.sessions.delete(token);
             this.sessionIssuedAt.delete(token);
@@ -471,9 +471,9 @@ export class AccountStore {
         }
         return revoked;
     }
-    revokeHashSessionsForAccount(accountUsername, keepToken) {
+    revokeHashSessionsForAccount(policy) {
         for (const [hash, owner] of [...this.sessionHashes]) {
-            if (!this.shouldRevokeHash(owner, accountUsername, keepToken, hash))
+            if (!this.shouldRevokeHash(owner, policy, hash))
                 continue;
             this.sessionHashes.delete(hash);
             this.sessionIssuedAt.delete(hash);
@@ -483,8 +483,8 @@ export class AccountStore {
         const account = this.getAccountById(accountId);
         if (!account)
             return 0;
-        const revoked = this.revokeLiveSessionsForAccount(account.username, keepToken);
-        this.revokeHashSessionsForAccount(account.username, keepToken);
+        const revoked = this.revokeLiveSessionsForAccount({ accountUsername: account.username, keepToken });
+        this.revokeHashSessionsForAccount({ accountUsername: account.username, keepToken });
         if (!keepToken)
             account.sessionTokenHash = null;
         if (persist)

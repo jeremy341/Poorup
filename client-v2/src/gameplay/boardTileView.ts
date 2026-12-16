@@ -44,12 +44,13 @@ const arrowSteps: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1],
 };
 
-export function nextBoardTile(tiles: readonly GridSpace[], fromIndex: number, key: string): number | null {
+function edgeTileIndex(tiles: readonly GridSpace[], key: string): number | null | undefined {
   if (key === 'Home') return tiles[0]?.i ?? null;
   if (key === 'End') return tiles.at(-1)?.i ?? null;
-  const step = Object.hasOwn(arrowSteps,key) ? arrowSteps[key] : undefined;
-  const origin = tiles.find(tile => tile.i === fromIndex);
-  if (!step || !origin) return null;
+  return undefined;
+}
+
+function findAlongAxis(tiles: readonly GridSpace[], origin: GridSpace, step: readonly [number, number]): number | null {
   const [dx,dy] = step;
   const maxCol = Math.max(...tiles.map(tile => tile.col));
   const maxRow = Math.max(...tiles.map(tile => tile.row));
@@ -59,6 +60,18 @@ export function nextBoardTile(tiles: readonly GridSpace[], fromIndex: number, ke
     if (next) return next.i;
   }
   return null;
+}
+
+function directionalTileIndex(tiles: readonly GridSpace[], fromIndex: number, key: string): number | null {
+  const step = Object.hasOwn(arrowSteps,key) ? arrowSteps[key] : undefined;
+  const origin = tiles.find(tile => tile.i === fromIndex);
+  if (!step || !origin) return null;
+  return findAlongAxis(tiles, origin, step);
+}
+
+export function nextBoardTile(tiles: readonly GridSpace[], fromIndex: number, key: string): number | null {
+  const edgeIndex = edgeTileIndex(tiles, key);
+  return edgeIndex === undefined ? directionalTileIndex(tiles, fromIndex, key) : edgeIndex;
 }
 
 export function tileClassName(tile: BoardTile): string {

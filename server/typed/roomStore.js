@@ -5,7 +5,8 @@ export const LOBBY_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 // A lobby with a connected human is re-stamped this often so an idle but occupied lobby is not mistaken for an abandoned one at boot.
 export const LOBBY_HEARTBEAT_MS = 60 * 1000;
 export const LOBBY_FLUSH_INTERVAL_MS = 2_000;
-function stampedSnapshot(snapshot, updatedAt) {
+function stampedSnapshot(input) {
+    const { snapshot, updatedAt } = input;
     return { ...snapshot, updatedAt };
 }
 export function createRoomPersistence({ store, roomManager, now = Date.now, maxAgeMs = LOBBY_SNAPSHOT_MAX_AGE_MS, heartbeatMs = LOBBY_HEARTBEAT_MS, graceMs, liveRounds = false, log = console } = {}) {
@@ -19,7 +20,8 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
         const detail = error;
         log?.error?.(`Room persistence: ${message}${detail?.message ? ` (${detail.message})` : ''}`);
     }
-    function dropRow(roomId, version) {
+    function dropRow(input) {
+        const { roomId, version } = input;
         const result = persistenceStore.deleteRoom(roomId, version);
         if (result?.success === false && result.code !== 'STALE_VERSION')
             warn(`could not delete ${roomId}: ${result.error || result.code}`);
@@ -30,7 +32,7 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
     function restore() {
         const at = now();
         const summary = { restored: 0, pruned: 0, skipped: 0 };
-        restoreStoredRooms(readStoredRooms(), at, summary);
+        restoreStoredRooms({ rows: readStoredRooms(), at, summary });
         return summary;
     }
     function readStoredRooms() {
@@ -42,31 +44,35 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
             return [];
         }
     }
-    function restoreStoredRooms(rows, at, summary) {
+    function restoreStoredRooms(input) {
+        const { rows, at, summary } = input;
         rows.sort((left, right) => Number(right.snapshot?.updatedAt || 0) - Number(left.snapshot?.updatedAt || 0));
         for (const row of rows)
-            restoreStoredRoom(row, at, summary);
+            restoreStoredRoom({ row, at, summary });
     }
-    function restoreStoredRoom(row, at, summary) {
+    function restoreStoredRoom(input) {
+        const { row, at, summary } = input;
         const active = row.snapshot?.kind === 'live-round';
         if (shouldIgnoreLiveRound(active))
             return;
         const updatedAt = Number(row.snapshot?.updatedAt);
-        const fresh = isFreshSnapshot(updatedAt, at);
-        const room = restoreRoom(row, active, fresh, at);
+        const fresh = isFreshSnapshot({ updatedAt, at });
+        const room = restoreRoom({ row, active, fresh, at });
         if (!room) {
-            recordRestoreFailure(row, fresh, summary);
+            recordRestoreFailure({ row, fresh, summary });
             return;
         }
-        rememberRestoredRoom(row, room, active, updatedAt, summary);
+        rememberRestoredRoom({ row, room, active, updatedAt, summary });
     }
     function shouldIgnoreLiveRound(active) {
         return active && !liveRounds;
     }
-    function isFreshSnapshot(updatedAt, at) {
+    function isFreshSnapshot(input) {
+        const { updatedAt, at } = input;
         return Number.isFinite(updatedAt) && at - updatedAt <= maxAgeMs && updatedAt <= at + maxAgeMs;
     }
-    function restoreRoom(row, active, fresh, at) {
+    function restoreRoom(input) {
+        const { row, active, fresh, at } = input;
         if (!fresh)
             return null;
         try {
@@ -79,11 +85,13 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
             return null;
         }
     }
-    function recordRestoreFailure(row, fresh, summary) {
+    function recordRestoreFailure(input) {
+        const { row, fresh, summary } = input;
         summary[fresh ? 'skipped' : 'pruned'] += 1;
-        dropRow(row.roomId, row.version);
+        dropRow({ roomId: row.roomId, version: row.version });
     }
-    function rememberRestoredRoom(row, room, active, updatedAt, summary) {
+    function rememberRestoredRoom(input) {
+        const { row, room, active, updatedAt, summary } = input;
         summary.restored += 1;
         written.set(room.roomCode, { version: row.version, body: active ? '' : JSON.stringify(room.toLobbySnapshot()), active, at: updatedAt });
     }
@@ -92,28 +100,30 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
         const at = now();
         const live = new Set();
         for (const room of manager.rooms.values())
-            flushRoom(room, at, force, live);
+            flushRoom({ room, at, force, live });
         removeMissingRooms(live);
     }
-    function flushRoom(room, at, force, live) {
+    function flushRoom(input) {
+        const { room, at, force, live } = input;
         if (liveRounds && isRecoverable(room)) {
-            flushLiveRoom(room, at, live);
+            flushLiveRoom({ room, at, live });
             return;
         }
         if (!room.isPersistableLobby())
             return;
         live.add(room.roomCode);
         try {
-            writeIfChanged(room, at, force);
+            writeIfChanged({ room, at, force });
         }
         catch (error) {
             warn(`could not snapshot ${room.roomCode}`, error);
         }
     }
-    function flushLiveRoom(room, at, live) {
+    function flushLiveRoom(input) {
+        const { room, at, live } = input;
         live.add(room.roomCode);
         const last = written.get(room.roomCode);
-        if (!shouldCommitHeartbeat(room, last, at))
+        if (!shouldCommitHeartbeat({ room, last, at }))
             return;
         try {
             commitRound(room, at);
@@ -122,7 +132,8 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
             warn('live checkpoint heartbeat failed', error);
         }
     }
-    function shouldCommitHeartbeat(room, last, at) {
+    function shouldCommitHeartbeat(input) {
+        const { room, last, at } = input;
         if (!last?.active)
             return false;
         if (room.recoveringUntil)
@@ -135,7 +146,7 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
         for (const [roomCode, entry] of [...written]) {
             if (live.has(roomCode))
                 continue;
-            if (dropRow(roomCode, entry.version))
+            if (dropRow({ roomId: roomCode, version: entry.version }))
                 written.delete(roomCode);
         }
     }
@@ -156,7 +167,7 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
             removeUnrecoverableCheckpoint(room);
             return;
         }
-        persistRecoverableRound(room, at);
+        persistRecoverableRound({ room, at });
     }
     function canCommitRound(room) {
         if (!liveRounds)
@@ -169,20 +180,22 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
         const previous = written.get(room.roomCode);
         if (!previous?.active)
             return;
-        if (!dropRow(room.roomCode, previous.version))
+        if (!dropRow({ roomId: room.roomCode, version: previous.version }))
             throw new Error('Could not delete the live room checkpoint.');
         written.delete(room.roomCode);
     }
-    function persistRecoverableRound(room, at) {
+    function persistRecoverableRound(input) {
+        const { room, at } = input;
         const snapshot = liveRoundSnapshot(room);
         const prior = written.get(room.roomCode);
         const newVersion = (prior?.version || 0) + 1;
-        const result = persistenceStore.writeRoom(room.roomCode, stampedSnapshot(snapshot, at), newVersion);
+        const result = persistenceStore.writeRoom(room.roomCode, stampedSnapshot({ snapshot, updatedAt: at }), newVersion);
         if (!result?.success)
             throw new Error(`Could not commit live round: ${result?.code || 'store rejected checkpoint'}.`);
         written.set(room.roomCode, { version: newVersion, active: true, at });
     }
-    function lobbyHeartbeatDue(room, entry, at, force) {
+    function lobbyHeartbeatDue(input) {
+        const { room, entry, at, force } = input;
         if (!room.hasConnectedHumans())
             return false;
         if (force)
@@ -191,21 +204,23 @@ export function createRoomPersistence({ store, roomManager, now = Date.now, maxA
             return true;
         return at - entry.at >= heartbeatMs;
     }
-    function shouldWriteLobbySnapshot(entry, body, heartbeatDue) {
+    function shouldWriteLobbySnapshot(input) {
+        const { entry, body, heartbeatDue } = input;
         if (!entry)
             return true;
         if (entry.body !== body)
             return true;
         return heartbeatDue;
     }
-    function writeIfChanged(room, at, force) {
+    function writeIfChanged(input) {
+        const { room, at, force } = input;
         const body = JSON.stringify(room.toLobbySnapshot());
         const entry = written.get(room.roomCode);
-        const heartbeatDue = lobbyHeartbeatDue(room, entry, at, force);
-        if (!shouldWriteLobbySnapshot(entry, body, heartbeatDue))
+        const heartbeatDue = lobbyHeartbeatDue({ room, entry, at, force });
+        if (!shouldWriteLobbySnapshot({ entry, body, heartbeatDue }))
             return;
         const version = (entry?.version || 0) + 1;
-        const result = persistenceStore.writeRoom(room.roomCode, stampedSnapshot(JSON.parse(body), at), version);
+        const result = persistenceStore.writeRoom(room.roomCode, stampedSnapshot({ snapshot: JSON.parse(body), updatedAt: at }), version);
         if (result?.success) {
             written.set(room.roomCode, { version, body, at });
             return;

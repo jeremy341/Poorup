@@ -239,6 +239,40 @@ export function isBackupStoreCandidate(filePath) {
 function storeGroup(file) {
     return STAMP_PATTERN.test(file) ? file.replace(STAMP_PATTERN, '') : '';
 }
+function newestVerifiedCopyFiles(files, directory) {
+    const newest = new Map();
+    files.forEach(file => {
+        if (!cachedVerification(path.join(directory, file)).success)
+            return;
+        const group = storeGroup(file);
+        const takenAt = copyTimestamp(file, directory);
+        if (!newest.has(group) || takenAt > newest.get(group).takenAt)
+            newest.set(group, { file, takenAt });
+    });
+    return new Set([...newest.values()].map(entry => entry.file));
+}
+function quarantineInvalidBackup({ target, directory, file }) {
+    const pen = path.join(directory, 'quarantine');
+    fs.mkdirSync(pen, { recursive: true });
+    fs.renameSync(target, path.join(pen, file));
+    const sidecar = `${target}.sha256`;
+    if (fs.existsSync(sidecar))
+        fs.renameSync(sidecar, path.join(pen, `${file}.sha256`));
+    console.log(`Quarantined invalid backup: ${file}`);
+}
+function pruneExpiredBackup(copy, quarantine) {
+    const { target } = copy;
+    const verified = verifyBackup(target);
+    if (!verified.success) {
+        // Quarantine instead of keeping forever: tampered/partial files leave
+        // the live set but stay inspectable under quarantine/.
+        if (quarantine)
+            quarantineInvalidBackup(copy);
+        return false;
+    }
+    removeCopy(target);
+    return true;
+}
 export function pruneBackupsByAge(backupDirectory, { olderThan = Date.now() - 30 * 86400000, quarantine = true } = {}) {
     const directory = safePath(backupDirectory);
     if (!directory || !fs.existsSync(directory))
@@ -247,42 +281,16 @@ export function pruneBackupsByAge(backupDirectory, { olderThan = Date.now() - 30
     const files = fs.readdirSync(directory).filter(file => file.endsWith('.json') && fs.statSync(path.join(directory, file)).isFile());
     // The newest verified copy of each store is never aged out: if backups stop
     // being produced, the last good copy is exactly what a restore needs.
-    const newest = new Map();
-    files.forEach((file) => {
-        if (!cachedVerification(path.join(directory, file)).success)
-            return;
-        const group = storeGroup(file);
-        const takenAt = copyTimestamp(file, directory);
-        if (!newest.has(group) || takenAt > newest.get(group).takenAt)
-            newest.set(group, { file, takenAt });
-    });
-    const protectedFiles = new Set([...newest.values()].map(entry => entry.file));
+    const protectedFiles = newestVerifiedCopyFiles(files, directory);
     // Age comes from the time stamp in the name: a copy rewritten by an erasure
     // gets a new mtime but is not any younger.
-    files.filter(file => !protectedFiles.has(file) && copyTimestamp(file, directory) < Number(olderThan)).forEach((file) => {
+    for (const file of files) {
+        if (protectedFiles.has(file) || copyTimestamp(file, directory) >= Number(olderThan))
+            continue;
         const target = path.join(directory, file);
-        const verified = verifyBackup(target);
-        if (!verified.success) {
-            // Quarantine instead of keeping forever: tampered/partial files leave
-            // the live set but stay inspectable under quarantine/.
-            if (quarantine) {
-                const pen = path.join(directory, 'quarantine');
-                fs.mkdirSync(pen, { recursive: true });
-                fs.renameSync(target, path.join(pen, file));
-                const sidecar = `${target}.sha256`;
-                if (fs.existsSync(sidecar))
-                    fs.renameSync(sidecar, path.join(pen, `${file}.sha256`));
-                console.log(`Quarantined invalid backup: ${file}`);
-            }
-            return;
-        }
-        fs.unlinkSync(target);
-        verificationCache.delete(target);
-        const sidecar = `${target}.sha256`;
-        if (fs.existsSync(sidecar))
-            fs.unlinkSync(sidecar);
-        removed += 1;
-    });
+        if (pruneExpiredBackup({ target, directory, file }, quarantine))
+            removed += 1;
+    }
     return removed;
 }
 // The credential fields of an account record. A hash of a password, session token or recovery token
@@ -486,6 +494,17 @@ export function verifyBackup(backupPath) {
     }
     return { success: true, valid: true, reason: null, digest, checksum: digest, recordType: Array.isArray(parsed) ? 'array' : typeof parsed };
 }
+function restoreRoots(allowDirs) {
+    return (Array.isArray(allowDirs) ? allowDirs : [])
+        .filter(value => typeof value === 'string')
+        .map(value => safePath(value))
+        .filter(Boolean);
+}
+function destinationAllowed(destination, roots) {
+    if (!roots.length)
+        return true;
+    return roots.some(root => destination === root || destination.startsWith(root + path.sep));
+}
 export function restoreJsonBackup(backupPath, destinationPath, { allowDirs = [] } = {}) {
     const backup = safePath(backupPath);
     const destination = safePath(destinationPath);
@@ -495,11 +514,8 @@ export function restoreJsonBackup(backupPath, destinationPath, { allowDirs = [] 
     // allow-lists (e.g. the live data dir) bound absolute destinations.
     if (String(destinationPath).split(/[\\/]/).includes('..'))
         return { success: false, error: 'Restore destination is invalid.' };
-    const roots = (Array.isArray(allowDirs) ? allowDirs : [])
-        .filter(value => typeof value === 'string')
-        .map(value => safePath(value))
-        .filter(Boolean);
-    if (roots.length && !roots.some(root => destination === root || destination.startsWith(root + path.sep))) {
+    const roots = restoreRoots(allowDirs);
+    if (!destinationAllowed(destination, roots)) {
         return { success: false, error: 'Restore destination is outside the allowed directories.' };
     }
     const verified = verifyBackup(backup);

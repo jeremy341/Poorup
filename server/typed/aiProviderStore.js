@@ -57,38 +57,61 @@ export function createAiProviderStore({ filePath = '', masterKey = '', productio
     // exactly as the advisor would run it (with its key), so a caller can probe it first; `commit(testResult)` then
     // stores it, optionally with that probe's passing result so the profile stays activatable.
     function prepareUpsert(input = {}) {
+        const candidate = buildUpsertCandidate(input);
+        const commit = (testResult = null) => {
+            assertUpsertCandidateCurrent(candidate);
+            applyPassingProbe(candidate.record, testResult);
+            storeUpsertCandidate(candidate);
+            return redactProviderConfig(candidate.record);
+        };
+        return {
+            id: candidate.normalized.id,
+            changed: candidate.changed,
+            config: { ...candidate.record, apiKey: candidate.apiKey },
+            commit,
+        };
+    }
+    function buildUpsertCandidate(input) {
         const existing = input.id ? stored(input.id) : null;
         const normalized = normalizeProviderConfig({ ...existing, ...input }, { production, allowPrivateEndpoints });
         // Creating a profile (no id given) never replaces one that has the same name: a matching label derives
         // the same id, and the overwrite would swap the live connection and key without a test.
-        if (!input.id && stored(normalized.id)) {
-            throw new ProviderConfigError('A provider profile with that name already exists. Edit it, or choose another name.', 'PROFILE_EXISTS');
-        }
+        assertNewProviderId(input, normalized);
         const { apiKey, rotated } = resolveUpsertApiKey(input, existing, normalized);
         // A rotated key is a new connection: the earlier test does not describe it.
         const changed = rotated || profileConnectionChanged(existing, normalized);
         const record = buildProfileRecord(existing, normalized, apiKey, changed);
-        const existingUpdatedAt = existing?.updatedAt;
-        const commit = (testResult = null) => {
-            // Something else edited this profile while a candidate was being probed: the probe does not describe it.
-            if (stored(normalized.id) !== (existing || undefined) || stored(normalized.id)?.updatedAt !== existingUpdatedAt)
-                throw new ProviderConfigError('The profile changed while the edit was being checked; try again.', 'PROFILE_CHANGED');
-            if (testResult?.ok === true) {
-                const safe = safeTestResult({ ...testResult, testedAt: testResult.testedAt || new Date().toISOString() });
-                record.lastTest = safe;
-                record.detectedProtocol = safe.protocol;
-            }
-            const previous = data.profiles[normalized.id];
-            data.profiles[normalized.id] = record;
-            persistOrRollback(() => {
-                if (previous)
-                    data.profiles[normalized.id] = previous;
-                else
-                    delete data.profiles[normalized.id];
-            });
-            return redactProviderConfig(record);
-        };
-        return { id: normalized.id, changed, config: { ...record, apiKey }, commit };
+        return { existing, normalized, apiKey, changed, record, existingUpdatedAt: existing?.updatedAt };
+    }
+    function assertNewProviderId(input, normalized) {
+        if (!input.id && stored(normalized.id)) {
+            throw new ProviderConfigError('A provider profile with that name already exists. Edit it, or choose another name.', 'PROFILE_EXISTS');
+        }
+    }
+    function assertUpsertCandidateCurrent(candidate) {
+        const current = stored(candidate.normalized.id);
+        // Something else edited this profile while a candidate was being probed: the probe does not describe it.
+        if (current !== (candidate.existing || undefined) || current?.updatedAt !== candidate.existingUpdatedAt) {
+            throw new ProviderConfigError('The profile changed while the edit was being checked; try again.', 'PROFILE_CHANGED');
+        }
+    }
+    function applyPassingProbe(record, testResult) {
+        if (testResult?.ok !== true)
+            return;
+        const safe = safeTestResult({ ...testResult, testedAt: testResult.testedAt || new Date().toISOString() });
+        record.lastTest = safe;
+        record.detectedProtocol = safe.protocol;
+    }
+    function storeUpsertCandidate(candidate) {
+        const { normalized, record } = candidate;
+        const previous = data.profiles[normalized.id];
+        data.profiles[normalized.id] = record;
+        persistOrRollback(() => {
+            if (previous)
+                data.profiles[normalized.id] = previous;
+            else
+                delete data.profiles[normalized.id];
+        });
     }
     function resolveUpsertApiKey(input, existing, normalized) {
         const suppliedKey = text(input.apiKey, '', 2_000);
@@ -96,13 +119,20 @@ export function createAiProviderStore({ filePath = '', masterKey = '', productio
         // A stored key never follows the profile to a different host: editing the
         // endpoint without re-entering the key would otherwise send it to whoever
         // the new URL points at.
-        if (!suppliedKey && previous && existing && hostChanged(existing.baseUrl, normalized?.baseUrl)) {
+        if (hostChangeNeedsKey(suppliedKey, previous, existing, normalized)) {
             throw new ProviderConfigError('Re-enter the API key when changing the provider endpoint.', 'API_KEY_REQUIRED');
         }
         const apiKey = suppliedKey || previous?.apiKey || '';
         if (!apiKey)
             throw new ProviderConfigError('An API key is required for a provider profile.', 'API_KEY_REQUIRED');
         return { apiKey, rotated: previous !== null && apiKey !== previous.apiKey };
+    }
+    function hostChangeNeedsKey(suppliedKey, previous, existing, normalized) {
+        if (suppliedKey)
+            return false;
+        if (!previous?.apiKey || !existing)
+            return false;
+        return hostChanged(existing.baseUrl, normalized.baseUrl);
     }
     function hostChanged(before, after) {
         try {
