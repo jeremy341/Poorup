@@ -116,7 +116,7 @@ async function verifyDeadlineAndRetry(scenario) {
 }
 
 async function verifyExactLookup(scenario) {
-  const { username, viewerName, page } = scenario;
+  const { username, viewerName } = scenario;
   const { root } = scenario.controls;
   const search = root.locator('[data-ranking-search-input]');
   const form = root.locator('[data-ranking-search-form]');

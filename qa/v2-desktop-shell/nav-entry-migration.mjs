@@ -145,7 +145,7 @@ async function verifyProfileConnectionDrop({ page, connection, viewport, rendere
   return announcements;
 }
 
-async function verifyPrivateLobbyHeader({ page, viewport, renderer, label }) {
+async function verifyPrivateLobbyHeader({ page }) {
   const headerFor = name => header(page, name);
   const active = name => activeNavigation(page, name);
   await headerFor('profile').locator('[data-page-back]').press('Enter');

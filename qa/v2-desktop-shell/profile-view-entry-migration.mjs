@@ -78,7 +78,7 @@ async function verifyGuestHistoryAndLogin({ page, owner }) {
 }
 
 async function verifyOwnerHistoryInteractions(scenario) {
-  const { page, owner, signedIn, viewport, label, renderer } = scenario;
+  const { page, signedIn, viewport, label, renderer } = scenario;
   const historyTab = page.locator('#profile-tab-history');
   const history = page.locator('#profile-history-content');
   const rows = history.locator('[data-profile-history-row]');

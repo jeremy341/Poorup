@@ -86,7 +86,7 @@ function accountControls(page) {
 
 async function verifyRegistrationAndInitialLogin(scenario) {
   const { page, label, renderer, viewport, controls } = scenario;
-  const { form, modal, submit, user, pass, display, status, create, signedIn } = controls;
+  const { modal, submit, user, pass, display, status, create, signedIn } = controls;
   await create.click();
   await expect(modal).toBeVisible();
   await expect(user).toBeFocused();
