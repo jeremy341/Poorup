@@ -285,7 +285,7 @@ export function pruneBackupsByAge(backupDirectory, { olderThan = Date.now() - 30
     // Age comes from the time stamp in the name: a copy rewritten by an erasure
     // gets a new mtime but is not any younger.
     for (const file of files) {
-        if (protectedFiles.has(file) || copyTimestamp(file, directory) >= Number(olderThan))
+        if (protectedFiles.has(file) || !(copyTimestamp(file, directory) < Number(olderThan)))
             continue;
         const target = path.join(directory, file);
         if (pruneExpiredBackup({ target, directory, file }, quarantine))
