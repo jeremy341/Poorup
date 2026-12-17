@@ -335,7 +335,7 @@ jobs:
     if: needs.plan.outputs.tier == 'full'
     timeout-minutes: 10
     container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
       options: --user root --shm-size=2g
     strategy:
       fail-fast: false
@@ -364,7 +364,7 @@ jobs:
     # libraries, so a shard skips the browser download and the apt install.
     # The tag must match the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
       options: --user root
     strategy:
       fail-fast: false
