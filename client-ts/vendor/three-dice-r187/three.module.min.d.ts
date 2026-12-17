@@ -1,4 +1,4 @@
-// The board-dice subset used from the unchanged public Three.js r180 files.
+// The board-dice subset used from the minified public Three.js r187 module.
 // rootDirs lets these types describe the original browser URL without adding a runtime wrapper.
 export class Quaternion {
   constructor(x?: number, y?: number, z?: number, w?: number);
