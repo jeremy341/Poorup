@@ -143,8 +143,10 @@ const stampDir = path.join(dir, 'stamp-age');
 const stampSource = path.join(dir, 'stamp-source.json');
 fs.writeFileSync(stampSource, '[{"id":"s"}]');
 const stampNow = Date.now();
-backupJsonFile(stampSource, stampDir, { now: stampNow - 41 * DAY });
+const olderStampCopy = backupJsonFile(stampSource, stampDir, { now: stampNow - 41 * DAY });
 backupJsonFile(stampSource, stampDir, { now: stampNow - 40 * DAY });
+assert.equal(pruneBackupsByAge(stampDir, { olderThan: NaN }), 0, 'an unordered cutoff must not remove backup history');
+assert.equal(verifyBackup(olderStampCopy.path).success, true, 'the older copy and checksum survive an unordered cutoff');
 assert.equal(pruneBackupsByAge(stampDir, { olderThan: stampNow - 30 * DAY }), 1, 'the older copy ages out although both files were written just now');
 assert.equal(copiesIn(stampDir, 'stamp-source.json.').length, 1);
 
