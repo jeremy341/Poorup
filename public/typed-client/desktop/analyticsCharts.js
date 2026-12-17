@@ -50,7 +50,7 @@ function tableMarkup(title, unit, values) {
     const columns = single ? ['Label', `Value (${units[0]})`] : ['Label', 'Value', 'Unit'];
     const header = [...columns, ...metadata.map(([, label]) => label)];
     const rows = values.map(point => {
-        const value = point.value === null ? 'N/A' : formatValue(point.value, point.unit || unit);
+        const value = point.value === null ? 'N/A' : formatValue({ value: point.value, unit: point.unit || unit });
         const unitCell = single ? '' : `<td>${escapeHtml(point.unit || unit)}</td>`;
         const extra = metadata.map(([field]) => `<td>${escapeHtml(point[field] === null ? 'N/A' : formatNumber(point[field], 0))}</td>`).join('');
         return `<tr><th scope="row">${escapeHtml(point.label)}</th><td>${escapeHtml(value)}</td>${unitCell}${extra}</tr>`;
@@ -117,6 +117,56 @@ function engineMarkup(groups, mode) {
         return `${caption}<div class="analytics-chart-engine" data-chart-group="${index}"${style}></div>`;
     }).join('');
 }
+function figureMarkup({ values, options, mode, tableId, forcedColors, labelledBy }) {
+    const title = options.title || 'Analytics series';
+    const unit = options.unit || 'value';
+    const summaryId = `${tableId}-summary`;
+    const captionId = labelledBy && /^[A-Za-z][A-Za-z0-9_-]*$/.test(labelledBy) ? ` id="${escapeHtml(labelledBy)}"` : '';
+    const units = [...new Set(values.map(point => point.unit || unit))];
+    const summaryUnit = units.length > 1 ? 'MULTIPLE UNITS' : units[0] || unit;
+    const groups = MODES.has(mode) ? chartGroups(values, mode, options) : [];
+    const plot = `<div class="analytics-chart-plot">${engineMarkup(groups, mode)}<p id="${escapeHtml(summaryId)}" class="sr-only analytics-chart-summary">${escapeHtml(options.summary || 'VERIFIED SERIES')} · UNIT ${escapeHtml(summaryUnit)} · POINTS ${values.length}</p></div>`;
+    const markup = `<figure class="analytics-chart" data-chart-mode="${escapeHtml(mode)}" data-forced-colors="${forcedColors ? 'active' : 'off'}"><figcaption${captionId}>${escapeHtml(title)}</figcaption><div class="analytics-chart-split">${plot}${dataRegionMarkup(title, tableId, tableMarkup(title, unit, values), !MODES.has(mode))}</div></figure>`;
+    return { title, groups, summaryId, markup };
+}
+function explicitBoardTile(input, index) {
+    return input.find(entry => {
+        const fields = reportFields(entry);
+        return fields.index === index || fields.i === index;
+    });
+}
+function boardMetricTile(tile, index, candidateValue, metric) {
+    const candidate = reportFields(candidateValue);
+    return {
+        index,
+        label: String(candidate.label ?? candidate.name ?? tile.name).slice(0, 80),
+        value: finite(candidate.value ?? candidate.metric ?? metric),
+        unit: typeof candidate.unit === 'string' ? candidate.unit.slice(0, 24) : 'metric',
+        sampleSize: optionalFinite(candidate.sampleSize),
+        numerator: optionalFinite(candidate.numerator),
+        denominator: optionalFinite(candidate.denominator)
+    };
+}
+function boardMetricTiles(board, options, boardTiles) {
+    const source = reportFields(board);
+    const variant = String(source.variant || options.variant || 'standard-40').toLowerCase();
+    const topology = boardTiles(variant === 'metro-52' ? 'metro-52' : 'standard-40');
+    const input = Array.isArray(source.tiles) ? source.tiles : Array.isArray(board) ? board : topology;
+    const metrics = source.metrics;
+    const tiles = topology.map((tile, index) => {
+        const explicit = explicitBoardTile(input, index);
+        return boardMetricTile(tile, index, explicit || input[index], metrics?.[index]);
+    });
+    return { variant, tiles };
+}
+function boardMetricMarkup(title, tiles, tableId, forcedColors) {
+    const points = tiles.map(tile => ({ label: `${tile.index} · ${tile.label}`, value: tile.value, unit: tile.unit, sampleSize: tile.sampleSize, numerator: tile.numerator, denominator: tile.denominator }));
+    const summaryId = `${tableId}-summary`;
+    const table = dataRegionMarkup(title, tableId, tableMarkup(title, 'metric', points), true);
+    const populated = tiles.filter(tile => tile.value !== null).length;
+    const markup = `<figure class="analytics-chart analytics-board-map" data-forced-colors="${forcedColors ? 'active' : 'off'}"><figcaption>${escapeHtml(title)}</figcaption><p id="${escapeHtml(summaryId)}" class="t-micro ink-3 analytics-chart-summary">ASSOCIATION, NOT CAUSATION · POINTS ${tiles.length} · POPULATED ${populated}</p>${table}</figure>`;
+    return { markup };
+}
 export function createAnalyticsCharts({ boardTiles }) {
     let chartSequence = 0;
     const preferenceCleanups = new WeakMap();
@@ -132,26 +182,18 @@ export function createAnalyticsCharts({ boardTiles }) {
     }
     function renderFigure(container, values, options, mode) {
         disposeAnalyticsChart(container);
-        const title = options.title || 'Analytics series';
-        const unit = options.unit || 'value';
         const forcedColors = mediaMatches('(forced-colors: active)');
-        const unsupported = !MODES.has(mode);
         const tableId = `analytics-chart-table-${++chartSequence}`;
-        const summaryId = `${tableId}-summary`;
         const labelledBy = container.getAttribute?.('aria-labelledby');
-        const captionId = labelledBy && /^[A-Za-z][A-Za-z0-9_-]*$/.test(labelledBy) ? ` id="${escapeHtml(labelledBy)}"` : '';
-        const units = [...new Set(values.map(point => point.unit || unit))];
-        const summaryUnit = units.length > 1 ? 'MULTIPLE UNITS' : units[0] || unit;
-        const groups = unsupported ? [] : chartGroups(values, mode, options);
-        container.setAttribute?.('aria-label', title);
-        const plot = `<div class="analytics-chart-plot">${engineMarkup(groups, mode)}<p id="${escapeHtml(summaryId)}" class="sr-only analytics-chart-summary">${escapeHtml(options.summary || 'VERIFIED SERIES')} · UNIT ${escapeHtml(summaryUnit)} · POINTS ${values.length}</p></div>`;
-        container.innerHTML = `<figure class="analytics-chart" data-chart-mode="${escapeHtml(mode)}" data-forced-colors="${forcedColors ? 'active' : 'off'}"><figcaption${captionId}>${escapeHtml(title)}</figcaption><div class="analytics-chart-split">${plot}${dataRegionMarkup(title, tableId, tableMarkup(title, unit, values), unsupported)}</div></figure>`;
+        const figure = figureMarkup({ values, options, mode, tableId, forcedColors, labelledBy });
+        container.setAttribute?.('aria-label', figure.title);
+        container.innerHTML = figure.markup;
         container.querySelectorAll?.('.analytics-chart-engine').forEach((engine, index) => {
-            const group = groups[index];
+            const group = figure.groups[index];
             if (!group)
                 return;
-            const label = groups.length > 1 ? `${title}, ${group.unit}` : title;
-            mountChart(engine, { ...group.input, title: label }, { label, describedBy: summaryId });
+            const label = figure.groups.length > 1 ? `${figure.title}, ${group.unit}` : figure.title;
+            mountChart(engine, { ...group.input, title: label }, { label, describedBy: figure.summaryId });
         });
         bindForcedColors(container, preferenceCleanups);
         return container.firstElementChild;
@@ -168,37 +210,15 @@ export function createAnalyticsCharts({ boardTiles }) {
     function renderBoardMetricMap(container, board, options = {}) {
         if (container)
             disposeAnalyticsChart(container);
-        const source = reportFields(board);
-        const variant = String(source.variant || options.variant || 'standard-40').toLowerCase();
-        const topology = boardTiles(variant === 'metro-52' ? 'metro-52' : 'standard-40');
-        const input = Array.isArray(source.tiles) ? source.tiles : Array.isArray(board) ? board : topology;
-        const metrics = source.metrics;
-        const tiles = topology.map((tile, index) => {
-            const explicit = input.find(entry => {
-                const fields = reportFields(entry);
-                return fields.index === index || fields.i === index;
-            });
-            const candidate = reportFields(explicit || input[index]);
-            return {
-                index,
-                label: String(candidate.label ?? candidate.name ?? tile.name).slice(0, 80),
-                value: finite(candidate.value ?? candidate.metric ?? metrics?.[index]),
-                unit: typeof candidate.unit === 'string' ? candidate.unit.slice(0, 24) : 'metric',
-                sampleSize: optionalFinite(candidate.sampleSize),
-                numerator: optionalFinite(candidate.numerator),
-                denominator: optionalFinite(candidate.denominator)
-            };
-        });
+        const { variant, tiles } = boardMetricTiles(board, options, boardTiles);
         if (!container || typeof document === 'undefined')
             return { tiles, table: true };
         const title = options.title || `${variant.toUpperCase()} board metric`;
-        const points = tiles.map(tile => ({ label: `${tile.index} · ${tile.label}`, value: tile.value, unit: tile.unit, sampleSize: tile.sampleSize, numerator: tile.numerator, denominator: tile.denominator }));
         const tableId = `analytics-chart-table-${++chartSequence}`;
-        const summaryId = `${tableId}-summary`;
         const forcedColors = mediaMatches('(forced-colors: active)');
-        const table = dataRegionMarkup(title, tableId, tableMarkup(title, 'metric', points), true);
+        const figure = boardMetricMarkup(title, tiles, tableId, forcedColors);
         container.setAttribute?.('aria-label', title);
-        container.innerHTML = `<figure class="analytics-chart analytics-board-map" data-forced-colors="${forcedColors ? 'active' : 'off'}"><figcaption>${escapeHtml(title)}</figcaption><p id="${escapeHtml(summaryId)}" class="t-micro ink-3 analytics-chart-summary">ASSOCIATION, NOT CAUSATION · POINTS ${tiles.length} · POPULATED ${tiles.filter(tile => tile.value !== null).length}</p>${table}</figure>`;
+        container.innerHTML = figure.markup;
         return { tiles, element: container.firstElementChild };
     }
     return { renderAnalyticsChart, renderBoardMetricMap, disposeAnalyticsChart };

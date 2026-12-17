@@ -112,11 +112,18 @@ try {
         lead: roll?.segments?.[0]?.offsetMs,
         elapsed: Date.now() + (state.serverTimeOffset || 0) - (roll?.startedAt || 0),
       });
+      const phaseForStage = stage => stage.dataset.phase ?? 'cleared';
+      const presentationForSnapshot = current => current?.game?.presentation;
+      const shouldRecordPhase = (last, previous, phase) => {
+        if (!last) return false;
+        if (previous && previous.phase === phase) return false;
+        return true;
+      };
       const observe = () => {
         const { renderer, last, canvas } = preview.inspect();
-        const phase = stage.dataset.phase ?? 'cleared';
-        if (!last || trace.at(-1)?.phase === phase) return;
-        const roll = snapshot?.game?.presentation;
+        const phase = phaseForStage(stage);
+        if (!shouldRecordPhase(last, trace.at(-1), phase)) return;
+        const roll = presentationForSnapshot(snapshot);
         trace.push({
           phase, renderer, last, canvas, pair: roll?.dice, ...rollTiming(roll), locked: state.presentationBusy,
         });

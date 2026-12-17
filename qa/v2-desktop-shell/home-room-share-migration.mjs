@@ -35,6 +35,53 @@ const captures = [];
 const errors = [];
 const behavior = [];
 
+function initializeClipboardFixture() {
+  const fixture = window.qaRoomCopy = { modern: 'ok', legacy: 'ok', modernCalls: [], legacyCalls: [], delays: [], timer: null, holdNext: false };
+  const clipboard = { async writeText(value) {
+    fixture.modernCalls.push(value);
+    if (fixture.modern === 'deny') throw new DOMException('Local clipboard denial', 'NotAllowedError');
+    fixture.holdNext = true;
+  } };
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => fixture.modern === 'absent' ? undefined : clipboard });
+}
+
+function installLegacyClipboardFixture() {
+  const fixture = window.qaRoomCopy;
+  const native = document.execCommand.bind(document);
+  function legacyClipboardResult(command, ...args) {
+    if (command !== 'copy') return native(command, ...args);
+    const helper = [...document.querySelectorAll('textarea[readonly]')].find(element => element.style.position === 'fixed' && element.style.opacity === '0');
+    fixture.legacyCalls.push(helper ? { value: helper.value, readonly: helper.readOnly, selected: [helper.selectionStart, helper.selectionEnd] } : null);
+    if (fixture.legacy === 'error') throw new Error('Local clipboard fallback failure');
+    fixture.holdNext = fixture.legacy === 'ok';
+    return fixture.holdNext;
+  }
+  document.execCommand = legacyClipboardResult;
+}
+
+function installClipboardTimerFixture() {
+  const fixture = window.qaRoomCopy;
+  const originalTimer = window.setTimeout.bind(window);
+  function fixtureTimer(run, delay, ...args) {
+    // Hold only the next successful copy's one-second visual flash, then
+    // discharge that same production callback once the screenshot is saved.
+    if (fixture.holdNext && delay === 1000 && typeof run === 'function') {
+      fixture.holdNext = false;
+      fixture.delays.push(delay);
+      fixture.timer = () => run(...args);
+      return originalTimer(() => {}, 0);
+    }
+    return originalTimer(run, delay, ...args);
+  }
+  window.setTimeout = fixtureTimer;
+}
+
+async function installClipboard(page) {
+  await page.evaluate(initializeClipboardFixture);
+  await page.evaluate(installLegacyClipboardFixture);
+  await page.evaluate(installClipboardTimerFixture);
+}
+
 async function run(checkout, label, viewport, renderer) {
   const local = await serverFixture({ checkout });
   const contexts = [];
@@ -74,38 +121,6 @@ async function run(checkout, label, viewport, renderer) {
       await expect(page.locator('#topnav-turn-label')).toHaveText('LOBBY');
     }
 
-    async function installClipboard(page) {
-      await page.evaluate(() => {
-        const fixture = window.qaRoomCopy = { modern: 'ok', legacy: 'ok', modernCalls: [], legacyCalls: [], delays: [], timer: null, holdNext: false };
-        const clipboard = { async writeText(value) {
-          fixture.modernCalls.push(value);
-          if (fixture.modern === 'deny') throw new DOMException('Local clipboard denial', 'NotAllowedError');
-          fixture.holdNext = true;
-        } };
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => fixture.modern === 'absent' ? undefined : clipboard });
-        const native = document.execCommand.bind(document);
-        document.execCommand = (command, ...args) => {
-          if (command !== 'copy') return native(command, ...args);
-          const helper = [...document.querySelectorAll('textarea[readonly]')].find(element => element.style.position === 'fixed' && element.style.opacity === '0');
-          fixture.legacyCalls.push(helper ? { value: helper.value, readonly: helper.readOnly, selected: [helper.selectionStart, helper.selectionEnd] } : null);
-          if (fixture.legacy === 'error') throw new Error('Local clipboard fallback failure');
-          fixture.holdNext = fixture.legacy === 'ok';
-          return fixture.holdNext;
-        };
-        const originalTimer = window.setTimeout.bind(window);
-        window.setTimeout = (run, delay, ...args) => {
-          // Hold only the next successful copy's one-second visual flash, then
-          // discharge that same production callback once the screenshot is saved.
-          if (fixture.holdNext && delay === 1000 && typeof run === 'function') {
-            fixture.holdNext = false;
-            fixture.delays.push(delay);
-            fixture.timer = () => run(...args);
-            return originalTimer(() => {}, 0);
-          }
-          return originalTimer(run, delay, ...args);
-        };
-      });
-    }
     const observed = page => page.evaluate(() => {
       const fixture = window.qaRoomCopy;
       return {

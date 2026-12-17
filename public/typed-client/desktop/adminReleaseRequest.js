@@ -91,27 +91,33 @@ export function buildLockoutRequest({ enabled, reopen = false, message = '', rel
     }
     return { ok: true, body };
 }
+function maintenanceWriteBody({ mode, message = '', releaseId = '', deadline = '' }) {
+    const chosen = oneOf(mode, MODES, '');
+    if (!chosen)
+        return refuse('mode', 'Choose normal, draining, or maintenance.');
+    const body = { mode: chosen };
+    const note = plainText(message, 200).trim();
+    if (note)
+        body.message = note;
+    const id = String(releaseId ?? '').trim();
+    if (id) {
+        if (!RELEASE_ID_PATTERN.test(id))
+            return refuse('releaseId', RELEASE_ID_ERROR);
+        body.releaseId = id;
+    }
+    const until = isoText(deadline);
+    if (until)
+        body.deadline = until;
+    return { ok: true, body };
+}
 export function createAdminReleaseWrites(host) {
     // Change the release mode. The caller re-reads status afterwards; nothing here is optimistic.
     async function postMaintenance({ mode, message = '', releaseId = '', deadline = '' }, { fetcher } = {}) {
-        const chosen = oneOf(mode, MODES, '');
-        if (!chosen)
-            return { ok: false, status: 400, error: 'Choose normal, draining, or maintenance.' };
-        const body = { mode: chosen };
-        const note = plainText(message, 200).trim();
-        if (note)
-            body.message = note;
-        const id = String(releaseId ?? '').trim();
-        if (id) {
-            if (!RELEASE_ID_PATTERN.test(id))
-                return { ok: false, status: 400, error: RELEASE_ID_ERROR };
-            body.releaseId = id;
-        }
-        const until = isoText(deadline);
-        if (until)
-            body.deadline = until;
+        const built = maintenanceWriteBody({ mode, message, releaseId, deadline });
+        if (!built.ok)
+            return { ok: false, status: 400, error: built.error };
         try {
-            const { ok, status, payload: reply } = await host.request(host.maintenancePath, { method: 'POST', body, fetcher });
+            const { ok, status, payload: reply } = await host.request(host.maintenancePath, { method: 'POST', body: built.body, fetcher });
             const payload = fields(reply);
             return { ok, status, error: ok ? '' : plainText(payload.error, 160) || 'The change was not applied.', maintenance: ok ? normalizeMaintenance(payload.maintenance) : null, audited: payload.audited !== false };
         }

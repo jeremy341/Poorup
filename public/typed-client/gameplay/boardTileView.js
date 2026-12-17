@@ -2,15 +2,14 @@
 const arrowSteps = {
     ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 };
-export function nextBoardTile(tiles, fromIndex, key) {
+function edgeTileIndex(tiles, key) {
     if (key === 'Home')
         return tiles[0]?.i ?? null;
     if (key === 'End')
         return tiles.at(-1)?.i ?? null;
-    const step = Object.hasOwn(arrowSteps, key) ? arrowSteps[key] : undefined;
-    const origin = tiles.find(tile => tile.i === fromIndex);
-    if (!step || !origin)
-        return null;
+    return undefined;
+}
+function findAlongAxis(tiles, origin, step) {
     const [dx, dy] = step;
     const maxCol = Math.max(...tiles.map(tile => tile.col));
     const maxRow = Math.max(...tiles.map(tile => tile.row));
@@ -20,6 +19,17 @@ export function nextBoardTile(tiles, fromIndex, key) {
             return next.i;
     }
     return null;
+}
+function directionalTileIndex(tiles, fromIndex, key) {
+    const step = Object.hasOwn(arrowSteps, key) ? arrowSteps[key] : undefined;
+    const origin = tiles.find(tile => tile.i === fromIndex);
+    if (!step || !origin)
+        return null;
+    return findAlongAxis(tiles, origin, step);
+}
+export function nextBoardTile(tiles, fromIndex, key) {
+    const edgeIndex = edgeTileIndex(tiles, key);
+    return edgeIndex === undefined ? directionalTileIndex(tiles, fromIndex, key) : edgeIndex;
 }
 export function tileClassName(tile) {
     return `tile side-${tile.side}${tile.group ? ' has-strip' : ''}${tile.name.includes('AIRPORT') ? ' airport-tile' : ''}`;

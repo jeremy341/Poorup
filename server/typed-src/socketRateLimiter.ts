@@ -136,13 +136,22 @@ function positiveCount(value: NumericInput, fallback: number) {
   return Number.isFinite(parsed) && parsed >= 1 ? Math.min(100_000, Math.floor(parsed)) : fallback;
 }
 
+function rejectAdmission(onReject: AdmissionSettings['onReject']) {
+  try { if (typeof onReject === 'function') onReject(); } catch { /* telemetry is best effort */ }
+  return false;
+}
+
+function admissionLimit(input: NumericInput, fallback: number) {
+  return Math.max(1, Math.min(100_000, Math.floor(Number(input) || fallback)));
+}
+
 export function createSocketAdmission({ maxConnections = 2_000, maxPerPeer = DEFAULT_MAX_PER_PEER, maxHandshakes = 120, windowMs = 10_000, now = () => Date.now(), onReject = null }: AdmissionSettings = {}) {
-  const deny = () => { try { if (typeof onReject === 'function') onReject(); } catch { /* telemetry is best effort */ } return false; };
-  const connectionLimit = Math.max(1, Math.min(100_000, Math.floor(Number(maxConnections) || 2_000)));
+  const deny = () => rejectAdmission(onReject);
+  const connectionLimit = admissionLimit(maxConnections, 2_000);
   const perPeerLimit = positiveCount(maxPerPeer, DEFAULT_MAX_PER_PEER);
   const reservedConnections = Math.max(1, Math.min(MAX_RESERVED_CONNECTIONS, Math.floor(connectionLimit * 0.05)));
   const perPeerCeiling = Math.max(1, connectionLimit - reservedConnections);
-  const handshakeLimit = Math.max(1, Math.min(100_000, Math.floor(Number(maxHandshakes) || 120)));
+  const handshakeLimit = admissionLimit(maxHandshakes, 120);
   const window = Math.max(100, Math.min(86_400_000, Math.floor(Number(windowMs) || 10_000)));
   const buckets = new Map<string, WindowBucket>();
 

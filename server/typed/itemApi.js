@@ -45,7 +45,7 @@ export function createItemApi(ITEM_CATALOG, bankSaleQuote) {
             player.items = player.items.filter(entry => entry.itemId !== item.itemId);
         return { success: true, cashReceived, saleFee: quote ? quote.fee : 0 };
     }
-    function creditItemCash(game, player, item, action, cashReceived, saleFee = 0) {
+    function creditItemCash(game, player, item, action, { cashReceived, saleFee = 0 }) {
         player.cash += cashReceived;
         const fee = saleFee > 0 ? ` after a $${saleFee} bank fee` : '';
         game.feedMessage(`${player.nickname} ${action === 'sell' ? 'sold' : 'redeemed'} ${ITEM_CATALOG[item.catalogId].name} for $${cashReceived}${fee}.`);
@@ -204,7 +204,7 @@ export function createItemApi(ITEM_CATALOG, bankSaleQuote) {
             // Remember and consume before crediting: collecting debt can reenter exit code.
             this.itemTransactions.set(replayKey, { action, itemId, result });
             if (cashReceived > 0)
-                creditItemCash(this, player, item, action, cashReceived, saleFee);
+                creditItemCash(this, player, item, action, { cashReceived, saleFee });
             return result;
         },
         liquidateItems(player) {

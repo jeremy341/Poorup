@@ -93,6 +93,106 @@ const browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BR
 const captures = [];
 const errors = [];
 
+async function shot(page, key, viewport, label, renderer) {
+  const file = [viewport.width + 'x' + viewport.height, renderer, label, key].join('-') + '.png';
+  await page.mouse.move(1, viewport.height - 1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
+  captures.push({ ...viewport, label, renderer, state: key, file });
+}
+
+async function verifyOverviewChart({ page, viewport, label, renderer }) {
+  const overviewFigure = page.locator('#analytics-panel-status [data-analytics-chart] figure');
+  const line = overviewFigure.locator('[data-chart-engine="svg"]');
+  const spoken = line.locator('.pc-live');
+  const readout = line.locator('.pc-readout');
+  await expect(line.locator('path.pc-line')).toHaveCount(1);
+  await expect(line.locator('rect.pc-dot')).toHaveCount(24);
+  await expect(overviewFigure.locator('table caption')).toHaveText('Verified activity data table');
+  await expect(overviewFigure.locator('table tbody tr')).toHaveCount(24);
+  await expect(spoken).toHaveAttribute('aria-live', 'polite');
+
+  await line.focus();
+  await page.keyboard.press('Home');
+  await expect(spoken).toHaveText('Hour 01, 21');
+  await page.keyboard.press('ArrowRight');
+  await expect(spoken).toHaveText('Hour 02, 0');
+  await expect(readout).toBeVisible();
+  await expect(line.locator('.pc-ring')).toHaveCount(1);
+  await shot(page, 'overview-line-keyboard-zero', viewport, label, renderer);
+
+  await page.keyboard.press('End');
+  await expect(spoken).toHaveText('Hour 24 · final verified window, 58');
+  await expect(readout).toContainText('Hour 24 · final verified window');
+  const svg = line.locator('svg');
+  const firstWidth = Number(await svg.getAttribute('width'));
+  await page.setViewportSize({ width: viewport.width - 128, height: viewport.height });
+  await expect.poll(async () => Number(await svg.getAttribute('width'))).toBeLessThan(firstWidth);
+  await expect(readout).toContainText('Hour 24 · final verified window');
+  await page.setViewportSize(viewport);
+  await expect.poll(async () => Number(await svg.getAttribute('width'))).toBe(firstWidth);
+  const [bounds, detail] = await Promise.all([svg.boundingBox(), readout.boundingBox()]);
+  assert(bounds && detail && detail.x >= bounds.x && detail.x + detail.width <= bounds.x + bounds.width + 1);
+  await shot(page, 'overview-line-final-point-after-resize', viewport, label, renderer);
+
+  const dot = await line.locator('rect.pc-dot[data-i="3"]').boundingBox();
+  assert(dot);
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await expect(readout).toContainText('Hour 04');
+  await page.keyboard.press('End');
+  await expect(spoken).toContainText('Hour 24');
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await expect(overviewFigure).toHaveAttribute('data-forced-colors', 'active');
+  await expect(line.locator('path.pc-line')).toBeVisible();
+  await shot(page, 'overview-forced-colors-line-readout', viewport, label, renderer);
+  await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
+  await expect(overviewFigure).toHaveAttribute('data-forced-colors', 'off');
+  await page.keyboard.press('Escape');
+  await expect(readout).toHaveCount(0);
+  await expect(spoken).toBeEmpty();
+}
+
+async function verifyMatchCharts({ page, viewport, label, renderer }) {
+  await page.locator('[data-analytics-tab="matches"]').click();
+  const matches = page.locator('#analytics-panel-matches [data-analytics-chart] figure');
+  const groups = matches.locator('[data-chart-engine="svg"]');
+  await expect(groups).toHaveCount(2);
+  const counts = groups.nth(0), shares = groups.nth(1);
+  await expect(counts).toHaveAttribute('aria-label', /Match reliability, matches/);
+  await expect(shares).toHaveAttribute('aria-label', /Match reliability, percent/);
+  await expect(matches.locator('table thead th')).toHaveText(['Label', 'Value', 'Unit', 'Numerator', 'Denominator']);
+  const ratio = matches.locator('table tbody tr').filter({ hasText: 'Reconnect rate' });
+  await expect(ratio.locator('td')).toHaveText(['8.3%', 'percent', '13', '156']);
+
+  await counts.focus();
+  await page.keyboard.press('End');
+  await expect(counts.locator('.pc-live')).toHaveText('Comebacks, 9');
+  await expect(counts.locator('.pc-bars rect.is-active')).toHaveCount(1);
+  await expect(counts.locator('.pc-ticks .pc-cat').last()).toContainText('Comebacks');
+  await shot(page, 'match-health-horizontal-count-readout', viewport, label, renderer);
+
+  await shares.focus();
+  await page.keyboard.press('Home');
+  await expect(shares.locator('.pc-live')).toHaveText('Reconnect rate, 8.3%');
+  await page.keyboard.press('ArrowDown');
+  await expect(shares.locator('.pc-live')).toHaveText('AFK rate, 0%');
+  await expect(shares.locator('.pc-ticks')).toContainText('100%');
+  const zero = shares.locator('.pc-bars rect.is-active');
+  await expect(zero).toHaveCount(1);
+  await expect(zero).toHaveAttribute('width', '1');
+  await shot(page, 'match-health-full-share-scale-zero-readout', viewport, label, renderer);
+
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await expect(matches).toHaveAttribute('data-forced-colors', 'active');
+  await expect(shares.locator('.pc-readout')).toBeVisible();
+  await expect(matches.locator('table tbody tr')).toHaveCount(7);
+  await shot(page, 'match-health-forced-colors-mixed-charts', viewport, label, renderer);
+}
+
 async function run(checkout, label, viewport, renderer) {
   const server = await serverFixture({ checkout });
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
@@ -117,101 +217,8 @@ async function run(checkout, label, viewport, renderer) {
     await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
     await expect(page.locator('#admin-analytics-main')).toBeVisible();
 
-    async function shot(key) {
-      const file = [viewport.width + 'x' + viewport.height, renderer, label, key].join('-') + '.png';
-      await page.mouse.move(1, viewport.height - 1);
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-        await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-      });
-      await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
-      captures.push({ ...viewport, label, renderer, state: key, file });
-    }
-
-    const overviewFigure = page.locator('#analytics-panel-status [data-analytics-chart] figure');
-    const line = overviewFigure.locator('[data-chart-engine="svg"]');
-    const spoken = line.locator('.pc-live');
-    const readout = line.locator('.pc-readout');
-    await expect(line.locator('path.pc-line')).toHaveCount(1);
-    await expect(line.locator('rect.pc-dot')).toHaveCount(24);
-    await expect(overviewFigure.locator('table caption')).toHaveText('Verified activity data table');
-    await expect(overviewFigure.locator('table tbody tr')).toHaveCount(24);
-    await expect(spoken).toHaveAttribute('aria-live', 'polite');
-
-    await line.focus();
-    await page.keyboard.press('Home');
-    await expect(spoken).toHaveText('Hour 01, 21');
-    await page.keyboard.press('ArrowRight');
-    await expect(spoken).toHaveText('Hour 02, 0');
-    await expect(readout).toBeVisible();
-    await expect(line.locator('.pc-ring')).toHaveCount(1);
-    await shot('overview-line-keyboard-zero');
-
-    await page.keyboard.press('End');
-    await expect(spoken).toHaveText('Hour 24 · final verified window, 58');
-    await expect(readout).toContainText('Hour 24 · final verified window');
-    const svg = line.locator('svg');
-    const firstWidth = Number(await svg.getAttribute('width'));
-    await page.setViewportSize({ width: viewport.width - 128, height: viewport.height });
-    await expect.poll(async () => Number(await svg.getAttribute('width'))).toBeLessThan(firstWidth);
-    await expect(readout).toContainText('Hour 24 · final verified window');
-    await page.setViewportSize(viewport);
-    await expect.poll(async () => Number(await svg.getAttribute('width'))).toBe(firstWidth);
-    const [bounds, detail] = await Promise.all([svg.boundingBox(), readout.boundingBox()]);
-    assert(bounds && detail && detail.x >= bounds.x && detail.x + detail.width <= bounds.x + bounds.width + 1);
-    await shot('overview-line-final-point-after-resize');
-
-    const dot = await line.locator('rect.pc-dot[data-i="3"]').boundingBox();
-    assert(dot);
-    await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
-    await expect(readout).toContainText('Hour 04');
-    await page.keyboard.press('End');
-    await expect(spoken).toContainText('Hour 24');
-    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
-    await expect(overviewFigure).toHaveAttribute('data-forced-colors', 'active');
-    await expect(line.locator('path.pc-line')).toBeVisible();
-    await shot('overview-forced-colors-line-readout');
-    await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
-    await expect(overviewFigure).toHaveAttribute('data-forced-colors', 'off');
-    await page.keyboard.press('Escape');
-    await expect(readout).toHaveCount(0);
-    await expect(spoken).toBeEmpty();
-
-    await page.locator('[data-analytics-tab="matches"]').click();
-    const matches = page.locator('#analytics-panel-matches [data-analytics-chart] figure');
-    const groups = matches.locator('[data-chart-engine="svg"]');
-    await expect(groups).toHaveCount(2);
-    const counts = groups.nth(0), shares = groups.nth(1);
-    await expect(counts).toHaveAttribute('aria-label', /Match reliability, matches/);
-    await expect(shares).toHaveAttribute('aria-label', /Match reliability, percent/);
-    await expect(matches.locator('table thead th')).toHaveText(['Label', 'Value', 'Unit', 'Numerator', 'Denominator']);
-    const ratio = matches.locator('table tbody tr').filter({ hasText: 'Reconnect rate' });
-    await expect(ratio.locator('td')).toHaveText(['8.3%', 'percent', '13', '156']);
-
-    await counts.focus();
-    await page.keyboard.press('End');
-    await expect(counts.locator('.pc-live')).toHaveText('Comebacks, 9');
-    await expect(counts.locator('.pc-bars rect.is-active')).toHaveCount(1);
-    await expect(counts.locator('.pc-ticks .pc-cat').last()).toContainText('Comebacks');
-    await shot('match-health-horizontal-count-readout');
-
-    await shares.focus();
-    await page.keyboard.press('Home');
-    await expect(shares.locator('.pc-live')).toHaveText('Reconnect rate, 8.3%');
-    await page.keyboard.press('ArrowDown');
-    await expect(shares.locator('.pc-live')).toHaveText('AFK rate, 0%');
-    await expect(shares.locator('.pc-ticks')).toContainText('100%');
-    const zero = shares.locator('.pc-bars rect.is-active');
-    await expect(zero).toHaveCount(1);
-    await expect(zero).toHaveAttribute('width', '1');
-    await shot('match-health-full-share-scale-zero-readout');
-
-    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
-    await expect(matches).toHaveAttribute('data-forced-colors', 'active');
-    await expect(shares.locator('.pc-readout')).toBeVisible();
-    await expect(matches.locator('table tbody tr')).toHaveCount(7);
-    await shot('match-health-forced-colors-mixed-charts');
+    await verifyOverviewChart({ page, viewport, label, renderer });
+    await verifyMatchCharts({ page, viewport, label, renderer });
 
     assert.deepEqual(writeAttempts, [], 'No Admin writes were allowed or attempted');
     console.log('PASS ' + label + ' ' + renderer + ' ' + viewport.width + 'x' + viewport.height + ': readouts, scaled ratios, resize and forced colors');

@@ -70,11 +70,145 @@ const browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BR
 const captures = [];
 const errors = [];
 
+async function shot({ page, viewport, renderer, label }, key, { leavePointer = false } = {}) {
+  const file = [viewport.width + 'x' + viewport.height, renderer, label, key].join('-') + '.png';
+  if (!leavePointer) await page.mouse.move(1, viewport.height - 1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
+  captures.push({ ...viewport, label, renderer, state: key, file });
+}
+
+async function mounted(locator) {
+  return locator.evaluate(async node => {
+    const { isChartMounted } = await import('/clientChartMount.js');
+    return [isChartMounted(node), node.getAttribute('tabindex'), node.getAttribute('data-chart-engine'), node.querySelectorAll('svg').length];
+  });
+}
+
+async function verifyAnalyticsChartMount({ page, server, state, renderer, viewport, label }) {
+  await page.goto(server.url + '/admin/analytics?tab=status&range=day&client=' + renderer, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+  const analytics = page.locator('#analytics-panel-status');
+  const engine = analytics.locator('[data-chart-engine="svg"]');
+  const live = engine.locator('.pc-live');
+  const refresh = page.locator('[data-analytics-refresh]');
+  await expect(engine.locator('svg')).toBeVisible();
+  assert.deepEqual(await mounted(engine), [true, '0', 'svg', 1]);
+  const oldEngine = await engine.elementHandle();
+  assert(oldEngine);
+  await engine.focus();
+  await page.keyboard.press('End');
+  await expect(live).toHaveText('Observation 4, 19');
+
+  state.refreshed = true;
+  await refresh.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#admin-analytics-grid [data-kpi-id="online-now"] .admin-kpi-value')).toHaveText('53');
+  await expect(engine.locator('svg')).toHaveCount(1);
+  await expect(refresh).toBeFocused();
+  await expect(live).toBeEmpty();
+  assert.deepEqual(await oldEngine.evaluate(async node => {
+    const { isChartMounted } = await import('/clientChartMount.js');
+    return [node.isConnected, isChartMounted(node), node.getAttribute('tabindex'), node.childElementCount];
+  }), [false, false, null, 0]);
+  await shot({ page, viewport, renderer, label }, 'analytics-refresh-replaces-mounted-chart');
+  await engine.focus();
+  await page.keyboard.press('End');
+  await expect(live).toHaveText('Observation 4, 53');
+
+  const lastEngine = await engine.elementHandle();
+  assert(lastEngine);
+  await page.locator('[data-analytics-range="week"]').click();
+  await expect(page.locator('#admin-analytics-status')).toHaveAttribute('data-analytics-state', 'empty');
+  await expect(analytics.locator('[data-section-state]')).toContainText('No matches in this window yet');
+  await expect(engine).toHaveCount(0);
+  await expect(analytics.locator('.pc-live')).toHaveCount(0);
+  assert.deepEqual(await lastEngine.evaluate(async node => {
+    const { isChartMounted } = await import('/clientChartMount.js');
+    return [node.isConnected, isChartMounted(node), node.getAttribute('role')];
+  }), [false, false, null]);
+  await shot({ page, viewport, renderer, label }, 'analytics-empty-window-unmounts-chart');
+}
+
+async function verifyProfileChartMount({ page, server, account, matchId, viewport, renderer, label }) {
+  // Navigate the normal Profile route; the local test tab owns its wholly fictional history.
+  await page.goto(server.url + '/?client=' + renderer, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
+  await expect(page.locator('#home-signal-sync-value')).toHaveText('LIVE SERVER');
+  await page.locator('#home-alias').fill('CHART OWNER');
+  await page.locator('#home-profile-tab').click();
+  await expect(page.locator('#view-profile')).toBeVisible();
+  await page.evaluate(async fixture => {
+    const { state } = await import('/clientState.js');
+    const { renderProfileSummary } = await import('/clientProfileRender.js');
+    state.account = fixture;
+    renderProfileSummary();
+  }, account);
+  await page.locator('#profile-tab-history').click();
+  const history = page.locator('#profile-history-content');
+  await expect(history.locator('.profile-history-row')).toHaveCount(1);
+  await history.locator('[data-profile-history-toggle="' + matchId + '"]').click();
+  const details = history.locator('#profile-history-details-' + matchId);
+  const detail = key => details.locator('[data-profile-history-detail-tab="' + key + '"]');
+  const chart = details.locator('.profile-history-chart');
+  const chartLive = chart.locator('.pc-live');
+  const readout = chart.locator('.pc-readout');
+  assert.deepEqual(await mounted(chart), [false, null, null, 0]);
+  await detail('worth').click();
+  await expect(chart.locator('path.pc-line')).toHaveCount(2);
+  assert.deepEqual(await mounted(chart), [true, '0', 'svg', 1]);
+
+  await chart.focus();
+  await page.keyboard.press('End');
+  await expect(chartLive).toHaveText('R8, CHART OWNER (you) $1,875, CHART PEER $930');
+  await expect(readout).toBeVisible();
+  await expect(chart).toBeFocused();
+  await shot({ page, viewport, renderer, label }, 'profile-based-final-point-keeps-focused-readout');
+  await expect(readout).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(chart).toBeFocused();
+  await expect(readout).toHaveCount(0);
+  await expect(chartLive).toBeEmpty();
+
+  await page.keyboard.press('Home');
+  await expect(chartLive).toContainText('R1');
+  await detail('players').focus();
+  await expect(readout).toHaveCount(0);
+  await expect(chartLive).toBeEmpty();
+  await page.keyboard.press('Enter');
+  await expect(detail('players')).toHaveAttribute('aria-selected', 'true');
+  assert.deepEqual(await mounted(chart), [false, null, null, 0]);
+  await page.keyboard.press('ArrowRight');
+  await expect(detail('worth')).toBeFocused();
+  await expect(detail('worth')).toHaveAttribute('aria-selected', 'true');
+  await expect(chart.locator('path.pc-line')).toHaveCount(2);
+  assert.deepEqual(await mounted(chart), [true, '0', 'svg', 1]);
+  await expect(chartLive).toBeEmpty();
+
+  // On the remounted chart, hover names the point without speech; clicking it announces both series.
+  await chart.scrollIntoViewIfNeeded();
+  const dot = await chart.locator('.pc-series').first().locator('.pc-dot[data-i="2"]').boundingBox();
+  assert(dot);
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await expect(readout).toContainText('R3');
+  await expect(chartLive).toBeEmpty();
+  await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await expect(chartLive).toHaveText('R3, CHART OWNER (you) $1,600, CHART PEER N/A');
+  await shot({ page, viewport, renderer, label }, 'profile-remounted-chart-pointer-at-missing-peer', { leavePointer: true });
+
+  await detail('summary').click();
+  assert.deepEqual(await mounted(chart), [false, null, null, 0]);
+}
+
 async function run(checkout, label, viewport, renderer) {
   const server = await serverFixture({ checkout });
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
-    let refreshed = false;
+    const state = { refreshed: false };
     const writes = [];
     await context.route('**/*', route => {
       const request = route.request(), url = new URL(request.url());
@@ -85,7 +219,7 @@ async function run(checkout, label, viewport, renderer) {
       }
       const json = body => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
       if (url.pathname === '/admin/ops/status') return json(healthy);
-      if (url.pathname === '/admin/analytics/balance') return json(balanceReport(url.searchParams.get('range'), refreshed));
+      if (url.pathname === '/admin/analytics/balance') return json(balanceReport(url.searchParams.get('range'), state.refreshed));
       // Leave both normal page bootstrap and the disposable localhost socket alone.
       return route.continue();
     });
@@ -94,136 +228,9 @@ async function run(checkout, label, viewport, renderer) {
     await page.clock.setFixedTime(new Date(stamp));
     page.on('pageerror', err => errors.push({ label, viewport, renderer, error: err.message }));
 
-    async function shot(key, { leavePointer = false } = {}) {
-      const file = [viewport.width + 'x' + viewport.height, renderer, label, key].join('-') + '.png';
-      if (!leavePointer) await page.mouse.move(1, viewport.height - 1);
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-        await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-      });
-      await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
-      captures.push({ ...viewport, label, renderer, state: key, file });
-    }
-
-    async function mounted(locator) {
-      return locator.evaluate(async node => {
-        const { isChartMounted } = await import('/clientChartMount.js');
-        return [isChartMounted(node), node.getAttribute('tabindex'), node.getAttribute('data-chart-engine'), node.querySelectorAll('svg').length];
-      });
-    }
-
-    // Refresh replaces the inner engine, clearing the old live readout and observers.
-    await page.goto(server.url + '/admin/analytics?tab=status&range=day&client=' + renderer, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
-    const analytics = page.locator('#analytics-panel-status');
-    const engine = analytics.locator('[data-chart-engine="svg"]');
-    const live = engine.locator('.pc-live');
-    const refresh = page.locator('[data-analytics-refresh]');
-    await expect(engine.locator('svg')).toBeVisible();
-    assert.deepEqual(await mounted(engine), [true, '0', 'svg', 1]);
-    const oldEngine = await engine.elementHandle();
-    assert(oldEngine);
-    await engine.focus();
-    await page.keyboard.press('End');
-    await expect(live).toHaveText('Observation 4, 19');
-
-    refreshed = true;
-    await refresh.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#admin-analytics-grid [data-kpi-id="online-now"] .admin-kpi-value')).toHaveText('53');
-    await expect(engine.locator('svg')).toHaveCount(1);
-    await expect(refresh).toBeFocused();
-    await expect(live).toBeEmpty();
-    assert.deepEqual(await oldEngine.evaluate(async node => {
-      const { isChartMounted } = await import('/clientChartMount.js');
-      return [node.isConnected, isChartMounted(node), node.getAttribute('tabindex'), node.childElementCount];
-    }), [false, false, null, 0]);
-    await shot('analytics-refresh-replaces-mounted-chart');
-    await engine.focus();
-    await page.keyboard.press('End');
-    await expect(live).toHaveText('Observation 4, 53');
-
-    const lastEngine = await engine.elementHandle();
-    assert(lastEngine);
-    await page.locator('[data-analytics-range="week"]').click();
-    await expect(page.locator('#admin-analytics-status')).toHaveAttribute('data-analytics-state', 'empty');
-    await expect(analytics.locator('[data-section-state]')).toContainText('No matches in this window yet');
-    await expect(engine).toHaveCount(0);
-    await expect(analytics.locator('.pc-live')).toHaveCount(0);
-    assert.deepEqual(await lastEngine.evaluate(async node => {
-      const { isChartMounted } = await import('/clientChartMount.js');
-      return [node.isConnected, isChartMounted(node), node.getAttribute('role')];
-    }), [false, false, null]);
-    await shot('analytics-empty-window-unmounts-chart');
-
-    // Navigate the normal Profile route; the local test tab owns its wholly fictional history.
-    await page.goto(server.url + '/?client=' + renderer, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('html')).toHaveAttribute('data-poorup-client', renderer);
-    await expect(page.locator('#home-signal-sync-value')).toHaveText('LIVE SERVER');
-    await page.locator('#home-alias').fill('CHART OWNER');
-    await page.locator('#home-profile-tab').click();
-    await expect(page.locator('#view-profile')).toBeVisible();
-    await page.evaluate(async fixture => {
-      const { state } = await import('/clientState.js');
-      const { renderProfileSummary } = await import('/clientProfileRender.js');
-      state.account = fixture;
-      renderProfileSummary();
-    }, account);
-    await page.locator('#profile-tab-history').click();
-    const history = page.locator('#profile-history-content');
-    await expect(history.locator('.profile-history-row')).toHaveCount(1);
-    await history.locator('[data-profile-history-toggle="' + matchId + '"]').click();
-    const details = history.locator('#profile-history-details-' + matchId);
-    const detail = key => details.locator('[data-profile-history-detail-tab="' + key + '"]');
-    const chart = details.locator('.profile-history-chart');
-    const chartLive = chart.locator('.pc-live');
-    const readout = chart.locator('.pc-readout');
-    assert.deepEqual(await mounted(chart), [false, null, null, 0]);
-    await detail('worth').click();
-    await expect(chart.locator('path.pc-line')).toHaveCount(2);
-    assert.deepEqual(await mounted(chart), [true, '0', 'svg', 1]);
-
-    await chart.focus();
-    await page.keyboard.press('End');
-    await expect(chartLive).toHaveText('R8, CHART OWNER (you) $1,875, CHART PEER $930');
-    await expect(readout).toBeVisible();
-    await expect(chart).toBeFocused();
-    await shot('profile-based-final-point-keeps-focused-readout');
-    await expect(readout).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(chart).toBeFocused();
-    await expect(readout).toHaveCount(0);
-    await expect(chartLive).toBeEmpty();
-
-    await page.keyboard.press('Home');
-    await expect(chartLive).toContainText('R1');
-    await detail('players').focus();
-    await expect(readout).toHaveCount(0);
-    await expect(chartLive).toBeEmpty();
-    await page.keyboard.press('Enter');
-    await expect(detail('players')).toHaveAttribute('aria-selected', 'true');
-    assert.deepEqual(await mounted(chart), [false, null, null, 0]);
-    await page.keyboard.press('ArrowRight');
-    await expect(detail('worth')).toBeFocused();
-    await expect(detail('worth')).toHaveAttribute('aria-selected', 'true');
-    await expect(chart.locator('path.pc-line')).toHaveCount(2);
-    assert.deepEqual(await mounted(chart), [true, '0', 'svg', 1]);
-    await expect(chartLive).toBeEmpty();
-
-    // On the remounted chart, hover names the point without speech; clicking it announces both series.
-    await chart.scrollIntoViewIfNeeded();
-    const dot = await chart.locator('.pc-series').first().locator('.pc-dot[data-i="2"]').boundingBox();
-    assert(dot);
-    await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
-    await expect(readout).toContainText('R3');
-    await expect(chartLive).toBeEmpty();
-    await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2);
-    await expect(chartLive).toHaveText('R3, CHART OWNER (you) $1,600, CHART PEER N/A');
-    await shot('profile-remounted-chart-pointer-at-missing-peer', { leavePointer: true });
-
-    await detail('summary').click();
-    assert.deepEqual(await mounted(chart), [false, null, null, 0]);
+    const scenario = { page, server, viewport, renderer, label };
+    await verifyAnalyticsChartMount({ ...scenario, state });
+    await verifyProfileChartMount({ ...scenario, account, matchId });
     assert.deepEqual(writes, [], 'No Admin or account writes were allowed or attempted');
     console.log('PASS ' + label + ' ' + renderer + ' ' + viewport.width + 'x' + viewport.height + ': Analytics replacement + empty teardown; Profile focus, dismissal and remount');
   } finally {

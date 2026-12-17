@@ -137,7 +137,7 @@ export function mountChart(target: HTMLElement | null | undefined, input: unknow
     const svg = container.querySelector(".pc-svg");
     if (!svg || !state.model) return -1;
     const box = svg.getBoundingClientRect();
-    return nearestIndex(state.model, event.clientX - box.left, event.clientY - box.top);
+    return nearestIndex(state.model, { x: event.clientX - box.left, y: event.clientY - box.top });
   };
 
   container.setAttribute("role", "group");

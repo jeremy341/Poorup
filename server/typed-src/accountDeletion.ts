@@ -100,8 +100,7 @@ export function createAccountDeletionCoordinator<Account extends DeletionAccount
   }
 
   function verify(account: Account, password: unknown) {
-    if (typeof accountStore?.verifyPassword === 'function') return accountStore.verifyPassword(account, password);
-    return false;
+    return Boolean(accountStore?.verifyPassword?.(account, password));
   }
 
   function revokeOtherSessions(accountId: AccountId, sessionId: string | null | undefined, sessionToken: unknown) {
@@ -122,6 +121,67 @@ export function createAccountDeletionCoordinator<Account extends DeletionAccount
     return succeeded;
   }
 
+  function isStaleRequest(account: Account, requestId: unknown) {
+    return Boolean(account.deletionRequestId && requestId && account.deletionRequestId !== String(requestId).slice(0, 100));
+  }
+
+  function validateDeletionRequest(account: Account, input: RequestInput): RequestFailure | null {
+    if (input.typedPhrase !== CONFIRMATION_PHRASE) return { success: false, code: 'DELETE_PHRASE_REQUIRED', error: `Type ${CONFIRMATION_PHRASE} to continue.` };
+    if (input.activeRoom || seated(roomManager, input.accountId)) return { success: false, code: 'LEAVE_TABLE_FIRST', error: 'Leave the table before deleting your account.' };
+    if (!verify(account, input.currentPassword)) return { success: false, code: 'ACCOUNT_CONFIRMATION_INVALID', error: 'Password confirmation failed.' };
+    return null;
+  }
+
+  async function retainPendingRequest(account: Account, input: RequestInput): Promise<PendingDeletion | RequestFailure> {
+    if (isStaleRequest(account, input.requestId)) return { success: false, code: 'DELETION_REQUEST_STALE', error: 'That deletion request is no longer current.' };
+    if (!revokeOtherSessions(input.accountId, input.sessionId, input.sessionToken)) {
+      return { success: false, code: 'DELETION_NOT_COMPLETED', error: 'Account deletion was scheduled, but your other devices could not be signed out.' };
+    }
+    return { success: true, state: 'pending', dueAt: account.deletionDueAt!, requestId: account.deletionRequestId || null };
+  }
+
+  function persistDeletionRequest(account: Account, input: RequestInput, timestamp: number, dueAt: number): RequestFailure | null {
+    const accountSnapshot = accountStore?.snapshot?.();
+    account.deletionRequestedAt = new Date(timestamp).toISOString();
+    account.deletionDueAt = new Date(dueAt).toISOString();
+    account.deletionRequestId = typeof input.requestId === 'string' ? input.requestId.slice(0, 100) : null;
+    account.accountDeactivated = true;
+    accountStore?.setAccountDeactivated?.(account, true);
+    try {
+      accountStore?.persist?.();
+    } catch {
+      restoreAccount(accountSnapshot);
+      return { success: false, code: 'DELETION_NOT_COMPLETED', error: 'Account deletion could not be scheduled.' };
+    }
+    requests.set(account.id, { requestId: account.deletionRequestId, dueAt });
+    pendingAccounts.set(account.id, account);
+    return null;
+  }
+
+  async function sendNotice(account: Account, notice: Omit<MailNotice, 'to'>) {
+    try {
+      await mailAdapter?.send?.({ ...notice, to: account.recoveryEmailVerified ? account.recoveryEmail : '' });
+    } catch { /* Notification delivery must not change the durable account state. */ }
+  }
+
+  async function sendDeletionRequested(account: Account, dueAt: number) {
+    await sendNotice(account, { subject: 'Poorup account deletion requested', template: 'deletion-requested', variables: { dueAt: new Date(dueAt).toISOString(), username: account.username } });
+  }
+
+  async function scheduleDeletion(account: Account, input: RequestInput): Promise<PendingDeletion | RequestFailure> {
+    const timestamp = Number(now()) || Date.now();
+    const dueAt = timestamp + Math.max(60_000, Number(gracePeriodMs) || GRACE_PERIOD_MS);
+    const persistenceFailure = persistDeletionRequest(account, input, timestamp, dueAt);
+    if (persistenceFailure) return persistenceFailure;
+    // The other devices are signed out only once the request is durable: a
+    // failed write must not leave them signed out for a deletion that was not
+    // scheduled. A failure here keeps the (durable) deletion.
+    const sessionsRevoked = revokeOtherSessions(input.accountId, input.sessionId, input.sessionToken);
+    await sendDeletionRequested(account, dueAt);
+    if (!sessionsRevoked) return { success: false, code: 'DELETION_NOT_COMPLETED', error: 'Account deletion was scheduled, but your other devices could not be signed out.' };
+    return { success: true, state: 'pending', dueAt: account.deletionDueAt!, requestId: account.deletionRequestId || null };
+  }
+
   // One snapshot/restore/durable-write pattern for the deletion fields. The account store
   // writes atomically, so a failed write leaves the previous snapshot on disk. Restore
   // resyncs memory, and re-persisting covers a failure that came after a write had landed.
@@ -138,68 +198,50 @@ export function createAccountDeletionCoordinator<Account extends DeletionAccount
     if (!accountStore || !account) return { success: false, code: 'ACCOUNT_CONFIRMATION_INVALID', error: 'Password confirmation failed.' };
     if (purgesInProgress.has(account.id)) return { success: false, code: 'DELETION_IN_PROGRESS', error: 'Account deletion is already running.' };
     // Cheap checks first: a request that cannot succeed never costs a scrypt.
-    if (typedPhrase !== CONFIRMATION_PHRASE) return { success: false, code: 'DELETE_PHRASE_REQUIRED', error: `Type ${CONFIRMATION_PHRASE} to continue.` };
-    if (activeRoom || seated(roomManager, accountId)) return { success: false, code: 'LEAVE_TABLE_FIRST', error: 'Leave the table before deleting your account.' };
-    if (!verify(account, currentPassword)) return { success: false, code: 'ACCOUNT_CONFIRMATION_INVALID', error: 'Password confirmation failed.' };
-    if (account.deletionRequestedAt && account.deletionDueAt) {
-      if (account.deletionRequestId && requestId && account.deletionRequestId !== String(requestId).slice(0, 100)) return { success: false, code: 'DELETION_REQUEST_STALE', error: 'That deletion request is no longer current.' };
-      if (!revokeOtherSessions(accountId, sessionId, sessionToken)) return { success: false, code: 'DELETION_NOT_COMPLETED', error: 'Account deletion was scheduled, but your other devices could not be signed out.' };
-      return { success: true, state: 'pending', dueAt: account.deletionDueAt, requestId: account.deletionRequestId || null };
-    }
-    const timestamp = Number(now()) || Date.now();
-    const dueAt = timestamp + Math.max(60_000, Number(gracePeriodMs) || GRACE_PERIOD_MS);
-    const accountSnapshot = accountStore.snapshot?.();
-    account.deletionRequestedAt = new Date(timestamp).toISOString();
-    account.deletionDueAt = new Date(dueAt).toISOString();
-    account.deletionRequestId = typeof requestId === 'string' ? requestId.slice(0, 100) : null;
-    account.accountDeactivated = true;
-    accountStore.setAccountDeactivated?.(account, true);
-    try {
-      accountStore.persist?.();
-    } catch {
-      restoreAccount(accountSnapshot);
-      return { success: false, code: 'DELETION_NOT_COMPLETED', error: 'Account deletion could not be scheduled.' };
-    }
-    requests.set(account.id, { requestId: account.deletionRequestId, dueAt });
-    pendingAccounts.set(account.id, account);
-    // The other devices are signed out only once the request is durable: a
-    // failed write must not leave them signed out for a deletion that was not
-    // scheduled. A failure here keeps the (durable) deletion.
-    const sessionsRevoked = revokeOtherSessions(accountId, sessionId, sessionToken);
-    try { await mailAdapter?.send?.({ to: account.recoveryEmailVerified ? account.recoveryEmail : '', subject: 'Poorup account deletion requested', template: 'deletion-requested', variables: { dueAt: new Date(dueAt).toISOString(), username: account.username } }); } catch { /* deletion state is authoritative; mail is best effort */ }
-    if (!sessionsRevoked) return { success: false, code: 'DELETION_NOT_COMPLETED', error: 'Account deletion was scheduled, but your other devices could not be signed out.' };
-    return { success: true, state: 'pending', dueAt: account.deletionDueAt, requestId: account.deletionRequestId || null };
+    const input = { accountId, currentPassword, typedPhrase, requestId, sessionId, sessionToken, activeRoom };
+    const validationFailure = validateDeletionRequest(account, input);
+    if (validationFailure) return validationFailure;
+    if (account.deletionRequestedAt && account.deletionDueAt) return retainPendingRequest(account, input);
+    return scheduleDeletion(account, input);
   }
 
-  async function cancel({ accountId, currentPassword, requestId = '' }: CancelInput = {}): Promise<ActiveAccount | RequestFailure> {
-    const account = getAccount(accountId);
-    if (!accountStore || !account) return { success: false, code: 'ACCOUNT_CONFIRMATION_INVALID', error: 'Password confirmation failed.' };
+  function cancellationStatus(account: Account, requestId: unknown): ActiveAccount | RequestFailure | null {
     if (purgesInProgress.has(account.id)) return { success: false, code: 'DELETION_IN_PROGRESS', error: 'Account deletion is already running.' };
     if (!account.deletionRequestedAt) return { success: true, state: 'active' };
-    // Past the deadline a purge may have run and erased stores that cannot be
-    // rolled back (social, achievements, recovery, analytics, backups), so the
-    // account cannot be reactivated; the deletion stays pending and is retried.
+    // Past the deadline, stores may already have been erased and cannot be restored.
     if (asTimestamp(account.deletionDueAt, Infinity) <= (Number(now()) || Date.now())) return { success: false, code: 'DELETION_IN_PROGRESS', error: 'Account deletion has already started and can no longer be cancelled.' };
-    if (account.deletionRequestId && requestId && account.deletionRequestId !== String(requestId).slice(0, 100)) return { success: false, code: 'DELETION_REQUEST_STALE', error: 'That deletion request is no longer current.' };
-    if (!verify(account, currentPassword)) return { success: false, code: 'ACCOUNT_CONFIRMATION_INVALID', error: 'Password confirmation failed.' };
+    if (isStaleRequest(account, requestId)) return { success: false, code: 'DELETION_REQUEST_STALE', error: 'That deletion request is no longer current.' };
+    return null;
+  }
+
+  async function cancelPendingDeletion(account: Account): Promise<ActiveAccount | RequestFailure> {
     // The cancellation is a state change on disk like any other: a write that
     // fails must leave the account pending, not half-cancelled.
-    const accountSnapshot = accountStore.snapshot?.();
+    const accountSnapshot = accountStore?.snapshot?.();
     account.deletionRequestedAt = null;
     account.deletionDueAt = null;
     account.deletionRequestId = null;
     account.accountDeactivated = false;
-    accountStore.setAccountDeactivated?.(account, false);
+    accountStore?.setAccountDeactivated?.(account, false);
     try {
-      accountStore.persist?.();
+      accountStore?.persist?.();
     } catch {
       restoreAccount(accountSnapshot);
       return { success: false, code: 'DELETION_NOT_COMPLETED', error: 'Account deletion could not be cancelled.' };
     }
     requests.delete(account.id);
     pendingAccounts.delete(account.id);
-    try { await mailAdapter?.send?.({ to: account.recoveryEmailVerified ? account.recoveryEmail : '', subject: 'Poorup account deletion cancelled', template: 'deletion-cancelled', variables: { username: account.username } }); } catch { /* notification is best effort */ }
+    await sendNotice(account, { subject: 'Poorup account deletion cancelled', template: 'deletion-cancelled', variables: { username: account.username } });
     return { success: true, state: 'active' };
+  }
+
+  async function cancel({ accountId, currentPassword, requestId = '' }: CancelInput = {}): Promise<ActiveAccount | RequestFailure> {
+    const account = getAccount(accountId);
+    if (!accountStore || !account) return { success: false, code: 'ACCOUNT_CONFIRMATION_INVALID', error: 'Password confirmation failed.' };
+    const status = cancellationStatus(account, requestId);
+    if (status) return status;
+    if (!verify(account, currentPassword)) return { success: false, code: 'ACCOUNT_CONFIRMATION_INVALID', error: 'Password confirmation failed.' };
+    return cancelPendingDeletion(account);
   }
 
   async function purge(account: Account): Promise<PurgeOutcome> {
@@ -243,19 +285,7 @@ export function createAccountDeletionCoordinator<Account extends DeletionAccount
       // Re-check before deleting the account. If the request changed, retain
       // completed erasures but do not delete the account under the stale request.
       if (!deletionRequestIsCurrent(account, requestId)) throw new Error('deletion request changed during purge');
-      // The sessions are revoked last: the revocation cannot be undone, so it
-      // only happens once every store is erased and the account is about to
-      // go. A store that failed above leaves the account signed in.
-      sessionStore?.revokeAllForAccount?.(account.id);
-      if (!accountStore) throw new Error('Account store unavailable.');
-      accountStore.purgeAccount?.(account.id);
-      requests.delete(account.id);
-      pendingAccounts.delete(account.id);
-      try { onLifecycle({ accountId: account.id, state: 'deleted' }); } catch { /* lifecycle fan-out must not undo a completed purge */ }
-      // The notice waits until the account is gone: a mail round trip here would
-      // let a scheduled backup copy the account while it still exists, and a
-      // rolled-back purge must not announce a deletion that did not happen.
-      try { await mailAdapter?.send?.({ to: account.recoveryEmailVerified ? account.recoveryEmail : '', subject: 'Poorup account deleted', template: 'account-deleted', variables: { username: account.username } }); } catch { /* purge does not depend on notification delivery */ }
+      await completeAccountPurge(account);
       return { success: true };
     } catch (error) {
       // Completed stores keep their idempotent erasures; the account stays
@@ -264,17 +294,42 @@ export function createAccountDeletionCoordinator<Account extends DeletionAccount
     }
   }
 
+  async function completeAccountPurge(account: Account) {
+    // The sessions are revoked last: the revocation cannot be undone, so it
+    // only happens once every store is erased and the account is about to
+    // go. A store that failed above leaves the account signed in.
+    sessionStore?.revokeAllForAccount?.(account.id);
+    if (!accountStore) throw new Error('Account store unavailable.');
+    accountStore.purgeAccount?.(account.id);
+    requests.delete(account.id);
+    pendingAccounts.delete(account.id);
+    try { onLifecycle({ accountId: account.id, state: 'deleted' }); } catch { /* lifecycle fan-out must not undo a completed purge */ }
+    // The notice waits until the account is gone: a mail round trip here would
+    // let a scheduled backup copy the account while it still exists, and a
+    // rolled-back purge must not announce a deletion that did not happen.
+    await sendNotice(account, { subject: 'Poorup account deleted', template: 'account-deleted', variables: { username: account.username } });
+  }
+
+  function deletionCandidates() {
+    const accounts = [...accountList(accountStore), ...pendingAccounts.values()];
+    return new Map(accounts.map(account => [account.id, account])).values();
+  }
+
+  function deletionIsDue(account: Account, timestamp: number) {
+    const dueAt = asTimestamp(account.deletionDueAt);
+    return Boolean(account.deletionRequestedAt && dueAt && dueAt <= timestamp);
+  }
+
   async function runDue(): Promise<DeletionCounts> {
     const timestamp = Number(now()) || Date.now();
     const result = { processed: 0, succeeded: 0, failed: 0 };
-    const candidates = [...new Map([...accountList(accountStore), ...pendingAccounts.values()].map(account => [account.id, account])).values()];
-    for (const account of candidates) {
-      const dueAt = asTimestamp(account.deletionDueAt);
-      if (!account.deletionRequestedAt || !dueAt || dueAt > timestamp) continue;
+    for (const account of deletionCandidates()) {
+      // A cancellation can arrive while a different account is being purged.
+      if (!deletionIsDue(account, timestamp)) continue;
       result.processed += 1;
       const outcome = await purge(account);
-      if (outcome.success) result.succeeded += 1;
-      else result.failed += 1;
+      result.succeeded += Number(outcome.success);
+      result.failed += Number(!outcome.success);
     }
     return result;
   }

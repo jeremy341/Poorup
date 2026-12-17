@@ -71,6 +71,189 @@ function header(page, name) {
   return page.locator('#view-' + name + ' > header');
 }
 
+async function shot(page, key, viewport, label) {
+  const file = `${viewport.width}x${viewport.height}-${label}-${key}.png`;
+  await page.mouse.move(1, viewport.height - 1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
+  captures.push({ ...viewport, label, state: key, file });
+}
+
+async function verifyHomeNavigation(page, home, viewport, label) {
+  await shot(page, 'home-settings-keys-on', viewport, label);
+  await home.locator('[data-shortcut-toggle]').click();
+  await expect(home.locator('[data-shortcut-toggle]')).toHaveText('KEYS: OFF');
+  await shot(page, 'home-settings-keys-off', viewport, label);
+  await page.keyboard.press('Escape');
+  await expect(home.locator('[data-settings-toggle]')).toBeFocused();
+  await expect(home.locator('[data-settings-menu]')).toBeHidden();
+
+  for (const name of ['profile', 'rankings', 'social', 'rules']) {
+    const action = home.locator(`[data-home-tab="${name}"],[data-top-surface="${name}"]`);
+    await action.click();
+    const surface = header(page, name);
+    await expect(surface).toBeVisible();
+    await expect(surface.locator('[aria-current="page"]')).toHaveText(name.toUpperCase());
+    if (name === 'rankings') await expect(surface.locator('[data-global-connection-label]')).not.toHaveText('CONNECTING…');
+    await shot(page, name + '-guest', viewport, label);
+
+    await surface.locator('[data-settings-toggle]').click();
+    await expect(surface.locator('[data-settings-menu]')).toBeVisible();
+    await expect(surface.locator('[data-global-connection-label]')).toHaveText('ONLINE');
+    await shot(page, name + '-settings', viewport, label);
+    if (name === 'profile') {
+      await surface.locator('[data-about-link]').click();
+      const about = header(page, 'about');
+      await expect(about).toBeVisible();
+      await expect(page.locator('#about-heading')).toBeFocused();
+      await expect(about.locator('[data-global-nav] [aria-current="page"]')).toHaveCount(0);
+      await shot(page, 'about', viewport, label);
+      await about.locator('[data-settings-toggle]').click();
+      await expect(about.locator('[data-settings-menu]')).toBeVisible();
+      await shot(page, 'about-settings', viewport, label);
+      await page.keyboard.press('Escape');
+      await expect(about.locator('[data-settings-toggle]')).toBeFocused();
+      await about.locator('[data-page-back]').click();
+      await expect(surface).toBeVisible();
+      await expect(surface.locator('[data-settings-toggle]')).toBeFocused();
+    } else {
+      await page.keyboard.press('Escape');
+      await expect(surface.locator('[data-settings-toggle]')).toBeFocused();
+    }
+    if (name === 'rules') {
+      // Supported desktops keep the index expanded; the toggle is only
+      // part of unsupported narrow layouts.
+      const index = page.locator('#rules-index-nav');
+      await expect(index).toBeVisible();
+      const next = index.locator('[data-rules-section]').nth(1);
+      const chapter = await next.getAttribute('data-rules-section');
+      await next.click();
+      await expect(page.locator(`[data-rules-section="${chapter}"][aria-current="page"]`)).toHaveCount(1);
+      await shot(page, 'rules-chapter-selected', viewport, label);
+    }
+    await surface.locator('[data-page-back]').click();
+    await expect(home).toBeVisible();
+  }
+}
+
+async function leaveRoom(page, home) {
+  await page.locator('#brand-home').click();
+  await expect(page.locator('#confirm-modal')).toBeVisible();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'LEAVE ROOM', exact: true }).click();
+  await expect(home).toBeVisible();
+}
+
+async function verifyRoomFlow(page, home, viewport, label) {
+  const rooms = page.locator('#rooms-modal');
+  await home.locator('[data-home-tab="rooms"]').click();
+  await expect(rooms).toBeVisible();
+  await expect(page.locator('#rooms-list')).toContainText('NO PUBLIC TABLES RIGHT NOW');
+  await expect(page.locator('#rooms-tab-browse')).toHaveAttribute('aria-selected', 'true');
+  await shot(page, 'rooms-browse-empty', viewport, label);
+  await page.locator('#rooms-search').fill('not found');
+  await expect(page.locator('#rooms-list')).toContainText('NO TABLES MATCH "NOT FOUND"');
+  await shot(page, 'rooms-browse-filter', viewport, label);
+  await page.locator('#rooms-tab-join').click();
+  await expect(rooms).toHaveAttribute('aria-describedby', 'join-room-description');
+  await shot(page, 'rooms-join', viewport, label);
+  await page.locator('#room-join').fill('ABC');
+  await page.locator('#join-room-submit').click();
+  await expect(page.locator('#join-form-error')).toHaveText('ENTER A 6-CHARACTER ROOM CODE.');
+  await expect(page.locator('#room-join')).toBeFocused();
+  await shot(page, 'rooms-join-invalid', viewport, label);
+  await page.locator('#rooms-tab-create').click();
+  await expect(rooms).toHaveAttribute('aria-describedby', 'rooms-description');
+  await page.locator('#room-create-name').fill('Parity private');
+  await shot(page, 'rooms-create-public', viewport, label);
+  await page.locator('[data-vis="private"]').click();
+  await page.locator('#room-create-code').fill('ABC');
+  await page.locator('#room-create-name').focus();
+  await expect(page.locator('#room-create-code')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#room-create-btn')).toBeDisabled();
+  await shot(page, 'rooms-create-private-invalid', viewport, label);
+  await page.locator('#room-create-code').fill('QASHEL');
+  await expect(page.locator('#room-create-code-status')).toHaveText('READY');
+  await shot(page, 'rooms-create-private-ready', viewport, label);
+  await page.locator('#room-create-btn').click();
+  await expect(page.locator('#setup-start-btn')).toBeVisible();
+  await expect(page.locator('#topnav-turn-label')).toHaveText('SETUP');
+  await shot(page, 'table-setup', viewport, label);
+  await page.locator('#setup-start-btn').click();
+  await expect(page.locator('#topnav-turn-label')).toHaveText('LOBBY');
+  await expect(page.locator('#topnav-online')).toHaveText('1 ONLINE');
+  await expect(page.locator('#topnav-room-copy')).toHaveAccessibleName('Copy room code QASHEL');
+  await page.locator('#topnav-room-copy').click();
+  await expect.poll(() => page.evaluate(() => window.qaCopied)).toEqual(['QASHEL']);
+  await expect(page.locator('#topnav-room-copy')).not.toHaveClass(/is-copied/);
+  await shot(page, 'table-private-lobby', viewport, label);
+
+  await page.locator('#brand-home').click();
+  await expect(page.locator('#confirm-modal')).toBeVisible();
+  await shot(page, 'table-leave-confirm', viewport, label);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#confirm-modal')).toBeHidden();
+  await expect(page.locator('#brand-home')).toBeFocused();
+  await leaveRoom(page, home);
+  await page.locator('#open-create-btn').click();
+  await page.locator('[data-vis="public"]').click();
+  await page.locator('#room-create-name').fill('Parity public');
+  await page.locator('#room-create-btn').click();
+  await expect(page.locator('#topnav-turn-label')).toHaveText('LOBBY');
+  await expect(page.locator('#topnav-room-copy')).toBeDisabled();
+  await expect(page.locator('#topnav-room')).toHaveText('PUBLIC');
+  await shot(page, 'table-public-lobby', viewport, label);
+}
+
+async function verifyGuestAndRouteFlow(page, server, browserPage, viewport, label) {
+  const guest = await browserPage();
+  await start(guest, server);
+  await guest.locator('#home-alias').fill('MORGAN');
+  await expect(guest.locator('#home-signal-lobbies-value')).toHaveText('1 LOBBY');
+  await guest.locator('[data-home-signal="lobbies"]').click();
+  await expect(guest.locator('#rooms-list .room-name')).toHaveText('PARITY PUBLIC');
+  await guest.locator('.rooms-filter[data-filter="open"]').click();
+  await expect(guest.locator('#rooms-list .room-actions button')).toBeEnabled();
+  await shot(guest, 'rooms-browse-public', viewport, label);
+  await guest.locator('#rooms-list .room-actions button').click();
+  await guest.locator('#setup-grid [data-app="1"]').click();
+  await guest.locator('#setup-start-btn').click();
+  await expect(page.locator('#topnav-online')).toHaveText('2 ONLINE');
+  await page.locator('#lobby-start-btn').click();
+  await expect(page.locator('#topnav-turn-label')).toHaveText('ALEX');
+  await expect(page.locator('#roll-btn')).toBeVisible();
+  await shot(page, 'table-playing', viewport, label);
+
+  const routes = await browserPage();
+  await start(routes, server, '/rules');
+  await expect(header(routes, 'rules')).toBeVisible();
+  const servedTitle = await routes.title();
+  const directRules = await browserPage();
+  await directRules.goto(server.url + '/rules' + design + '#rules-trade-auction', { waitUntil: 'domcontentloaded' });
+  await expect(directRules.locator('html')).toHaveAttribute('data-poorup-client', 'react');
+  await expect(header(directRules, 'rules')).toBeVisible();
+  assert.equal(await directRules.title(), servedTitle);
+  await expect(directRules.locator('#rules-page-content [data-rules-section="trade-auction"][aria-current="page"]')).toHaveCount(1);
+  await shot(directRules, 'direct-rules-link', viewport, label);
+  await start(routes, server, '/admin/analytics');
+  await expect(routes.locator('#view-admin-analytics')).toBeVisible();
+  await expect(routes.locator('.view:not(.is-hidden)')).toHaveCount(1);
+  await shot(routes, 'admin-analytics-signed-out', viewport, label);
+
+  const rollback = await browserPage();
+  await rollback.route('**/client-v2-dist/entry.js', route => route.abort());
+  await rollback.goto(server.url + design, { waitUntil: 'domcontentloaded' });
+  await expect(rollback.locator('html')).toHaveAttribute('data-poorup-client', 'legacy');
+  await expect(rollback.locator('#home-signal-sync-value')).toHaveText('LIVE SERVER');
+  await rollback.locator('#home-alias').fill('ALEX');
+  await rollback.locator('#open-join-btn').click();
+  await expect(rollback.locator('#room-join')).toBeFocused();
+  await shot(rollback, 'bundle-rollback-join', viewport, label);
+}
+
 async function run(checkout, label, viewport) {
   const server = await serverFixture({ checkout });
   const contexts = [];
@@ -89,185 +272,12 @@ async function run(checkout, label, viewport) {
     await page.locator('#home-alias').fill('ALEX');
     await expect(home.locator('[data-global-you-name]')).toHaveText('ALEX');
 
-    async function shot(key, pageToCapture = page) {
-      const file = `${viewport.width}x${viewport.height}-${label}-${key}.png`;
-      await pageToCapture.mouse.move(1, viewport.height - 1);
-      await pageToCapture.evaluate(async () => {
-        await document.fonts.ready;
-        await Promise.all([...document.images].filter(img => img.complete && img.naturalWidth).map(img => img.decode().catch(() => undefined)));
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-      });
-      await pageToCapture.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
-      captures.push({ ...viewport, label, state: key, file });
-    }
-
-    await shot('home');
+    await shot(page, 'home', viewport, label);
     await home.locator('[data-settings-toggle]').click();
     await expect(home.locator('[data-settings-menu]')).toBeVisible();
-    await shot('home-settings-keys-on');
-    await home.locator('[data-shortcut-toggle]').click();
-    await expect(home.locator('[data-shortcut-toggle]')).toHaveText('KEYS: OFF');
-    await shot('home-settings-keys-off');
-    await page.keyboard.press('Escape');
-    await expect(home.locator('[data-settings-toggle]')).toBeFocused();
-    await expect(home.locator('[data-settings-menu]')).toBeHidden();
-
-    for (const name of ['profile', 'rankings', 'social', 'rules']) {
-      const action = home.locator(`[data-home-tab="${name}"],[data-top-surface="${name}"]`);
-      await action.click();
-      const h = header(page, name);
-      await expect(h).toBeVisible();
-      await expect(h.locator('[aria-current="page"]')).toHaveText(name.toUpperCase());
-      if (name === 'rankings') await expect(h.locator('[data-global-connection-label]')).not.toHaveText('CONNECTING…');
-      await shot(name + '-guest');
-
-      await h.locator('[data-settings-toggle]').click();
-      await expect(h.locator('[data-settings-menu]')).toBeVisible();
-      await expect(h.locator('[data-global-connection-label]')).toHaveText('ONLINE');
-      await shot(name + '-settings');
-      if (name === 'profile') {
-        await h.locator('[data-about-link]').click();
-        const about = header(page, 'about');
-        await expect(about).toBeVisible();
-        await expect(page.locator('#about-heading')).toBeFocused();
-        await expect(about.locator('[data-global-nav] [aria-current="page"]')).toHaveCount(0);
-        await shot('about');
-        await about.locator('[data-settings-toggle]').click();
-        await expect(about.locator('[data-settings-menu]')).toBeVisible();
-        await shot('about-settings');
-        await page.keyboard.press('Escape');
-        await expect(about.locator('[data-settings-toggle]')).toBeFocused();
-        await about.locator('[data-page-back]').click();
-        await expect(h).toBeVisible();
-        await expect(h.locator('[data-settings-toggle]')).toBeFocused();
-      } else {
-        await page.keyboard.press('Escape');
-        await expect(h.locator('[data-settings-toggle]')).toBeFocused();
-      }
-      if (name === 'rules') {
-        // Supported desktops keep the index expanded; the toggle is only
-        // part of unsupported narrow layouts.
-        const index = page.locator('#rules-index-nav');
-        await expect(index).toBeVisible();
-        const next = index.locator('[data-rules-section]').nth(1);
-        const chapter = await next.getAttribute('data-rules-section');
-        await next.click();
-        await expect(page.locator(`[data-rules-section="${chapter}"][aria-current="page"]`)).toHaveCount(1);
-        await shot('rules-chapter-selected');
-      }
-      await h.locator('[data-page-back]').click();
-      await expect(home).toBeVisible();
-    }
-
-    const rooms = page.locator('#rooms-modal');
-    await home.locator('[data-home-tab="rooms"]').click();
-    await expect(rooms).toBeVisible();
-    await expect(page.locator('#rooms-list')).toContainText('NO PUBLIC TABLES RIGHT NOW');
-    await expect(page.locator('#rooms-tab-browse')).toHaveAttribute('aria-selected', 'true');
-    await shot('rooms-browse-empty');
-    await page.locator('#rooms-search').fill('not found');
-    await expect(page.locator('#rooms-list')).toContainText('NO TABLES MATCH "NOT FOUND"');
-    await shot('rooms-browse-filter');
-    await page.locator('#rooms-tab-join').click();
-    await expect(rooms).toHaveAttribute('aria-describedby', 'join-room-description');
-    await shot('rooms-join');
-    await page.locator('#room-join').fill('ABC');
-    await page.locator('#join-room-submit').click();
-    await expect(page.locator('#join-form-error')).toHaveText('ENTER A 6-CHARACTER ROOM CODE.');
-    await expect(page.locator('#room-join')).toBeFocused();
-    await shot('rooms-join-invalid');
-    await page.locator('#rooms-tab-create').click();
-    await expect(rooms).toHaveAttribute('aria-describedby', 'rooms-description');
-    await page.locator('#room-create-name').fill('Parity private');
-    await shot('rooms-create-public');
-    await page.locator('[data-vis="private"]').click();
-    await page.locator('#room-create-code').fill('ABC');
-    await page.locator('#room-create-name').focus();
-    await expect(page.locator('#room-create-code')).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.locator('#room-create-btn')).toBeDisabled();
-    await shot('rooms-create-private-invalid');
-    await page.locator('#room-create-code').fill('QASHEL');
-    await expect(page.locator('#room-create-code-status')).toHaveText('READY');
-    await shot('rooms-create-private-ready');
-    await page.locator('#room-create-btn').click();
-    await expect(page.locator('#setup-start-btn')).toBeVisible();
-    await expect(page.locator('#topnav-turn-label')).toHaveText('SETUP');
-    await shot('table-setup');
-    await page.locator('#setup-start-btn').click();
-    await expect(page.locator('#topnav-turn-label')).toHaveText('LOBBY');
-    await expect(page.locator('#topnav-online')).toHaveText('1 ONLINE');
-    await expect(page.locator('#topnav-room-copy')).toHaveAccessibleName('Copy room code QASHEL');
-    await page.locator('#topnav-room-copy').click();
-    await expect.poll(() => page.evaluate(() => window.qaCopied)).toEqual(['QASHEL']);
-    await expect(page.locator('#topnav-room-copy')).not.toHaveClass(/is-copied/);
-    await shot('table-private-lobby');
-
-    async function leaveRoom() {
-      await page.locator('#brand-home').click();
-      await expect(page.locator('#confirm-modal')).toBeVisible();
-      await page.locator('#confirm-modal').getByRole('button', { name: 'LEAVE ROOM', exact: true }).click();
-      await expect(home).toBeVisible();
-    }
-    await page.locator('#brand-home').click();
-    await expect(page.locator('#confirm-modal')).toBeVisible();
-    await shot('table-leave-confirm');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#confirm-modal')).toBeHidden();
-    await expect(page.locator('#brand-home')).toBeFocused();
-    await leaveRoom();
-    await page.locator('#open-create-btn').click();
-    await page.locator('[data-vis="public"]').click();
-    await page.locator('#room-create-name').fill('Parity public');
-    await page.locator('#room-create-btn').click();
-    await expect(page.locator('#topnav-turn-label')).toHaveText('LOBBY');
-    await expect(page.locator('#topnav-room-copy')).toBeDisabled();
-    await expect(page.locator('#topnav-room')).toHaveText('PUBLIC');
-    await shot('table-public-lobby');
-
-    const guest = await browserPage();
-    await start(guest, server);
-    await guest.locator('#home-alias').fill('MORGAN');
-    await expect(guest.locator('#home-signal-lobbies-value')).toHaveText('1 LOBBY');
-    await guest.locator('[data-home-signal="lobbies"]').click();
-    await expect(guest.locator('#rooms-list .room-name')).toHaveText('PARITY PUBLIC');
-    await guest.locator('.rooms-filter[data-filter="open"]').click();
-    await expect(guest.locator('#rooms-list .room-actions button')).toBeEnabled();
-    await shot('rooms-browse-public', guest);
-    await guest.locator('#rooms-list .room-actions button').click();
-    await guest.locator('#setup-grid [data-app="1"]').click();
-    await guest.locator('#setup-start-btn').click();
-    await expect(page.locator('#topnav-online')).toHaveText('2 ONLINE');
-    await page.locator('#lobby-start-btn').click();
-    await expect(page.locator('#topnav-turn-label')).toHaveText('ALEX');
-    await expect(page.locator('#roll-btn')).toBeVisible();
-    await shot('table-playing');
-
-    const routes = await browserPage();
-    await start(routes, server, '/rules');
-    await expect(header(routes, 'rules')).toBeVisible();
-    const servedTitle = await routes.title();
-    const directRules = await browserPage();
-    await directRules.goto(server.url + '/rules' + design + '#rules-trade-auction', { waitUntil: 'domcontentloaded' });
-    await expect(directRules.locator('html')).toHaveAttribute('data-poorup-client', 'react');
-    await expect(header(directRules, 'rules')).toBeVisible();
-    assert.equal(await directRules.title(), servedTitle);
-    await expect(directRules.locator('#rules-page-content [data-rules-section="trade-auction"][aria-current="page"]')).toHaveCount(1);
-    await shot('direct-rules-link', directRules);
-    await start(routes, server, '/admin/analytics');
-    await expect(routes.locator('#view-admin-analytics')).toBeVisible();
-    await expect(routes.locator('.view:not(.is-hidden)')).toHaveCount(1);
-    await shot('admin-analytics-signed-out', routes);
-
-    const rollback = await browserPage();
-    await rollback.route('**/client-v2-dist/entry.js', route => route.abort());
-    await rollback.goto(server.url + design, { waitUntil: 'domcontentloaded' });
-    await expect(rollback.locator('html')).toHaveAttribute('data-poorup-client', 'legacy');
-    await expect(rollback.locator('#home-signal-sync-value')).toHaveText('LIVE SERVER');
-    await rollback.locator('#home-alias').fill('ALEX');
-    await rollback.locator('#open-join-btn').click();
-    await expect(rollback.locator('#room-join')).toBeFocused();
-    await shot('bundle-rollback-join', rollback);
-
+    await verifyHomeNavigation(page, home, viewport, label);
+    await verifyRoomFlow(page, home, viewport, label);
+    await verifyGuestAndRouteFlow(page, server, browserPage, viewport, label);
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     await server.close();

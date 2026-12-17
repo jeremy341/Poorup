@@ -7,7 +7,7 @@ export const MAX_TRACKED_BUCKETS = 10_000;
 // Keys beyond the cap never get a shared bucket: it would hide the spend of the key asking, and a limit reading the map directly
 // would see nothing and fail open. Instead the oldest live slot moves to the new key, budget included, so the new key starts spent
 // and no budget is ever reset to zero behind an attacker's back.
-function dropExpiredBuckets(buckets, now, windowMs) {
+function dropExpiredBuckets(buckets, { now, windowMs }) {
     for (const [key, entry] of buckets) {
         if (now - entry.startedAt < windowMs)
             break;
@@ -17,7 +17,7 @@ function dropExpiredBuckets(buckets, now, windowMs) {
 // The oldest live slot moves to the new key with the count it already spent.
 // The window restarts so the new key gets a full window, but the spend
 // travels with the bucket: the limit still fails closed.
-function moveOldestBucket(buckets, key, now) {
+function moveOldestBucket(buckets, { key, now }) {
     const oldest = buckets.keys().next().value;
     const entry = buckets.get(oldest);
     buckets.delete(oldest);
@@ -30,15 +30,7 @@ function moveOldestBucket(buckets, key, now) {
     buckets.set(key, entry);
     return entry;
 }
-export function windowBucket(buckets, key, now, windowMs, cap = MAX_TRACKED_BUCKETS) {
-    const current = buckets.get(key);
-    if (current && now - current.startedAt < windowMs)
-        return current;
-    if (!current && buckets.size >= cap) {
-        dropExpiredBuckets(buckets, now, windowMs);
-        if (buckets.size >= cap)
-            return moveOldestBucket(buckets, key, now);
-    }
+function rolledWindow(current, now) {
     const bucket = { startedAt: now, count: 0 };
     // A token allowance layered on this map must survive a fixed-window rollover,
     // otherwise the whole budget would come back at the boundary. Only the legacy
@@ -47,6 +39,18 @@ export function windowBucket(buckets, key, now, windowMs, cap = MAX_TRACKED_BUCK
         bucket.tokens = current.tokens;
         bucket.lastRefill = current.lastRefill;
     }
+    return bucket;
+}
+export function windowBucket(buckets, key, now, windowMs, cap = MAX_TRACKED_BUCKETS) {
+    const current = buckets.get(key);
+    if (current && now - current.startedAt < windowMs)
+        return current;
+    if (!current && buckets.size >= cap) {
+        dropExpiredBuckets(buckets, { now, windowMs });
+        if (buckets.size >= cap)
+            return moveOldestBucket(buckets, { key, now });
+    }
+    const bucket = rolledWindow(current, now);
     buckets.delete(key);
     buckets.set(key, bucket);
     return bucket;
@@ -54,18 +58,12 @@ export function windowBucket(buckets, key, now, windowMs, cap = MAX_TRACKED_BUCK
 export function pruneWindowBuckets(buckets, now, windowMs, cap = MAX_TRACKED_BUCKETS) {
     if (buckets.size <= cap)
         return;
-    dropExpiredBuckets(buckets, now, windowMs);
+    dropExpiredBuckets(buckets, { now, windowMs });
 }
 // Stable wire contract for every refusal caused by a rate limit. Clients match on `code`; `error` is human text only.
 export const RATE_LIMITED_CODE = 'RATE_LIMITED';
 export const RATE_LIMITED_MESSAGE = 'Too many requests. Try again shortly.';
-// Token-bucket allowance for one bounded-map slot. The bucket refills continuously at `limit / windowMs` tokens per millisecond,
-// capped at `limit`, and each allowed action spends one token. Because the bucket is empty immediately after a full burst, a client
-// cannot spend a full allowance just before a window rollover and another just after it. State is O(1) per key (a float and a
-// timestamp), so memory stays bounded by the map cap. Returns null when allowed, or the milliseconds until a token is free when not.
-export function spendToken(bucket, limit, now, windowMs) {
-    const max = Math.max(1, Math.floor(Number(limit) || 0));
-    const window = Math.max(1, Number(windowMs) || 1);
+function refill(bucket, { limit: max, now, windowMs: window }) {
     if (bucket.tokens === undefined) {
         // A recycled slot carries the spend of the key it belonged to. Start from
         // that spend so a new key cannot reset a budget behind the limiter's back.
@@ -77,12 +75,22 @@ export function spendToken(bucket, limit, now, windowMs) {
         bucket.tokens = Math.min(max, bucket.tokens + elapsed * (max / window));
         bucket.lastRefill = now;
     }
-    if (bucket.tokens >= 1) {
-        bucket.tokens -= 1;
+}
+// Token-bucket allowance for one bounded-map slot. The bucket refills continuously at `limit / windowMs` tokens per millisecond,
+// capped at `limit`, and each allowed action spends one token. Because the bucket is empty immediately after a full burst, a client
+// cannot spend a full allowance just before a window rollover and another just after it. State is O(1) per key (a float and a
+// timestamp), so memory stays bounded by the map cap. Returns null when allowed, or the milliseconds until a token is free when not.
+export function spendToken(bucket, limit, now, windowMs) {
+    const max = Math.max(1, Math.floor(Number(limit) || 0));
+    const window = Math.max(1, Number(windowMs) || 1);
+    refill(bucket, { limit: max, now, windowMs: window });
+    const remaining = bucket.tokens;
+    if (remaining >= 1) {
+        bucket.tokens = remaining - 1;
         bucket.count = (Number(bucket.count) || 0) + 1;
         return null;
     }
-    return Math.max(1, Math.ceil((1 - bucket.tokens) * window / max));
+    return Math.max(1, Math.ceil((1 - remaining) * window / max));
 }
 // A token-bucket budget for one identity (an account, a peer address or a socket). It shares the bounded bucket map, so rotating keys
 // can never grow it past MAX_TRACKED_BUCKETS. A limit of 0 disables the budget. take() returns null when the action is allowed, or
