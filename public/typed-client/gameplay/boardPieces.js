@@ -39,6 +39,12 @@ export function createBoardPieces(env) {
             return null;
         return { x: bounds.left - relative.left + bounds.width / 2, y: bounds.top - relative.top + bounds.height / 2 };
     }
+    function tileCenterCompatibility(...args) {
+        const [input, zone] = args;
+        return typeof input === 'object' && input !== null
+            ? tileCenter(input)
+            : tileCenter({ index: input, zone });
+    }
     function playerTileCenter({ seat, index }) {
         const zone = Number(index) === env.jailTileIndex() && seat && state.jail?.[seat.id] ? 'prison' : 'passing';
         return tileCenter({ index, zone });
@@ -237,7 +243,7 @@ export function createBoardPieces(env) {
         placePieces();
     });
     return {
-        tileCenter, placePieces, startPieceWalk, cancelPieceWalk,
+        tileCenter: tileCenterCompatibility, placePieces, startPieceWalk, cancelPieceWalk,
         // Optional Parlor art is still a painter/offset, not a second board engine.
         setBoardPieceAppearance(paint) {
             pieceAppearance = paint;

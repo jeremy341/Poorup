@@ -29,6 +29,8 @@ interface WalkOptions {
 type PaintPiece<Seat extends PieceSeat> = (node: HTMLDivElement, seat: Seat, index: number) => void;
 type StartPlacement = (index: number, node: HTMLDivElement) => Point;
 type PlacementFactory = (count: number) => StartPlacement | null;
+type TileCenterArgs = [input: { readonly index: number | undefined; readonly zone?: string }]
+  | [index: number | undefined, zone?: string];
 type TimerHandle = ReturnType<typeof setTimeout>;
 interface PieceWalk {
   readonly path: readonly number[];
@@ -96,6 +98,13 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
     const relative = layer.getBoundingClientRect();
     if (!bounds.width || !relative.width) return null;
     return { x:bounds.left - relative.left + bounds.width / 2, y:bounds.top - relative.top + bounds.height / 2 };
+  }
+
+  function tileCenterCompatibility(...args: TileCenterArgs): Point | null {
+    const [input, zone] = args;
+    return typeof input === 'object' && input !== null
+      ? tileCenter(input)
+      : tileCenter({ index: input, zone });
   }
 
   function playerTileCenter({ seat, index }: { readonly seat: Seat | undefined; readonly index: number | undefined }): Point | null {
@@ -301,7 +310,7 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
   });
 
   return {
-    tileCenter, placePieces, startPieceWalk, cancelPieceWalk,
+    tileCenter: tileCenterCompatibility, placePieces, startPieceWalk, cancelPieceWalk,
     // Optional Parlor art is still a painter/offset, not a second board engine.
     setBoardPieceAppearance(paint: PaintPiece<Seat> | null) {
       pieceAppearance = paint;
