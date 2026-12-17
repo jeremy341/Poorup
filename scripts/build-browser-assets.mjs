@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const dependencies = join(root, 'node_modules');
 const publicDir = process.argv[2] || join(root, 'public');
 const client = join(publicDir, 'client-v2-dist');
-const three = join(publicDir, 'vendor', 'three-dice-r180');
+const three = join(publicDir, 'vendor', 'three-dice-r187');
 
 async function licenseFor(name) {
   const pkg = join(dependencies, name);
@@ -38,11 +38,21 @@ async function desktop() {
 async function dice() {
   const pkg = join(dependencies, 'three');
   const { version } = JSON.parse(await readFile(join(pkg, 'package.json'), 'utf8'));
-  if (version !== '0.180.0') throw new Error('Review dice compatibility before changing Three.js r180.');
+  if (version !== '0.187.0') throw new Error('Review dice compatibility before changing Three.js r187.');
   await mkdir(three, { recursive: true });
-  for (const file of ['three.core.min.js', 'three.module.min.js']) {
-    await copyFile(join(pkg, 'build', file), join(three, file));
-  }
+  // r187 no longer ships pre-minified build files. Minify its split ESM files
+  // from the exact production dependency, keeping the module's core import local.
+  const coreFile = join(three, 'three.core.min.js');
+  const moduleFile = join(three, 'three.module.min.js');
+  await Promise.all([
+    build({ entryPoints: [join(pkg, 'build', 'three.core.js')], outfile: coreFile, minify: true, format: 'esm', platform: 'browser', target: 'es2022' }),
+    build({ entryPoints: [join(pkg, 'build', 'three.module.js')], outfile: moduleFile, minify: true, format: 'esm', platform: 'browser', target: 'es2022' }),
+  ]);
+  const moduleSource = await readFile(moduleFile, 'utf8');
+  const coreImport = /(["'])\.\/three\.core\.js\1/g;
+  const coreImports = [...moduleSource.matchAll(coreImport)];
+  if (coreImports.length !== 2) throw new Error('Expected the Three.js module to import its core twice.');
+  await writeFile(moduleFile, moduleSource.replace(coreImport, '"./three.core.min.js"'));
   await copyFile(join(pkg, 'LICENSE'), join(three, 'LICENSE-THREE.txt'));
 }
 

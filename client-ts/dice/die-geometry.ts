@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three-dice-r180/three.module.min.js';
+import * as THREE from '../vendor/three-dice-r187/three.module.min.js';
 
 export type DieFace = 1 | 2 | 3 | 4 | 5 | 6;
 export type Coordinates3 = readonly [number, number, number];
