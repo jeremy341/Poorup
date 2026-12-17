@@ -46,10 +46,15 @@ function browserSpecifier(source) {
   assert(ts.sys.fileExists(join(root, 'public', output)), 'Missing browser entry runtime module: ' + output);
   return output;
 }
+function isRuntimeImport(node) {
+  if (!ts.isImportDeclaration(node)) return false;
+  if (!ts.isStringLiteral(node.moduleSpecifier)) return false;
+  return !node.importClause?.isTypeOnly;
+}
 function runtimeImports(context) {
   const { factory } = context;
   const visit = node => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && !node.importClause?.isTypeOnly) {
+    if (isRuntimeImport(node)) {
       return factory.updateImportDeclaration(node, node.modifiers, node.importClause,
         factory.createStringLiteral(browserSpecifier(node.moduleSpecifier.text)), node.attributes);
     }
