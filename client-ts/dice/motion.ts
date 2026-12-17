@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from '../vendor/three-dice-r180/three.module.min.js';
+import { Quaternion, Vector3 } from '../vendor/three-dice-r187/three.module.min.js';
 import { DIE_RADIUS, type Coordinates3, type DieFace } from './die-geometry.js';
 
 const UP = new Vector3(0, 1, 0), AX = new Vector3(1, 0, 0), AZ = new Vector3(0, 0, 1);

@@ -51,7 +51,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "socket.io": "^4.8.4",
-    "three": "0.180.0"
+    "three": "0.187.0"
   },
   "overrides": {
     "qs": "6.17.0"

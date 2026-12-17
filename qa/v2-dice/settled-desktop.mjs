@@ -35,7 +35,7 @@ const second = parlor ? { faces: [4, 2], tile: 6, cash: 1400, still: '02-parlor-
 const total = record => record.faces.reduce((sum, pips) => sum + pips, 0);
 const fixture = await serverFixture({ checkout: resolve(values.checkout), dice: [...first.faces, ...second.faces, 2, 1], neutralMarket: true, diceMatchEpoch: match });
 const entry = new URL(entryPath, fixture.url).href;
-const drawPaths = ['/dice/renderer.js', '/dice/die-geometry.js', '/dice/motion.js', '/vendor/three-dice-r180/three.module.min.js'];
+const drawPaths = ['/dice/renderer.js', '/dice/die-geometry.js', '/dice/motion.js', '/vendor/three-dice-r187/three.module.min.js'];
 const errors = [], captures = [];
 let browser;
 

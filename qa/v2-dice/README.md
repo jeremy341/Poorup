@@ -23,7 +23,7 @@ These runners start a disposable loopback Poorup server with synthetic data. The
 
 The authoritative roll pair is keyed by room, match start and roll sequence. Joining, reconnecting and seeing repeat snapshots must not reanimate an old roll. The mesh contains 21 recessed pip wells, and the sampled toss settles the actual server pair within the existing 800 ms dice window. Context loss, reduced motion or failed rendering uses static faces instead. The live region is kept; duplicate sound is suppressed only after an audible contact is scheduled. Muted clients remain muted.
 
-The install copies the unmodified `three@0.180.0` module and core into `public/vendor/three-dice-r180` with Three.js authors' MIT notice. They are dynamically loaded only for the optional WebGL renderer.
+The install minifies the pinned `three@0.187.0` module and core into `public/vendor/three-dice-r187` and includes Three.js authors' MIT notice. They are dynamically loaded only for the optional WebGL renderer.
 
 ## Motion and mesh parity
 

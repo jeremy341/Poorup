@@ -1,5 +1,5 @@
 // Generated from client-ts/dice/renderer.ts. Do not edit directly.
-import * as THREE from '../vendor/three-dice-r180/three.module.min.js';
+import * as THREE from '../vendor/three-dice-r187/three.module.min.js';
 import { DICE_ROLL_MS } from '../gamePresentationTiming.js';
 import { makeDieGeometry } from './die-geometry.js';
 import { makeRoll, sampleDie } from './motion.js';
