@@ -37,6 +37,150 @@ const outcomes = [];
 const errors = [];
 const browser = await chromium.launch({ executablePath: process.env.POORUP_QA_BROWSER || undefined });
 
+function rankingControls(page) {
+  const root = page.locator('#rankings-page-content');
+  return {
+    root,
+    picker: root.locator('[data-ranking-metric]'),
+    rows: root.locator('.ranking-row'),
+    heading: root.locator('#rankings-page-ledger-title'),
+  };
+}
+
+async function waitForWire({ page, trace }, expected) {
+  await expect.poll(() => page.evaluate(() => window.__rankingInputReceipts.map(({ metric, scope }) => [metric, scope]))).toEqual(expected);
+  trace.push({ queue: expected });
+}
+
+async function reply({ page, trace }, index, response) {
+  const result = await page.evaluate(({ index, response, time }) => {
+    const [request] = window.__rankingInputReceipts.splice(index, 1);
+    request.ack({ scope: request.scope, metric: request.metric, generatedAt: time, ...response });
+    return [request.metric, request.scope];
+  }, { index, response, time });
+  trace.push({ reply: result, ok: response.success });
+}
+
+async function shot({ page, viewport, renderer, build }, key, fixtureOnly = false) {
+  const file = `${viewport.width}x${viewport.height}-${renderer}-${build}-${key}.png`;
+  await page.mouse.move(1, viewport.height - 1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await page.screenshot({ path: join(out, file), animations: 'disabled', caret: 'hide' });
+  captures.push({ ...viewport, renderer, build, key, file, fixtureOnly });
+}
+
+async function verifyLatestReceipt(scenario) {
+  const { page, verified } = scenario;
+  const { root, picker, rows, heading } = scenario.controls;
+  await page.locator('#home-rankings-tab').click();
+  await expect(root).toBeVisible();
+  await waitForWire(scenario, [['wins', 'all']]);
+  await picker.selectOption('games');
+  await waitForWire(scenario, [['wins', 'all'], ['games', 'all']]);
+  await expect(picker).toBeFocused();
+  await reply(scenario, 0, { success: false, error: 'Superseded wins failure.' });
+  await expect(root).toContainText('LOADING VERIFIED RANKINGS');
+  await expect(root).not.toContainText('Superseded wins failure.');
+  await expect(picker).toBeFocused();
+  await reply(scenario, 0, { success: true, metrics: { games: [verified] } });
+  await expect(heading).toHaveText('GAMES standings');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(verified.displayName);
+  await expect(picker).toBeFocused();
+  await shot(scenario, 'latest-receipt-after-superseded-failure');
+}
+
+async function verifyDeadlineAndRetry(scenario) {
+  const { page, verified, recovery, rejected } = scenario;
+  const { root, picker, rows } = scenario.controls;
+  await picker.selectOption('rent');
+  await waitForWire(scenario, [['rent', 'all']]);
+  await page.clock.fastForward(8_050);
+  await expect(root.locator('.ranking-error')).toContainText('Rankings sync timed out. Try again. LAST VERIFIED SNAPSHOT SHOWN.');
+  await expect(rows.first()).toContainText(verified.displayName);
+  await expect(picker).toBeFocused();
+  await shot(scenario, 'deadline-with-prior-verified-row');
+  await root.locator('[data-ranking-retry]').click();
+  await waitForWire(scenario, [['rent', 'all'], ['rent', 'all']]);
+  await reply(scenario, 1, { success: true, metrics: { rent: [recovery] } });
+  await expect(rows.first()).toContainText(recovery.displayName);
+  await reply(scenario, 0, { success: true, metrics: { rent: [rejected] }, scope: 'friends' });
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(recovery.displayName);
+  await expect(root).not.toContainText(rejected.displayName);
+  await expect(root.locator('.ranking-scopes [data-ranking-scope="all"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(root.locator('.ranking-error')).toHaveCount(0);
+}
+
+async function verifyExactLookup(scenario) {
+  const { username, viewerName } = scenario;
+  const { root } = scenario.controls;
+  const search = root.locator('[data-ranking-search-input]');
+  const form = root.locator('[data-ranking-search-form]');
+  await expect(search).toHaveAttribute('aria-describedby', 'rankings-page-search-help');
+  await expect(search).toBeVisible();
+  await expect(root.locator('[data-ranking-search-toggle]')).toBeHidden();
+  await search.fill('qa_receipt');
+  await search.press('Enter');
+  await expect(form.locator('.rankings-search-results')).toContainText('NO EXACT USERNAME MATCH.');
+  await search.fill(username);
+  await form.getByRole('button', { name: 'FIND', exact: true }).click();
+  const result = form.locator('.ranking-search-result');
+  await expect(result).toHaveCount(1);
+  await expect(result).toContainText(viewerName);
+  await waitForWire(scenario, []);
+}
+
+async function mountOverflowFixture(page) {
+  await page.evaluate(async () => {
+    const { mountResponsiveRankingControls } = await import('/clientResponsiveSocialSurfaces.js');
+    const host = document.querySelector('#rankings-page-content');
+    const wrap = document.createElement('aside');
+    wrap.className = 'rankings-context';
+    wrap.style.cssText = 'max-width:640px;margin:12px auto;padding:10px;border:1px solid #57605c;background:#171c1a';
+    const lines = Array.from({ length: 8 }, (_, i) => `<div style="line-height:24px">SYNTHETIC SCROLL ITEM ${i + 1}</div>`).join('');
+    wrap.innerHTML = `<section class="season-panel"><h3 class="t-label g100">FIXTURE ONLY · RETIRED SEASON SCROLL CUE</h3><div class="season-panel-grid" style="height:56px;overflow:auto;overscroll-behavior:contain">${lines}</div></section>`;
+    host.prepend(wrap);
+    mountResponsiveRankingControls(host, { pageSurface: true });
+  });
+}
+
+async function verifyOverflowCue(scenario) {
+  const { page, trace } = scenario;
+  const { root } = scenario.controls;
+  // Seasons no longer render here. Prove the existing compatibility cue
+  // with an explicitly labeled, isolated DOM fixture, not a new season UI.
+  const panel = root.locator('.rankings-context .season-panel');
+  await expect(panel).toHaveCount(0);
+  await mountOverflowFixture(page);
+  const grid = panel.locator('.season-panel-grid'), cue = panel.locator('[data-season-scroll-cue]');
+  await expect(panel).toHaveClass(/is-scrollable/);
+  await expect(cue).toBeVisible();
+  await expect(cue).toHaveAttribute('aria-hidden', 'true');
+  await expect(grid).toHaveAttribute('tabindex', '0');
+  await expect(grid).toHaveAttribute('aria-label', 'Season placements and rewards. Scroll within this panel to see all entries.');
+  await grid.focus();
+  await grid.press('End');
+  // Chromium decelerates after End even with reduced motion. Wait for the
+  // real keyboard scroll to reach the final row before comparing frames.
+  await expect.poll(() => grid.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBe(0);
+  trace.push({ seasonKeyboardScroll: await grid.evaluate(node => node.scrollTop) });
+  await expect(grid).toBeFocused();
+  await shot(scenario, 'fixture-only-overflow-keyboard-cue', true);
+  await grid.evaluate(node => {
+    node.style.height = 'auto';
+    window.visualViewport?.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('resize'));
+  });
+  await expect(panel).not.toHaveClass(/is-scrollable/);
+  await expect(cue).toHaveCount(1);
+  await expect(cue).toBeHidden();
+  await expect(grid).not.toHaveAttribute('tabindex', '0');
+}
+
 async function run(checkout, build, viewport, renderer) {
   const instance = await serverFixture({ checkout });
   const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, reducedMotion: 'reduce' });
@@ -74,121 +218,12 @@ async function run(checkout, build, viewport, renderer) {
       } });
     });
     const trace = [];
-    async function waitForWire(expected) {
-      await expect.poll(() => page.evaluate(() => window.__rankingInputReceipts.map(({ metric, scope }) => [metric, scope]))).toEqual(expected);
-      trace.push({ queue: expected });
-    }
-    async function reply(index, response) {
-      const result = await page.evaluate(({ index, response, time }) => {
-        const [request] = window.__rankingInputReceipts.splice(index, 1);
-        request.ack({ scope: request.scope, metric: request.metric, generatedAt: time, ...response });
-        return [request.metric, request.scope];
-      }, { index, response, time });
-      trace.push({ reply: result, ok: response.success });
-    }
-    async function shot(key, fixtureOnly = false) {
-      const file = `${viewport.width}x${viewport.height}-${renderer}-${build}-${key}.png`;
-      await page.mouse.move(1, viewport.height - 1);
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      });
-      await page.screenshot({ path: join(out, file), animations: 'disabled', caret: 'hide' });
-      captures.push({ ...viewport, renderer, build, key, file, fixtureOnly });
-    }
-
-    await page.locator('#home-rankings-tab').click();
-    const root = page.locator('#rankings-page-content');
-    const picker = root.locator('[data-ranking-metric]');
-    const rows = root.locator('.ranking-row');
-    const heading = root.locator('#rankings-page-ledger-title');
-    await expect(root).toBeVisible();
-    await waitForWire([['wins', 'all']]);
-    await picker.selectOption('games');
-    await waitForWire([['wins', 'all'], ['games', 'all']]);
-    await expect(picker).toBeFocused();
-    await reply(0, { success: false, error: 'Superseded wins failure.' });
-    await expect(root).toContainText('LOADING VERIFIED RANKINGS');
-    await expect(root).not.toContainText('Superseded wins failure.');
-    await expect(picker).toBeFocused();
-    await reply(0, { success: true, metrics: { games: [verified] } });
-    await expect(heading).toHaveText('GAMES standings');
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText(verified.displayName);
-    await expect(picker).toBeFocused();
-    await shot('latest-receipt-after-superseded-failure');
-
-    await picker.selectOption('rent');
-    await waitForWire([['rent', 'all']]);
-    await page.clock.fastForward(8_050);
-    await expect(root.locator('.ranking-error')).toContainText('Rankings sync timed out. Try again. LAST VERIFIED SNAPSHOT SHOWN.');
-    await expect(rows.first()).toContainText(verified.displayName);
-    await expect(picker).toBeFocused();
-    await shot('deadline-with-prior-verified-row');
-    await root.locator('[data-ranking-retry]').click();
-    await waitForWire([['rent', 'all'], ['rent', 'all']]);
-    await reply(1, { success: true, metrics: { rent: [recovery] } });
-    await expect(rows.first()).toContainText(recovery.displayName);
-    await reply(0, { success: true, metrics: { rent: [rejected] }, scope: 'friends' });
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText(recovery.displayName);
-    await expect(root).not.toContainText(rejected.displayName);
-    await expect(root.locator('.ranking-scopes [data-ranking-scope="all"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(root.locator('.ranking-error')).toHaveCount(0);
-
-    const search = root.locator('[data-ranking-search-input]');
-    const form = root.locator('[data-ranking-search-form]');
-    await expect(search).toHaveAttribute('aria-describedby', 'rankings-page-search-help');
-    await expect(search).toBeVisible();
-    await expect(root.locator('[data-ranking-search-toggle]')).toBeHidden();
-    await search.fill('qa_receipt');
-    await search.press('Enter');
-    await expect(form.locator('.rankings-search-results')).toContainText('NO EXACT USERNAME MATCH.');
-    await search.fill(username);
-    await form.getByRole('button', { name: 'FIND', exact: true }).click();
-    const result = form.locator('.ranking-search-result');
-    await expect(result).toHaveCount(1);
-    await expect(result).toContainText(viewerName);
-    await waitForWire([]);
-
-    // Seasons no longer render here. Prove the existing compatibility cue
-    // with an explicitly labeled, isolated DOM fixture, not a new season UI.
-    const panel = root.locator('.rankings-context .season-panel');
-    await expect(panel).toHaveCount(0);
-    await page.evaluate(async () => {
-      const { mountResponsiveRankingControls } = await import('/clientResponsiveSocialSurfaces.js');
-      const host = document.querySelector('#rankings-page-content');
-      const wrap = document.createElement('aside');
-      wrap.className = 'rankings-context';
-      wrap.style.cssText = 'max-width:640px;margin:12px auto;padding:10px;border:1px solid #57605c;background:#171c1a';
-      const lines = Array.from({ length: 8 }, (_, i) => `<div style="line-height:24px">SYNTHETIC SCROLL ITEM ${i + 1}</div>`).join('');
-      wrap.innerHTML = `<section class="season-panel"><h3 class="t-label g100">FIXTURE ONLY · RETIRED SEASON SCROLL CUE</h3><div class="season-panel-grid" style="height:56px;overflow:auto;overscroll-behavior:contain">${lines}</div></section>`;
-      host.prepend(wrap);
-      mountResponsiveRankingControls(host, { pageSurface: true });
-    });
-    const grid = panel.locator('.season-panel-grid'), cue = panel.locator('[data-season-scroll-cue]');
-    await expect(panel).toHaveClass(/is-scrollable/);
-    await expect(cue).toBeVisible();
-    await expect(cue).toHaveAttribute('aria-hidden', 'true');
-    await expect(grid).toHaveAttribute('tabindex', '0');
-    await expect(grid).toHaveAttribute('aria-label', 'Season placements and rewards. Scroll within this panel to see all entries.');
-    await grid.focus();
-    await grid.press('End');
-    // Chromium decelerates after End even with reduced motion. Wait for the
-    // real keyboard scroll to reach the final row before comparing frames.
-    await expect.poll(() => grid.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBe(0);
-    trace.push({ seasonKeyboardScroll: await grid.evaluate(node => node.scrollTop) });
-    await expect(grid).toBeFocused();
-    await shot('fixture-only-overflow-keyboard-cue', true);
-    await grid.evaluate(node => {
-      node.style.height = 'auto';
-      window.visualViewport?.dispatchEvent(new Event('resize'));
-      window.dispatchEvent(new Event('resize'));
-    });
-    await expect(panel).not.toHaveClass(/is-scrollable/);
-    await expect(cue).toHaveCount(1);
-    await expect(cue).toBeHidden();
-    await expect(grid).not.toHaveAttribute('tabindex', '0');
+    const scenario = { page, build, viewport, renderer, username, viewerName, verified, recovery, rejected, trace };
+    scenario.controls = rankingControls(page);
+    await verifyLatestReceipt(scenario);
+    await verifyDeadlineAndRetry(scenario);
+    await verifyExactLookup(scenario);
+    await verifyOverflowCue(scenario);
     outcomes.push({ build, ...viewport, renderer, trace, seasonRenderedByProduct: false, exactLookup: true });
     console.log(`PASS ${build} ${renderer} ${viewport.width}x${viewport.height}: stale/current ordering, deadline/retry, exact lookup, picker focus and isolated scroll cue`);
   } finally {

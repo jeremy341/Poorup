@@ -274,8 +274,12 @@ export function rentFactsFromGame(game: RentForecastGame, tile: MaybeTile, diceT
 // One pass over the board answers every ownership question a rent lookup asks: the tile's group (size and how much
 // the owner holds) and the owner's unmortgaged railroads and utilities. The planner calls this millions of times per
 // expert match, so it must not filter the board once per question.
+function earnsNetworkRent(tile: RentForecastSnapshotTile, ownerSeat: string) {
+  return ownerSeat !== 'bank' && tile.ownerSeat === ownerSeat && !tile.mortgaged;
+}
+
 function snapshotBoardCounts(board: readonly RentForecastSnapshotTile[], group: RentForecastTile['group'], ownerSeat: string) {
-  const countsOwnedAssets = ownerSeat !== 'bank';
+
   let groupSize = 0;
   let groupOwned = 0;
   let railroads = 0;
@@ -284,7 +288,7 @@ function snapshotBoardCounts(board: readonly RentForecastSnapshotTile[], group: 
     const entry = board[index];
     const ownedByOwner = entry.ownerSeat === ownerSeat;
     const inGroup = Boolean(group) && entry.group === group;
-    const ownedAsset = countsOwnedAssets && ownedByOwner && !entry.mortgaged;
+    const ownedAsset = earnsNetworkRent(entry, ownerSeat);
     if (inGroup) groupSize += 1;
     if (inGroup && ownedByOwner) groupOwned += 1;
     if (ownedAsset && entry.type === 'railroad') railroads += 1;

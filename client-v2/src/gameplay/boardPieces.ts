@@ -29,6 +29,8 @@ interface WalkOptions {
 type PaintPiece<Seat extends PieceSeat> = (node: HTMLDivElement, seat: Seat, index: number) => void;
 type StartPlacement = (index: number, node: HTMLDivElement) => Point;
 type PlacementFactory = (count: number) => StartPlacement | null;
+type TileCenterArgs = [input: { readonly index: number | undefined; readonly zone?: string }]
+  | [index: number | undefined, zone?: string];
 type TimerHandle = ReturnType<typeof setTimeout>;
 interface PieceWalk {
   readonly path: readonly number[];
@@ -59,7 +61,7 @@ function motionNow(): number {
   return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
 }
 
-function setPiecePosition(node: HTMLElement, x: number, y: number): void {
+function setPiecePosition(node: HTMLElement, { x, y }: Point): void {
   node.style.setProperty('--piece-x', `${Math.round(x)}px`);
   node.style.setProperty('--piece-y', `${Math.round(y)}px`);
 }
@@ -86,7 +88,7 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
   const pieceNode = (layer: HTMLElement | null, id: string): HTMLDivElement | null =>
     layer?.querySelector(`.piece[data-player="${id}"]`) ?? null;
 
-  function tileCenter(index: number | undefined, zone = 'passing'): Point | null {
+  function tileCenter({ index, zone = 'passing' }: { readonly index: number | undefined; readonly zone?: string }): Point | null {
     if (index === undefined) return null;
     const tile = tileNode(index);
     const layer = layerNode();
@@ -98,9 +100,16 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
     return { x:bounds.left - relative.left + bounds.width / 2, y:bounds.top - relative.top + bounds.height / 2 };
   }
 
-  function playerTileCenter(seat: Seat | undefined, index: number | undefined): Point | null {
+  function tileCenterCompatibility(...args: TileCenterArgs): Point | null {
+    const [input, zone] = args;
+    return typeof input === 'object' && input !== null
+      ? tileCenter(input)
+      : tileCenter({ index: input, zone });
+  }
+
+  function playerTileCenter({ seat, index }: { readonly seat: Seat | undefined; readonly index: number | undefined }): Point | null {
     const zone = Number(index) === env.jailTileIndex() && seat && state.jail?.[seat.id] ? 'prison' : 'passing';
-    return tileCenter(index, zone);
+    return tileCenter({ index, zone });
   }
 
   function cancelPieceWalk(id: string): void {
@@ -113,14 +122,14 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
     pieceNode(layerNode(),id)?.classList.remove('is-moving','is-hopping');
   }
 
-  function pieceWalkPath(from: number, to: number): number[] {
+  function pieceWalkPath({ from, to }: { readonly from: number; readonly to: number }): number[] {
     const count = env.gameTileCount();
     const distance = (to - from + count) % count;
     if (!distance || distance > 12) return [];
     return Array.from({ length:distance }, (_,index) => (from + index + 1) % count);
   }
 
-  function finishPieceWalk(id: string, walk: PieceWalk, node: HTMLElement): void {
+  function finishPieceWalk({ id, walk, node }: { readonly id: string; readonly walk: PieceWalk; readonly node: HTMLElement }): void {
     if (pieceWalks.get(id) !== walk) return;
     const seat = state.players.find(player => player.id === id);
     if (seat && seat.visualPos != null) seat.visualPos = walk.path.at(-1);
@@ -130,14 +139,24 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
     placePieces();
   }
 
-  function reconcilePieceWalk(id: string, walk: PieceWalk, node: HTMLElement, timestamp = motionNow()): void {
+  function skippedPieceWalk(node: HTMLElement | null, path: readonly number[], reduced: boolean): Promise<{ motionSkipped: true }> {
+    const destination = path.at(-1);
+    if (reduced && node && destination !== undefined) env.playArrivalCue(destination);
+    return Promise.resolve({ motionSkipped: true });
+  }
+
+  function shouldSkipPieceWalk(path: readonly number[], reduced: boolean) {
+    return !path.length || reduced;
+  }
+
+  function reconcilePieceWalk({ id, walk, node, timestamp = motionNow() }: { readonly id: string; readonly walk: PieceWalk; readonly node: HTMLElement; readonly timestamp?: number }): void {
     if (walk.cancelled || pieceWalks.get(id) !== walk) return;
     const progress = walk.timeline.snapshot(timestamp);
-    if (progress.beforeFirst) setPiecePosition(node, walk.start.x, walk.start.y);
+    if (progress.beforeFirst) setPiecePosition(node, walk.start);
     else {
       // Moving through the Passing By corner uses the open lane; only a
       // seated player who is actually in prison is positioned in its zone.
-      const center = tileCenter(walk.path[progress.index], 'passing');
+      const center = tileCenter({ index: walk.path[progress.index], zone: 'passing' });
       if (!center) {
         cancelPieceWalk(id);
         placePieces();
@@ -145,7 +164,7 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
       }
       node.style.setProperty('--piece-step-ms', `${Math.min(240,walk.timeline.stepDurationMs(progress.index + 1))}ms`);
       if (progress.done) landPiece(node);
-      setPiecePosition(node, center.x, center.y);
+      setPiecePosition(node, center);
       hopPiece(node);
       if (walk.lastTick !== progress.index) {
         walk.lastTick = progress.index;
@@ -153,27 +172,23 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
       }
     }
     if (progress.done) {
-      finishPieceWalk(id, walk, node);
+      finishPieceWalk({ id, walk, node });
       return;
     }
     const nextBoundary = walk.startedAt + walk.timeline.nextBoundaryMs(progress.elapsed);
     clearTimeout(walk.timer);
-    walk.timer = setTimeout(() => reconcilePieceWalk(id, walk, node), Math.max(16, nextBoundary - timestamp));
+    walk.timer = setTimeout(() => reconcilePieceWalk({ id, walk, node }), Math.max(16, nextBoundary - timestamp));
   }
 
   function startPieceWalk(id: string, from: number, to: number, options: WalkOptions = {}): Promise<void | { motionSkipped: true }> {
     const origin = Number(from) || 0;
-    const path: readonly number[] = Array.isArray(options.path) ? options.path : pieceWalkPath(origin, Number(to) || 0);
+    const path: readonly number[] = Array.isArray(options.path) ? options.path : pieceWalkPath({ from: origin, to: Number(to) || 0 });
     const node = pieceNode(layerNode(),id);
     const reduced = env.reducedMotion();
-    if (!node || !path.length || reduced) {
-      const destination = path.at(-1);
-      if (reduced && node && destination !== undefined) env.playArrivalCue(destination);
-      return Promise.resolve({ motionSkipped:true });
-    }
+    if (!node || shouldSkipPieceWalk(path, reduced)) return skippedPieceWalk(node, path, reduced);
     cancelPieceWalk(id);
-    const start = playerTileCenter(state.players.find(player => player.id === id), origin);
-    if (!start) return Promise.resolve({ motionSkipped:true });
+    const start = playerTileCenter({ seat: state.players.find(player => player.id === id), index: origin });
+    if (!start) return skippedPieceWalk(node, path, false);
     const requestedStart = Number(options.startedAt);
     const startedAt = Number.isFinite(requestedStart) ? requestedStart : motionNow();
     let complete = () => {};
@@ -182,8 +197,8 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
     const walk: PieceWalk = { path, start, startedAt, timeline, lastTick:-1, cancelled:false, complete };
     pieceWalks.set(id, walk);
     node.classList.add('is-moving');
-    setPiecePosition(node, start.x, start.y);
-    reconcilePieceWalk(id, walk, node);
+    setPiecePosition(node, start);
+    reconcilePieceWalk({ id, walk, node });
     return movement;
   }
 
@@ -191,11 +206,11 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
     for (const [id,walk] of pieceWalks) {
       const node = pieceNode(layerNode(),id);
       if (!node) cancelPieceWalk(id);
-      else reconcilePieceWalk(id, walk, node, timestamp);
+      else reconcilePieceWalk({ id, walk, node, timestamp });
     }
   }
 
-  function ensurePiece(layer: HTMLElement, seat: Seat, index: number): void {
+  function ensurePiece({ layer, seat, index }: { readonly layer: HTMLElement; readonly seat: Seat; readonly index: number }): void {
     let node = pieceNode(layer,seat.id);
     if (!node) {
       node = layer.ownerDocument.createElement('div');
@@ -212,13 +227,54 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
   function ensurePieces(): void {
     const layer = layerNode();
     if (!layer) return;
-    state.players.filter(visibleSeat).forEach((seat,index) => ensurePiece(layer,seat,index));
+    state.players.filter(visibleSeat).forEach((seat,index) => ensurePiece({ layer, seat, index }));
     for (const node of layer.querySelectorAll<HTMLDivElement>('.piece')) {
       if (!state.players.some(seat => seat.id === node.dataset.player && visibleSeat(seat))) node.remove();
     }
   }
 
-  function stackOffset(count: number, idx: number, position: number, node: HTMLDivElement): Point {
+  function discardWalksForMissingSeats(): void {
+    for (const id of pieceWalks.keys()) {
+      if (!state.players.some(seat => seat.id === id)) cancelPieceWalk(id);
+    }
+  }
+
+  function occupantsByPosition(): Record<number, string[]> {
+    const occupants: Record<number,string[]> = {};
+    for (const seat of state.players.filter(visibleSeat)) (occupants[seat.pos] ??= []).push(seat.id);
+    return occupants;
+  }
+
+  function placeSeat({
+    layer, seat, occupants, activeId, movingId, hop, startPlacement,
+  }: {
+    readonly layer: HTMLElement;
+    readonly seat: Seat;
+    readonly occupants: Record<number, string[]>;
+    readonly activeId: string | undefined;
+    readonly movingId: string | null;
+    readonly hop: boolean;
+    readonly startPlacement: StartPlacement | null;
+  }): void {
+    const node = pieceNode(layer, seat.id);
+    if (!node) return;
+    const center = playerTileCenter({ seat, index: seat.visualPos ?? seat.pos });
+    if (!center) return;
+    const stack = occupants[seat.pos] || [seat.id];
+    const index = Math.max(0, stack.indexOf(seat.id));
+    const offset = Number(seat.pos) === 0 && startPlacement
+      ? startPlacement(index,node) : stackOffset({ count: stack.length, idx: index, position: seat.pos, node });
+    node.classList.toggle('is-active', activeId === seat.id);
+    if (pieceWalks.has(seat.id)) {
+      node.classList.add('is-moving');
+      return;
+    }
+    node.classList.toggle('is-moving', movingId === seat.id);
+    if (hop && movingId === seat.id) hopPiece(node);
+    setPiecePosition(node, { x: center.x + offset.x, y: center.y + offset.y });
+  }
+
+  function stackOffset({ count, idx, position, node }: { readonly count: number; readonly idx: number; readonly position: number; readonly node: HTMLDivElement }): Point {
     if (Number(position) === 0) {
       const tile = tileNode(0);
       const caption = tile?.querySelector('.tile-name');
@@ -239,32 +295,12 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
     ensurePieces();
     const layer = layerNode();
     if (!layer) return;
-    for (const id of pieceWalks.keys()) {
-      if (!state.players.some(seat => seat.id === id)) cancelPieceWalk(id);
-    }
-    const occupants: Record<number,string[]> = {};
-    for (const seat of state.players.filter(visibleSeat)) (occupants[seat.pos] ??= []).push(seat.id);
-    const startPlacement = makeStartPlacement?.(occupants[0]?.length ?? 0);
+    discardWalksForMissingSeats();
+    const occupants = occupantsByPosition();
+    const startPlacement = makeStartPlacement?.(occupants[0]?.length ?? 0) ?? null;
     const activeId = state.phase === 'playing' ? state.players[state.turnIndex]?.id : undefined;
 
-    for (const seat of state.players) {
-      const node = pieceNode(layer,seat.id);
-      if (!node) continue;
-      const center = playerTileCenter(seat, seat.visualPos ?? seat.pos);
-      if (!center) continue;
-      const stack = occupants[seat.pos] || [seat.id];
-      const index = Math.max(0, stack.indexOf(seat.id));
-      const offset = Number(seat.pos) === 0 && startPlacement
-        ? startPlacement(index,node) : stackOffset(stack.length,index,seat.pos,node);
-      node.classList.toggle('is-active', activeId === seat.id);
-      if (pieceWalks.has(seat.id)) {
-        node.classList.add('is-moving');
-        continue;
-      }
-      node.classList.toggle('is-moving', movingId === seat.id);
-      if (options.hop && movingId === seat.id) hopPiece(node);
-      setPiecePosition(node, center.x + offset.x, center.y + offset.y);
-    }
+    for (const seat of state.players) placeSeat({ layer, seat, occupants, activeId, movingId, hop: Boolean(options.hop), startPlacement });
   }
 
   document?.addEventListener?.('visibilitychange', () => {
@@ -274,7 +310,7 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
   });
 
   return {
-    tileCenter, placePieces, startPieceWalk, cancelPieceWalk,
+    tileCenter: tileCenterCompatibility, placePieces, startPieceWalk, cancelPieceWalk,
     // Optional Parlor art is still a painter/offset, not a second board engine.
     setBoardPieceAppearance(paint: PaintPiece<Seat> | null) {
       pieceAppearance = paint;

@@ -16,18 +16,29 @@ function isHostSeat(player: ReadinessSeat | null, hostId: string | null) {
   return Boolean(player && (player.isHost || (player.serverId && player.serverId === hostId)));
 }
 
-export function readinessView(players: readonly ReadinessSeat[] | null | undefined, { phase, hostId = null }: { phase?: string; hostId?: string | null } = {}) {
-  const seats: readonly ReadinessSeat[] = Array.isArray(players) ? players : [];
-  const me = seats[0] || null;
+function readinessFlags(me: ReadinessSeat | null, phase: string | undefined, hostId: string | null) {
   const lobby = phase === "lobby" && Boolean(me);
   const meHost = isHostSeat(me, hostId);
-  const guests = lobby ? seats.filter((seat) => !seat.bot && !isHostSeat(seat, hostId) && seat.online !== false) : [];
-  const pending = guests.filter((seat) => !seat.ready);
   return {
     lobby,
     isHost: lobby && meHost,
     isGuest: lobby && !meHost && !me?.bot,
     mine: Boolean(me?.ready),
+  };
+}
+
+function readyGuests(seats: readonly ReadinessSeat[], hostId: string | null) {
+  return seats.filter(seat => !seat.bot && !isHostSeat(seat, hostId) && seat.online !== false);
+}
+
+export function readinessView(players: readonly ReadinessSeat[] | null | undefined, { phase, hostId = null }: { phase?: string; hostId?: string | null } = {}) {
+  const seats: readonly ReadinessSeat[] = Array.isArray(players) ? players : [];
+  const me = seats[0] || null;
+  const flags = readinessFlags(me, phase, hostId);
+  const guests = flags.lobby ? readyGuests(seats, hostId) : [];
+  const pending = guests.filter((seat) => !seat.ready);
+  return {
+    ...flags,
     guestCount: guests.length,
     pendingNames: pending.map(seat => seat.name || "PLAYER"),
   };

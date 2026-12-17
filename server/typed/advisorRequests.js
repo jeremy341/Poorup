@@ -147,6 +147,34 @@ export function createAdvisorRequests({ contractResponderId, sponsorshipChoiceId
             ...(selection.usedFallback ? { reasonCode: 'stale-candidate', fallbackReason: 'stale-candidate', fallback: true } : {})
         };
     }
+    function advisorRequestContext(input) {
+        return { ...input.decisionContext, candidates: input.candidates, event: input.game.globalEvent };
+    }
+    function bindChoiceOfferIdentity(input) {
+        const { selected, game, phase } = input;
+        if (phase === 'trade')
+            selected.tradeId = game.pendingTrade.id;
+        if (phase === 'contract')
+            selected.contractId = game.pendingPlayerContract.id;
+    }
+    function choiceActionResult(input) {
+        const { room, bot, game, phase, selected, trace, evaluationTrace } = input;
+        const runner = getChoiceRunner(phase);
+        const result = runner ? runner(room, bot, game, selected) : { success: false, error: 'No bot choice is available.' };
+        // A rescue the server refuses must not leave the debt unresolved: the
+        // deterministic ladder tries the remaining rescues and ends in bankruptcy.
+        if (phase === 'payment' && result?.success === false) {
+            const fallback = runPhase('payment', room, bot, game);
+            return attachBotDecision(fallback, { ...trace, ...fallback?.botDecision, fallbackReason: 'candidate-rejected' }, evaluationTrace);
+        }
+        return attachBotDecision(result, trace, evaluationTrace);
+    }
+    function advisorTurnNoEmission(input) {
+        const botDecision = input.includeActionId
+            ? { ...input.trace, reasonCode: input.reasonCode, actionId: null }
+            : { ...input.trace, reasonCode: input.reasonCode };
+        return { noEmit: true, botDecision, ...(input.evaluationTrace ? { evaluationTrace: input.evaluationTrace } : {}) };
+    }
     function sameCandidateTerms(first, second) {
         return JSON.stringify(first) === JSON.stringify(second);
     }
@@ -159,11 +187,7 @@ export function createAdvisorRequests({ contractResponderId, sponsorshipChoiceId
         // may counter, cancel, or replace the deal while the AI is thinking; the
         // old choice must never be rebound to the newer offer after the await.
         const snapshot = choiceSnapshot(game, bot, phase);
-        const decision = await chooseActionSafely(advisor, {
-            ...decisionContext,
-            candidates,
-            event: game.globalEvent
-        });
+        const decision = await chooseActionSafely(advisor, advisorRequestContext({ decisionContext, candidates, game }));
         const { botDecision: safeDecision, evaluationTrace } = splitEvaluationTrace(decision);
         const reasonCode = choiceStaleness(game, bot, phase, snapshot);
         if (reasonCode) {
@@ -173,20 +197,9 @@ export function createAdvisorRequests({ contractResponderId, sponsorshipChoiceId
         const { selected } = selection;
         if (!selected)
             return runPhase(phase, room, bot, game);
-        if (phase === 'trade')
-            selected.tradeId = game.pendingTrade.id;
-        if (phase === 'contract')
-            selected.contractId = game.pendingPlayerContract.id;
+        bindChoiceOfferIdentity({ selected, game, phase });
         const trace = choicePhaseTrace({ decisionContext, safeDecision, decision, phase, selection });
-        const runner = getChoiceRunner(phase);
-        const result = runner ? runner(room, bot, game, selected) : { success: false, error: 'No bot choice is available.' };
-        // A rescue the server refuses must not leave the debt unresolved: the
-        // deterministic ladder tries the remaining rescues and ends in bankruptcy.
-        if (phase === 'payment' && result?.success === false) {
-            const fallback = runPhase('payment', room, bot, game);
-            return attachBotDecision(fallback, { ...trace, ...fallback?.botDecision, fallbackReason: 'candidate-rejected' }, evaluationTrace);
-        }
-        return attachBotDecision(result, trace, evaluationTrace);
+        return choiceActionResult({ room, bot, game, phase, selected, trace, evaluationTrace });
     }
     function botSeatStillLive(game, bot) {
         if (!bot)
@@ -361,20 +374,16 @@ export function createAdvisorRequests({ contractResponderId, sponsorshipChoiceId
         // contract, payment, or auction arriving mid-thought must not be acted
         // on with a stale pre-roll candidate list (mirrors the choice phases).
         const snapshot = advisorTableSnapshot(game);
-        const decision = await chooseActionSafely(advisor, {
-            ...decisionContext,
-            candidates,
-            event: game.globalEvent
-        });
+        const decision = await chooseActionSafely(advisor, advisorRequestContext({ decisionContext, candidates, game }));
         const { botDecision: safeDecision, evaluationTrace } = splitEvaluationTrace(decision);
         const trace = advisorTurnTrace({ decisionContext, safeDecision, decision, phase, candidates });
         // The advisor call is async; if the seat moved on while it thought, abort
         // the tick without emitting.
         if (game.getCurrentPlayer()?.id !== bot.id || !botSeatStillLive(game, bot)) {
-            return { noEmit: true, botDecision: { ...trace, reasonCode: 'seat-changed' }, ...(evaluationTrace ? { evaluationTrace } : {}) };
+            return advisorTurnNoEmission({ trace, reasonCode: 'seat-changed', evaluationTrace });
         }
         if (advisorTableChanged(game, snapshot)) {
-            return { noEmit: true, botDecision: { ...trace, reasonCode: 'table-changed', actionId: null }, ...(evaluationTrace ? { evaluationTrace } : {}) };
+            return advisorTurnNoEmission({ trace, reasonCode: 'table-changed', evaluationTrace, includeActionId: true });
         }
         return runAdvisorCandidate({ room, bot, phase, decision, candidates, trace, evaluationTrace });
     }

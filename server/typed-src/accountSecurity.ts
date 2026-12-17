@@ -22,7 +22,7 @@ export function hasCredentialShape(account: AccountRecord | null | undefined, pa
 
 // Issuance stamps share the lifetime of the session entry they describe, so a
 // revoked bearer token does not linger as a map key.
-export function revokeLiveSessions(store: SessionIndexes, username: string) {
+export function revokeLiveSessions(store: SessionIndexes, username: AccountRecord['username']) {
   for (const [token, owner] of store.sessions) {
     if (owner !== username) continue;
     store.sessions.delete(token);
@@ -30,7 +30,7 @@ export function revokeLiveSessions(store: SessionIndexes, username: string) {
   }
 }
 
-export function revokePersistedSessionHashes(store: SessionIndexes, username: string) {
+export function revokePersistedSessionHashes(store: SessionIndexes, username: AccountRecord['username']) {
   for (const [tokenHash, owner] of store.sessionHashes) {
     if (owner !== username) continue;
     store.sessionHashes.delete(tokenHash);
@@ -53,7 +53,7 @@ export function scryptParamsFor(account?: Pick<AccountRecord, 'passwordKdf'> | n
   return valid ? { N: kdf.N, r: kdf.r, p: kdf.p } : LEGACY_SCRYPT;
 }
 
-export function hashPassword(password: string, salt: string, params: Readonly<ScryptParams> = LEGACY_SCRYPT) {
+export function hashPassword(password: string, salt: AccountRecord['passwordSalt'], params: Readonly<ScryptParams> = LEGACY_SCRYPT) {
   return crypto.scryptSync(password, salt, 64, { N: params.N, r: params.r, p: params.p, maxmem: SCRYPT_MAXMEM }).toString('hex');
 }
 

@@ -26,6 +26,7 @@ interface PersonaHistory {
   treasureCards?: unknown[];
   events?: unknown[];
 }
+type PersonaId = (typeof BOT_PERSONAS)[number]['id'];
 
 function objectView(value: unknown): Data | undefined {
   return value == null ? undefined : value as Data;
@@ -99,28 +100,28 @@ export function createBotPersonaStore(filePath: string | null = DEFAULT_FILE) {
   }
 
   return {
-    statsFor(personaId: string) {
+    statsFor(personaId: PersonaId) {
       const entry = records[personaId] || emptyRecord();
       return { gamesPlayed: entry.gamesPlayed, wins: entry.wins, achievements: entry.achievements.length };
     },
 
-    achievementsFor(personaId: string) {
+    achievementsFor(personaId: PersonaId) {
       return (records[personaId]?.achievements || []).map(entry => ({ ...entry }));
     },
 
     // What a table card shows for a computer seat: its counts and the unlocks it earned. Null for an unknown persona.
-    profileFor(personaId: string) {
+    profileFor(personaId: PersonaId) {
       if (!records[personaId]) return null;
       return { id: personaId, ...this.statsFor(personaId), unlocked: this.achievementsFor(personaId) };
     },
 
     // Treasure cards and headlines seen in earlier games, so rules that count across games can count for a persona too.
-    historyFor(personaId: string) {
+    historyFor(personaId: PersonaId) {
       const entry = records[personaId] || emptyRecord();
       return { treasureCards: [...entry.treasureCards], events: [...entry.events] };
     },
 
-    recordGame(personaId: string, won: unknown, matchKey: string | null = null) {
+    recordGame(personaId: PersonaId, won: unknown, matchKey: string | null = null) {
       const before = records[personaId];
       if (!before || (matchKey && before.matchKeys.includes(matchKey))) return;
       records[personaId] = {
@@ -132,7 +133,7 @@ export function createBotPersonaStore(filePath: string | null = DEFAULT_FILE) {
       try { persist(); } catch (error) { records[personaId] = before; throw error; }
     },
 
-    recordHistory(personaId: string, { treasureCards = [], events = [] }: PersonaHistory = {}) {
+    recordHistory(personaId: PersonaId, { treasureCards = [], events = [] }: PersonaHistory = {}) {
       const record = records[personaId];
       if (!record) return;
       const before = JSON.stringify([record.treasureCards, record.events]);
@@ -142,7 +143,7 @@ export function createBotPersonaStore(filePath: string | null = DEFAULT_FILE) {
     },
 
     // Each achievement is kept once per persona, however many games unlock it.
-    recordAchievement(personaId: string, achievement: unknown) {
+    recordAchievement(personaId: PersonaId, achievement: unknown) {
       const record = records[personaId];
       const entry = sanitizeAchievement(achievement);
       if (!record || !entry || record.achievements.length >= MAX_ACHIEVEMENTS) return false;

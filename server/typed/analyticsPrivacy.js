@@ -114,26 +114,40 @@ function sanitizeAnalyticsValue(value, key, policy, depth = 0) {
     });
     return result;
 }
-export function sanitizeAnalyticsRow(row = {}, { pseudonymizer, scope, trusted = false } = {}) {
-    if (!row || typeof row !== 'object' || Array.isArray(row))
-        return suppressedRow('INVALID_ROW');
-    const fields = row;
-    const output = {};
-    let pseudonymId = trusted && typeof fields.pseudonymId === 'string' ? fields.pseudonymId.slice(0, 40) : null;
-    if (!pseudonymId && pseudonymizer && scope && fields.accountId)
-        pseudonymId = pseudonymizer.pseudonymize(fields.accountId, scope);
-    if (pseudonymId)
-        output.pseudonymId = pseudonymId;
+function rowPseudonym(fields, { pseudonymizer, scope, trusted }) {
+    if (trusted && typeof fields.pseudonymId === 'string' && fields.pseudonymId)
+        return fields.pseudonymId.slice(0, 40);
+    if (!pseudonymizer || !scope || !fields.accountId)
+        return null;
+    return pseudonymizer.pseudonymize(fields.accountId, scope);
+}
+function publicRowKey(key) {
+    if (key === 'accountId' || key === 'pseudonymId')
+        return false;
+    return ALLOWED_ROW_KEYS.has(key) && !FORBIDDEN_KEYS.has(key.toLowerCase());
+}
+function copyPublicRowFields(fields, output) {
     Object.entries(fields).forEach(([key, value]) => {
-        if (key === 'accountId' || key === 'pseudonymId' || FORBIDDEN_KEYS.has(key.toLowerCase()))
-            return;
-        if (!ALLOWED_ROW_KEYS.has(key))
+        if (!publicRowKey(key))
             return;
         const clean = sanitizeAnalyticsValue(value, key, ROW_VALUE_POLICY);
         if (clean !== undefined)
             output[key] = clean;
     });
+}
+export function sanitizeAnalyticsRow(row = {}, { pseudonymizer, scope, trusted = false } = {}) {
+    if (!row || typeof row !== 'object' || Array.isArray(row))
+        return suppressedRow('INVALID_ROW');
+    const fields = row;
+    const output = {};
+    const pseudonymId = rowPseudonym(fields, { pseudonymizer, scope, trusted });
+    if (pseudonymId)
+        output.pseudonymId = pseudonymId;
+    copyPublicRowFields(fields, output);
     return output;
+}
+function isPseudonymCollision(previous, source) {
+    return Boolean(previous && source && previous !== source);
 }
 export function sanitizeAnalyticsRows(rows, options = {}) {
     const input = Array.isArray(rows) ? rows : [];
@@ -144,7 +158,8 @@ export function sanitizeAnalyticsRows(rows, options = {}) {
             return clean;
         const previous = pseudonyms.get(clean.pseudonymId);
         const source = row?.accountId;
-        if (previous && source && previous !== source && options.pseudonymizer && options.scope) {
+        const collision = isPseudonymCollision(previous, source);
+        if (collision && options.pseudonymizer && options.scope) {
             clean.pseudonymId = options.pseudonymizer.pseudonymizeExpanded(source, options.scope);
         }
         else if (source) {

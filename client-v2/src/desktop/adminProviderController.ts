@@ -58,6 +58,38 @@ function updateTestedProfile(model: ProviderRoster, value: unknown) {
   if (model.active?.id === testedProfile.id) model.active = testedProfile;
 }
 
+function applyProviderRoster(model: ProviderRoster, payload: ProviderFields) {
+  model.profiles = (Array.isArray(payload.providers) ? payload.providers : []).map(normalizeProviderProfile).filter(profile => profile !== null);
+  model.active = normalizeProviderProfile(payload.active);
+  model.provider = mergeProviderHealth(model.provider, payload.provider);
+  model.loaded = true;
+  if (!model.selectedId || !model.profiles.some(profile => profile.id === model.selectedId)) model.selectedId = model.active?.id || model.profiles[0]?.id || '';
+  return model.profiles.find(profile => profile.id === model.selectedId);
+}
+
+function announceProviderRoster(model: ProviderRoster, keepStatus: boolean) {
+  if (keepStatus) return;
+  const active = Boolean(model.active);
+  setStatus(active ? 'PROVIDER ROSTER LOADED · CREDENTIALS REDACTED' : 'NO ACTIVE PROVIDER · DETERMINISTIC FALLBACK READY', active ? '' : 'warning');
+}
+
+function providerWrite(model: ProviderRoster) {
+  const { apiKey, ...fields } = readForm();
+  const editing = model.selectedId && model.profiles.some(profile => profile.id === model.selectedId && !profile.readOnly);
+  return {
+    apiKey,
+    path: editing ? `${API_ROOT}/providers/${encodeURIComponent(model.selectedId)}` : `${API_ROOT}/providers`,
+    method: editing ? 'PATCH' as const : 'POST' as const,
+    body: apiKey.trim() ? { ...fields, apiKey } : fields,
+  };
+}
+
+function updateSavedProfile(model: ProviderRoster, payload: ProviderFields) {
+  const id = providerFields(payload.profile).id;
+  if (typeof id === 'string' && id) model.selectedId = id;
+  model.touched = false;
+}
+
 export function mountAdminAiProvider({ request, confirm, expose }: ProviderHost) {
   if (!isAnalyticsPath(globalThis.window?.location?.pathname)) return false;
   const root = providerElement('[data-admin-provider-roster]');
@@ -76,15 +108,10 @@ export function mountAdminAiProvider({ request, confirm, expose }: ProviderHost)
       const { ok, status, payload: reply } = await request(`${API_ROOT}/providers`);
       const payload = providerFields(reply);
       if (!ok) { setSectionFailure(roster, status, load); setStatus(safeText(payload.error, 'PROVIDER ROSTER UNAVAILABLE', 160), 'warning'); return false; }
-      model.profiles = (Array.isArray(payload.providers) ? payload.providers : []).map(normalizeProviderProfile).filter(profile => profile !== null);
-      model.active = normalizeProviderProfile(payload.active);
-      model.provider = mergeProviderHealth(model.provider, payload.provider);
-      model.loaded = true;
-      if (!model.selectedId || !model.profiles.some(profile => profile.id === model.selectedId)) model.selectedId = model.active?.id || model.profiles[0]?.id || '';
       // Show the selected profile in the form, unless the operator is in the middle of typing one.
-      const selected = model.profiles.find(profile => profile.id === model.selectedId);
+      const selected = applyProviderRoster(model, payload);
       if (selected && !model.touched) fillForm(selected);
-      if (!keepStatus) setStatus(model.active ? 'PROVIDER ROSTER LOADED · CREDENTIALS REDACTED' : 'NO ACTIVE PROVIDER · DETERMINISTIC FALLBACK READY', model.active ? '' : 'warning');
+      announceProviderRoster(model, keepStatus);
       render();
       setSectionState(roster, 'ready');
       return true;
@@ -98,19 +125,15 @@ export function mountAdminAiProvider({ request, confirm, expose }: ProviderHost)
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (!providerElement<HTMLFormElement>('[data-admin-provider-form]')?.reportValidity?.()) return;
-    const { apiKey, ...fields } = readForm();
-    const editing = model.selectedId && model.profiles.some(profile => profile.id === model.selectedId && !profile.readOnly);
-    const body = apiKey.trim() ? { ...fields, apiKey } : fields;
     model.saving = true;
     render();
     try {
-      const { ok, payload: reply } = await request(editing ? `${API_ROOT}/providers/${encodeURIComponent(model.selectedId)}` : `${API_ROOT}/providers`, { method: editing ? 'PATCH' : 'POST', body });
+      const { apiKey, path, method, body } = providerWrite(model);
+      const { ok, payload: reply } = await request(path, { method, body });
       const payload = providerFields(reply);
       if (!ok) throw new Error(String(payload.error || 'Provider profile could not be saved.'));
-      const id = providerFields(payload.profile).id;
-      if (typeof id === 'string' && id) model.selectedId = id;
+      updateSavedProfile(model, payload);
       setField('apiKey', '');
-      model.touched = false;
       setDone(payload, 'PROFILE SAVED · TEST CONNECTION BEFORE ACTIVATION');
       announce('Provider profile saved. Test it before activation.');
 
@@ -193,6 +216,22 @@ export function mountAdminAiProvider({ request, confirm, expose }: ProviderHost)
     });
   }
 
+  function runProviderAction(button: HTMLElement) {
+    const id = button.dataset.profileId;
+    const action = button.dataset.adminProviderAction;
+    if (action === 'edit') { selectProfile(id); field('label')?.focus?.(); }
+    else if (action === 'test') void testProfile(id);
+    else if (action === 'activate') confirmActivate(id);
+  }
+
+  function onProviderListClick(event: Event) {
+    const target = event.target as Element | null;
+    const button = target?.closest?.<HTMLElement>('[data-admin-provider-action]');
+    if (button) { runProviderAction(button); return; }
+    const row = target?.closest?.<HTMLElement>('[data-profile-id]');
+    if (row) selectProfile(row.dataset.profileId);
+  }
+
   const eventData = (event: Event): unknown => (event as CustomEvent<unknown>).detail;
   const onProviderStatus = (event: Event) => {
     model.provider = mergeProviderHealth(model.provider, eventData(event));
@@ -206,16 +245,7 @@ export function mountAdminAiProvider({ request, confirm, expose }: ProviderHost)
   form.addEventListener('submit', save);
   form.addEventListener('input', () => { model.touched = true; });
   providerElement('[data-admin-provider-new]')?.addEventListener('click', newProfile);
-  providerElement('[data-admin-provider-list]')?.addEventListener('click', event => {
-    const target = event.target as Element | null;
-    const button = target?.closest?.<HTMLElement>('[data-admin-provider-action]');
-    const row = target?.closest?.<HTMLElement>('[data-profile-id]');
-    if (!button) { if (row) selectProfile(row.dataset.profileId); return; }
-    const id = button.dataset.profileId;
-    if (button.dataset.adminProviderAction === 'edit') { selectProfile(id); field('label')?.focus?.(); }
-    if (button.dataset.adminProviderAction === 'test') void testProfile(id);
-    if (button.dataset.adminProviderAction === 'activate') confirmActivate(id);
-  });
+  providerElement('[data-admin-provider-list]')?.addEventListener('click', onProviderListClick);
   fillForm(null);
   expose(Object.freeze({
     load,

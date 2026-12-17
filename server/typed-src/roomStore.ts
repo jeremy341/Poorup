@@ -18,7 +18,8 @@ export const LOBBY_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 export const LOBBY_HEARTBEAT_MS = 60 * 1000;
 export const LOBBY_FLUSH_INTERVAL_MS = 2_000;
 
-function stampedSnapshot(snapshot: object, updatedAt: number) {
+function stampedSnapshot(input: { snapshot: object; updatedAt: number }) {
+  const { snapshot, updatedAt } = input;
   return { ...snapshot, updatedAt };
 }
 
@@ -43,7 +44,8 @@ export function createRoomPersistence({
     log?.error?.(`Room persistence: ${message}${detail?.message ? ` (${detail.message})` : ''}`);
   }
 
-  function dropRow(roomId: string, version: number) {
+  function dropRow(input: { roomId: string; version: number }) {
+    const { roomId, version } = input;
     const result = persistenceStore.deleteRoom(roomId, version);
     if (result?.success === false && result.code !== 'STALE_VERSION') warn(`could not delete ${roomId}: ${result.error || result.code}`);
     return result?.success !== false;
@@ -54,7 +56,7 @@ export function createRoomPersistence({
   function restore() {
     const at = now();
     const summary: RestoreSummary = { restored: 0, pruned: 0, skipped: 0 };
-    restoreStoredRooms(readStoredRooms(), at, summary);
+    restoreStoredRooms({ rows: readStoredRooms(), at, summary });
     return summary;
   }
 
@@ -67,33 +69,37 @@ export function createRoomPersistence({
     }
   }
 
-  function restoreStoredRooms(rows: Row[], at: number, summary: RestoreSummary) {
+  function restoreStoredRooms(input: { rows: Row[]; at: number; summary: RestoreSummary }) {
+    const { rows, at, summary } = input;
     rows.sort((left, right) => Number(right.snapshot?.updatedAt || 0) - Number(left.snapshot?.updatedAt || 0));
-    for (const row of rows) restoreStoredRoom(row, at, summary);
+    for (const row of rows) restoreStoredRoom({ row, at, summary });
   }
 
-  function restoreStoredRoom(row: Row, at: number, summary: RestoreSummary) {
+  function restoreStoredRoom(input: { row: Row; at: number; summary: RestoreSummary }) {
+    const { row, at, summary } = input;
     const active = row.snapshot?.kind === 'live-round';
     if (shouldIgnoreLiveRound(active)) return;
     const updatedAt = Number(row.snapshot?.updatedAt);
-    const fresh = isFreshSnapshot(updatedAt, at);
-    const room = restoreRoom(row, active, fresh, at);
+    const fresh = isFreshSnapshot({ updatedAt, at });
+    const room = restoreRoom({ row, active, fresh, at });
     if (!room) {
-      recordRestoreFailure(row, fresh, summary);
+      recordRestoreFailure({ row, fresh, summary });
       return;
     }
-    rememberRestoredRoom(row, room, active, updatedAt, summary);
+    rememberRestoredRoom({ row, room, active, updatedAt, summary });
   }
 
   function shouldIgnoreLiveRound(active: boolean) {
     return active && !liveRounds;
   }
 
-  function isFreshSnapshot(updatedAt: number, at: number) {
+  function isFreshSnapshot(input: { updatedAt: number; at: number }) {
+    const { updatedAt, at } = input;
     return Number.isFinite(updatedAt) && at - updatedAt <= maxAgeMs && updatedAt <= at + maxAgeMs;
   }
 
-  function restoreRoom(row: Row, active: boolean, fresh: boolean, at: number) {
+  function restoreRoom(input: { row: Row; active: boolean; fresh: boolean; at: number }) {
+    const { row, active, fresh, at } = input;
     if (!fresh) return null;
     try {
       if (active) return manager.restoreLiveRound(row.snapshot, { now: at, graceMs });
@@ -104,12 +110,14 @@ export function createRoomPersistence({
     }
   }
 
-  function recordRestoreFailure(row: Row, fresh: boolean, summary: RestoreSummary) {
+  function recordRestoreFailure(input: { row: Row; fresh: boolean; summary: RestoreSummary }) {
+    const { row, fresh, summary } = input;
     summary[fresh ? 'skipped' : 'pruned'] += 1;
-    dropRow(row.roomId, row.version);
+    dropRow({ roomId: row.roomId, version: row.version });
   }
 
-  function rememberRestoredRoom(row: Row, room: PersistRoom, active: boolean, updatedAt: number, summary: RestoreSummary) {
+  function rememberRestoredRoom(input: { row: Row; room: PersistRoom; active: boolean; updatedAt: number; summary: RestoreSummary }) {
+    const { row, room, active, updatedAt, summary } = input;
     summary.restored += 1;
     written.set(room.roomCode, { version: row.version, body: active ? '' : JSON.stringify(room.toLobbySnapshot()), active, at: updatedAt });
   }
@@ -118,28 +126,30 @@ export function createRoomPersistence({
   function flush({ force = false } = {}) {
     const at = now();
     const live = new Set<string>();
-    for (const room of manager.rooms.values()) flushRoom(room, at, force, live);
+    for (const room of manager.rooms.values()) flushRoom({ room, at, force, live });
     removeMissingRooms(live);
   }
 
-  function flushRoom(room: PersistRoom, at: number, force: boolean, live: Set<string>) {
+  function flushRoom(input: { room: PersistRoom; at: number; force: boolean; live: Set<string> }) {
+    const { room, at, force, live } = input;
     if (liveRounds && isRecoverable(room)) {
-      flushLiveRoom(room, at, live);
+      flushLiveRoom({ room, at, live });
       return;
     }
     if (!room.isPersistableLobby()) return;
     live.add(room.roomCode);
     try {
-      writeIfChanged(room, at, force);
+      writeIfChanged({ room, at, force });
     } catch (error) {
       warn(`could not snapshot ${room.roomCode}`, error);
     }
   }
 
-  function flushLiveRoom(room: PersistRoom, at: number, live: Set<string>) {
+  function flushLiveRoom(input: { room: PersistRoom; at: number; live: Set<string> }) {
+    const { room, at, live } = input;
     live.add(room.roomCode);
     const last = written.get(room.roomCode);
-    if (!shouldCommitHeartbeat(room, last, at)) return;
+    if (!shouldCommitHeartbeat({ room, last, at })) return;
     try {
       commitRound(room, at);
     } catch (error) {
@@ -147,7 +157,8 @@ export function createRoomPersistence({
     }
   }
 
-  function shouldCommitHeartbeat(room: PersistRoom, last: Entry | undefined, at: number) {
+  function shouldCommitHeartbeat(input: { room: PersistRoom; last: Entry | undefined; at: number }) {
+    const { room, last, at } = input;
     if (!last?.active) return false;
     if (room.recoveringUntil) return false;
     if (!room.hasConnectedHumans()) return false;
@@ -157,7 +168,7 @@ export function createRoomPersistence({
   function removeMissingRooms(live: Set<string>) {
     for (const [roomCode, entry] of [...written]) {
       if (live.has(roomCode)) continue;
-      if (dropRow(roomCode, entry.version)) written.delete(roomCode);
+      if (dropRow({ roomId: roomCode, version: entry.version })) written.delete(roomCode);
     }
   }
 
@@ -176,7 +187,7 @@ export function createRoomPersistence({
       removeUnrecoverableCheckpoint(room);
       return;
     }
-    persistRecoverableRound(room, at);
+    persistRecoverableRound({ room, at });
   }
 
   function canCommitRound(room: PersistRoom | null | undefined) {
@@ -188,39 +199,43 @@ export function createRoomPersistence({
   function removeUnrecoverableCheckpoint(room: PersistRoom) {
     const previous = written.get(room.roomCode);
     if (!previous?.active) return;
-    if (!dropRow(room.roomCode, previous.version)) throw new Error('Could not delete the live room checkpoint.');
+    if (!dropRow({ roomId: room.roomCode, version: previous.version })) throw new Error('Could not delete the live room checkpoint.');
     written.delete(room.roomCode);
   }
 
-  function persistRecoverableRound(room: PersistRoom, at: number) {
+  function persistRecoverableRound(input: { room: PersistRoom; at: number }) {
+    const { room, at } = input;
     const snapshot = liveRoundSnapshot(room);
     const prior = written.get(room.roomCode);
     const newVersion = (prior?.version || 0) + 1;
-    const result = persistenceStore.writeRoom(room.roomCode, stampedSnapshot(snapshot, at), newVersion);
+    const result = persistenceStore.writeRoom(room.roomCode, stampedSnapshot({ snapshot, updatedAt: at }), newVersion);
     if (!result?.success) throw new Error(`Could not commit live round: ${result?.code || 'store rejected checkpoint'}.`);
     written.set(room.roomCode, { version: newVersion, active: true, at });
   }
 
-  function lobbyHeartbeatDue(room: PersistRoom, entry: Entry | undefined, at: number, force: boolean) {
+  function lobbyHeartbeatDue(input: { room: PersistRoom; entry: Entry | undefined; at: number; force: boolean }) {
+    const { room, entry, at, force } = input;
     if (!room.hasConnectedHumans()) return false;
     if (force) return true;
     if (!entry) return true;
     return at - entry.at >= heartbeatMs;
   }
 
-  function shouldWriteLobbySnapshot(entry: Entry | undefined, body: string, heartbeatDue: boolean) {
+  function shouldWriteLobbySnapshot(input: { entry: Entry | undefined; body: string; heartbeatDue: boolean }) {
+    const { entry, body, heartbeatDue } = input;
     if (!entry) return true;
     if (entry.body !== body) return true;
     return heartbeatDue;
   }
 
-  function writeIfChanged(room: PersistRoom, at: number, force: boolean) {
+  function writeIfChanged(input: { room: PersistRoom; at: number; force: boolean }) {
+    const { room, at, force } = input;
     const body = JSON.stringify(room.toLobbySnapshot());
     const entry = written.get(room.roomCode);
-    const heartbeatDue = lobbyHeartbeatDue(room, entry, at, force);
-    if (!shouldWriteLobbySnapshot(entry, body, heartbeatDue)) return;
+    const heartbeatDue = lobbyHeartbeatDue({ room, entry, at, force });
+    if (!shouldWriteLobbySnapshot({ entry, body, heartbeatDue })) return;
     const version = (entry?.version || 0) + 1;
-    const result = persistenceStore.writeRoom(room.roomCode, stampedSnapshot(JSON.parse(body), at), version);
+    const result = persistenceStore.writeRoom(room.roomCode, stampedSnapshot({ snapshot: JSON.parse(body), updatedAt: at }), version);
     if (result?.success) {
       written.set(room.roomCode, { version, body, at });
       return;

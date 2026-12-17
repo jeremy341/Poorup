@@ -17,6 +17,8 @@ import { loadJson, writeJson } from './storeIO.js';
 import { computePlacementById } from '../gamePlacement.js';
 import type { AccountRecord, AccountStats, LeaderboardOptions, LeaderboardRow, MatchMeta, MatchParticipant, MatchPlayer, MatchRecord } from './accountTypes.js';
 
+type SessionRevocation = { accountUsername: AccountRecord['username']; keepToken: string | null };
+
 const __filename = fileURLToPath(import.meta.url);
 
 const __dirname = path.dirname(path.dirname(__filename));
@@ -166,7 +168,7 @@ export class AccountStore {
     this.rejectedCount = 0;
   }
 
-  resolveSessionUsername(sessionToken: string): { username: string; key: string } | { username: null; key: null } {
+  resolveSessionUsername(sessionToken: string): { username: AccountRecord['username']; key: string } | { username: null; key: null } {
     let username = this.sessions.get(sessionToken);
     if (username) return { username, key: sessionToken };
     const tokenHash = hashSessionToken(sessionToken);
@@ -216,7 +218,7 @@ export class AccountStore {
     return this.sessionHashes.has(hash) ? hash : null;
   }
 
-  accountForSessionHash(tokenHash: unknown, expectedAccountId: string | null = null) {
+  accountForSessionHash(tokenHash: unknown, expectedAccountId: AccountRecord['id'] | null = null) {
     if (typeof tokenHash !== 'string' || !tokenHash) return null;
     const username = this.sessionHashes.get(tokenHash);
     const account = username ? this.accounts.get(username) || null : null;
@@ -285,7 +287,7 @@ export class AccountStore {
     });
   }
 
-  checkUsername(username: unknown, currentAccountId: string | null = null) {
+  checkUsername(username: unknown, currentAccountId: AccountRecord['id'] | null = null) {
     const handle = normalizeUsername(username);
     if (!USERNAME_RE.test(handle)) {
       return {
@@ -436,7 +438,7 @@ export class AccountStore {
     return account.accountDeactivated;
   }
 
-  updatePassword(accountId: string, password: unknown) {
+  updatePassword(accountId: AccountRecord['id'], password: unknown) {
     const account = this.getAccountById(accountId);
     if (!account || !validPasswordShape(password)) return false;
     const updated = commitMutation(this, () => {
@@ -453,7 +455,7 @@ export class AccountStore {
 
   // Store the reset watermark with the credential in the same atomic write.
   // Recovery uses it to reject stale reset tokens if token-file cleanup fails.
-  updatePasswordForRecovery(accountId: string, password: unknown, consumedGeneration: unknown) {
+  updatePasswordForRecovery(accountId: AccountRecord['id'], password: unknown, consumedGeneration: unknown) {
     const account = this.getAccountById(accountId);
     const generation = Number(consumedGeneration);
     if (!account || !canRecoverPassword(password, generation)) return false;
@@ -468,13 +470,13 @@ export class AccountStore {
     return updated;
   }
 
-  shouldRevokeLiveSession(owner: string, accountUsername: string, keepToken: string | null, token: string) {
+  shouldRevokeLiveSession(owner: AccountRecord['username'], { accountUsername, keepToken }: SessionRevocation, token: string) {
     if (owner !== accountUsername) return false;
     if (keepToken && token === keepToken) return false;
     return true;
   }
 
-  shouldRevokeHash(owner: string, accountUsername: string, keepToken: string | null, hash: string) {
+  shouldRevokeHash(owner: AccountRecord['username'], { accountUsername, keepToken }: SessionRevocation, hash: string) {
     if (owner !== accountUsername) return false;
     if (!keepToken) return true;
     try {
@@ -484,10 +486,10 @@ export class AccountStore {
     }
   }
 
-  revokeLiveSessionsForAccount(accountUsername: string, keepToken: string | null) {
+  revokeLiveSessionsForAccount(policy: SessionRevocation) {
     let revoked = 0;
     for (const [token, owner] of [...this.sessions]) {
-      if (!this.shouldRevokeLiveSession(owner, accountUsername, keepToken, token)) continue;
+      if (!this.shouldRevokeLiveSession(owner, policy, token)) continue;
       this.sessions.delete(token);
       this.sessionIssuedAt.delete(token);
       revoked += 1;
@@ -495,25 +497,25 @@ export class AccountStore {
     return revoked;
   }
 
-  revokeHashSessionsForAccount(accountUsername: string, keepToken: string | null) {
+  revokeHashSessionsForAccount(policy: SessionRevocation) {
     for (const [hash, owner] of [...this.sessionHashes]) {
-      if (!this.shouldRevokeHash(owner, accountUsername, keepToken, hash)) continue;
+      if (!this.shouldRevokeHash(owner, policy, hash)) continue;
       this.sessionHashes.delete(hash);
       this.sessionIssuedAt.delete(hash);
     }
   }
 
-  revokeSessionsForAccount(accountId: string, persist = true, keepToken: string | null = null) {
+  revokeSessionsForAccount(accountId: AccountRecord['id'], persist = true, keepToken: string | null = null) {
     const account = this.getAccountById(accountId);
     if (!account) return 0;
-    const revoked = this.revokeLiveSessionsForAccount(account.username, keepToken);
-    this.revokeHashSessionsForAccount(account.username, keepToken);
+    const revoked = this.revokeLiveSessionsForAccount({ accountUsername: account.username, keepToken });
+    this.revokeHashSessionsForAccount({ accountUsername: account.username, keepToken });
     if (!keepToken) account.sessionTokenHash = null;
     if (persist) this.persist();
     return revoked;
   }
 
-  purgeAccount(accountId: string) {
+  purgeAccount(accountId: AccountRecord['id']) {
     const account = this.getAccountById(accountId);
     if (!account) return false;
     const purged = commitMutation(this, () => {
@@ -627,7 +629,7 @@ export class AccountStore {
     }
   }
 
-  recordAchievement(accountId: string, achievement: {id?: unknown; unlockedAt?: unknown} = {}) {
+  recordAchievement(accountId: AccountRecord['id'], achievement: {id?: unknown; unlockedAt?: unknown} = {}) {
     const account = this.getAccountById(accountId);
     const achievementId = typeof achievement.id === 'string' ? achievement.id.trim().slice(0, 80) : '';
     if (!account || !achievementId) return { success: false, created: false, error: 'Account or achievement not found.' };
@@ -642,7 +644,7 @@ export class AccountStore {
     });
   }
 
-  removeAchievement(accountId: string, achievementId: unknown) {
+  removeAchievement(accountId: AccountRecord['id'], achievementId: unknown) {
     const account = this.getAccountById(accountId);
     if (!account || typeof achievementId !== 'string') return false;
     const entries = Array.isArray(account.achievements) ? account.achievements : [];
@@ -654,7 +656,7 @@ export class AccountStore {
     });
   }
 
-  recordPatrolResult(accountId: string, { score = 0, misses = 0, settlementId = null, cleanRun = false }: {score?: number; misses?: number; settlementId?: string | null; cleanRun?: boolean} = {}) {
+  recordPatrolResult(accountId: AccountRecord['id'], { score = 0, misses = 0, settlementId = null, cleanRun = false }: {score?: number; misses?: number; settlementId?: string | null; cleanRun?: boolean} = {}) {
     if (!PARLOR_PATROL_ENABLED) return { success: false, error: PARLOR_PATROL_OFF_MESSAGE };
     const account = this.getAccountById(accountId);
     if (!account) return { success: false, error: 'Account not found.' };
@@ -671,11 +673,11 @@ export class AccountStore {
     return commitMutation(this, () => applyPatrolSettlement(account, { safeScore, safeMisses, safeSettlementId, cleanRun }));
   }
 
-  getPendingPatrolAchievementSettlements(accountId: string) {
+  getPendingPatrolAchievementSettlements(accountId: AccountRecord['id']) {
     return sanitizePendingPatrolAchievementSettlements(this.getAccountById(accountId)?.pendingPatrolAchievementSettlements);
   }
 
-  completePatrolAchievementSettlement(accountId: string, settlementId: unknown) {
+  completePatrolAchievementSettlement(accountId: AccountRecord['id'], settlementId: unknown) {
     const account = this.getAccountById(accountId);
     const id = normalizedSettlementId(settlementId);
     if (!account || !id) return { success: false, completed: false };
@@ -687,12 +689,12 @@ export class AccountStore {
     });
   }
 
-  getPublicAccountById(accountId: string) {
+  getPublicAccountById(accountId: AccountRecord['id']) {
     const account = this.getAccountById(accountId);
     return account ? publicAccount(account, false) : null;
   }
 
-  getAccountSnapshot(accountId: string) {
+  getAccountSnapshot(accountId: AccountRecord['id']) {
     const account = this.getAccountById(accountId);
     return account ? publicAccount(account, true) : null;
   }
@@ -704,7 +706,7 @@ export class AccountStore {
 
   // includeAchievements is the friend-level reveal (friends-only accounts); a
   // private account reveals its achievements to its owner alone (owner: true).
-  getPublicPlayerCard(accountId: string, { includeAchievements = false, owner = false } = {}) {
+  getPublicPlayerCard(accountId: AccountRecord['id'], { includeAchievements = false, owner = false } = {}) {
     const account = this.getAccountById(accountId);
     if (!account) return null;
     const achievementsPrivate = account.privacy?.achievements === 'private';
@@ -732,7 +734,7 @@ export class AccountStore {
   // id maps to a live account. Every hit is re-checked against the map, so a purge,
   // rollback or replaced record can never be served from a stale entry; a miss
   // rebuilds the index in one pass, so a lookup does not scan every account.
-  getAccountById(accountId: string) {
+  getAccountById(accountId: AccountRecord['id']) {
     const hit = this.idIndex.get(accountId);
     if (hit && hit.id === accountId && this.accounts.get(hit.username) === hit) return hit;
     this.idIndex.clear();
@@ -742,11 +744,11 @@ export class AccountStore {
     return this.idIndex.get(accountId) || null;
   }
 
-  getMatchHistory(accountId: string) {
+  getMatchHistory(accountId: AccountRecord['id']) {
     return this.getAccountById(accountId)?.matchHistory || [];
   }
 
-  getRecentClearedAt(accountId: string) {
+  getRecentClearedAt(accountId: AccountRecord['id']) {
     return this.getAccountById(accountId)?.recentClearedAt || null;
   }
 
@@ -756,7 +758,7 @@ export class AccountStore {
     return this.clearRecentPlayersForAccount(account.id);
   }
 
-  clearRecentPlayersForAccount(accountId: string) {
+  clearRecentPlayersForAccount(accountId: AccountRecord['id']) {
     const account = this.getAccountById(accountId);
     if (!account) return { success: false, error: 'Sign in to clear recent players.' };
     account.recentClearedAt = new Date().toISOString();
@@ -764,7 +766,7 @@ export class AccountStore {
     return { success: true };
   }
 
-  getPublicMatchSummaries(accountId: string, includePrivate = false, limit = 10) {
+  getPublicMatchSummaries(accountId: AccountRecord['id'], includePrivate = false, limit = 10) {
     return this.getMatchHistory(accountId)
       .filter(record => includePrivate || record.roomVisibility !== 'private')
       .slice(0, Math.max(1, Math.min(20, Number(limit) || 10)))

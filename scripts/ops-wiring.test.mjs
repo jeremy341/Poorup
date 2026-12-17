@@ -119,16 +119,18 @@ function retryWithMissingNestArchive() {
   try {
     mkdirSync(path.join(release, 'admin', 'dist'), { recursive: true });
     mkdirSync(path.join(release, 'server', 'typed'), { recursive: true });
-    mkdirSync(path.join(release, 'public', 'client-v2-dist'), { recursive: true });
     mkdirSync(bin);
     writeFileSync(path.join(release, 'package.json'), '{}');
     writeFileSync(path.join(release, 'server', 'server.js'), '');
     writeFileSync(path.join(release, 'server', 'typed', 'bootstrap.js'), '');
-    writeFileSync(path.join(release, 'public', 'client-v2-dist', 'entry.js'), '');
     writeFileSync(path.join(release, 'admin', 'dist', 'index.html'), 'already built');
     mkdirSync(path.join(release, 'scripts'));
     const installStart = deploy.indexOf('npm ci --omit=dev');
+    const assetCheck = deploy.indexOf('public/client-v2-dist/entry.js');
     assert.ok(installStart > 0, 'isolate the real deploy preflight before installing anything');
+    assert.ok(assetCheck > installStart, 'production assets are checked after their dependency build');
+    assert.ok(deploy.indexOf('public/vendor/three-dice-r180/three.core.min.js') > installStart);
+    assert.ok(deploy.indexOf('public/vendor/three-dice-r180/three.module.min.js') > installStart);
     const archiveGuard = deploy.slice(0, installStart);
     writeFileSync(path.join(release, 'scripts', 'deploy-nest.sh'), archiveGuard);
     const upstream = path.join(temp, 'upstream.tgz');

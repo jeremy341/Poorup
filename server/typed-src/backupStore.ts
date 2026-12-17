@@ -1,6 +1,7 @@
 // Checksummed JSON backup helpers. Backups are opt-in through
 // POORUP_BACKUP_DIR and never overwrite the live authoritative files.
 import fs from 'fs';
+import type { AccountRecord } from './accountTypes.js';
 import path from 'path';
 import crypto from 'crypto';
 import { isQuarantinedStore, STORE_DIRECTORY_MODE, STORE_FILE_MODE } from './storeIO.js';
@@ -8,6 +9,7 @@ import { isQuarantinedStore, STORE_DIRECTORY_MODE, STORE_FILE_MODE } from './sto
 // Tiered retention, per store: the newest DEFAULT_RETENTION verified copies
 // always survive. Beyond them, the newest copy of each UTC hour survives for
 // HOURLY_WINDOW_MS and the newest copy of each UTC day for DAILY_WINDOW_MS.
+type BackupTarget = { target: string; directory: string; file: string };
 type BackupCopy = { file: string; takenAt: number; size: number };
 type BackupCheck = { success: boolean; valid: boolean; reason: string | null; error?: string; digest?: string; checksum?: string; recordType?: string };
 type ErasureCounts = { scrubbed: number; deleted: number; skipped: number };
@@ -30,7 +32,7 @@ function checksumBytes(bytes: string | Buffer) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
-function atomicWrite(filePath: string, bytes: string | Buffer, _encoding?: string) {
+function atomicWrite(filePath: BackupTarget['target'], bytes: string | Buffer, _encoding?: string) {
   const temp = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
   let fd = null;
   try {
@@ -53,7 +55,7 @@ function atomicWrite(filePath: string, bytes: string | Buffer, _encoding?: strin
 }
 
 // Best effort: Windows cannot open directory handles for fsync.
-function fsyncParentDirectory(filePath: string) {
+function fsyncParentDirectory(filePath: BackupTarget['target']) {
   if (process.platform === 'win32') return;
   try {
     const dirHandle = fs.openSync(path.dirname(filePath), 'r');
@@ -61,7 +63,7 @@ function fsyncParentDirectory(filePath: string) {
   } catch { /* best effort */ }
 }
 
-function backupName(filePath: string, stamp: string) {
+function backupName(filePath: BackupTarget['target'], stamp: string) {
   return `${path.basename(filePath)}.${stamp}.json`;
 }
 
@@ -69,7 +71,7 @@ function backupName(filePath: string, stamp: string) {
 // mtime: anonymizing a backup rewrites the file and would move its mtime.
 const STAMP_PATTERN = /\.(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.json$/;
 
-function copyTimestamp(file: string, directory: string) {
+function copyTimestamp(file: string, directory: BackupTarget['directory']) {
   const match = file.match(STAMP_PATTERN);
   const parsed = match ? Date.parse(`${match[1]}:${match[2]}:${match[3]}.${match[4]}Z`) : NaN;
   return Number.isFinite(parsed) ? parsed : fs.statSync(path.join(directory, file)).mtimeMs;
@@ -92,7 +94,7 @@ function cachedVerification(file: string) {
 // Verified copies of one store, newest first. Rotation must never treat a
 // tampered or partial candidate as a valid backup, so invalid artifacts are
 // left out of retention and kept for operator inspection.
-function verifiedCopies(directory: string, prefix: string) {
+function verifiedCopies(directory: BackupTarget['directory'], prefix: string) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory)
     .filter(file => file.startsWith(prefix) && file.endsWith('.json'))
@@ -106,7 +108,7 @@ function verifiedCopies(directory: string, prefix: string) {
 
 // Every copy of one store, newest first, including rejected ones so an
 // operator can see why. Used by scripts/restore-backup.mjs.
-export function listBackupCopies(directory: string, storeFileName: string) {
+export function listBackupCopies(directory: BackupTarget['directory'], storeFileName: string) {
   const dir = safePath(directory);
   if (!dir || !fs.existsSync(dir)) return [];
   const prefix = `${path.basename(String(storeFileName))}.`;
@@ -142,7 +144,7 @@ function retainedCopies(copies: BackupCopy[], retention: number, now: number) {
 // A crash during a backup write leaves `<store>.json.<stamp>.<pid>.<id>.tmp` behind: a whole store copy that
 // no rotation or age pass looks at. Anything older than a backup cycle's write window is a leftover.
 const STALE_BACKUP_TEMP_MS = 10 * 60 * 1000;
-function sweepStaleBackupTemps(directory: string, prefix: string, now: number) {
+function sweepStaleBackupTemps(directory: BackupTarget['directory'], prefix: string, now: number) {
   let names;
   try { names = fs.readdirSync(directory); } catch { return; }
   names.filter(name => name.startsWith(prefix) && name.endsWith('.tmp')).forEach(name => {
@@ -153,7 +155,7 @@ function sweepStaleBackupTemps(directory: string, prefix: string, now: number) {
   });
 }
 
-function rotate(directory: string, prefix: string, retention: number, now: number) {
+function rotate(directory: BackupTarget['directory'], prefix: string, retention: number, now: number) {
   sweepStaleBackupTemps(directory, prefix, now);
   const copies = verifiedCopies(directory, prefix);
   const keep = retainedCopies(copies, retention, now);
@@ -173,7 +175,7 @@ function largestRecentCopy(copies: BackupCopy[], now: number) {
     .reduce<BackupCopy | null>((best, copy) => (!best || copy.size > best.size ? copy : best), null);
 }
 
-export function backupJsonFile(sourcePath: string, backupDirectory: string, { retention = DEFAULT_RETENTION, now = Date.now() }: { retention?: number; now?: number } = {}) {
+export function backupJsonFile(sourcePath: BackupTarget['target'], backupDirectory: BackupTarget['directory'], { retention = DEFAULT_RETENTION, now = Date.now() }: { retention?: number; now?: number } = {}) {
   const source = safePath(sourcePath);
   const directory = safePath(backupDirectory);
   if (!source || !directory) return { success: false, error: 'Backup paths are required.' };
@@ -207,7 +209,7 @@ export function backupJsonFile(sourcePath: string, backupDirectory: string, { re
   return { success: true, path: destination, checksum, createdAt: new Date(now).toISOString(), rotationSkipped };
 }
 
-export function backupJsonStores(storePaths: Record<string, unknown> = {}, backupDirectory: string, options: { retention?: number; now?: number } = {}) {
+export function backupJsonStores(storePaths: Record<string, unknown> = {}, backupDirectory: BackupTarget['directory'], options: { retention?: number; now?: number } = {}) {
   // One store that cannot be copied must not cost the stores after it their
   // backup for the cycle.
   const results = Object.entries(storePaths)
@@ -235,45 +237,54 @@ function storeGroup(file: string) {
   return STAMP_PATTERN.test(file) ? file.replace(STAMP_PATTERN, '') : '';
 }
 
-export function pruneBackupsByAge(backupDirectory: string, { olderThan = Date.now() - 30 * 86400000, quarantine = true }: { olderThan?: number; quarantine?: boolean } = {}) {
+function newestVerifiedCopyFiles(files: string[], directory: BackupTarget['directory']) {
+  const newest = new Map<string, { file: string; takenAt: number }>();
+  files.forEach(file => {
+    if (!cachedVerification(path.join(directory, file)).success) return;
+    const group = storeGroup(file);
+    const takenAt = copyTimestamp(file, directory);
+    if (!newest.has(group) || takenAt > newest.get(group)!.takenAt) newest.set(group, { file, takenAt });
+  });
+  return new Set([...newest.values()].map(entry => entry.file));
+}
+
+function quarantineInvalidBackup({ target, directory, file }: BackupTarget) {
+  const pen = path.join(directory, 'quarantine');
+  fs.mkdirSync(pen, { recursive: true });
+  fs.renameSync(target, path.join(pen, file));
+  const sidecar = `${target}.sha256`;
+  if (fs.existsSync(sidecar)) fs.renameSync(sidecar, path.join(pen, `${file}.sha256`));
+  console.log(`Quarantined invalid backup: ${file}`);
+}
+
+function pruneExpiredBackup(copy: BackupTarget, quarantine: boolean) {
+  const { target } = copy;
+  const verified = verifyBackup(target);
+  if (!verified.success) {
+    // Quarantine instead of keeping forever: tampered/partial files leave
+    // the live set but stay inspectable under quarantine/.
+    if (quarantine) quarantineInvalidBackup(copy);
+    return false;
+  }
+  removeCopy(target);
+  return true;
+}
+
+export function pruneBackupsByAge(backupDirectory: BackupTarget['directory'], { olderThan = Date.now() - 30 * 86400000, quarantine = true }: { olderThan?: number; quarantine?: boolean } = {}) {
   const directory = safePath(backupDirectory);
   if (!directory || !fs.existsSync(directory)) return 0;
   let removed = 0;
   const files = fs.readdirSync(directory).filter(file => file.endsWith('.json') && fs.statSync(path.join(directory, file)).isFile());
   // The newest verified copy of each store is never aged out: if backups stop
   // being produced, the last good copy is exactly what a restore needs.
-  const newest = new Map();
-  files.forEach((file) => {
-    if (!cachedVerification(path.join(directory, file)).success) return;
-    const group = storeGroup(file);
-    const takenAt = copyTimestamp(file, directory);
-    if (!newest.has(group) || takenAt > newest.get(group).takenAt) newest.set(group, { file, takenAt });
-  });
-  const protectedFiles = new Set([...newest.values()].map(entry => entry.file));
+  const protectedFiles = newestVerifiedCopyFiles(files, directory);
   // Age comes from the time stamp in the name: a copy rewritten by an erasure
   // gets a new mtime but is not any younger.
-  files.filter(file => !protectedFiles.has(file) && copyTimestamp(file, directory) < Number(olderThan)).forEach((file) => {
+  for (const file of files) {
+    if (protectedFiles.has(file) || copyTimestamp(file, directory) >= Number(olderThan)) continue;
     const target = path.join(directory, file);
-    const verified = verifyBackup(target);
-    if (!verified.success) {
-      // Quarantine instead of keeping forever: tampered/partial files leave
-      // the live set but stay inspectable under quarantine/.
-      if (quarantine) {
-        const pen = path.join(directory, 'quarantine');
-        fs.mkdirSync(pen, { recursive: true });
-        fs.renameSync(target, path.join(pen, file));
-        const sidecar = `${target}.sha256`;
-        if (fs.existsSync(sidecar)) fs.renameSync(sidecar, path.join(pen, `${file}.sha256`));
-        console.log(`Quarantined invalid backup: ${file}`);
-      }
-      return;
-    }
-    fs.unlinkSync(target);
-    verificationCache.delete(target);
-    const sidecar = `${target}.sha256`;
-    if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
-    removed += 1;
-  });
+    if (pruneExpiredBackup({ target, directory, file }, quarantine)) removed += 1;
+  }
   return removed;
 }
 
@@ -294,7 +305,7 @@ const RELATION_KEYS = ['requesterId', 'addresseeId', 'blockerId', 'blockedId', '
 const OMIT_ACCOUNT_FIELD = Symbol('omit-account-field');
 const KEEP_ACCOUNT_FIELD = Symbol('keep-account-field');
 
-function shouldRemoveAccountRecord(record: Record<string, unknown>, accountId: string) {
+function shouldRemoveAccountRecord(record: Record<string, unknown>, accountId: AccountRecord['id']) {
   if (record.id === accountId && typeof record.username === 'string') return true;
   // A relationship row (friendship, block, invite, report, cooldown) that names the erased account on either
   // side is dropped, as socialStore.purgeAccount drops it from the live file. Without this the id survives
@@ -302,7 +313,7 @@ function shouldRemoveAccountRecord(record: Record<string, unknown>, accountId: s
   return RELATION_KEYS.some(key => record[key] === accountId);
 }
 
-function belongsToErasedAccount(record: Record<string, unknown>, accountId: string, inheritedOwnership: boolean) {
+function belongsToErasedAccount(record: Record<string, unknown>, accountId: AccountRecord['id'], inheritedOwnership: boolean) {
   const hasExplicitOwner = typeof record.accountId === 'string' && record.accountId.length > 0;
   return record.accountId === accountId || (inheritedOwnership && !hasExplicitOwner);
 }
@@ -321,11 +332,11 @@ function ownedFieldReplacement(key: string, child: unknown) {
   }
 }
 
-function isErasedAccountReference(key: string, child: unknown, accountId: string) {
+function isErasedAccountReference(key: string, child: unknown, accountId: AccountRecord['id']) {
   return typeof child === 'string' && child === accountId && /account.?id|owner.?id|holder.?id|player.?id/i.test(key);
 }
 
-function scrubAccountField(key: string, child: unknown, accountId: string, owned: boolean): unknown | typeof OMIT_ACCOUNT_FIELD {
+function scrubAccountField(key: string, child: unknown, accountId: AccountRecord['id'], owned: boolean): unknown | typeof OMIT_ACCOUNT_FIELD {
   if (owned && CREDENTIAL_KEYS.has(key)) return OMIT_ACCOUNT_FIELD;
   if (key === accountId) return OMIT_ACCOUNT_FIELD;
   if (owned) {
@@ -336,13 +347,13 @@ function scrubAccountField(key: string, child: unknown, accountId: string, owned
   return scrubAccount(child, accountId, owned);
 }
 
-function scrubAccountArray(value: unknown[], accountId: string, inheritedOwnership: boolean): unknown[] {
+function scrubAccountArray(value: unknown[], accountId: AccountRecord['id'], inheritedOwnership: boolean): unknown[] {
   // Only an element that scrubbed to null (the erased record) is dropped;
   // genuine nulls keep their position.
   return value.map(item => scrubAccount(item, accountId, inheritedOwnership)).filter((item, index) => !(item === null && value[index] !== null));
 }
 
-function scrubAccount(value: unknown, accountId: string, inheritedOwnership = false): unknown {
+function scrubAccount(value: unknown, accountId: AccountRecord['id'], inheritedOwnership = false): unknown {
   if (Array.isArray(value)) return scrubAccountArray(value, accountId, inheritedOwnership);
   if (!value || typeof value !== 'object') return value;
   const record = value as Record<string, unknown>;
@@ -359,7 +370,7 @@ function scrubAccount(value: unknown, accountId: string, inheritedOwnership = fa
   return output;
 }
 
-function removeCopy(target: string) {
+function removeCopy(target: BackupTarget['target']) {
   fs.unlinkSync(target);
   verificationCache.delete(target);
   const sidecar = `${target}.sha256`;
@@ -369,7 +380,7 @@ function removeCopy(target: string) {
 // A verified copy is rewritten with the account removed and re-signed. If the
 // account id survives the rewrite, the copy is deleted instead: erasure must
 // not depend on the scrub having found every reference.
-function scrubVerifiedCopy(target: string, id: string, counts: ErasureCounts) {
+function scrubVerifiedCopy(target: BackupTarget['target'], id: string, counts: ErasureCounts) {
   const bytes = fs.readFileSync(target);
   if (!bytes.includes(id)) return;
   const scrubbed = scrubAccount(JSON.parse(bytes.toString('utf8')), id);
@@ -389,7 +400,7 @@ function scrubVerifiedCopy(target: string, id: string, counts: ErasureCounts) {
 // Copies that cannot be verified (rotation quarantine, store .corrupt-* files,
 // tampered or sidecar-less backups) are not trusted for restore, so erasure
 // deletes any that still name the account rather than rewriting them.
-function removeUnverifiedCopy(target: string, id: string, counts: ErasureCounts) {
+function removeUnverifiedCopy(target: BackupTarget['target'], id: string, counts: ErasureCounts) {
   if (!fs.readFileSync(target, 'utf8').includes(id)) return;
   removeCopy(target);
   counts.deleted += 1;
@@ -401,7 +412,7 @@ function removeUnverifiedCopy(target: string, id: string, counts: ErasureCounts)
 const STORE_SIDECAR_PATTERN = /^.+\.json\.(?:corrupt|rejected)-/;
 const STORE_TEMP_PATTERN = /^.+\.json\..+\.tmp$/;
 
-function storeSidecars(directory: string) {
+function storeSidecars(directory: BackupTarget['directory']) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory).filter(file => STORE_SIDECAR_PATTERN.test(file) || STORE_TEMP_PATTERN.test(file));
 }
@@ -417,7 +428,7 @@ function storeCopies(storeFiles: string[]) {
 // Erases one account from every reachable backup copy: the backup set, its quarantine/ folder,
 // and the .corrupt-* copies beside the given live files. Unreachable copies are counted in
 // `skipped` so the caller can keep the purge pending.
-export function eraseAccountFromBackups(backupDirectory: string, accountId: string, { storeFiles = [] }: { storeFiles?: string[] } = {}) {
+export function eraseAccountFromBackups(backupDirectory: BackupTarget['directory'], accountId: AccountRecord['id'], { storeFiles = [] }: { storeFiles?: string[] } = {}) {
   const counts = { scrubbed: 0, deleted: 0, skipped: 0 };
   const directory = safePath(backupDirectory);
   const id = typeof accountId === 'string' ? accountId.trim() : '';
@@ -443,18 +454,18 @@ export function eraseAccountFromBackups(backupDirectory: string, accountId: stri
   return counts;
 }
 
-export function anonymizeAccountInBackups(backupDirectory: string, accountId: string) {
+export function anonymizeAccountInBackups(backupDirectory: BackupTarget['directory'], accountId: AccountRecord['id']) {
   return eraseAccountFromBackups(backupDirectory, accountId).scrubbed;
 }
 
-export function createBackupRetentionAdapter(backupDirectory: string, { storeFiles = [] }: { storeFiles?: string[] } = {}) {
+export function createBackupRetentionAdapter(backupDirectory: BackupTarget['directory'], { storeFiles = [] }: { storeFiles?: string[] } = {}) {
   return {
     pruneByAge: (options: {olderThan?: number; quarantine?: boolean}) => pruneBackupsByAge(backupDirectory, options),
-    anonymizeAccount: (accountId: string) => eraseAccountFromBackups(backupDirectory, accountId, { storeFiles })
+    anonymizeAccount: (accountId: AccountRecord['id']) => eraseAccountFromBackups(backupDirectory, accountId, { storeFiles })
   };
 }
 
-export function verifyBackup(backupPath: string): BackupCheck {
+export function verifyBackup(backupPath: BackupTarget['target']): BackupCheck {
   const file = safePath(backupPath);
   if (!file || !fs.existsSync(file)) return { success: false, valid: false, reason: 'Backup does not exist.', error: 'Backup does not exist.' };
   const bytes = fs.readFileSync(file);
@@ -471,18 +482,27 @@ export function verifyBackup(backupPath: string): BackupCheck {
   return { success: true, valid: true, reason: null, digest, checksum: digest, recordType: Array.isArray(parsed) ? 'array' : typeof parsed };
 }
 
-export function restoreJsonBackup(backupPath: string, destinationPath: string, { allowDirs = [] }: { allowDirs?: string[] } = {}) {
+function restoreRoots(allowDirs: string[]) {
+  return (Array.isArray(allowDirs) ? allowDirs : [])
+    .filter(value => typeof value === 'string')
+    .map(value => safePath(value))
+    .filter(Boolean);
+}
+
+function destinationAllowed(destination: BackupTarget['target'], roots: string[]) {
+  if (!roots.length) return true;
+  return roots.some(root => destination === root || destination.startsWith(root + path.sep));
+}
+
+export function restoreJsonBackup(backupPath: BackupTarget['target'], destinationPath: BackupTarget['target'], { allowDirs = [] }: { allowDirs?: string[] } = {}) {
   const backup = safePath(backupPath);
   const destination = safePath(destinationPath);
   if (!backup || !destination) return { success: false, error: 'Restore paths are required.' };
   // Jail the write: raw '..' segments never resolve inside, and configured
   // allow-lists (e.g. the live data dir) bound absolute destinations.
   if (String(destinationPath).split(/[\\/]/).includes('..')) return { success: false, error: 'Restore destination is invalid.' };
-  const roots = (Array.isArray(allowDirs) ? allowDirs : [])
-    .filter(value => typeof value === 'string')
-    .map(value => safePath(value))
-    .filter(Boolean);
-  if (roots.length && !roots.some(root => destination === root || destination.startsWith(root + path.sep))) {
+  const roots = restoreRoots(allowDirs);
+  if (!destinationAllowed(destination, roots)) {
     return { success: false, error: 'Restore destination is outside the allowed directories.' };
   }
   const verified = verifyBackup(backup);

@@ -70,39 +70,47 @@ async function verifyOfficialPhotos(special, tileCount) {
     expectedSources);
 }
 
-async function verifyMarkDetails(special, tileCount) {
-  const details = await special.evaluateAll(async leaves => {
-    const { spriteHTML } = await import('/clientSprites.js');
-    const sprites = {
-      'board-power': ['bulb', 3],
-      'board-water': ['faucet', 3],
-      'board-vacation': ['palm', 4],
-    };
-    return leaves.map(leaf => {
-      const { parlorArt } = leaf.dataset, child = leaf.firstElementChild;
-      const tileElement = leaf.closest('.tile');
-      const rect = child.getBoundingClientRect(), tile = tileElement.getBoundingClientRect();
-      const fits = rect.width > 0 && rect.height > 0
-        && rect.left >= tile.left - 1 && rect.right <= tile.right + 1
-        && rect.top >= tile.top - 1 && rect.bottom <= tile.bottom + 1;
-      let same = true;
-      if (sprites[parlorArt]) {
-        const reference = document.createElement('template');
-        reference.innerHTML = spriteHTML(...sprites[parlorArt]);
-        same = child.isEqualNode(reference.content.firstElementChild);
-      } else if (parlorArt === 'board-prison') {
-        same = child.getAttribute('viewBox') === '0 0 16 10'
-          && child.querySelectorAll('rect[fill="#d74438"]').length === 6;
-      }
-      const overlapsText = [...tileElement.querySelectorAll('.tile-name, .tile-price')].some(text => {
-        const label = text.getBoundingClientRect();
-        return rect.left < label.right - 1 && rect.right > label.left + 1
-          && rect.top < label.bottom - 1 && rect.bottom > label.top + 1;
-      });
-      return { parlorArt, fits, same, overlapsText, decorative: leaf.getAttribute('aria-hidden') === 'true',
-        one: leaf.children.length === 1 };
+async function inspectMarks(leaves) {
+  const { spriteHTML } = await import('/clientSprites.js');
+  const sprites = {
+    'board-power': ['bulb', 3],
+    'board-water': ['faucet', 3],
+    'board-vacation': ['palm', 4],
+  };
+  function fitsWithinTile(rect, tile) {
+    const overflow = Math.max(tile.left - rect.left, rect.right - tile.right,
+      tile.top - rect.top, rect.bottom - tile.bottom);
+    return Math.min(rect.width, rect.height) > 0 && overflow <= 1;
+  }
+  function matchesOfficialMark(child, parlorArt) {
+    if (sprites[parlorArt]) {
+      const reference = document.createElement('template');
+      reference.innerHTML = spriteHTML(...sprites[parlorArt]);
+      return child.isEqualNode(reference.content.firstElementChild);
+    }
+    if (parlorArt !== 'board-prison') return true;
+    return child.getAttribute('viewBox') === '0 0 16 10'
+      && child.querySelectorAll('rect[fill="#d74438"]').length === 6;
+  }
+  function overlapsTileText(tileElement, rect) {
+    return [...tileElement.querySelectorAll('.tile-name, .tile-price')].some(text => {
+      const label = text.getBoundingClientRect();
+      return rect.left < label.right - 1 && rect.right > label.left + 1
+        && rect.top < label.bottom - 1 && rect.bottom > label.top + 1;
     });
+  }
+  return leaves.map(leaf => {
+    const { parlorArt } = leaf.dataset, child = leaf.firstElementChild;
+    const tileElement = leaf.closest('.tile');
+    const rect = child.getBoundingClientRect(), tile = tileElement.getBoundingClientRect();
+    return { parlorArt, fits: fitsWithinTile(rect, tile), same: matchesOfficialMark(child, parlorArt),
+      overlapsText: overlapsTileText(tileElement, rect), decorative: leaf.getAttribute('aria-hidden') === 'true',
+      one: leaf.children.length === 1 };
   });
+}
+
+async function verifyMarkDetails(special, tileCount) {
+  const details = await special.evaluateAll(inspectMarks);
   assert.equal(details.length, tileCount === 40 ? 15 : 21);
   assert.deepEqual(details.filter(({ fits, same, overlapsText, decorative, one }) =>
     !fits || !same || overlapsText || !decorative || !one), []);
