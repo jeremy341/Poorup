@@ -297,7 +297,7 @@ jobs:
           curl -fsS localhost:8099/ | grep -qi poorup
           curl -fsS localhost:8099/healthz | grep -q '"status":"ok"'
           curl -fsS localhost:8099/readyz | grep -q '"status":"ready"'
-          for asset in client-v2-dist/entry.js vendor/three-dice-r180/three.module.min.js vendor/three-dice-r180/three.core.min.js; do
+          for asset in client-v2-dist/entry.js vendor/three-dice-r187/three.module.min.js vendor/three-dice-r187/three.core.min.js; do
             curl -fsS "localhost:8099/$asset" -o "$BOOT_DIR/asset.js"
             cmp "public/$asset" "$BOOT_DIR/asset.js"
           done

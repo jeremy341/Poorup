@@ -129,8 +129,8 @@ function retryWithMissingNestArchive() {
     const assetCheck = deploy.indexOf('public/client-v2-dist/entry.js');
     assert.ok(installStart > 0, 'isolate the real deploy preflight before installing anything');
     assert.ok(assetCheck > installStart, 'production assets are checked after their dependency build');
-    assert.ok(deploy.indexOf('public/vendor/three-dice-r180/three.core.min.js') > installStart);
-    assert.ok(deploy.indexOf('public/vendor/three-dice-r180/three.module.min.js') > installStart);
+    assert.ok(deploy.indexOf('public/vendor/three-dice-r187/three.core.min.js') > installStart);
+    assert.ok(deploy.indexOf('public/vendor/three-dice-r187/three.module.min.js') > installStart);
     const archiveGuard = deploy.slice(0, installStart);
     writeFileSync(path.join(release, 'scripts', 'deploy-nest.sh'), archiveGuard);
     const upstream = path.join(temp, 'upstream.tgz');

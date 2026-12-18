@@ -1,5 +1,5 @@
 // Generated from client-ts/dice/die-geometry.ts. Do not edit directly.
-import * as THREE from '../vendor/three-dice-r180/three.module.min.js';
+import * as THREE from '../vendor/three-dice-r187/three.module.min.js';
 // A unit solid with all six sides built into one indexed, vertex-coloured mesh.
 // Local +X / -X / +Y / -Y / +Z / -Z show 3 / 4 / 1 / 6 / 2 / 5.
 export const DIE_RADIUS = 0.135;
