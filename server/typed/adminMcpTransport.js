@@ -6,16 +6,32 @@ const DEFAULT_TOKEN_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 const DEFAULT_IP_RATE_LIMIT = { limit: 600, windowMs: 60_000 };
 const MCP_SERVER_INFO = Object.freeze({ name: 'poorup-admin', version: '1.0.0' });
 const QUIET_LOGGER = Object.freeze({ debug: () => undefined, warn: () => undefined });
+const PRINCIPAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+const INVALID_HOST_CHARACTERS = /[\\/?#@\s]/;
+function isPrincipalIdentifier(value) {
+    if (typeof value !== 'string')
+        return false;
+    if (value.length < 1)
+        return false;
+    if (value.length > 200)
+        return false;
+    return !PRINCIPAL_CONTROL_CHARACTERS.test(value);
+}
+function isPrincipalScope(value) {
+    return value === 'read' || value === 'operate';
+}
 function normalizedPrincipal(value) {
-    if (!value || typeof value !== 'object')
+    if (value === null || typeof value !== 'object')
         return null;
     const record = value;
     const accountId = record.accountId;
+    if (!isPrincipalIdentifier(accountId))
+        return null;
     const tokenId = record.tokenId;
+    if (!isPrincipalIdentifier(tokenId))
+        return null;
     const scope = record.scope;
-    if (typeof accountId !== 'string' || accountId.length < 1 || accountId.length > 200 || /[\u0000-\u001f\u007f]/.test(accountId) ||
-        typeof tokenId !== 'string' || tokenId.length < 1 || tokenId.length > 200 || /[\u0000-\u001f\u007f]/.test(tokenId) ||
-        (scope !== 'read' && scope !== 'operate'))
+    if (!isPrincipalScope(scope))
         return null;
     return Object.freeze({ accountId, tokenId, scope });
 }
@@ -25,12 +41,30 @@ function principalFromContext(context) {
         throw new Error('Authenticated principal context is unavailable.');
     return principal;
 }
+function isValidHostInput(value) {
+    if (value.length === 0)
+        return false;
+    if (value !== value.trim())
+        return false;
+    return !INVALID_HOST_CHARACTERS.test(value);
+}
+function hasUnexpectedUrlParts(url) {
+    if (url.pathname !== '/')
+        return true;
+    if (url.search)
+        return true;
+    if (url.hash)
+        return true;
+    if (url.username)
+        return true;
+    return Boolean(url.password);
+}
 function parseHost(value) {
-    if (!value || value !== value.trim() || /[\\/?#@\s]/.test(value))
+    if (!isValidHostInput(value))
         return null;
     try {
         const url = new URL(`http://${value}`);
-        if (url.pathname !== '/' || url.search || url.hash || url.username || url.password)
+        if (hasUnexpectedUrlParts(url))
             return null;
         // URL drops the default port for its scheme, while an explicit port in the
         // allowlist must remain an exact match.
@@ -44,13 +78,16 @@ function parseHost(value) {
 function allowedHostKey(host) {
     return host.port ? `${host.hostname}:${host.port}` : host.hostname;
 }
+function isIntegerInRange(value, minimum, maximum) {
+    return Number.isInteger(value) && value >= minimum && value <= maximum;
+}
 function normalizeRateBudget(value, fallback, name) {
     const limit = Number(value?.limit ?? fallback.limit);
     const windowMs = Number(value?.windowMs ?? fallback.windowMs);
-    if (!Number.isFinite(limit) || limit < 1 || limit > 100_000 || !Number.isInteger(limit)) {
+    if (!isIntegerInRange(limit, 1, 100_000)) {
         throw new Error(`${name} limit must be a positive integer no greater than 100000.`);
     }
-    if (!Number.isFinite(windowMs) || windowMs < 1_000 || windowMs > 86_400_000 || !Number.isInteger(windowMs)) {
+    if (!isIntegerInRange(windowMs, 1_000, 86_400_000)) {
         throw new Error(`${name} window must be an integer from 1000 to 86400000 milliseconds.`);
     }
     return { limit, windowMs };
@@ -76,6 +113,100 @@ function validBodyLimit(value) {
         throw new Error('maxRequestBodySize must be a positive integer.');
     return limit;
 }
+async function authenticateMcpRequest(request, response, authenticate) {
+    try {
+        const principal = normalizedPrincipal(await authenticate(headerValue(request.headers.authorization)));
+        if (principal)
+            return principal;
+    }
+    catch {
+        sendError(response, 503, 'AUTHENTICATION_UNAVAILABLE', 'Authentication is temporarily unavailable.');
+        return null;
+    }
+    response.setHeader('WWW-Authenticate', 'Bearer');
+    sendError(response, 401, 'UNAUTHORIZED', 'A valid bearer token is required.');
+    return null;
+}
+function validateOrigin(request, response, allowedOrigins) {
+    const origin = headerValue(request.headers.origin);
+    if (isAllowedSocketOrigin(origin, [...allowedOrigins]))
+        return true;
+    sendError(response, 403, 'ORIGIN_FORBIDDEN', 'This origin is not allowed.');
+    return false;
+}
+function isAllowedRequestHost(hostHeader, hosts) {
+    if (hosts.size === 0)
+        return true;
+    const requestHost = parseHost(hostHeader || '');
+    if (!requestHost)
+        return false;
+    if (hosts.has(requestHost.hostname))
+        return true;
+    if (!requestHost.port)
+        return false;
+    return hosts.has(allowedHostKey(requestHost));
+}
+function validateHost(request, response, hosts) {
+    if (isAllowedRequestHost(headerValue(request.headers.host), hosts))
+        return true;
+    sendError(response, 421, 'HOST_FORBIDDEN', 'This host is not allowed.');
+    return false;
+}
+function validateHttps(request, response, requireHttps) {
+    if (!requireHttps || request.secure === true)
+        return true;
+    sendError(response, 403, 'HTTPS_REQUIRED', 'HTTPS is required.');
+    return false;
+}
+function validateRequestPolicy(request, response, allowedOrigins, hosts, requireHttps) {
+    if (!validateOrigin(request, response, allowedOrigins))
+        return false;
+    if (!validateHost(request, response, hosts))
+        return false;
+    return validateHttps(request, response, requireHttps);
+}
+function retryAfterForRequest(request, principal, budgets, now) {
+    const nowValue = Number(now());
+    const at = Number.isFinite(nowValue) ? nowValue : Date.now();
+    const tokenWait = budgets.tokens.take(`${principal.accountId}:${principal.tokenId}`, at);
+    const peerWait = budgets.peers.take(peerBucketKey(request.ip || request.socket.remoteAddress), at);
+    return Math.max(tokenWait || 0, peerWait || 0);
+}
+function rejectRateLimitedRequest(request, response, principal, budgets, now) {
+    const retryAfterMs = retryAfterForRequest(request, principal, budgets, now);
+    if (retryAfterMs <= 0)
+        return false;
+    sendError(response, 429, 'RATE_LIMITED', 'Too many MCP requests. Try again shortly.', retryAfterMs);
+    return true;
+}
+async function dispatchMcpRequest(request, response, principal, nodeHandler) {
+    // The adapter reads `req.auth` and passes it through to the SDK factory.
+    // The raw Authorization value is deliberately not retained or forwarded.
+    request.auth = {
+        token: principal.tokenId,
+        clientId: principal.accountId,
+        scopes: [principal.scope],
+        extra: { poorupAdminPrincipal: principal },
+    };
+    try {
+        await nodeHandler(request, response);
+    }
+    catch {
+        if (!response.headersSent)
+            sendError(response, 500, 'MCP_UNAVAILABLE', 'The MCP service is unavailable.');
+    }
+}
+async function handleMcpRequest(request, response, options) {
+    setNoStore(response);
+    const principal = await authenticateMcpRequest(request, response, options.authenticate);
+    if (!principal)
+        return;
+    if (!validateRequestPolicy(request, response, options.allowedOrigins, options.hosts, options.requireHttps))
+        return;
+    if (rejectRateLimitedRequest(request, response, principal, options.budgets, options.now))
+        return;
+    await dispatchMcpRequest(request, response, principal, options.nodeHandler);
+}
 /**
  * Mounts the stateless MCP endpoint at `/mcp`. Mount it before body parsers so
  * authorization and the SDK's bounded body reader run before JSON is parsed.
@@ -91,8 +222,10 @@ export function registerAdminMcpTransport(app, { authenticate, registerTools, al
     }
     const tokenBudget = normalizeRateBudget(rateLimits?.perToken, DEFAULT_TOKEN_RATE_LIMIT, 'Per-token MCP rate');
     const ipBudget = normalizeRateBudget(rateLimits?.perIp, DEFAULT_IP_RATE_LIMIT, 'Per-IP MCP rate');
-    const tokens = createActionBudget({ ...tokenBudget, now });
-    const peers = createActionBudget({ ...ipBudget, now });
+    const budgets = {
+        tokens: createActionBudget({ ...tokenBudget, now }),
+        peers: createActionBudget({ ...ipBudget, now }),
+    };
     const mcpHandler = createMcpHandler((context) => {
         const principal = principalFromContext(context);
         const server = new McpServer(MCP_SERVER_INFO);
@@ -108,57 +241,7 @@ export function registerAdminMcpTransport(app, { authenticate, registerTools, al
         maxRequestBodySize: bodyLimit,
         onerror: () => undefined,
     });
-    app.all('/mcp', async (request, response) => {
-        setNoStore(response);
-        let principal;
-        try {
-            principal = normalizedPrincipal(await authenticate(headerValue(request.headers.authorization)));
-        }
-        catch {
-            return sendError(response, 503, 'AUTHENTICATION_UNAVAILABLE', 'Authentication is temporarily unavailable.');
-        }
-        if (!principal) {
-            response.setHeader('WWW-Authenticate', 'Bearer');
-            return sendError(response, 401, 'UNAUTHORIZED', 'A valid bearer token is required.');
-        }
-        const origin = headerValue(request.headers.origin);
-        if (!isAllowedSocketOrigin(origin, [...allowedOrigins])) {
-            return sendError(response, 403, 'ORIGIN_FORBIDDEN', 'This origin is not allowed.');
-        }
-        if (hosts.size) {
-            const requestHost = parseHost(headerValue(request.headers.host) || '');
-            const hostnameAllowed = requestHost && hosts.has(requestHost.hostname);
-            const portAllowed = requestHost?.port && hosts.has(allowedHostKey(requestHost));
-            if (!requestHost || (!hostnameAllowed && !portAllowed)) {
-                return sendError(response, 421, 'HOST_FORBIDDEN', 'This host is not allowed.');
-            }
-        }
-        if (requireHttps && request.secure !== true) {
-            return sendError(response, 403, 'HTTPS_REQUIRED', 'HTTPS is required.');
-        }
-        const nowValue = Number(now());
-        const at = Number.isFinite(nowValue) ? nowValue : Date.now();
-        const tokenWait = tokens.take(`${principal.accountId}:${principal.tokenId}`, at);
-        const peerWait = peers.take(peerBucketKey(request.ip || request.socket.remoteAddress), at);
-        const retryAfterMs = Math.max(tokenWait || 0, peerWait || 0);
-        if (retryAfterMs > 0) {
-            return sendError(response, 429, 'RATE_LIMITED', 'Too many MCP requests. Try again shortly.', retryAfterMs);
-        }
-        // The adapter reads `req.auth` and passes it through to the SDK factory.
-        // The raw Authorization value is deliberately not retained or forwarded.
-        request.auth = {
-            token: principal.tokenId,
-            clientId: principal.accountId,
-            scopes: [principal.scope],
-            extra: { poorupAdminPrincipal: principal },
-        };
-        try {
-            await nodeHandler(request, response);
-        }
-        catch {
-            if (!response.headersSent)
-                sendError(response, 500, 'MCP_UNAVAILABLE', 'The MCP service is unavailable.');
-        }
-    });
+    const requestOptions = { authenticate, allowedOrigins, hosts, requireHttps, budgets, now, nodeHandler };
+    app.all('/mcp', (request, response) => handleMcpRequest(request, response, requestOptions));
     return Object.freeze({ close: () => mcpHandler.close() });
 }
