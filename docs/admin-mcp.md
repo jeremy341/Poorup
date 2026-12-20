@@ -8,7 +8,7 @@ The server URL is `https://<your-Poorup-host>/mcp`. Use the URL shown in the tab
 
 Each example uses a variable rather than putting the credential in a shared configuration file.
 
-**Codex** uses `~/.codex/config.toml`:
+For **Codex**, add the server entry to `~/.codex/config.toml`.
 
 ```toml
 [mcp_servers.poorup]
@@ -19,7 +19,7 @@ default_tools_approval_mode = "writes"
 
 [Codex configuration reference](https://developers.openai.com/codex/config-reference)
 
-**Claude Code** uses the project's `.mcp.json`:
+For **Claude Code**, add the server to the project's `.mcp.json`.
 
 ```json
 {
@@ -35,7 +35,7 @@ default_tools_approval_mode = "writes"
 
 [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcpjson)
 
-**T3 Code** uses **Settings → Tools** or the environment's `~/.t3/userdata/settings.json`. In the UI choose a URL server, enter the endpoint, and mark the Authorization header value as a secret. The settings file also supports an environment variable:
+**T3 Code** uses **Settings → Tools** or the environment's `~/.t3/userdata/settings.json`. In the UI choose a URL server, enter the endpoint, and mark the Authorization header value as a secret. The same header can use an environment variable in the settings file.
 
 ```json
 {
@@ -62,3 +62,5 @@ Reports include the saved analytics rollup's freshness and privacy indicators. C
 Both access levels get up to 120 MCP HTTP requests per minute per credential. The shared dashboard limit permits 12 writes per minute per admin account across all credentials and dashboard actions. Reads and analytics do not use that write budget. HTTP throttling reports `Retry-After`, and throttled dashboard actions report `retryAfterSeconds` in the MCP tool result.
 
 The active server rechecks the credential's expiry and the issuing account's current admin access on every MCP request. Credentials persist as hashes in the configured data directory and can be revoked at **MCP connections**. Account erasure purges credentials through the normal account lifecycle.
+
+If the credential store is quarantined, MCP becomes unavailable while the game stays online. Account erasure retries its credential cleanup after the store is repaired.
