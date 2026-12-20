@@ -10,6 +10,7 @@ import { createRuntimeAccountServices } from './runtimeAccountServices.js';
 import { startRuntimeBackups } from './runtimeBackups.js';
 import { openRuntimeCoreStores } from './runtimeCoreStores.js';
 import { createRuntimeAccountLifecycle } from './runtimeAccountLifecycle.js';
+import { registerRuntimeAdminMcp } from './runtimeAdminMcp.js';
 import { createRuntimeGameServices } from './runtimeGameServices.js';
 import { registerPublicPageRoutes } from './publicPageRoutes.js';
 import { resolveBackupDirectory, resolveDataDirectory } from './serverStorePaths.js';
@@ -98,6 +99,15 @@ export function startProductionRuntime(legacy, env = process.env) {
     });
     const healthInputs = { roomManager, maintenance, analyticsRollupStore, isStoresLoaded: () => storesLoaded, getBackupHealth, env };
     bindReadiness(healthInputs);
+    const mcp = registerRuntimeAdminMcp(app, {
+        env, production: productionRuntime, dataDirectory, publicOrigin: configuredPublicOrigin,
+        accountStore, adminIds: adminAccountIds, rollup: analyticsRollupStore, registry: metrics,
+        accountResolver: req => {
+            const cookies = parseCookieHeader(req.headers.cookie || '');
+            const session = sessionStore.resolve(cookies[sessionCookieName]);
+            return session ? accountStore.getAccountById(session.accountId) : null;
+        },
+    });
     // Assemble the application before accepting requests.
     const { runtime, social } = createRuntimeGameServices({
         app, env, productionRuntime, providerFilePath: auxiliaryStorePaths.aiProviders,
@@ -105,13 +115,14 @@ export function startProductionRuntime(legacy, env = process.env) {
         auditLog: adminAuditLog, rollup: analyticsRollupStore, roomActivity, getBackupHealth, backupIntervalMs, storesLoaded, dataDirectory,
         io, roomManager, accountStore, socialStore, matchStore, achievementStore, telemetryStore,
         maintenance, maintenanceAccess, metrics, authoritativeStore, pubsubAdapter, commitLiveRound, onLiveRoundFailure,
-        createBotAdvisor,
+        createBotAdvisor, registerMcpAction: mcp.registerAction,
         registerAiProviderRoutes, registerAdminOpsRoutes, createSocialApi, createRuntime, setMaintenanceBroadcast
     });
     const { accountRights, retentionJob, startRetention } = createRuntimeAccountLifecycle({
         env, accountStore, sessionStore, roomManager, socialStore, matchStore, achievementStore,
         retiredAccountStore, telemetryStore, analyticsRollupStore, mailAdapter, accountRecovery, backupDirectory, allStorePaths,
         createBackupRetentionAdapter, createAccountDeletionCoordinator, createRetentionJob, buildAccountExport,
+        revokeMcpTokens: mcp.purgeCredentials,
         broadcast: (accountId, state) => {
             io.sockets.sockets.forEach(candidate => {
                 if (candidate.data?.accountId === accountId)

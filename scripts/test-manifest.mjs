@@ -38,6 +38,7 @@ const core = [
   'server/analyticsApi.test.js', 'server/adminAuditLog.test.js', 'server/adminOpsReports.test.js', 'server/adminOpsRoutes.test.js', 'server/analytics-route-security.test.js', 'server/analyticsRuntime.test.js',
   // Admin Desk backend telemetry (backend block; shell/UI agent owns separate manifest entries).
   'server/opsTelemetry.test.js', 'server/readinessHistory.test.js', 'server/adminOpsTelemetryRoutes.test.js', 'server/adminAppRoutes.test.js',
+  'server/adminMcpCredentials.test.js', 'server/adminMcpTools.test.js', 'server/adminMcpTransport.test.js',
   'server/metadata.test.js', 'server/seo-files.test.js', 'server/htmlToMarkdown.test.js', 'server/release-wiring.test.js', 'server/docsFeatureStatus.test.js',
   'server/docs-parity.test.js', 'public/clientUxContracts.test.js', 'public/clientTheme.test.js',
   'public/clientMusicPlayer.test.js', 'public/clientAdminAiProvider.test.js', 'public/themeAssets.test.js',

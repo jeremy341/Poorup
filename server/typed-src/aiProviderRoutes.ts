@@ -1,4 +1,5 @@
 import type { AdminGuardOptions, AdminRequest } from './adminOpsGuard.js';
+import { captureMcpActions, type RegisterMcpAction } from './adminMcpActions.js';
 import type { HttpRouter, JsonParser, RouteHandler, RouteNext, RouteResponse } from './httpRouteContracts.js';
 
 type ProviderRequest = AdminRequest & { params: { id: string } };
@@ -37,6 +38,7 @@ type Options<R extends Router> = Pick<AdminGuardOptions, 'accountStore' | 'accou
   auditLog?: {
     record(input: { area: 'provider'; action: AuditAction; target: string; accountId?: string; outcome: AuditOutcome }): { persisted?: boolean } | null | undefined;
   } | null;
+  registerMcpAction?: RegisterMcpAction;
   createRouter(): R;
   json: JsonParser<ProviderRequest>;
   createAdminGuard(options: AdminGuardOptions): { requireAdmin: RouteHandler<AdminRequest>; writeGuard: RouteHandler<AdminRequest> };
@@ -57,6 +59,7 @@ export function registerAiProviderRoutes<R extends Router>(app: { use(prefix: st
   adminIds = [],
   publicOrigin = '',
   auditLog = null,
+  registerMcpAction,
   createRouter,
   json,
   createAdminGuard,
@@ -64,7 +67,7 @@ export function registerAiProviderRoutes<R extends Router>(app: { use(prefix: st
   setAnalyticsNoStoreHeaders,
   ProviderConfigError,
 }: Options<R>) {
-  const router = createRouter();
+  const router = captureMcpActions(createRouter(), '/admin/ai', registerMcpAction);
   const { requireAdmin, writeGuard } = createAdminGuard({
     accountStore,
     accountResolver,

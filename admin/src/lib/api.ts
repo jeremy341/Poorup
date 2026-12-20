@@ -1,7 +1,7 @@
 // Same-origin typed client. Every call is abortable, has its own timeout, and classifies failures so the
 // shell can show "denied", "rate limited", "unavailable", "refused", "network" and "malformed" as different states.
 import type {
-  ApiFailure, ApiFailureKind, AnalyticsBalance, OpsAudit, OpsRooms, OpsStatus, ActionOutcome, BotsReport, JoinFunnel,
+  ApiFailure, ApiFailureKind, AnalyticsBalance, OpsAudit, OpsRooms, OpsStatus, ActionOutcome, BotsReport, JoinFunnel, McpCredential, McpCredentialScope,
 } from './types';
 
 const DEFAULT_TIMEOUT_MS = 8_000;
@@ -196,7 +196,22 @@ async function changeRelease(change: ReleaseChange): Promise<ActionOutcome> {
   }
 }
 
+const MCP_CREDENTIALS = '/admin/ops/mcp-credentials';
+function isMcpCredential(value: unknown): value is McpCredential {
+  return isRecord(value)
+    && typeof value.id === 'string' && typeof value.name === 'string'
+    && (value.scope === 'read' || value.scope === 'operate')
+    && typeof value.createdAt === 'string' && typeof value.expiresAt === 'string';
+}
+
 export const api = {
+  mcpCredentials: (signal?: AbortSignal): Promise<{ tokens: McpCredential[] }> =>
+    read(MCP_CREDENTIALS, 'MCP credentials', body => Array.isArray(body.tokens) && body.tokens.every(isMcpCredential), signal),
+  createMcpCredential: (input: { name: string; scope: McpCredentialScope; expiresInDays: number }): Promise<{ token: string; credential: McpCredential }> =>
+    request<unknown>(MCP_CREDENTIALS, { method: 'POST', body: input }).then(payload =>
+      checked(payload, 'new MCP credential', body => typeof body.token === 'string' && isMcpCredential(body.credential))),
+  revokeMcpCredential: (id: string): Promise<{ success: boolean }> =>
+    request(`${MCP_CREDENTIALS}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   status: (signal?: AbortSignal): Promise<OpsStatus> => read<OpsStatus>('/admin/ops/status', 'status', statusShape, signal),
   rooms: (signal?: AbortSignal): Promise<OpsRooms> => read<OpsRooms>('/admin/ops/rooms', 'rooms', roomsShape, signal),
   audit: (limit: number, signal?: AbortSignal): Promise<OpsAudit> => read<OpsAudit>(withQuery('/admin/ops/audit', { limit }), 'audit', auditShape, signal),

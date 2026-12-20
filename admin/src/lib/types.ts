@@ -204,3 +204,13 @@ export interface ActionOutcome {
   audited?: boolean | null;
   error?: string;
 }
+
+export type McpCredentialScope = 'read' | 'operate';
+
+export interface McpCredential {
+  id: string;
+  name: string;
+  scope: McpCredentialScope;
+  createdAt: string;
+  expiresAt: string;
+}

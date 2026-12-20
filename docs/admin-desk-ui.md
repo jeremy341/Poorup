@@ -23,6 +23,8 @@ The global strict CSP, security headers, robots policy and protected API gates a
 uses external scripts only (`theme-init.js` before paint, then the hashed module bundle); no inline
 script or `eval` is needed.
 
+The [MCP connections tab](admin-mcp.md) creates scoped credentials and provides setup instructions for external clients.
+
 ## Build
 
 `admin/` has its own manifest and lockfile; it is not part of the root dependency tree.
