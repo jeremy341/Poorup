@@ -27,7 +27,7 @@ type DeletionCoordinator = {
 type Retention = { runOnce(): Promise<unknown>; start(): unknown; stop(): unknown };
 type LifecycleState = { state: string; dueAt?: string | null; requestId?: string | null };
 type DeletionOptions<A, S, Room, Social, Match, Achievement, Retired, Telemetry, Analytics, Backup, Mail, Recover> = {
-  accountStore: A; sessionStore: S; roomManager: Room; stores: Recover[];
+  accountStore: A; sessionStore: S; roomManager: Room; stores: Array<Recover | { purgeAccount(id: string): unknown }>;
   socialStore: Social; matchStore: Match; achievementStore: Achievement; retiredStore: Retired;
   telemetryStore: Telemetry; analyticsRollupStore: Analytics; backupStore: Backup; mailAdapter: Mail;
   onLifecycle(event: { accountId: string; state: string }): unknown;
@@ -38,6 +38,7 @@ type Dependencies<A extends AccountStore, S extends SessionStore, Room, Social e
   retiredAccountStore: Retired; telemetryStore: Telemetry; analyticsRollupStore: Analytics; mailAdapter: Mail; accountRecovery: Recover;
   backupDirectory: string; allStorePaths: Record<string, string | undefined>;
   broadcast(accountId: string, state: LifecycleState): unknown;
+  revokeMcpTokens?(accountId: string): unknown;
   createBackupRetentionAdapter(directory: string, options?: { storeFiles: string[] }): Backup;
   createAccountDeletionCoordinator(options: DeletionOptions<A, S, Room, Social, Match, Achievement, Retired, Telemetry, Analytics, Backup, Mail, Recover>): Deletion;
   createRetentionJob(options: {
@@ -62,7 +63,7 @@ export function createRuntimeAccountLifecycle<A extends AccountStore, S extends 
     accountStore,
     sessionStore,
     roomManager,
-    stores: [accountRecovery], // Recovery tokens can contain the account's address.
+    stores: deps.revokeMcpTokens ? [accountRecovery, { purgeAccount: deps.revokeMcpTokens }] : [accountRecovery],
     socialStore,
     matchStore,
     achievementStore,

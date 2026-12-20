@@ -10,7 +10,7 @@ export function createRuntimeAccountLifecycle(deps) {
         accountStore,
         sessionStore,
         roomManager,
-        stores: [accountRecovery], // Recovery tokens can contain the account's address.
+        stores: deps.revokeMcpTokens ? [accountRecovery, { purgeAccount: deps.revokeMcpTokens }] : [accountRecovery],
         socialStore,
         matchStore,
         achievementStore,

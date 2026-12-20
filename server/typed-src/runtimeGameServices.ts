@@ -1,5 +1,6 @@
 import type { OpsTelemetry } from '../opsTelemetry.js';
 import type { ReadinessHistory } from '../readinessHistory.js';
+import type { RegisterMcpAction } from './adminMcpActions.js';
 import { allowPrivateEndpointsFromEnv } from './aiProviderModel.js';
 import { createAiProviderStore } from './aiProviderStore.js';
 import { createAiProviderManager } from './aiProviderManager.js';
@@ -23,6 +24,7 @@ type AccountRouteDependencies<AccountStore, AccountResolver, AuditLog> = {
   adminIds: string[];
   publicOrigin: string;
   auditLog: AuditLog;
+  registerMcpAction?: RegisterMcpAction;
 };
 type DomainDependencies<Io, Rooms, Accounts, SocialStore, Matches, Achievements, Telemetry, Social, Maintenance, Access, Metrics, Authority, Pubsub, Room> = {
   io: Io;
@@ -69,6 +71,7 @@ type GameBootstrap<App, Io extends { sockets: { sockets: ReadonlyMap<string, unk
     backupIntervalMs: number | null;
     storesLoaded: boolean;
     dataDirectory: string;
+    registerMcpAction?: RegisterMcpAction;
     createBotAdvisor(): Advisor;
     registerAiProviderRoutes(app: App, options: AccountRouteDependencies<Accounts, AccountResolver, AuditLog> & { manager: ProviderManager }): unknown;
     registerAdminOpsRoutes(app: App, options: AccountRouteDependencies<Accounts, AccountResolver, AuditLog> & {
@@ -105,7 +108,7 @@ export function createRuntimeGameServices<App, Io extends { sockets: { sockets: 
     allowPrivateEndpoints: !productionRuntime || allowPrivateEndpointsFromEnv(env),
   });
   const providerManager = createAiProviderManager({ store: providerStore, advisor: botAdvisor, env });
-  const accountRouteDependencies = { accountStore, accountResolver, adminIds, publicOrigin, auditLog };
+  const accountRouteDependencies = { accountStore, accountResolver, adminIds, publicOrigin, auditLog, registerMcpAction: deps.registerMcpAction };
   deps.registerAiProviderRoutes(app, { manager: providerManager, ...accountRouteDependencies });
   deps.registerAdminOpsRoutes(app, {
     ...accountRouteDependencies, maintenance, metrics, rollup, providerManager, roomManager, roomActivity,
