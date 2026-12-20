@@ -20,7 +20,8 @@ export function registerAnalyticsRoutes(app, { requestAccount, accountStore, met
             registry: metrics,
             accountId: account?.id,
             adminIds: adminIds,
-            query: req.query
+            query: req.query,
+            includeStale: req.query?.includeStale === 'true'
         });
         setAnalyticsNoStoreHeaders(res);
         return res.status(result.success ? 200 : result.status).json(result);

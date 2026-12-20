@@ -63,10 +63,15 @@ export function windowBuckets(range: RangeKey, points: SeriesPoint[], anchorIso:
   }
   const { count, step, daily } = WINDOW[range];
   const end = Math.floor(anchor / step) * step;
+  // The aggregate endpoint includes the bucket intersecting the window's lower
+  // bound. Keep that partial leading bucket when the server actually reported it.
+  const leadingLabel = bucketLabel(new Date(end - count * step), daily);
+  const hasLeadingBucket = points.some(point => point.label === leadingLabel);
+  const slotCount = count + (hasLeadingBucket ? 1 : 0);
   const started = countsByLabel(points, point => finiteCount(point.value));
   const completed = countsByLabel(points, point => finiteCount(point.completed));
-  return Array.from({ length: count }, (_, index) => {
-    const at = new Date(end - (count - 1 - index) * step);
+  return Array.from({ length: slotCount }, (_, index) => {
+    const at = new Date(end - (slotCount - 1 - index) * step);
     const label = bucketLabel(at, daily);
     return windowSlot(label, started.get(label) ?? null, completed.get(label) ?? null, unit);
   });

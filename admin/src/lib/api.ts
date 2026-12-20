@@ -201,7 +201,7 @@ export const api = {
   rooms: (signal?: AbortSignal): Promise<OpsRooms> => read<OpsRooms>('/admin/ops/rooms', 'rooms', roomsShape, signal),
   audit: (limit: number, signal?: AbortSignal): Promise<OpsAudit> => read<OpsAudit>(withQuery('/admin/ops/audit', { limit }), 'audit', auditShape, signal),
   balance: (tab: string, range: string, signal?: AbortSignal): Promise<AnalyticsBalance> =>
-    read<AnalyticsBalance>(withQuery('/admin/analytics/balance', { tab, range }), 'analytics', balanceShape, signal),
+    read<AnalyticsBalance>(withQuery('/admin/analytics/balance', { tab, range, includeStale: 'true' }), 'analytics', balanceShape, signal),
   bots: (range: string, signal?: AbortSignal): Promise<BotsReport> =>
     read<BotsReport>(withQuery('/admin/ops/bots', { range }), 'bots', botsShape, signal),
   joinFunnel: (signal?: AbortSignal): Promise<JoinFunnel> =>

@@ -18,7 +18,7 @@ type Dependencies<M, R> = {
   analyticsRollupStore: R;
   adminIds: readonly string[];
   buildAnalyticsSummary(registry: M, accountId: string | undefined, adminIds: readonly string[], range: unknown): AnalyticsResult;
-  buildAnalyticsBalance(input: ReportInputs<M, R>): AnalyticsResult;
+  buildAnalyticsBalance(input: ReportInputs<M, R> & { includeStale: boolean }): AnalyticsResult;
   buildAnalyticsDrilldown(input: Omit<ReportInputs<M, R>, 'registry'>): AnalyticsResult;
   setAnalyticsNoStoreHeaders(response: RouteResponse): unknown;
 };
@@ -47,7 +47,8 @@ export function registerAnalyticsRoutes<M, R>(app: HttpRouter<AnalyticsRequest>,
       registry: metrics,
       accountId: account?.id,
       adminIds: adminIds,
-      query: req.query
+      query: req.query,
+      includeStale: req.query?.includeStale === 'true'
     });
     setAnalyticsNoStoreHeaders(res);
     return res.status(result.success ? 200 : result.status).json(result);

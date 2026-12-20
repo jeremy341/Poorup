@@ -19,6 +19,17 @@ describe('windowBuckets', () => {
     expect(slots.find(slot => slot.label === '11-23 08:00')?.value).toBeNull();
   });
 
+  it('keeps the reported bucket intersecting the lower edge of the aggregate window', () => {
+    const slots = windowBuckets('day', [
+      { label: '11-22 10:00', value: 1 },
+      { label: '11-22 11:00', value: 2 },
+      { label: '11-23 10:00', value: 3 },
+    ], '2026-11-23T10:30:00.000Z');
+    expect(slots).toHaveLength(25);
+    expect(slots[0]).toEqual({ label: '11-22 10:00', value: 1, completed: null });
+    expect(slots.at(-1)?.label).toBe('11-23 10:00');
+  });
+
   it('drops points that fall outside the window and sums duplicate labels', () => {
     const slots = windowBuckets('day', [
       { label: '11-20 08:00', value: 9, unit: 'matches' },

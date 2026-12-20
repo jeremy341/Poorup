@@ -244,7 +244,7 @@ The catalogue is static; `minimumSample` is `null` when no threshold applies. Op
 }
 ```
 
-`pipelineHealth` is `ok`, `degraded`, `down` or `unknown` (`unknown` on an empty rollup, where lag is 0). This view is separate from the legacy analytics gate: `/admin/analytics/balance` and `/admin/analytics/drilldown` keep their existing `503` for an unloaded or stale rollup, and no legacy `dataQuality` or `503` behaviour is borrowed here.
+`pipelineHealth` is `ok`, `degraded`, `down` or `unknown` (`unknown` on an empty rollup, where lag is 0). This view reports the pipeline independently of the analytics endpoints. Admin Desk requests retained aggregates with `includeStale=true` on `/admin/analytics/balance`. Its freshness notice remains visible when the data is stale. An unloaded rollup still returns `503`.
 
 ### Maintenance and audit outcomes (additive)
 
@@ -300,10 +300,9 @@ Provider attempts, post-attempt fallbacks, preflight skips and house-engine deci
 
 ## Known gaps
 
-- A rollup that has data but has been quiet for over two hours is "stale", and
-  every analytics view except Overview answers `503` for it. A server idle
-  overnight cannot open Match health or Economy until a match is recorded,
-  because the store cannot tell "quiet" from "write pipeline behind".
+- The analytics rollup marks saved data as stale after two hours without a
+  recorded event. Admin Desk still shows saved aggregate reports. Drilldown
+  and balance requests that require fresh data retain their stale-data gate.
 - The reconnect and bot-fallback counters are since process start and held in
   memory. A seat restored after a server restart is not counted.
 - A rollup that has recorded nothing at all is not an error: it answers `200`
