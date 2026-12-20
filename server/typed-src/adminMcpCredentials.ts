@@ -56,30 +56,79 @@ const TOKEN_HASH = /^[0-9a-f]{64}$/;
 const TOKEN_PREFIX = 'pupmcp_';
 const MAX_STORED_TOKENS = 10_000;
 const MAX_AUTHORIZATION_LENGTH = 128;
+const STORED_TOKEN_KEYS = ['accountId', 'createdAt', 'expiresAt', 'id', 'name', 'scope', 'tokenHash'];
+const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
+
+type StoreContext = {
+  filePath: string;
+  now: () => number;
+  data: StoreData;
+};
+type ValidIssueInput = {
+  name: string;
+  scope: AdminMcpCredentialScope;
+  expiresInDays: number;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function canonicalIso(value: unknown) {
+function canonicalIso(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
 }
 
-function validStoredToken(value: unknown): value is StoredToken {
-  if (!isRecord(value)) return false;
-  const expected = ['accountId', 'createdAt', 'expiresAt', 'id', 'name', 'scope', 'tokenHash'];
+function hasExpectedStoredTokenFields(value: Record<string, unknown>) {
   const keys = Object.keys(value).sort();
-  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) return false;
-  return typeof value.id === 'string' && TOKEN_ID.test(value.id)
-    && typeof value.accountId === 'string' && ACCOUNT_ID.test(value.accountId) && value.accountId.trim() === value.accountId
-    && typeof value.name === 'string' && value.name.length > 0 && value.name.length <= ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH
-    && value.name.trim() === value.name && !/[\u0000-\u001f\u007f]/.test(value.name)
-    && (value.scope === 'read' || value.scope === 'operate')
-    && canonicalIso(value.createdAt) && canonicalIso(value.expiresAt)
-    && Date.parse(value.expiresAt as string) > Date.parse(value.createdAt as string)
-    && typeof value.tokenHash === 'string' && TOKEN_HASH.test(value.tokenHash);
+  return keys.length === STORED_TOKEN_KEYS.length
+    && keys.every((key, index) => key === STORED_TOKEN_KEYS[index]);
+}
+
+function isCredentialScope(value: unknown): value is AdminMcpCredentialScope {
+  return value === 'read' || value === 'operate';
+}
+
+function isStoredTokenId(value: unknown) {
+  return typeof value === 'string' && TOKEN_ID.test(value);
+}
+
+function isStoredAccountId(value: unknown) {
+  return typeof value === 'string' && ACCOUNT_ID.test(value) && value.trim() === value;
+}
+
+function hasStoredTokenIdentity(value: Record<string, unknown>) {
+  return isStoredTokenId(value.id) && isStoredAccountId(value.accountId);
+}
+
+function isStoredCredentialName(value: unknown) {
+  return typeof value === 'string'
+    && value.length > 0
+    && value.length <= ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH
+    && value.trim() === value
+    && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
+function hasStoredTokenPresentation(value: Record<string, unknown>) {
+  return isStoredCredentialName(value.name) && isCredentialScope(value.scope);
+}
+
+function hasStoredTokenLifetime(value: Record<string, unknown>) {
+  if (!canonicalIso(value.createdAt) || !canonicalIso(value.expiresAt)) return false;
+  return Date.parse(value.expiresAt) > Date.parse(value.createdAt);
+}
+
+function hasStoredTokenHash(value: Record<string, unknown>) {
+  return typeof value.tokenHash === 'string' && TOKEN_HASH.test(value.tokenHash);
+}
+
+function validStoredToken(value: unknown): value is StoredToken {
+  if (!isRecord(value) || !hasExpectedStoredTokenFields(value)) return false;
+  return hasStoredTokenIdentity(value)
+    && hasStoredTokenPresentation(value)
+    && hasStoredTokenLifetime(value)
+    && hasStoredTokenHash(value);
 }
 
 function validStoreData(value: unknown): value is StoreData {
@@ -116,122 +165,189 @@ function tokenDigest(token: string) {
   return crypto.createHash('sha256').update(token, 'utf8').digest();
 }
 
-export function createAdminMcpTokenStore({ filePath, now = () => Date.now() }: StoreOptions) {
+function requireStorePath(filePath: unknown): string {
   if (typeof filePath !== 'string' || !filePath.trim()) throw new Error('Admin MCP credentials require a durable store path.');
   if (isQuarantinedStore(filePath)) throw new Error('Admin MCP credential storage is quarantined and requires operator review.');
+  return filePath;
+}
 
-  let data: StoreData = { version: ADMIN_MCP_CREDENTIAL_STORE_VERSION, tokens: [] };
+function loadStoreData(filePath: string): StoreData {
   const loaded = loadJson(filePath, validStoreData);
   if (loaded.corrupt || isQuarantinedStore(filePath)) {
     throw new Error('Admin MCP credential storage is corrupt and requires operator review.');
   }
   if (loaded.value !== null) {
     if (!validStoreData(loaded.value)) throw new Error('Admin MCP credential storage is invalid.');
-    data = loaded.value;
-  } else if (loaded.missing !== true) {
-    throw new Error('Admin MCP credential storage could not be loaded.');
+    return loaded.value;
   }
+  if (loaded.missing === true) return { version: ADMIN_MCP_CREDENTIAL_STORE_VERSION, tokens: [] };
+  throw new Error('Admin MCP credential storage could not be loaded.');
+}
 
-  function currentTime() {
-    const value = now();
-    if (!Number.isFinite(value)) throw new Error('The credential clock is invalid.');
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) throw new Error('The credential clock is invalid.');
-    return date.getTime();
+function currentTime(now: () => number) {
+  const value = now();
+  if (!Number.isFinite(value)) throw new Error('The credential clock is invalid.');
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error('The credential clock is invalid.');
+  return date.getTime();
+}
+
+function save(context: StoreContext, tokens: StoredToken[]) {
+  // StoreIO writes through a fsynced temporary file and atomic rename. Memory
+  // only changes after that durable write succeeds.
+  writeJson(context.filePath, { version: ADMIN_MCP_CREDENTIAL_STORE_VERSION, tokens });
+  context.data = { version: ADMIN_MCP_CREDENTIAL_STORE_VERSION, tokens };
+}
+
+function listCredentials(context: StoreContext, forAccount: unknown): AdminMcpCredentialDescriptor[] {
+  const owner = accountId(forAccount);
+  return context.data.tokens
+    .filter(token => token.accountId === owner)
+    .map(descriptor)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+}
+
+function requireIssueRecord(input: AdminMcpCredentialIssueInput): Record<string, unknown> {
+  if (!isRecord(input)) throw new AdminMcpCredentialError('Credential details are required.', 'INVALID_INPUT');
+  return input;
+}
+
+function requireCredentialName(value: unknown): string {
+  if (typeof value !== 'string' || value.length > ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH * 2) {
+    throw new AdminMcpCredentialError(`The name must be ${ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH} characters or fewer.`, 'INVALID_INPUT');
   }
-
-  function save(tokens: StoredToken[]) {
-    // StoreIO writes through a fsynced temporary file and atomic rename. Memory
-    // only changes after that durable write succeeds.
-    writeJson(filePath, { version: ADMIN_MCP_CREDENTIAL_STORE_VERSION, tokens });
-    data = { version: ADMIN_MCP_CREDENTIAL_STORE_VERSION, tokens };
+  const name = value.trim();
+  if (!name || name.length > ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new AdminMcpCredentialError(`The name must be 1 to ${ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH} printable characters.`, 'INVALID_INPUT');
   }
+  return name;
+}
 
-  function list(forAccount: unknown): AdminMcpCredentialDescriptor[] {
-    const owner = accountId(forAccount);
-    return data.tokens
-      .filter(token => token.accountId === owner)
-      .map(descriptor)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+function requireCredentialScope(value: unknown): AdminMcpCredentialScope {
+  if (!isCredentialScope(value)) {
+    throw new AdminMcpCredentialError('Choose the read or operate scope.', 'INVALID_INPUT');
   }
+  return value;
+}
 
-  function issue(forAccount: unknown, input: AdminMcpCredentialIssueInput) {
-    const owner = accountId(forAccount);
-    if (!isRecord(input)) throw new AdminMcpCredentialError('Credential details are required.', 'INVALID_INPUT');
-    if (typeof input.name !== 'string' || input.name.length > ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH * 2) {
-      throw new AdminMcpCredentialError(`The name must be ${ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH} characters or fewer.`, 'INVALID_INPUT');
-    }
-    const name = input.name.trim();
-    if (!name || name.length > ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH || /[\u0000-\u001f\u007f]/.test(name)) {
-      throw new AdminMcpCredentialError(`The name must be 1 to ${ADMIN_MCP_CREDENTIAL_MAX_NAME_LENGTH} printable characters.`, 'INVALID_INPUT');
-    }
-    if (input.scope !== 'read' && input.scope !== 'operate') {
-      throw new AdminMcpCredentialError('Choose the read or operate scope.', 'INVALID_INPUT');
-    }
-    const expiresInDays = input.expiresInDays;
-    if (typeof expiresInDays !== 'number' || !Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > ADMIN_MCP_CREDENTIAL_MAX_EXPIRY_DAYS) {
-      throw new AdminMcpCredentialError(`Expiry must be a whole number from 1 to ${ADMIN_MCP_CREDENTIAL_MAX_EXPIRY_DAYS} days.`, 'INVALID_INPUT');
-    }
+function isValidExpiryDays(value: unknown): value is number {
+  return typeof value === 'number'
+    && Number.isInteger(value)
+    && value >= 1
+    && value <= ADMIN_MCP_CREDENTIAL_MAX_EXPIRY_DAYS;
+}
 
-    const timestamp = currentTime();
-    const active = data.tokens.filter(token => token.expiresAt > new Date(timestamp).toISOString());
-    const ownedActive = active.filter(token => token.accountId === owner).length;
-    if (ownedActive >= ADMIN_MCP_CREDENTIAL_LIMIT) {
-      throw new AdminMcpCredentialError(`Each administrator may have at most ${ADMIN_MCP_CREDENTIAL_LIMIT} active credentials.`, 'TOKEN_LIMIT');
-    }
-
-    const id = crypto.randomUUID();
-    const token = `${TOKEN_PREFIX}${crypto.randomBytes(32).toString('base64url')}`;
-    const createdAt = new Date(timestamp).toISOString();
-    const expiresAt = new Date(timestamp + expiresInDays * 24 * 60 * 60 * 1000).toISOString();
-    const record: StoredToken = {
-      id,
-      accountId: owner,
-      name,
-      scope: input.scope,
-      createdAt,
-      expiresAt,
-      tokenHash: tokenDigest(token).toString('hex'),
-    };
-    const candidate = [...data.tokens.filter(existing => existing.expiresAt > createdAt), record];
-    if (candidate.length > MAX_STORED_TOKENS) throw new AdminMcpCredentialError('The credential store is at capacity.', 'TOKEN_LIMIT');
-    save(candidate);
-    return { token, credential: descriptor(record) };
+function requireExpiryDays(value: unknown): number {
+  if (!isValidExpiryDays(value)) {
+    throw new AdminMcpCredentialError(`Expiry must be a whole number from 1 to ${ADMIN_MCP_CREDENTIAL_MAX_EXPIRY_DAYS} days.`, 'INVALID_INPUT');
   }
+  return value;
+}
 
-  function revoke(forAccount: unknown, credentialId: unknown) {
-    const owner = accountId(forAccount);
-    if (typeof credentialId !== 'string' || !TOKEN_ID.test(credentialId)) return false;
-    const index = data.tokens.findIndex(token => token.id === credentialId && token.accountId === owner);
-    if (index < 0) return false;
-    const candidate = [...data.tokens.slice(0, index), ...data.tokens.slice(index + 1)];
-    save(candidate);
-    return true;
+function validateIssueInput(input: AdminMcpCredentialIssueInput): ValidIssueInput {
+  const record = requireIssueRecord(input);
+  return {
+    name: requireCredentialName(record.name),
+    scope: requireCredentialScope(record.scope),
+    expiresInDays: requireExpiryDays(record.expiresInDays),
+  };
+}
+
+function requireCredentialCapacity(context: StoreContext, owner: string, createdAt: string) {
+  const activeCount = context.data.tokens.filter(token => token.accountId === owner && token.expiresAt > createdAt).length;
+  if (activeCount >= ADMIN_MCP_CREDENTIAL_LIMIT) {
+    throw new AdminMcpCredentialError(`Each administrator may have at most ${ADMIN_MCP_CREDENTIAL_LIMIT} active credentials.`, 'TOKEN_LIMIT');
   }
+}
 
-  function authenticate(authorizationHeader: unknown): AdminMcpCredentialIdentity | null {
-    if (typeof authorizationHeader !== 'string' || authorizationHeader.length > MAX_AUTHORIZATION_LENGTH) return null;
-    const match = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorizationHeader);
-    if (!match || !match[1].startsWith(TOKEN_PREFIX)) return null;
-    const digest = tokenDigest(match[1]);
-    const timestamp = currentTime();
-    const at = new Date(timestamp).toISOString();
-    let matched: StoredToken | null = null;
-    for (const token of data.tokens) {
-      const expected = Buffer.from(token.tokenHash, 'hex');
-      const equal = crypto.timingSafeEqual(digest, expected);
-      if (equal && token.expiresAt > at) matched = token;
-    }
-    return matched ? { accountId: matched.accountId, tokenId: matched.id, scope: matched.scope } : null;
+function createCredentialRecord(owner: string, input: ValidIssueInput, timestamp: number) {
+  const id = crypto.randomUUID();
+  const token = `${TOKEN_PREFIX}${crypto.randomBytes(32).toString('base64url')}`;
+  const createdAt = new Date(timestamp).toISOString();
+  const expiresAt = new Date(timestamp + input.expiresInDays * MILLISECONDS_PER_DAY).toISOString();
+  const record: StoredToken = {
+    id,
+    accountId: owner,
+    name: input.name,
+    scope: input.scope,
+    createdAt,
+    expiresAt,
+    tokenHash: tokenDigest(token).toString('hex'),
+  };
+  return { token, createdAt, record };
+}
+
+function retainUnexpiredCredentials(tokens: StoredToken[], createdAt: string) {
+  return tokens.filter(existing => existing.expiresAt > createdAt);
+}
+
+function issueCredential(context: StoreContext, forAccount: unknown, input: AdminMcpCredentialIssueInput) {
+  const owner = accountId(forAccount);
+  const validatedInput = validateIssueInput(input);
+  const timestamp = currentTime(context.now);
+  const createdAt = new Date(timestamp).toISOString();
+  requireCredentialCapacity(context, owner, createdAt);
+
+  const issued = createCredentialRecord(owner, validatedInput, timestamp);
+  const candidate = [...retainUnexpiredCredentials(context.data.tokens, createdAt), issued.record];
+  if (candidate.length > MAX_STORED_TOKENS) throw new AdminMcpCredentialError('The credential store is at capacity.', 'TOKEN_LIMIT');
+  save(context, candidate);
+  return { token: issued.token, credential: descriptor(issued.record) };
+}
+
+function revokeCredential(context: StoreContext, forAccount: unknown, credentialId: unknown) {
+  const owner = accountId(forAccount);
+  if (typeof credentialId !== 'string' || !TOKEN_ID.test(credentialId)) return false;
+  const index = context.data.tokens.findIndex(token => token.id === credentialId && token.accountId === owner);
+  if (index < 0) return false;
+  const candidate = [...context.data.tokens.slice(0, index), ...context.data.tokens.slice(index + 1)];
+  save(context, candidate);
+  return true;
+}
+
+function parseBearerCredential(authorizationHeader: unknown): string | null {
+  if (typeof authorizationHeader !== 'string' || authorizationHeader.length > MAX_AUTHORIZATION_LENGTH) return null;
+  const match = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorizationHeader);
+  if (!match || !match[1].startsWith(TOKEN_PREFIX)) return null;
+  return match[1];
+}
+
+function findActiveCredential(context: StoreContext, tokenValue: string): StoredToken | null {
+  const digest = tokenDigest(tokenValue);
+  const timestamp = currentTime(context.now);
+  const at = new Date(timestamp).toISOString();
+  let matched: StoredToken | null = null;
+  for (const token of context.data.tokens) {
+    const expected = Buffer.from(token.tokenHash, 'hex');
+    const equal = crypto.timingSafeEqual(digest, expected);
+    if (equal && token.expiresAt > at) matched = token;
   }
+  return matched;
+}
 
-  function revokeAll(forAccount: unknown) {
-    const owner = accountId(forAccount);
-    const candidate = data.tokens.filter(token => token.accountId !== owner);
-    const revoked = data.tokens.length - candidate.length;
-    if (revoked > 0) save(candidate);
-    return revoked;
-  }
+function authenticateCredential(context: StoreContext, authorizationHeader: unknown): AdminMcpCredentialIdentity | null {
+  const tokenValue = parseBearerCredential(authorizationHeader);
+  if (tokenValue === null) return null;
+  const matched = findActiveCredential(context, tokenValue);
+  return matched ? { accountId: matched.accountId, tokenId: matched.id, scope: matched.scope } : null;
+}
 
-  return Object.freeze({ authenticate, issue, list, revoke, revokeAll });
+function revokeAllCredentials(context: StoreContext, forAccount: unknown) {
+  const owner = accountId(forAccount);
+  const candidate = context.data.tokens.filter(token => token.accountId !== owner);
+  const revoked = context.data.tokens.length - candidate.length;
+  if (revoked > 0) save(context, candidate);
+  return revoked;
+}
+
+export function createAdminMcpTokenStore({ filePath, now = () => Date.now() }: StoreOptions) {
+  const path = requireStorePath(filePath);
+  const context: StoreContext = { filePath: path, now, data: loadStoreData(path) };
+  return Object.freeze({
+    authenticate: (authorizationHeader: unknown) => authenticateCredential(context, authorizationHeader),
+    issue: (forAccount: unknown, input: AdminMcpCredentialIssueInput) => issueCredential(context, forAccount, input),
+    list: (forAccount: unknown) => listCredentials(context, forAccount),
+    revoke: (forAccount: unknown, credentialId: unknown) => revokeCredential(context, forAccount, credentialId),
+    revokeAll: (forAccount: unknown) => revokeAllCredentials(context, forAccount),
+  });
 }
