@@ -10,7 +10,7 @@ const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 export const ADMIN_DESK_PAGES = Object.freeze([
   '/admin', '/admin/', '/admin/overview', '/admin/rooms', '/admin/analytics',
   '/admin/analytics/match-health', '/admin/analytics/economy',
-  '/admin/release', '/admin/audit', '/admin/bots', '/admin/providers', '/admin/diagnostics',
+  '/admin/release', '/admin/audit', '/admin/bots', '/admin/providers', '/admin/diagnostics', '/admin/mcp',
 ]);
 
 // Vite names bundles from a hash that can hold letters, digits, `_` and `-` (index-Dljg3yWT.js, index-B-PAfVJt.css).

@@ -8,6 +8,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { io as connectSocket } from 'socket.io-client';
+import { AccountStore } from './accountStore.js';
+import { createAnalyticsRollupStore } from './analyticsRollupStore.js';
 
 let failures = 0;
 async function check(name, run) {
@@ -71,8 +75,8 @@ function raw(base, pathname, { encoding, method = 'GET', headers = {} } = {}) {
 }
 
 const accountLifecycleSource = fs.readFileSync(path.join(process.cwd(), 'server/typed-src/runtimeAccountLifecycle.ts'), 'utf8');
-await check('account erasure is wired to the recovery-token store', () => {
-  assert.match(accountLifecycleSource, /createAccountDeletionCoordinator\(\{[^}]*stores: \[accountRecovery\]/s);
+await check('account erasure includes recovery and MCP credentials', () => {
+  assert.match(accountLifecycleSource, /stores: deps\.revokeMcpTokens \? \[accountRecovery, \{ purgeAccount: deps\.revokeMcpTokens \}\] : \[accountRecovery\]/);
 });
 
 await check('the Admin Desk routes mount before the metadata router, and the readiness sampler starts only once the server listens', () => {
@@ -89,6 +93,101 @@ await check('the Admin Desk routes mount before the metadata router, and the rea
   const shutdown = fs.readFileSync(path.join(process.cwd(), 'server/typed-src/runtimeFinalBindings.ts'), 'utf8');
   assert.match(shutdown, /dispose: \(\) => \{[\s\S]*stopReadinessHistory\?\.\(\)/, 'the sampler stops when the server disposes');
 });
+
+const mcpEnv = { POORUP_ADMIN_ACCOUNT_IDS: '', POORUP_ADMIN_UI: 'desk', POORUP_PUBLIC_ORIGIN: '', NODE_ENV: 'development' };
+const mcpTestPassword = 'Mcp test fixture passphrase';
+const mcp = await start(mcpEnv, {
+  prepare(directory) {
+    const accounts = new AccountStore(path.join(directory, 'accounts.json'));
+    const admin = accounts.register({ username: 'mcptestadmin', password: mcpTestPassword });
+    assert.equal(admin.success, true);
+    mcpEnv.POORUP_ADMIN_ACCOUNT_IDS = admin.account.id;
+    const rollup = createAnalyticsRollupStore({ filePath: path.join(directory, 'analytics-rollup.json') });
+    const dimensions = { seasonId: 'mcp-fixture', rulesetRevision: 1, balanceRevision: 1,
+      boardVariant: 'standard-40', rulesetPreset: 'classic', marketComplexity: 'basic' };
+    for (const kind of ['match-start', 'match-complete']) assert.equal(rollup.record({ ...dimensions, kind }).accepted, true);
+    assert.equal(rollup.flush().flushed, true);
+  },
+});
+try {
+  await check('real admin MCP session can read both reports, scope writes, and revoke credentials', async () => {
+    const url = `${mcp.base}/admin/ops/mcp-credentials`;
+    const mintBody = scope => JSON.stringify({ name: `test-${scope}`, scope, expiresInDays: 7 });
+    const socket = connectSocket(mcp.base, { transports: ['websocket'], reconnection: false });
+    let signedIn;
+    try {
+      signedIn = await socket.timeout(5000).emitWithAck('account-login', { username: 'mcptestadmin', password: mcpTestPassword });
+      assert.equal(signedIn.success, true);
+    } finally {
+      socket.close();
+    }
+    const upgradeHeaders = { 'x-poorup-session-token': signedIn.sessionToken };
+    const legacy = await fetch(url, {
+      method: 'POST', headers: { ...upgradeHeaders, origin: mcp.base, 'content-type': 'application/json' }, body: mintBody('read'),
+    });
+    assert.equal(legacy.status, 401, 'a legacy bearer cannot issue MCP credentials');
+    const session = await fetch(`${mcp.base}/account/session`, { headers: upgradeHeaders });
+    assert.equal(session.status, 200, 'a real admin session can exchange its legacy login token');
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    const headers = { origin: mcp.base, cookie, 'content-type': 'application/json' };
+    async function mint(scope) {
+      const response = await fetch(url, { method: 'POST', headers, body: mintBody(scope) });
+      assert.equal(response.status, 201);
+      return response.json();
+    }
+    const reader = await mint('read');
+    const operator = await mint('operate');
+    const readClient = new Client({ name: 'poorup-e2e-reader', version: '1' });
+    const operateClient = new Client({ name: 'poorup-e2e-operator', version: '1' });
+    const transport = credential => new StreamableHTTPClientTransport(new URL('/mcp', mcp.base), {
+      requestInit: { headers: { authorization: `Bearer ${credential.token}` } },
+    });
+    try {
+      await readClient.connect(transport(reader));
+      await operateClient.connect(transport(operator), { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+      const reads = (await readClient.listTools()).tools;
+      assert.ok(reads.length >= 10);
+      assert.ok(reads.every(tool => tool.annotations?.readOnlyHint === true));
+      for (const [tool, tab] of [
+        ['poorup_admin_analytics_match_health', 'match-health'],
+        ['poorup_admin_analytics_economy', 'economy'],
+      ]) {
+        const report = await readClient.callTool({ name: tool, arguments: { range: 'week' } });
+        assert.equal(report.structuredContent.status, 200, tab);
+        assert.equal(report.structuredContent.body.filters.tab, tab);
+        assert.equal(report.structuredContent.body.series[0].completed, 1, 'returns the saved match completion');
+      }
+      const mode = (value, confirm) => operateClient.callTool({
+        name: 'poorup_admin_set_release_mode', arguments: { mode: value, confirm },
+      });
+      assert.equal((await mode('draining', false)).structuredContent.status, 400);
+      const changed = await mode('draining', true);
+      assert.equal(changed.structuredContent.status, 200);
+      assert.equal(changed.structuredContent.body.maintenance.mode, 'draining');
+      assert.equal(changed.structuredContent.body.outcomes.auditRecorded, true);
+      assert.equal((await mode('normal', true)).structuredContent.body.maintenance.mode, 'normal');
+
+      assert.equal((await fetch(`${mcp.base}/admin/ops/status`, { headers: { authorization: `Bearer ${reader.token}` } })).status, 401);
+      assert.equal((await fetch(`${url}/${reader.credential.id}`, { method: 'DELETE', headers })).status, 200);
+      const denied = await fetch(`${mcp.base}/mcp`, { method: 'POST', headers: { ...headers, authorization: `Bearer ${reader.token}` }, body: '{}' });
+      assert.equal(denied.status, 401);
+
+      // Two credential creations, two release changes and the revoke shared
+      // this account's 12-write window. Reads and unconfirmed tools spent none.
+      for (let count = 0; count < 7; count += 1) {
+        assert.equal((await mode('normal', true)).structuredContent.status, 200);
+      }
+      const limited = await mode('normal', true);
+      assert.equal(limited.structuredContent.status, 429);
+      assert.ok(limited.structuredContent.retryAfterSeconds > 0);
+      assert.equal((await operateClient.callTool({ name: 'poorup_admin_status', arguments: {} })).structuredContent.status, 200);
+    } finally {
+      await Promise.allSettled([readClient.close(), operateClient.close()]);
+    }
+  });
+} finally {
+  await mcp.stop();
+}
 
 const plain = await start({ POORUP_MAINTENANCE_TOKEN: '' });
 try {

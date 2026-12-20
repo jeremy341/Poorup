@@ -3,6 +3,7 @@
 // every response is no-store, including the 401/403 refusals.
 import { buildOpsMetricDefinitions } from '../opsMetricDefinitions.js';
 import { DEFAULT_SAMPLE_MS } from '../readinessHistory.js';
+import { captureMcpActions } from './adminMcpActions.js';
 const MODES = Object.freeze(['normal', 'draining', 'maintenance']);
 // A drain deadline is armed with setTimeout, which treats a delay beyond about
 // 24.8 days as 1 ms and would end the drain at once. Two weeks is far longer
@@ -31,8 +32,8 @@ function parseReleaseId(value) {
     }
     return { releaseId: value.trim() };
 }
-export function registerAdminOpsRoutes(app, { accountStore = null, accountResolver = null, adminIds = [], publicOrigin = '', maintenance, auditLog = null, metrics = null, rollup = null, providerManager = null, roomManager = null, roomActivity, operatorPassword = false, readRuntime = () => ({}), now = () => Date.now(), opsTelemetry = null, readinessHistory = null, processStartedAt = null, createRouter, json, setAnalyticsNoStoreHeaders, createAdminGuard, jsonBodyErrorHandler, buildOpsStatus, buildOpsRooms, buildOpsBots, summarizeRuntimeMetrics, normalizeAnalyticsQuery, cleanText, maxMessageLength, }) {
-    const router = createRouter();
+export function registerAdminOpsRoutes(app, { accountStore = null, accountResolver = null, adminIds = [], publicOrigin = '', maintenance, auditLog = null, metrics = null, rollup = null, providerManager = null, roomManager = null, roomActivity, operatorPassword = false, readRuntime = () => ({}), now = () => Date.now(), opsTelemetry = null, readinessHistory = null, processStartedAt = null, registerMcpAction, createRouter, json, setAnalyticsNoStoreHeaders, createAdminGuard, jsonBodyErrorHandler, buildOpsStatus, buildOpsRooms, buildOpsBots, summarizeRuntimeMetrics, normalizeAnalyticsQuery, cleanText, maxMessageLength, }) {
+    const router = captureMcpActions(createRouter(), '/admin/ops', registerMcpAction);
     const { requireAdmin, writeGuard } = createAdminGuard({
         accountStore,
         accountResolver,

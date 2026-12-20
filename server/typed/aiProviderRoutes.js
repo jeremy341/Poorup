@@ -1,10 +1,11 @@
+import { captureMcpActions } from './adminMcpActions.js';
 function errorPayload(error, ProviderConfigError) {
     if (error instanceof ProviderConfigError)
         return { success: false, code: error.code, error: error.message };
     return { success: false, code: 'PROVIDER_UNAVAILABLE', error: 'Provider configuration is unavailable.' };
 }
-export function registerAiProviderRoutes(app, { manager, accountStore, accountResolver = null, adminIds = [], publicOrigin = '', auditLog = null, createRouter, json, createAdminGuard, jsonBodyErrorHandler, setAnalyticsNoStoreHeaders, ProviderConfigError, }) {
-    const router = createRouter();
+export function registerAiProviderRoutes(app, { manager, accountStore, accountResolver = null, adminIds = [], publicOrigin = '', auditLog = null, registerMcpAction, createRouter, json, createAdminGuard, jsonBodyErrorHandler, setAnalyticsNoStoreHeaders, ProviderConfigError, }) {
+    const router = captureMcpActions(createRouter(), '/admin/ai', registerMcpAction);
     const { requireAdmin, writeGuard } = createAdminGuard({
         accountStore,
         accountResolver,

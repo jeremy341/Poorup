@@ -5,6 +5,7 @@ import { buildOpsMetricDefinitions } from '../opsMetricDefinitions.js';
 import { DEFAULT_SAMPLE_MS, type ReadinessHistory } from '../readinessHistory.js';
 import type { OpsTelemetry } from '../opsTelemetry.js';
 import type { AdminGuardOptions, AdminRequest } from './adminOpsGuard.js';
+import { captureMcpActions, type RegisterMcpAction } from './adminMcpActions.js';
 import type { HttpRouter, JsonParser, RouteHandler, RouteNext, RouteResponse } from './httpRouteContracts.js';
 
 type Router = HttpRouter<AdminRequest> & {
@@ -65,6 +66,7 @@ type Dependencies<R extends Router, Room, Metrics, Summary, Tracker extends Room
     readinessHistory?: Pick<ReadinessHistory, 'snapshot'> | null;
     processStartedAt?: string | null;
     readRuntime?(): RuntimeSummary;
+    registerMcpAction?: RegisterMcpAction;
     createRouter(): R;
     json: JsonParser<AdminRequest>;
     setAnalyticsNoStoreHeaders(res: RouteResponse): unknown;
@@ -125,10 +127,10 @@ export function registerAdminOpsRoutes<
   readRuntime = () => ({}),
   now = () => Date.now(),
   opsTelemetry = null, readinessHistory = null, processStartedAt = null,
-  createRouter, json, setAnalyticsNoStoreHeaders, createAdminGuard, jsonBodyErrorHandler,
+  registerMcpAction, createRouter, json, setAnalyticsNoStoreHeaders, createAdminGuard, jsonBodyErrorHandler,
   buildOpsStatus, buildOpsRooms, buildOpsBots, summarizeRuntimeMetrics, normalizeAnalyticsQuery, cleanText, maxMessageLength,
 }: Dependencies<R, Room, Metrics, Summary, Tracker, Roll>) {
-  const router = createRouter();
+  const router = captureMcpActions(createRouter(), '/admin/ops', registerMcpAction);
   const { requireAdmin, writeGuard } = createAdminGuard({
     accountStore,
     accountResolver,

@@ -10,6 +10,7 @@ import { AuditPage } from './pages/AuditPage';
 import { BotsPage } from './pages/BotsPage';
 import { ProvidersPage } from './pages/ProvidersPage';
 import { DiagnosticsPage } from './pages/DiagnosticsPage';
+import { McpPage } from './pages/McpPage';
 
 export function App() {
   return (
@@ -20,6 +21,7 @@ export function App() {
           <Route path="overview" element={<OverviewPage />} />
           <Route path="rooms" element={<RoomsPage />} />
           <Route path="diagnostics" element={<DiagnosticsPage />} />
+          <Route path="mcp" element={<McpPage />} />
           <Route path="bots" element={<BotsPage />} />
           <Route path="providers" element={<ProvidersPage />} />
           <Route path="analytics" element={<Navigate to="match-health" replace />} />

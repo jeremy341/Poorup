@@ -1,0 +1,38 @@
+.mcp-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.mcp-stack {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.mcp-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.75rem;
+}
+
+.mcp-client-options,
+.mcp-actions,
+.mcp-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mcp-config {
+  margin: 0;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--desk-border);
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-bg-sunken);
+  font-size: 0.8125rem;
+}

@@ -1,4 +1,4 @@
-import { Activity, ChartLine, Cpu, LayoutGrid, List, Plug, Radio, Rocket } from 'lucide-react';
+import { Activity, ChartLine, Cpu, LayoutGrid, List, Plug, Radio, Rocket, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface NavDestination {
@@ -17,6 +17,7 @@ export const NAV_SECTIONS: NavSection[] = [
     { to: '/overview', label: 'Overview', icon: LayoutGrid },
     { to: '/rooms', label: 'Rooms', icon: Radio },
     { to: '/diagnostics', label: 'Diagnostics', icon: Activity },
+    { to: '/mcp', label: 'MCP connections', icon: Workflow },
   ] },
   {
     label: 'Analytics',
@@ -45,6 +46,7 @@ export const PAGE_TITLES: Record<string, string> = {
   '/bots': 'Bot usage',
   '/providers': 'Providers',
   '/diagnostics': 'Diagnostics',
+  '/mcp': 'MCP connections',
   '/analytics': 'Analytics',
   '/analytics/match-health': 'Match health',
   '/analytics/economy': 'Economy',

@@ -11,7 +11,7 @@ export function createRuntimeGameServices(deps) {
         allowPrivateEndpoints: !productionRuntime || allowPrivateEndpointsFromEnv(env),
     });
     const providerManager = createAiProviderManager({ store: providerStore, advisor: botAdvisor, env });
-    const accountRouteDependencies = { accountStore, accountResolver, adminIds, publicOrigin, auditLog };
+    const accountRouteDependencies = { accountStore, accountResolver, adminIds, publicOrigin, auditLog, registerMcpAction: deps.registerMcpAction };
     deps.registerAiProviderRoutes(app, { manager: providerManager, ...accountRouteDependencies });
     deps.registerAdminOpsRoutes(app, {
         ...accountRouteDependencies, maintenance, metrics, rollup, providerManager, roomManager, roomActivity,
