@@ -27,6 +27,15 @@ describe('same-origin API client', () => {
     await expect(request<{ value: number }>('/x')).resolves.toEqual({ success: true, value: 7 });
   });
 
+  it('requests retained analytics snapshots for the Desk', async () => {
+    const fetch = vi.fn(async () => response(200, { success: true, overview: {}, dataQuality: { stale: true } }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(api.balance('match-health', 'day')).resolves.toMatchObject({ dataQuality: { stale: true } });
+    expect(fetch).toHaveBeenCalledWith(
+      '/admin/analytics/balance?tab=match-health&range=day&includeStale=true', expect.anything(),
+    );
+  });
+
   it('classifies unauthorized and forbidden answers as denied', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => response(401, { success: false, error: 'Account session required.' })));
     await expect(request('/x')).rejects.toMatchObject({ kind: 'denied', status: 401 });

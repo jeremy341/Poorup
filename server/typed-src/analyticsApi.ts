@@ -20,7 +20,7 @@ type Quality = NonNullable<ProjectionSnapshot['quality']> & {
   liveGeneratedAt?: string;
   activeRooms?: number;
 };
-type SeriesRow = { at: string | number; started?: unknown };
+type SeriesRow = { at: string | number; started?: unknown; completed?: unknown };
 type ActorRow = {
   pseudonymVersion?: unknown;
   observations?: unknown;
@@ -48,6 +48,7 @@ type ReportOptions = {
   accountId?: unknown;
   adminIds?: unknown;
   query?: unknown;
+  includeStale?: boolean;
 };
 type JsonReport = Packet & { success: true };
 type Pseudonymizer = {
@@ -197,15 +198,20 @@ function pad(value: number) { return String(value).padStart(2, '0'); }
 function activitySeries(snapshot: Snapshot, query: Query) {
   const points = Array.isArray(snapshot?.series) ? snapshot.series : [];
   const daily = query.range === 'week' || query.range === 'month';
-  const groups = new Map<string, number>();
+  const groups = new Map<string, { label: string; value: number; completed?: number; unit: string }>();
   points.forEach((point) => {
     const date = new Date(point?.at);
     if (Number.isNaN(date.getTime())) return;
     const day = `${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
     const label = daily ? day : `${day} ${pad(date.getUTCHours())}:00`;
-    groups.set(label, (groups.get(label) || 0) + Math.max(0, Number(point.started) || 0));
+    const group = groups.get(label) ?? { label, value: 0, unit: 'matches' };
+    group.value += Math.max(0, Number(point.started) || 0);
+    if (typeof point.completed === 'number' && Number.isFinite(point.completed)) {
+      group.completed = (group.completed ?? 0) + Math.max(0, point.completed);
+    }
+    groups.set(label, group);
   });
-  return [...groups.entries()].map(([label, value]) => ({ label, value, unit: 'matches' }));
+  return [...groups.values()];
 }
 
 type EnvelopeParts = {
@@ -272,17 +278,16 @@ function reportAssociation(snapshot: Snapshot, query: Query) {
   return query.dimension === 'feature' ? buildAssociation(snapshot, query, query.metric) : null;
 }
 
-export function buildAnalyticsBalance({ rollup, registry, accountId, adminIds, query: queryInput = {} }: ReportOptions = {}) {
+export function buildAnalyticsBalance({ rollup, registry, accountId, adminIds, query: queryInput = {}, includeStale = false }: ReportOptions = {}) {
   if (!isAdminAccount(accountId, adminIds)) return failure(403, 'Forbidden.');
   const query = normalizeAnalyticsQuery(queryInput);
   const health = rollupHealth(rollup);
   if (health.loaded === false) return failure(503, 'Rollup unavailable.');
-  // An empty rollup (no matches ever recorded) answers an honest empty snapshot, not an error.
-  // A rollup with data that has gone quiet is "stale". The Status tab still has live numbers,
-  // but every other tab is built from the rollup alone and stays unavailable.
+  // The Desk opts in to retained aggregates and displays their freshness.
+  // Keep the existing availability policy for callers that require fresh reports.
   const stale = health.fresh === false && health.empty !== true;
   const liveOnly = stale && query.tab === 'overview' && Boolean(summarizeRuntimeMetrics(registry));
-  if (stale && !liveOnly) return failure(503, 'Rollup unavailable.');
+  if (stale && !liveOnly && !includeStale) return failure(503, 'Rollup unavailable.');
   const snapshot = snapshotWithLiveMetrics(rollup, registry, query);
   if (!snapshot) return failure(503, 'Rollup unavailable.');
   const overview = buildOverview(snapshot, query, { previous: previousPeriodSnapshot(rollup, query, snapshot) });
@@ -315,7 +320,7 @@ function drilldownUnavailable(health: Health) {
   return health.fresh === false && health.empty !== true;
 }
 
-export function buildAnalyticsDrilldown({ rollup, accountId, adminIds, query: queryInput = {} }: Omit<ReportOptions, 'registry'> = {}) {
+export function buildAnalyticsDrilldown({ rollup, accountId, adminIds, query: queryInput = {} }: Omit<ReportOptions, 'registry' | 'includeStale'> = {}) {
   if (!isAdminAccount(accountId, adminIds)) return failure(403, 'Forbidden.');
   const query = normalizeAnalyticsQuery(queryInput);
   if (drilldownUnavailable(rollupHealth(rollup))) return failure(503, 'Rollup unavailable.');

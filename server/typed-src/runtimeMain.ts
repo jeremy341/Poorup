@@ -144,6 +144,8 @@ function prepareRuntimeFoundation(legacy: FoundationBindings, env: NodeJS.Proces
   const roomManager = new RoomManager();
   const metrics = createMetricsRegistry();
   metrics.initializeCounter('restore-failures', { source: 'room-session' });
+  metrics.initializeCounter('room-reconnects', { scope: 'seat' });
+  metrics.initializeCounter('bot-fallbacks', { scope: 'ai' });
   const opsTelemetry = createOpsTelemetry();
   setOpsTelemetry(opsTelemetry);
   const { processStartedAt } = opsTelemetry.processInfo();
