@@ -56,11 +56,8 @@ export function RollupLoadState({ status, failure, hasSnapshot, label, groups }:
   if (!failure) return null;
   const copy = failureCopy(failure, label);
   return (
-    <>
-      <StateDisplay state={failureState(failure.kind, hasSnapshot)} {...copy}
-        detail={hasSnapshot ? 'Showing the last good snapshot while the live refresh is failing.' : copy.detail} />
-      {hasSnapshot ? null : <AnalyticsFootprint groups={groups} />}
-    </>
+    <StateDisplay state={failureState(failure.kind, hasSnapshot)} {...copy}
+      detail={hasSnapshot ? 'Showing the last good snapshot while the live refresh is failing.' : copy.detail} />
   );
 }
 

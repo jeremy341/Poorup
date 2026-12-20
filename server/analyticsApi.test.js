@@ -171,6 +171,27 @@ check('a stale rollup still serves live Status tiles but no other tab', () => {
   assert.equal(buildAnalyticsBalance({ rollup: { health: () => ({ loaded: false }), query: () => ({}) }, registry, accountId: 'acct-owner', adminIds: ['acct-owner'], query: {} }).status, 503);
 });
 
+check('serves retained chart and breakdown data to the Desk after the rollup goes quiet', () => {
+  const clock = Date.parse('2026-09-13T12:30:00.000Z');
+  const rollup = createAnalyticsRollupStore({ now: () => clock });
+  const dimensions = { seasonId: 's', rulesetRevision: 1, balanceRevision: 1, boardVariant: 'standard-40', rulesetPreset: 'classic', marketComplexity: 'basic', data: {} };
+  const createdAt = '2026-09-12T12:15:00.000Z';
+  for (const kind of ['match-start', 'match-complete']) assert.equal(rollup.record({ ...dimensions, kind, createdAt }).accepted, true);
+
+  const admin = { rollup, accountId: 'acct-owner', adminIds: ['acct-owner'] };
+  for (const tab of ['overview', 'match-health', 'economy']) {
+    const query = { tab, range: 'day' };
+    const result = buildAnalyticsBalance({ ...admin, query, includeStale: true });
+    assert.equal(result.success, true, tab);
+    assert.equal(result.dataQuality.stale, true, tab);
+    assert.deepEqual(result.series, [{ label: '09-12 12:00', value: 1, completed: 1, unit: 'matches' }]);
+    assert.equal(result.overview.kpis.find(item => item.id === 'started').value, 1);
+    assert.equal(buildAnalyticsBalance({ ...admin, accountId: 'acct-ordinary', query, includeStale: true }).status, 403);
+  }
+  assert.equal(buildAnalyticsBalance({ ...admin, query: { tab: 'match-health' } }).status, 503);
+  assert.equal(buildAnalyticsDrilldown({ ...admin, query: { includeStale: 'true' } }).status, 503);
+});
+
 check('builds the activity series and a previous-period delta from a real rollup', () => {
   let clock = Date.parse('2026-09-13T12:30:00.000Z');
   const rollup = createAnalyticsRollupStore({ now: () => clock });
