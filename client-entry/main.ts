@@ -106,6 +106,7 @@ import {
   renderAchievements,
   closeAchievementModal,
   unlockAchievement,
+  openAccountModal,
   closeAccountModal,
 } from "./clientAccountIdentity.js";
 import {
@@ -557,7 +558,11 @@ startTableApplication({
     resumeConnectedPatrol: () => { if (socket?.connected) retryPatrolAfterAuthReady(); },
     themeUi: () => configureThemeUi({ applyTheme: renderTheme, onThemeChange: (themeId) => ensureMusicController()?.setTheme(themeId, { play: state.music }) }),
     // Operator identity is read at the existing Socket.IO handshake.
-    maintenanceUi: () => configureMaintenanceUi({ emitServer, reconnectSocket: () => { if (!socket) return; socket.disconnect(); socket.connect(); } }),
+    maintenanceUi: () => configureMaintenanceUi({
+      emitServer,
+      reconnectSocket: () => { if (!socket) return; socket.disconnect(); socket.connect(); },
+      openAdminSignIn: trigger => openAccountModal("login", trigger),
+    }),
     themeVisibility: bindThemeVisibility,
     themePreference: initThemePreference,
     music: ensureMusicController,

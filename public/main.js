@@ -31,7 +31,7 @@ import { configureProfileRender, renderAccountPanel } from "./clientProfileRende
 import { applyPatrolState, configureNightShift, handlePatrolDisconnect, nightShiftState, startNightShift, stopNightShift, } from "./clientNightShift.js";
 import { PARLOR_PATROL_ENABLED, syncParlorPatrolAvailability } from "./clientParlorPatrolFlag.js";
 import { announceSocialNotification, configureSocialSurfaces, parlorNotice, openRulesSurface, renderSocialSurface, } from "./clientSocialSurfaces.js";
-import { configureAccountIdentity, renderAchievements, closeAchievementModal, unlockAchievement, closeAccountModal, } from "./clientAccountIdentity.js";
+import { configureAccountIdentity, renderAchievements, closeAchievementModal, unlockAchievement, openAccountModal, closeAccountModal, } from "./clientAccountIdentity.js";
 import { configurePopup, closePopup, onTileClick as browserInspectTile, } from "./clientPopupUi.js";
 import { configureTradeUi, openFinancingModal, openFinancingNegotiation, openFinancingContract, closeFinancingModal, openTradeModal, openTradeNegotiation, closeTradeModal, } from "./clientTradeUi.js";
 import { bindParlorSurfaces, syncRoomVoteKickUi } from "./clientParlorBindings.js";
@@ -340,8 +340,12 @@ startTableApplication({
             retryPatrolAfterAuthReady(); },
         themeUi: () => configureThemeUi({ applyTheme: renderTheme, onThemeChange: (themeId) => ensureMusicController()?.setTheme(themeId, { play: state.music }) }),
         // Operator identity is read at the existing Socket.IO handshake.
-        maintenanceUi: () => configureMaintenanceUi({ emitServer, reconnectSocket: () => { if (!socket)
-                return; socket.disconnect(); socket.connect(); } }),
+        maintenanceUi: () => configureMaintenanceUi({
+            emitServer,
+            reconnectSocket: () => { if (!socket)
+                return; socket.disconnect(); socket.connect(); },
+            openAdminSignIn: trigger => openAccountModal("login", trigger),
+        }),
         themeVisibility: bindThemeVisibility,
         themePreference: initThemePreference,
         music: ensureMusicController,
