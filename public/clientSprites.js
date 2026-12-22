@@ -51,6 +51,9 @@ const DEED_ART = {
     bulb: { rows: [".111.", "12221", "12221", ".121.", ".333.", ".3.3."], palette: { 1: THEME_ICON_PRIMARY, 2: THEME_ICON_SECONDARY, 3: THEME_CHEST_FRAME } },
     faucet: { rows: ["11111..", "..1....", "..11111", ".....1.", "....22.", "....2.."], palette: { 1: THEME_FAUCET_METAL, 2: THEME_PALM_TEAL } },
     train: { rows: ["..1111.", ".111111", "1111111", "2222222", ".3...3."], palette: { 1: THEME_ICON_PRIMARY, 2: THEME_TRAIN_DARK, 3: THEME_TRAIN_LIGHT } },
+    car: { rows: [".......", "..111..", ".11111.", "1112111", "1111111", ".2...2."], palette: { 1: THEME_CAR, 2: THEME_CAR_DARK } },
+    palm: { rows: ["..111..", ".11311.", "11.3.11", "...3...", "...3...", "..444.."], palette: { 1: THEME_PALM, 3: THEME_PALM_BROWN, 4: THEME_PALM_TEAL } },
+    diamond: { rows: [".1.", "111", ".1."], palette: { 1: THEME_ICON_PRIMARY } },
 };
 function deedSpriteView(name, size) {
     const { rows, palette } = DEED_ART[name];
@@ -62,8 +65,8 @@ function deedSpriteView(name, size) {
 }
 const SPRITES = {
     logo: (s) => sprite([".111111.", "12222221", "12133121", "12133121", "12111121", "12133121", "12222221", ".111111."], { 1: THEME_LOGO_PRIMARY, 2: THEME_ICON_DARK, 3: THEME_LOGO_SECONDARY }, s),
-    car: (s) => sprite([".......", "..111..", ".11111.", "1112111", "1111111", ".2...2."], { 1: THEME_CAR, 2: THEME_CAR_DARK }, s),
-    palm: (s) => sprite(["..111..", ".11311.", "11.3.11", "...3...", "...3...", "..444.."], { 1: THEME_PALM, 3: THEME_PALM_BROWN, 4: THEME_PALM_TEAL }, s),
+    car: (s) => sprite(DEED_ART.car.rows, DEED_ART.car.palette, s),
+    palm: (s) => sprite(DEED_ART.palm.rows, DEED_ART.palm.palette, s),
     chest: (s) => sprite([".11111.", "1222221", "1233321", "1222221", "1222221", "1111111"], { 1: THEME_CHEST_FRAME, 2: THEME_ICON_PRIMARY, 3: THEME_ICON_SECONDARY }, s),
     bulb: (s) => sprite(DEED_ART.bulb.rows, DEED_ART.bulb.palette, s),
     faucet: (s) => sprite(DEED_ART.faucet.rows, DEED_ART.faucet.palette, s),
@@ -71,7 +74,7 @@ const SPRITES = {
     crown: (s) => sprite(PLAYER_RAIL_MARKS.crown, { 1: THEME_CROWN }, s),
     note: (s) => sprite(["1111111111", "1..2222..1", "1.2.22.2.1", "1..2222..1", "1111111111"], { 1: "var(--green-status,#35a653)", 2: THEME_ICON_SECONDARY }, s),
     arrow: (s) => sprite(PLAYER_RAIL_MARKS.arrow, { 1: THEME_CROWN }, s),
-    diamond: (s) => sprite([".1.", "111", ".1."], { 1: THEME_ICON_PRIMARY }, s),
+    diamond: (s) => sprite(DEED_ART.diamond.rows, DEED_ART.diamond.palette, s),
     send: (s) => sprite(["1....", "111..", "11111", "111..", "1...."], { 1: THEME_ICON_PRIMARY }, s),
     help: (s) => sprite([".111.", "1...1", "...11", "..11.", ".....", "..1.."], { 1: THEME_ICON_PRIMARY }, s),
     dice: (s) => sprite(["1111111", "1..1..1", "1.111.1", "1..1..1", "1111111"], { 1: THEME_ICON_SECONDARY }, s),
