@@ -3,15 +3,15 @@ import {state} from './clientState.js';
 import {playerFinanceEnabled, contractLabel, isRentShare, rentShareDisclosure} from './clientFinanceRules.js';
 import {financingMyServerId} from './clientDealHost.js';
 import {
-  financingState as session, financingLoanErrors, financingAmountError, financingPropertyMissing,
+  financingState as session, financingLoanErrors, financingAmountError,
   financingPropertyRequired, financingEquityDurationRounds, financingRecipientId, financingRecipients,
   financingPropertyOptions, financingRecipientCollateralDeeds, financingEligibleCollateralIndices,
   financingHasEligibleProperty, financingCollateralDeedEligible, financingSelectedContract, financingActiveContracts,
   financingContractRedacted, financingCureLine, financingRepayableContract, financingRepayProgress, financingContractDeed,
   financingOwnershipDeed, financingSharedDeeds, baseRentOf, financingHolderMeta, financingOwnerMeta, otherPlayers,
 } from './clientFinancingState.js';
-import {financingPreviewKicker, financingPreviewCopy, financingSendDisabled} from './clientFinancingPreview.js';
-import {currentNegotiationContract, equityTransferShareLimit, negotiationOwnedPropertyOptions, negotiationSlip, negotiationValidationCopy} from './clientFinancingNegotiation.js';
+import {financingPreviewSlip, financingSendDisabled} from './clientFinancingPreview.js';
+import {currentNegotiationContract, equityTransferShareLimit, negotiationOwnedPropertyOptions, negotiationPreviewSlip, negotiationValidationCopy} from './clientFinancingNegotiation.js';
 import {financingActiveRights, financingActiveTermRows, financingDealTermRows, financingContractTitle, financingContractCopy,
   financingContractPartyName, financingDealShowsProgress, financingDealCapShares, financingOwnershipBuildingRights,
   financingOwnershipDurations} from './clientFinancingDeal.js';
@@ -24,27 +24,22 @@ import type { FinancePanelModel } from "../client-v2/src/FinancingPanel";
 import type { FinanceContract, FinanceDeed, PendingFinanceContract } from "./clientFinanceTypes.js";
 
 function builder(): BuilderModel {
-  const d=session.previewDraft, mode=session.previewMode, errors=financingLoanErrors(), kicker=financingPreviewKicker();
-  const slip=financingPropertyMissing() ? {kicker,title:'NO TERMS TO PREVIEW',copy:'The counterparty owns no eligible deeds. Pick another player to shape a deal.'}
-    : mode==='loan' && Object.values(errors).some(Boolean) ? {copy:'Enter valid loan terms to preview the contract.'}
-    : {kicker,...financingPreviewCopy()};
+  const d=session.previewDraft, mode=session.previewMode, errors=financingLoanErrors();
   return {mode: mode as BuilderModel["mode"], amount:d.amount, amountError:financingAmountError(), rate:d.loanRate, rateError:errors['finance-loan-rate'],
     duration:d.loanDuration, durationError:errors['finance-loan-duration'], share:d.equityShare, equityDuration:financingEquityDurationRounds(),
     recipient:{id:'finance-recipient',label:'Counterparty',value:financingRecipientId(),options:financingRecipients()},
     property:financingPropertyRequired()?{id:'finance-property',label:'Property (their deed)',value:d.propertyIndex,options:financingPropertyOptions()}:null,
-    hasProperty:financingHasEligibleProperty(),deeds:financingRecipientCollateralDeeds() , selected:financingEligibleCollateralIndices(),slip,blocked:financingSendDisabled()};
+    hasProperty:financingHasEligibleProperty(),deeds:financingRecipientCollateralDeeds() , selected:financingEligibleCollateralIndices(),slip:financingPreviewSlip(),blocked:financingSendDisabled()};
 }
 function negotiation(c: PendingFinanceContract): NegotiationModel {
   const d=session.negotiationDraft, adjusting=session.negotiationAction==='adjust';
-  const preview=negotiationSlip(c);
   const validation=negotiationValidationCopy(c);
   const deeds=negotiationOwnedPropertyOptions(c) ;
   const transfer=c.kind==='equity-transfer';
   return {adjusting,kind:c.kind,label:transfer?'Equity transfer':contractLabel(c),amount:d.amount,duration:d.durationRounds,rate:d.premiumRate,share:d.equityShare,
     transferShare:d.transferSharePct,transferPrice:d.transferPrice,transferMaxShare:transfer?equityTransferShareLimit(c):0,
     property:d.propertyIndex,deeds, collateral:deeds.filter(financingCollateralDeedEligible),selected:d.collateralTileIndices||[],disclosure:rentShareDisclosure(),
-    blocked:Boolean(validation),slip:preview?{kicker:'COUNTER PREVIEW · TO '+((adjusting?c.toPlayerName:c.fromPlayerName)||'PLAYER'),title:preview.title,focal:preview.focal,
-      metrics:preview.rows,copy:(preview.risk?preview.risk+' ':'')+'No cash moves until they accept.',note:'Negotiation is capped at two counters.'}:{copy:validation}};
+    blocked:Boolean(validation),slip:negotiationPreviewSlip(c)};
 }
 function ownershipHolders(shares: ReturnType<typeof financingDealCapShares>): Ownership['holders'] {
   return shares.map(e=>{

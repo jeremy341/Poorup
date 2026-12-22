@@ -8,7 +8,7 @@ import { contractLabel, playerFinanceEnabled, playerLoanInterest, rentShareDiscl
 import { financingMyServerId, host } from "./clientDealHost.js";
 import { equityTransferControlValues, equityTransferControlsHTML } from "./clientFinancingTransfer.js";
 import type { ContractCollateral, FinanceDeed, FinanceKind, FinanceNumber, FinanceSession, FinanceSnapshot, PendingFinanceContract } from "./clientFinanceTypes.js";
-import type { Option, Pair } from "../client-v2/src/FinanceControls";
+import type { Option, Pair, Slip } from "../client-v2/src/FinanceControls";
 
 const state = roomState as unknown as FinanceSnapshot;
 type NegotiationInputValue = string | boolean;
@@ -147,11 +147,25 @@ export function negotiationSlip(contract: PendingFinanceContract): CounterPrevie
   };
 }
 
-export function negotiationPreviewHTML(contract: PendingFinanceContract) {
+/** The counteroffer preview both renderers print. */
+export function negotiationPreviewSlip(contract: PendingFinanceContract): Slip {
   const slip = negotiationSlip(contract);
-  if (!slip) return `<p class="t-body ink-2 financing-preview-copy">${negotiationValidationCopy(contract)}</p>`;
-  const rows = slip.rows.map(([label, value]) => `<div><span class="t-micro ink-3">${label}</span><strong class="t-label f13 g100">${esc(value)}</strong></div>`).join("");
-  return `<div class="financing-preview-head"><span class="t-micro g400">COUNTER PREVIEW · TO ${esc((financingState.negotiationAction === "adjust" ? contract.toPlayerName : contract.fromPlayerName) || "PLAYER")}</span><span class="t-label f12 g100">${slip.title}</span></div><div class="financing-focal"><span class="t-micro ink-3">${slip.focal[0]}</span><strong class="slip-amount g050">${esc(slip.focal[1])}</strong></div><div class="financing-metrics">${rows}</div><p class="t-body ink-2 financing-preview-copy">${slip.risk ? `${esc(slip.risk)} ` : ""}No cash moves until they accept.</p><p class="t-micro ink-3 financing-preview-note">Negotiation is capped at two counters.</p>`;
+  if (!slip) return { copy: negotiationValidationCopy(contract) };
+  return {
+    kicker: `COUNTER PREVIEW · TO ${(financingState.negotiationAction === "adjust" ? contract.toPlayerName : contract.fromPlayerName) || "PLAYER"}`,
+    title: slip.title,
+    focal: slip.focal,
+    metrics: slip.rows,
+    copy: `${slip.risk ? `${slip.risk} ` : ""}No cash moves until they accept.`,
+    note: "Negotiation is capped at two counters.",
+  };
+}
+
+export function negotiationPreviewHTML(contract: PendingFinanceContract) {
+  const { kicker, title, focal, metrics, copy, note } = negotiationPreviewSlip(contract);
+  if (!focal || !metrics) return `<p class="t-body ink-2 financing-preview-copy">${esc(copy)}</p>`;
+  const rows = metrics.map(([label, value]) => `<div><span class="t-micro ink-3">${label}</span><strong class="t-label f13 g100">${esc(value)}</strong></div>`).join("");
+  return `<div class="financing-preview-head"><span class="t-micro g400">${esc(kicker)}</span><span class="t-label f12 g100">${title}</span></div><div class="financing-focal"><span class="t-micro ink-3">${focal[0]}</span><strong class="slip-amount g050">${esc(focal[1])}</strong></div><div class="financing-metrics">${rows}</div><p class="t-body ink-2 financing-preview-copy">${esc(copy)}</p><p class="t-micro ink-3 financing-preview-note">${note}</p>`;
 }
 
 export function negotiationValidationCopy(contract: PendingFinanceContract) {

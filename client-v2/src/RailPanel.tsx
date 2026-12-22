@@ -1,3 +1,4 @@
+import { DealsPanel } from './DealsPanel';
 import type { ActivityContent, ActivityModel, RailPanelModel } from './railContracts';
 
 // The existing right-rail controller keeps every action: these panels only
@@ -101,5 +102,7 @@ function Spectator({ name }: { name: string }) {
 }
 
 export function RailPanel(model: RailPanelModel) {
-  return model.kind === 'spectator' ? <Spectator name={model.name} /> : <Activity {...model} />;
+  if (model.kind === 'spectator') return <Spectator name={model.name} />;
+  if (model.kind === 'deals') return <DealsPanel key={model.revision} {...model} />;
+  return <Activity {...model} />;
 }
