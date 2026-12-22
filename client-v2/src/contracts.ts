@@ -8,6 +8,7 @@ import type { CasinoDeskModel } from './CasinoDesk';
 import type { AccountRightsModel, AccountRightsFormModel } from './AccountRights';
 import type { FlightDeskModel } from './FlightDesk';
 import type { PropertyDeedModel } from './PropertyDeed';
+import type { TilePopupModel } from './TilePopup';
 import type { MarketQuoteModel, MarketTicketModel } from './MarketViews';
 import type { TradeColumnsModel, TradeTotalsModel } from './TradeComposer';
 import type { TradeOfferReviewModel } from './TradeOfferReview';
@@ -152,6 +153,7 @@ export type SlotViews = {
   hudActions: HudActionsModel;
   purchaseChoice: PurchaseChoiceModel | null;
   propertyDeed: PropertyDeedModel | null;
+  tilePopup: TilePopupModel;
   holdings: HoldingsModel | null;
   railPanel: RailPanelModel | null;
   wallet: WalletModel;

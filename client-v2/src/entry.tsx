@@ -30,6 +30,7 @@ import { HudDice } from './HudDice';
 import { HudActions } from './HudActions';
 import { PurchaseChoice } from './PurchaseChoice';
 import { PropertyDeed } from './PropertyDeed';
+import { TilePopup } from './TilePopup';
 import { Holdings } from './Holdings';
 import { RailPanel } from './RailPanel';
 import { Wallet } from './Wallet';
@@ -125,6 +126,7 @@ export const clientRenderers: ClientRenderers = {
   hudActions: (node, model) => render(node, <HudActions {...model} />),
   purchaseChoice: (node, model) => render(node, model ? <PurchaseChoice {...model} /> : null),
   propertyDeed: (node, model) => { if (model) render(node, <PropertyDeed {...model} />); else release(node); },
+  tilePopup: (node, model) => render(node, <TilePopup key={model.revision} {...model} />),
   holdings: (node, model) => { if (model) render(node, <Holdings {...model} />); else release(node); },
   railPanel: (node, model) => { if (model) render(node, <RailPanel {...model} />); else release(node); },
   wallet: (node, model) => render(node, <Wallet {...model} />),

@@ -51,7 +51,7 @@ function Diamond() {
   </svg>;
 }
 
-function Mark({ mark, className }: { mark: DeedMark; className: string }) {
+export function Mark({ mark, className }: { mark: DeedMark; className: string }) {
   if (mark.kind === 'airport') return <img className={`airport-mark ${className}`} src="/assets/airport-plane.svg" alt="Airport" />;
   return <svg width={mark.columns * mark.size} height={mark.rows * mark.size} viewBox={`0 0 ${mark.columns} ${mark.rows}`} shapeRendering="crispEdges" aria-hidden="true">
     {mark.cells.map(cell => <rect key={`${cell.x}:${cell.y}`} x={cell.x} y={cell.y} width="1" height="1" fill={cell.fill} />)}
@@ -79,13 +79,18 @@ function Sell({ value, onAction }: { value: SellControl | TradeControl; onAction
   </>;
 }
 
-type RentLadderProps = Pick<PropertyDeedModel, 'steps' | 'house' | 'hotel' | 'pips'>;
-function RentLadder({ steps, house, hotel, pips }: RentLadderProps) {
-  return <div className="deed-detail-ladder" role="group" aria-label="Rent schedule">{steps.map(step =>
+export type RentRowsProps = Pick<PropertyDeedModel, 'steps' | 'house' | 'hotel' | 'pips'>;
+// The ladder rows alone; the tile popup wraps them without the deed card's group label.
+export function RentRows({ steps, house, hotel, pips }: RentRowsProps) {
+  return <>{steps.map(step =>
     <div key={step.index} className={step.current ? 'deed-detail-row is-current' : 'deed-detail-row'}>
       <span className="deed-detail-row-label"><span className="deed-detail-row-pips">{pips ? <Mark mark={pips} className="airport-mark-card" /> : <Pips level={step.index} house={house} hotel={hotel} />}</span><span className={`t-label f11 ${step.current ? 'g100' : 'g-muted'}`}>{step.label}</span></span>
       {step.current && <span className="t-micro deed-detail-now">NOW</span>}<span className="deed-detail-row-rent">{typeof step.rent === 'number' ? <>${step.rent}</> : step.rent}</span>
-    </div>)}</div>;
+    </div>)}</>;
+}
+
+function RentLadder(props: RentRowsProps) {
+  return <div className="deed-detail-ladder" role="group" aria-label="Rent schedule"><RentRows {...props} /></div>;
 }
 
 function BuildControl({ build, onAction }: {
