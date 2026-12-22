@@ -9,17 +9,15 @@ import { state as roomState } from "./clientState.js";
 import { playerFinanceEnabled, isRentShare, contractLabel, collateralCreditSummary } from "./clientFinanceRules.js";
 import { propertyRowHTML, propertyRowView } from "./clientDeedsRender.js";
 import { contractOfferRailActionCopy } from "./clientDealUi.js";
-import { MARKET_LABELS } from "./clientMarketCatalog.js";
-import { formatMoney } from "./clientMoney.js";
+import { activityProjection, normalizeActivityMode } from "./clientRailActivity.js";
 
 import type { HoldingsModel } from "../client-v2/src/economyContracts";
-import type { CasinoResult } from "./clientCasinoTypes.js";
+import type { ActivityContent, ActivityModel, RailPanelModel } from "../client-v2/src/railContracts";
 import type { DeedTile } from "./clientDeedTypes.js";
 import type { FinanceContract, FinanceNumber } from "./clientFinanceTypes.js";
 import type {
-  ActivityMode, DealsFilter, MarketInstrument, RailBankLoan, RailContractContext, RailCreditOffer, RailDeal,
-  RailItem, RailMarket, RailPlayer, RailPositions, RailQuotes, RailSeatId, RailServerTile, RailState,
-  RailTab, RailTrade,
+  DealsFilter, RailBankLoan, RailContractContext, RailCreditOffer, RailDeal, RailItem, RailPlayer,
+  RailSeatId, RailServerTile, RailState, RailTab, RailTrade,
 } from "./clientRailTypes.js";
 
 type Loan = RailBankLoan | null | undefined;
@@ -36,7 +34,12 @@ interface EquityEntry {
 // This adapter reads the existing room state at render time, not a second store.
 const state = roomState as unknown as RailState;
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector);
-const renderHoldingsSlot: (slot: "holdings", mount: HTMLElement, model: HoldingsModel | null) => boolean = renderClientSlot;
+interface RailSlotModels {
+  holdings: HoldingsModel | null;
+  railPanel: RailPanelModel | null;
+}
+type RailSlot = keyof RailSlotModels;
+const renderRailSlot: <K extends RailSlot>(slot: K, mount: HTMLElement, model: RailSlotModels[K]) => boolean = renderClientSlot;
 
 function displayCash(player?: RailPlayer) {
   return Number(player?.visualCash ?? player?.cash ?? 0).toLocaleString();
@@ -154,66 +157,23 @@ function railFinanceBodyHTML() {
   return '<details class="finance-bank panel noise"' + (state.financeBankOpen ? ' open' : '') + '><summary class="finance-bank-head">' + financeBankHeadHTML(loan) + '</summary>' + financeMetricsBlock(loanMetrics) + '<p class="t-body ink-2 finance-bank-copy">' + esc(loanCopy) + '</p>' + financeActionsBlock(loanAction) + '<p class="t-micro ink-3 finance-bank-note">Predatory terms are fixed at acceptance. The bank never negotiates.</p></details>';
 }
 
-function casinoResultCopy(last?: CasinoResult | null) {
-  if (!last) return "NO SPIN YET · THE HOUSE EDGE IS VISIBLE";
-  const color = String(last.resultColor || "").toUpperCase();
-  const pocket = Number(last.pocket || 0);
-  const net = Number(last.net || 0);
-  const sign = Number(last.net) >= 0 ? "+" : "";
-  return "LAST SPIN · " + color + " " + pocket + " · " + sign + formatMoney(net);
-}
+type Content<K extends ActivityContent["kind"]> = Extract<ActivityContent, { kind: K }>;
 
 const CASINO_OFF_HTML = '<section class="economy-empty panel noise"><img src="/assets/casino-wheel.svg" alt="" width="40" height="40"><span class="t-micro g400">OPTIONAL TABLE ADD-ON</span><strong class="t-label f13 g100">CASINO ACCESS IS OFF</strong><p class="t-body ink-2">The host can enable virtual-money European roulette before the round begins.</p></section>';
 
-function railCasinoBodyHTML() {
-  const casino = state.economy?.casino || {};
-  if (!casino.enabled) return CASINO_OFF_HTML;
-  const last = casino.lastResult;
-  const resultCopy = casinoResultCopy(last);
-  return `<section class="economy-surface casino-surface" aria-labelledby="casino-heading"><div class="economy-surface-head"><img src="/assets/casino-wheel.svg" alt="" width="32" height="32"><div><span class="t-micro g400">EUROPEAN WHEEL · SERVER SETTLED</span><h3 class="t-section g100" id="casino-heading">Place a bet</h3></div></div><div class="casino-odds" aria-label="Roulette odds"><span><strong>RED</strong><small>18 / 37 · 1:1</small></span><span><strong>BLACK</strong><small>18 / 37 · 1:1</small></span><span><strong class="green">GREEN 0</strong><small>1 / 37 · 35:1</small></span></div><button class="btn-dark casino-desk-open" type="button" data-casino-desk aria-haspopup="dialog" aria-controls="casino-modal"><span class="t-label f11">OPEN CASINO DESK</span></button><div class="economy-result" aria-live="polite">${resultCopy}</div><p class="t-micro ink-3 economy-note">Stakes come from your in-game cash. Loan-backed cash cannot enter the casino. Bets open in the Casino Desk.</p></section>`;
+function casinoHTML({ result }: Content<"casino">) {
+  return `<section class="economy-surface casino-surface" aria-labelledby="casino-heading"><div class="economy-surface-head"><img src="/assets/casino-wheel.svg" alt="" width="32" height="32"><div><span class="t-micro g400">EUROPEAN WHEEL · SERVER SETTLED</span><h3 class="t-section g100" id="casino-heading">Place a bet</h3></div></div><div class="casino-odds" aria-label="Roulette odds"><span><strong>RED</strong><small>18 / 37 · 1:1</small></span><span><strong>BLACK</strong><small>18 / 37 · 1:1</small></span><span><strong class="green">GREEN 0</strong><small>1 / 37 · 35:1</small></span></div><button class="btn-dark casino-desk-open" type="button" data-casino-desk aria-haspopup="dialog" aria-controls="casino-modal"><span class="t-label f11">OPEN CASINO DESK</span></button><div class="economy-result" aria-live="polite">${result}</div><p class="t-micro ink-3 economy-note">Stakes come from your in-game cash. Loan-backed cash cannot enter the casino. Bets open in the Casino Desk.</p></section>`;
 }
 
 const MARKET_OFF_HTML = '<section class="economy-empty panel noise"><img src="/assets/market-chart.svg" alt="" width="40" height="40"><span class="t-micro g400">OPTIONAL TABLE ADD-ON</span><strong class="t-label f13 g100">MARKET ACCESS IS OFF</strong><p class="t-body ink-2">The host can enable fictional sector indexes before the round begins.</p></section>';
 
-function pnlSign(pnl: number) {
-  if (pnl >= 0) return "+";
-  return "";
+function marketRiskSummaryHTML(market: Content<"market">) {
+  return `<div class="market-risk-strip" aria-label="Market obligations"><div><span class="t-micro ink-3">MARGIN</span><strong class="t-label f11 g100">${market.marginBalance}</strong><span class="t-micro ink-3">MAINT ${market.marginMaintenance}</span></div><div><span class="t-micro ink-3">RESERVED</span><strong class="t-label f11 g300">${market.reservedCash}</strong><span class="t-micro ink-3">CASH HELD</span></div><div><span class="t-micro ink-3">SHORTS</span><strong class="t-label f11 g100">${market.shortQuantity}</strong><span class="t-micro ink-3">UNITS OPEN</span></div><div><span class="t-micro ink-3">OPTIONS</span><strong class="t-label f11 g100">${market.openOptions}</strong><span class="t-micro ink-3">POSITIONS OPEN</span></div></div>`;
 }
 
-function marketRowHTML(id: MarketInstrument, label: string, quotes: RailQuotes, positions: RailPositions) {
-  const quote = Number(quotes[id] || 100);
-  const position = positions[id] || {};
-  const pnl = Number(position.realizedPnl || 0);
-  return '<div class="market-row"><div><strong class="t-label f11 g100">' + label + '</strong><span class="t-micro ink-3">' + Number(position.quantity || 0) + ' UNITS · ' + pnlSign(pnl) + formatMoney(pnl) + ' REALIZED</span></div><strong class="t-label f13 g300">' + formatMoney(quote) + '</strong></div>';
-}
-
-function marketRowsHTML(market: RailMarket) {
-  const quotes = market.quotes || {};
-  const positions = market.positions || state.players[0]?.marketPositions || {};
-  return (Object.keys(MARKET_LABELS) as MarketInstrument[]).map(id => marketRowHTML(id, MARKET_LABELS[id], quotes, positions)).join("");
-}
-
-function marketRound(market: RailMarket) {
-  return Number(market.round || 0);
-}
-
-function marketRiskSummaryHTML(market: RailMarket) {
-  const margin = market.margin || {};
-  const shortQuantity = Object.values(market.shorts?.positions || {})
-    .reduce((sum, position) => sum + Math.max(0, Math.floor(Number(position?.quantity) || 0)), 0);
-  const openOptions = (market.options || []).filter(option => option.status === "open").length;
-  return `<div class="market-risk-strip" aria-label="Market obligations"><div><span class="t-micro ink-3">MARGIN</span><strong class="t-label f11 g100">${formatMoney(margin.balance)}</strong><span class="t-micro ink-3">MAINT ${formatMoney(margin.maintenance)}</span></div><div><span class="t-micro ink-3">RESERVED</span><strong class="t-label f11 g300">${formatMoney(market.shorts?.reservedCash)}</strong><span class="t-micro ink-3">CASH HELD</span></div><div><span class="t-micro ink-3">SHORTS</span><strong class="t-label f11 g100">${shortQuantity}</strong><span class="t-micro ink-3">UNITS OPEN</span></div><div><span class="t-micro ink-3">OPTIONS</span><strong class="t-label f11 g100">${openOptions}</strong><span class="t-micro ink-3">POSITIONS OPEN</span></div></div>`;
-}
-
-function railMarketBodyHTML() {
-  const market = state.economy?.market || {};
-  if (!market.enabled) return MARKET_OFF_HTML;
-  const rows = marketRowsHTML(market);
-  const complexity = String(market.complexity || "basic").toUpperCase();
-  const expansion = complexity === "BASIC"
-    ? "No leverage, shorting, or derivatives."
-    : `COMPLEXITY ${complexity} · obligations are fully disclosed and collateralized.`;
-  return `<section class="economy-surface market-surface" aria-labelledby="market-heading"><div class="economy-surface-head"><img src="/assets/market-chart.svg" alt="" width="32" height="32"><div><span class="t-micro g400">FICTIONAL EXCHANGE · ROUND ${marketRound(market)}</span><h3 class="t-section g100" id="market-heading">Sector indexes</h3></div><span class="t-micro g300">${complexity}</span></div>${marketRiskSummaryHTML(market)}<button class="btn-dark market-desk-open" type="button" data-market-desk aria-haspopup="dialog" aria-controls="market-modal"><span class="t-label f11">OPEN MARKET DESK · 11 INDEXES</span></button><div class="market-list thin-scroll" aria-label="Shared sector index quotes">${rows}</div><p class="t-micro ink-3 economy-note">Sector names are display labels, not deed ownership. Round drift and global events move all shared quotes; your orders affect only your holdings and P&amp;L. ${expansion} Select an index, review its chart, and place orders in the Market Desk.</p></section>`;
+function marketHTML(market: Content<"market">) {
+  const rows = market.rows.map(row => '<div class="market-row"><div><strong class="t-label f11 g100">' + row.label + '</strong><span class="t-micro ink-3">' + row.holding + '</span></div><strong class="t-label f13 g300">' + row.quote + '</strong></div>').join("");
+  return `<section class="economy-surface market-surface" aria-labelledby="market-heading"><div class="economy-surface-head"><img src="/assets/market-chart.svg" alt="" width="32" height="32"><div><span class="t-micro g400">FICTIONAL EXCHANGE · ROUND ${market.round}</span><h3 class="t-section g100" id="market-heading">Sector indexes</h3></div><span class="t-micro g300">${market.complexity}</span></div>${marketRiskSummaryHTML(market)}<button class="btn-dark market-desk-open" type="button" data-market-desk aria-haspopup="dialog" aria-controls="market-modal"><span class="t-label f11">OPEN MARKET DESK · 11 INDEXES</span></button><div class="market-list thin-scroll" aria-label="Shared sector index quotes">${rows}</div><p class="t-micro ink-3 economy-note">Sector names are display labels, not deed ownership. Round drift and global events move all shared quotes; your orders affect only your holdings and P&amp;L. ${market.expansion} Select an index, review its chart, and place orders in the Market Desk.</p></section>`;
 }
 
 const LEGACY_RAIL_TABS: Readonly<Partial<Record<string, RailTab>>> = {
@@ -232,10 +192,6 @@ function normalizeRailTab(value?: string): RailTab {
 
 function normalizeDealsFilter(value?: string): DealsFilter {
   return value === "active" || value === "outgoing" ? value : "needs-you";
-}
-
-function normalizeActivityMode(value?: string): ActivityMode {
-  return value === "predictions" || value === "casino" ? value : "indexes";
 }
 
 function itemEntriesForPlayer(player?: RailPlayer): readonly RailItem[] {
@@ -298,28 +254,30 @@ function holdingsProjection(owned: readonly DeedTile[]): HoldingsModel {
   };
 }
 
-function holdingsHost(rail: HTMLElement | null) {
-  return rail?.querySelector<HTMLElement>("#react-holdings");
+const REACT_HOSTS: Readonly<Record<RailSlot, string>> = { holdings: "react-holdings", railPanel: "react-rail-panel" };
+
+function reactHost(rail: HTMLElement | null, slot: RailSlot) {
+  return rail?.querySelector<HTMLElement>(`#${REACT_HOSTS[slot]}`);
 }
 
-function renderReactHoldings(rail: HTMLElement | null, owned: readonly DeedTile[]) {
-  if (!rail || !hasClientRenderer("holdings")) return false;
-  let mount = holdingsHost(rail);
+function renderReactRail<K extends RailSlot>(rail: HTMLElement | null, slot: K, model: () => RailSlotModels[K]) {
+  if (!rail || !hasClientRenderer(slot)) return false;
+  let mount = reactHost(rail, slot);
   if (!mount) {
     mount = document.createElement("div");
-    mount.id = "react-holdings";
+    mount.id = REACT_HOSTS[slot];
     mount.style.display = "contents";
     rail.replaceChildren(mount);
   }
-  return renderHoldingsSlot("holdings", mount, holdingsProjection(owned));
+  return renderRailSlot(slot, mount, model());
 }
 
-function releaseReactHoldings(rail: HTMLElement | null) {
-  const mount = hasClientRenderer("holdings") && holdingsHost(rail);
+function releaseReactRail(rail: HTMLElement | null, slot: RailSlot) {
+  const mount = hasClientRenderer(slot) && reactHost(rail, slot);
   if (!mount) return;
-  // Deals, Activity, and spectator continue to own their original DOM.
-  // Unmount before those renderers replace the right-rail contents.
-  renderHoldingsSlot("holdings", mount, null);
+  // Each surface owns the rail alone. Unmount before another one replaces the
+  // right-rail contents.
+  renderRailSlot(slot, mount, null);
   mount.remove();
 }
 
@@ -345,51 +303,66 @@ function railDealsBodyHTML() {
   return `<div class="deals-surface" id="deals-panel" role="tabpanel" aria-labelledby="deals-filter-${filter}">${dealsFilterHTML()}${dealsPlayerDirectoryHTML(filter)}${contractHTML}${bankHTML}<p class="t-micro ink-3 deals-note">Close any detail view to keep the deal pending. Only an explicit action changes the ledger.</p></div>`;
 }
 
-function activityModeTabsHTML() {
-  const current = normalizeActivityMode(state.activityMode);
+function activityModeTabsHTML(current: ActivityModel["mode"]) {
   const tabs = [["indexes", "INDEXES"], ["predictions", "PREDICTIONS"], ["casino", "CASINO"]];
   return `<div class="activity-mode-tabs" role="tablist" aria-label="Activity views">${tabs.map(([id, label]) => `<button class="activity-mode-tab${current === id ? " is-active" : ""}" id="activity-mode-${id}" type="button" role="tab" aria-selected="${current === id}" aria-controls="activity-mode-panel-${id}" data-activity-mode="${id}"><span class="t-label f11">${label}</span></button>`).join("")}</div>`;
 }
 
-function railPredictionsBodyHTML() {
-  const predictions = Array.isArray(state.economy?.predictions) ? state.economy.predictions : [];
-  if (!predictions.length) return `<section class="economy-empty panel noise"><img src="/assets/market-chart.svg" alt="" width="40" height="40"><span class="t-micro g400">OPTIONAL TABLE ADD-ON</span><strong class="t-label f13 g100">PREDICTIONS ARE QUIET</strong><p class="t-body ink-2">No fictional prediction tickets are open for this round. Locked outcomes are settled by the server.</p></section>`;
-  const rows = predictions.slice(0, 20).map((prediction) => `<div class="prediction-summary-row"><div><strong class="t-label f11 g100">${esc(prediction.title || prediction.market || "PREDICTION")}</strong><span class="t-micro ink-3">${esc(String(prediction.status || "OPEN").toUpperCase())} · LOCK R${Number(prediction.lockRound || 0)}</span></div><span class="t-label f12 g300">$${Number(prediction.stake || 0).toLocaleString()}</span></div>`).join("");
-  return `<section class="economy-surface prediction-surface"><div class="economy-surface-head"><img src="/assets/market-chart.svg" alt="" width="32" height="32"><div><span class="t-micro g400">FICTIONAL TICKETS · SERVER SETTLED</span><h3 class="t-section g100">Predictions</h3></div></div><div class="prediction-list thin-scroll">${rows}</div><p class="t-micro ink-3 economy-note">Virtual board cash only. Odds, fees, lock round, and maximum profit are shown before confirmation.</p></section>`;
+function predictionsHTML({ rows }: Content<"predictions">) {
+  const list = rows.map(row => `<div class="prediction-summary-row"><div><strong class="t-label f11 g100">${esc(row.title)}</strong><span class="t-micro ink-3">${esc(row.detail)}</span></div><span class="t-label f12 g300">${row.stake}</span></div>`).join("");
+  return `<section class="economy-surface prediction-surface"><div class="economy-surface-head"><img src="/assets/market-chart.svg" alt="" width="32" height="32"><div><span class="t-micro g400">FICTIONAL TICKETS · SERVER SETTLED</span><h3 class="t-section g100">Predictions</h3></div></div><div class="prediction-list thin-scroll">${list}</div><p class="t-micro ink-3 economy-note">Virtual board cash only. Odds, fees, lock round, and maximum profit are shown before confirmation.</p></section>`;
 }
 
-function railActivityBodyHTML() {
+const PREDICTIONS_QUIET_HTML = '<section class="economy-empty panel noise"><img src="/assets/market-chart.svg" alt="" width="40" height="40"><span class="t-micro g400">OPTIONAL TABLE ADD-ON</span><strong class="t-label f13 g100">PREDICTIONS ARE QUIET</strong><p class="t-body ink-2">No fictional prediction tickets are open for this round. Locked outcomes are settled by the server.</p></section>';
+
+function activityContentHTML(content: ActivityContent) {
+  switch (content.kind) {
+    case "market": return marketHTML(content);
+    case "predictions": return predictionsHTML(content);
+    case "casino": return casinoHTML(content);
+    case "market-off": return MARKET_OFF_HTML;
+    case "predictions-quiet": return PREDICTIONS_QUIET_HTML;
+    case "casino-off": return CASINO_OFF_HTML;
+  }
+}
+
+const ACTIVITY_STATUS_HTML = {
+  stale: '<p class="t-micro red activity-data-status" role="status" aria-live="polite">ACTIVITY DATA STALE · RECONNECTING…</p>',
+  fresh: '<p class="t-micro ink-3 activity-data-status" role="status" aria-live="polite">ACTIVITY DATA VERIFIED</p>',
+} as const;
+
+function railActivityBodyHTML({ mode, status, content }: ActivityModel) {
+  const statusHTML = status ? ACTIVITY_STATUS_HTML[status] : "";
+  return `<div class="activity-surface">${activityModeTabsHTML(mode)}${statusHTML}<div class="activity-mode-content" id="activity-mode-panel-${mode}" role="tabpanel" aria-labelledby="activity-mode-${mode}">${activityContentHTML(content)}</div></div>`;
+}
+
+function renderActivity(body: HTMLElement | null) {
   const mode = normalizeActivityMode(state.activityMode);
   state.activityMode = mode;
-  let content = railMarketBodyHTML();
-  if (mode === "predictions") content = railPredictionsBodyHTML();
-  if (mode === "casino") content = railCasinoBodyHTML();
-  const status = state.economySnapshotStatus === "stale"
-    ? `<p class="t-micro red activity-data-status" role="status" aria-live="polite">ACTIVITY DATA STALE · RECONNECTING…</p>`
-    : state.economySnapshotStatus === "fresh"
-      ? `<p class="t-micro ink-3 activity-data-status" role="status" aria-live="polite">ACTIVITY DATA VERIFIED</p>`
-      : "";
-  return `<div class="activity-surface">${activityModeTabsHTML()}${status}<div class="activity-mode-content" id="activity-mode-panel-${mode}" role="tabpanel" aria-labelledby="activity-mode-${mode}">${content}</div></div>`;
+  const model = activityProjection(state, mode);
+  if (!renderReactRail(body, "railPanel", () => model)) setHtml(body, railActivityBodyHTML(model));
 }
 
-function spectatorRailHTML(player?: RailPlayer) {
-  const name = esc(player?.name || "PLAYER");
+function spectatorRailHTML(playerName: string) {
+  const name = esc(playerName);
   return `<section class="spectator-rail panel noise" aria-labelledby="spectator-rail-heading"><div class="spectator-rail-kicker t-micro g400">ROUND OBSERVER</div><h3 class="t-section g100" id="spectator-rail-heading">SPECTATOR MODE</h3><p class="t-body ink-2">${name}, you are out of the turn order. The board, public ledger, chat, log, and event headlines remain visible.</p><p class="t-micro ink-3">No rolls, purchases, trades, loans, auctions, or market actions are available.</p><button class="btn-dark" type="button" data-spectator-leave><span class="t-label f11">LEAVE TABLE</span></button></section>`;
 }
 
 function renderRailBody(tab: RailTab, owned: readonly DeedTile[]) {
   const body = $("#right-rail-body");
-  if (tab !== "holdings") releaseReactHoldings(body);
+  if (tab !== "holdings") releaseReactRail(body, "holdings");
   if (tab === "deals") {
+    releaseReactRail(body, "railPanel");
     setHtml(body, railDealsBodyHTML());
     hydrateSprites();
     return;
   }
   if (tab === "activity") {
-    setHtml(body, railActivityBodyHTML());
+    renderActivity(body);
     return;
   }
-  if (!renderReactHoldings(body, owned)) {
+  releaseReactRail(body, "railPanel");
+  if (!renderReactRail(body, "holdings", () => holdingsProjection(owned))) {
     setHtml(body, railHoldingsBodyHTML(owned));
     hydrateSprites();
   }
@@ -453,8 +426,9 @@ export function renderRightRail() {
   renderRailHeader(tab, owned);
   if (state.players[0]?.spectating || (state.players[0]?.bankrupt && !state.players[0]?.bot)) {
     const body = $("#right-rail-body");
-    releaseReactHoldings(body);
-    if (body) setHtml(body, spectatorRailHTML(state.players[0]));
+    releaseReactRail(body, "holdings");
+    const name = state.players[0].name || "PLAYER";
+    if (!renderReactRail(body, "railPanel", () => ({ kind: "spectator", name }))) setHtml(body, spectatorRailHTML(name));
     return;
   }
   renderRailBody(tab, owned);
