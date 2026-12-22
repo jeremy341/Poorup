@@ -1,9 +1,10 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '@playwright/test';
-import { clickPageNav } from './page-nav-test-helper.js';
+import { clickPageNav } from './page-nav-test-helper.ts';
 
 const OWNER = 'history-owner';
 
-function round(n, cash, placement, extra = {}) {
+function round(n: number, cash: number, placement: number, extra: { bankrupt?: boolean; entry?: Record<string, unknown> } = {}): Record<string, unknown> {
   return {
     matchId: `match-${n}`, completedAt: `2026-10-${String(10 + n).padStart(2, '0')}T12:00:00.000Z`,
     durationSeconds: 800 + n * 60, roundCount: 10 + n, boardVariant: 'standard-40', result: placement === 1 ? 'WIN' : 'ROUND',
@@ -25,7 +26,7 @@ const HISTORY = [
   round(2, 0, 3, { bankrupt: true }), round(1, 1100, 2),
 ];
 
-async function openHistory(page, history = HISTORY, gamesPlayed = 9) {
+async function openHistory(page: Page, history: Record<string, unknown>[] = HISTORY, gamesPlayed = 9) {
   await page.goto('/');
   await expect(page.locator('#view-home')).toBeVisible();
   await clickPageNav(page.locator('#home-rankings-tab'));

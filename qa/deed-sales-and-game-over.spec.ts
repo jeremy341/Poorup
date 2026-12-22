@@ -1,13 +1,14 @@
-/* global window, document */
+import type { Page, TestInfo } from '@playwright/test';
+import type { TestGame, TestPlayer } from './types/server.js';
 import assert from 'node:assert/strict';
 import { test, expect } from '@playwright/test';
 import { ROUND_LIMIT } from '../server/gameData.js';
-import { createRoom, finishedSnapshot, captureState, openDeedDetail, installFinishedRoom, expectNoPageScroll, captureDeedSurface, expectTradeFitsCard, installClient } from './support/deed-harness.mjs';
+import { createRoom, finishedSnapshot, captureState, openDeedDetail, installFinishedRoom, expectNoPageScroll, captureDeedSurface, expectTradeFitsCard, installClient } from './support/deed-harness.ts';
 
 const brownTiles = [1, 3];
 
 
-async function sellOneHouse(page, testInfo, game, index, expectedLevel) {
+async function sellOneHouse(page: Page, testInfo: TestInfo, game: TestGame, index: number, expectedLevel: number) {
   await page.locator('#deed-detail-sell').click();
   await expect.poll(() => game.getTile(index).houseCount).toBe(expectedLevel);
   if (index === 1 && expectedLevel === 1) {
@@ -25,13 +26,13 @@ async function sellOneHouse(page, testInfo, game, index, expectedLevel) {
 test('real round-limit state reaches game-over UI with authoritative winner and net-worth score', async ({ page }, testInfo) => {
   const room = createRoom('truth-round');
   const game = room.game;
-  const [cashLeader, assetLeader] = game.players;
+  const [cashLeader, assetLeader] = game.players as [TestPlayer, TestPlayer];
   cashLeader.cash = 1500;
   assetLeader.cash = 1000;
   for (const index of [37, 39]) {
-    game.tiles[index].ownerId = assetLeader.id;
+    game.tiles[index]!.ownerId = assetLeader.id;
     assetLeader.properties.push(index);
-    game.tiles[index].houseCount = 4;
+    game.tiles[index]!.houseCount = 4;
   }
   game.roundNumber = ROUND_LIMIT + 1;
   assert.equal(game.endForRoundLimit(), true);
@@ -39,9 +40,9 @@ test('real round-limit state reaches game-over UI with authoritative winner and 
   assert.equal(game.lastWinner.id, assetLeader.id);
   assert.ok(assetLeader.cash < cashLeader.cash, 'the winner must finish with less cash');
   const snapshot = finishedSnapshot(room, assetLeader);
-  assert.ok(snapshot.game.players.find(player => player.id === assetLeader.id).finalNetWorth
-    > snapshot.game.players.find(player => player.id === cashLeader.id).finalNetWorth);
-  assert.equal(snapshot.game.finalPlacements[assetLeader.id], 1);
+  assert.ok(snapshot.game.players.find(player => player.id === assetLeader.id)!.finalNetWorth
+    > snapshot.game.players.find(player => player.id === cashLeader.id)!.finalNetWorth);
+  assert.equal(snapshot.game.finalPlacements![assetLeader.id], 1);
 
   await installClient(page, snapshot);
   await expect(page.locator('#gameover-modal')).toBeVisible();
@@ -51,7 +52,7 @@ test('real round-limit state reaches game-over UI with authoritative winner and 
   const rows = page.locator('#gameover-card .go-summary-row');
   await expect(rows.first()).toContainText(assetLeader.nickname);
   const displayedWinnerScore = await page.evaluate(value => `$${value.toLocaleString()}`,
-    snapshot.game.players.find(player => player.id === assetLeader.id).finalNetWorth);
+    snapshot.game.players.find(player => player.id === assetLeader.id)!.finalNetWorth);
   await expect(rows.first()).toContainText('WINNER');
   await expect(rows.first()).not.toContainText(displayedWinnerScore);
   await expect(page.locator('#go-rematch')).toBeDisabled();
@@ -84,7 +85,7 @@ test('real round-limit state reaches game-over UI with authoritative winner and 
 test('real Brown-set sales stay even and Sell deed negotiates with a player', async ({ page }, testInfo) => {
   const room = createRoom('truth-deed', 3);
   const game = room.game;
-  const [owner, buyer, alternateBuyer] = game.players;
+  const [owner, buyer, alternateBuyer] = game.players as [TestPlayer, TestPlayer, TestPlayer];
   for (const index of brownTiles) {
     const tile = game.getTile(index);
     tile.ownerId = owner.id;
@@ -98,7 +99,7 @@ test('real Brown-set sales stay even and Sell deed negotiates with a player', as
   // Selling buildings remains a rescue option on another player's turn.
   game.currentPlayerId = buyer.id;
   const buyerCashBefore = buyer.cash;
-  const bridge = (event, payload) => {
+  const bridge = (event: string, payload: object) => {
     const response = event === 'propose-trade'
       ? game.proposeTrade('truth-deed-host', payload)
       : game.manageProperty('truth-deed-host', payload);
@@ -111,7 +112,8 @@ test('real Brown-set sales stay even and Sell deed negotiates with a player', as
   await expect(page.locator('#deed-detail-sell')).toContainText('SELL HOUSE');
   await expect(page.locator('#deed-detail-mortgage')).toBeDisabled();
   await captureDeedSurface(page, testInfo, 'deed-manager-property', 'Even building sales available off turn', 'deed-manager-property.detail.png');
-  for (const [index, expectedLevel] of [[1, 1], [3, 1], [1, 0], [3, 0]]) {
+  const sales: [number, number][] = [[1, 1], [3, 1], [1, 0], [3, 0]];
+  for (const [index, expectedLevel] of sales) {
     if (index !== 1 || expectedLevel !== 1) await openDeedDetail(page, index);
     await sellOneHouse(page, testInfo, game, index, expectedLevel);
   }
@@ -145,7 +147,7 @@ test('real Brown-set sales stay even and Sell deed negotiates with a player', as
   await captureState(page, testInfo, 'deed-sale-player-trade', 'Player chooses the deed sale price');
   await page.locator('#trade-send').click();
   await expect.poll(() => game.pendingTrade?.requestCash).toBe(137);
-  const tradeId = game.pendingTrade.id;
+  const tradeId = game.pendingTrade!.id;
   expect(game.getTile(1).ownerId).toBe(owner.id);
   expect(owner.cash).toBe(900);
   expect(game.respondToTrade('truth-deed-guest-1', { tradeId, accept: true })).toMatchObject({ success: true });
@@ -164,7 +166,7 @@ test('real Brown-set sales stay even and Sell deed negotiates with a player', as
 test('mortgaged deeds can be offered and requested without clearing their mortgage', async ({ page }, testInfo) => {
   const room = createRoom('truth-mortgaged');
   const game = room.game;
-  const [seller, buyer] = game.players;
+  const [seller, buyer] = game.players as [TestPlayer, TestPlayer];
   const airport = game.getTile(5);
   const utility = game.getTile(12);
   airport.ownerId = seller.id; seller.properties.push(5);
@@ -172,7 +174,7 @@ test('mortgaged deeds can be offered and requested without clearing their mortga
   expect(game.manageProperty('truth-mortgaged-host', { tileIndex: 5, action: 'mortgage' }).success).toBe(true);
   expect(game.manageProperty('truth-mortgaged-guest-1', { tileIndex: 12, action: 'mortgage' }).success).toBe(true);
   const beforeCash = game.players.map(player => player.cash);
-  await page.exposeFunction('__deedTruthAction', (event, payload) => ({
+  await page.exposeFunction('__deedTruthAction', (event: string, payload: object) => ({
     response: event === 'propose-trade' ? game.proposeTrade('truth-mortgaged-host', payload) : game.manageProperty('truth-mortgaged-host', payload),
     snapshot: finishedSnapshot(room, seller),
   }));
@@ -195,7 +197,7 @@ test('mortgaged deeds can be offered and requested without clearing their mortga
   await captureState(page, testInfo, 'trade-mortgaged-deeds', 'Both sides disclose the mortgages being transferred');
   await page.locator('#trade-send').click();
   await expect.poll(() => game.pendingTrade?.requestPropertyIndexes).toEqual([12]);
-  const tradeId = game.pendingTrade.id;
+  const tradeId = game.pendingTrade!.id;
   expect(game.respondToTrade('truth-mortgaged-guest-1', { tradeId, accept: true }).success).toBe(true);
   expect(airport.ownerId).toBe(buyer.id);
   expect(utility.ownerId).toBe(seller.id);
@@ -205,14 +207,14 @@ test('mortgaged deeds can be offered and requested without clearing their mortga
   // Receiving a mortgage never makes it earn rent or silently erases the debt.
   expect(game.calculateRent(airport)).toBe(0);
   expect(game.manageProperty('truth-mortgaged-guest-1', { tileIndex: 5, action: 'unmortgage' }).success).toBe(true);
-  expect(buyer.cash).toBe(beforeCash[1] - 110);
+  expect(buyer.cash).toBe(beforeCash[1]! - 110);
   expect(airport.mortgaged).toBe(false);
 });
 
 test('the engine ends an ordinary game after both other players leave and the UI explains the result', async ({ page }, testInfo) => {
   const room = createRoom('truth-standing', 3);
   const game = room.game;
-  const [winner, bankrupt, retired] = game.players;
+  const [winner, bankrupt, retired] = game.players as [TestPlayer, TestPlayer, TestPlayer];
   winner.cash = 300;
   bankrupt.cash = 6000;
   retired.cash = 4500;

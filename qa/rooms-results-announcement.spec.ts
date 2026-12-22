@@ -1,4 +1,4 @@
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 
 test('room directory announces completed searches and filters without repeating unchanged updates', async ({ page }) => {
@@ -7,7 +7,7 @@ test('room directory announces completed searches and filters without repeating 
   await openApp(page, '/');
   await page.evaluate(async () => {
     const rooms = await import('/clientRoomsUi.js');
-    rooms.configureRoomsUi({ emitServer: (_event, _payload, cb) => queueMicrotask(() => cb({ success: true, rooms: [
+    rooms.configureRoomsUi({ emitServer: (_event: string, _payload: unknown, cb: Ack) => queueMicrotask(() => cb({ success: true, rooms: [
       { roomId: 'one', name: 'Alpha', seats: 1, cap: 4, state: 'live', visibility: 'public' },
       { roomId: 'two', name: 'Beta', seats: 4, cap: 4, state: 'full', visibility: 'public' },
     ] })) });

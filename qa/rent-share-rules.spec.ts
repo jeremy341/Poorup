@@ -1,24 +1,24 @@
-/* global window, document */
-import { openApp } from './support/open-app.mjs';
+import type { Page, Route, TestInfo } from '@playwright/test';
+import { openApp } from './support/open-app.ts';
 import {test,expect} from '@playwright/test';
 import {readFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {RoomManager} from '../server/gameLogic.js';
 import {captureScreenshot} from './visual-capture/screenshot.mjs';
 
-async function fixture(page){
+async function fixture(page: Page){
   const source=await readFile(new URL('./visual-capture/ipad-modal-fixture.browser.js',import.meta.url),'utf8');
-  await page.route('**/qa/rent-rules-fixture.js',route=>route.fulfill({status:200,contentType:'text/javascript',body:source}));
+  await page.route('**/qa/rent-rules-fixture.js',(route: Route)=>route.fulfill({status:200,contentType:'text/javascript',body:source}));
   await openApp(page, '/');
-  await page.evaluate(async()=>{const {state}=await import('/clientState.js');state.players=[{id:'p1',serverId:'visual-host',clientId:'visual-host-client',name:'HOST',cash:1450,pos:0,color:'#d74438',textColor:'#d74438'},{id:'p2',serverId:'visual-guest',clientId:'visual-guest-client',name:'GUEST',cash:1200,pos:0,color:'#286ea1',textColor:'#286ea1'}];state.clientId='visual-host-client';state.roomCode='RENTQA';document.querySelector('#view-home').classList.add('is-hidden');document.querySelector('#view-game').classList.remove('is-hidden');});
+  await page.evaluate(async()=>{const {state}=await import('/clientState.js');state.players=[{id:'p1',serverId:'visual-host',clientId:'visual-host-client',name:'HOST',cash:1450,pos:0,color:'#d74438',textColor:'#d74438'},{id:'p2',serverId:'visual-guest',clientId:'visual-guest-client',name:'GUEST',cash:1200,pos:0,color:'#286ea1',textColor:'#286ea1'}];state.clientId='visual-host-client';state.roomCode='RENTQA';document.querySelector('#view-home')!.classList.add('is-hidden');document.querySelector('#view-game')!.classList.remove('is-hidden');});
   await page.addScriptTag({url:'/qa/rent-rules-fixture.js',type:'module'});await page.evaluate(()=>window.__installIpadModalCapture());
 }
-async function shot(page,info,id,label,selector){
+async function shot(page: Page,info: TestInfo,id: string,label: string,selector: string){
   if(!process.env.POORUP_VISUAL_CAPTURE_DIR)return;
   await captureScreenshot(page,info,{group:'rules',surfaceId:id,label});
   const file=path.join(process.env.POORUP_VISUAL_CAPTURE_DIR,info.project.name,'rules',id+'.detail.png');await mkdir(path.dirname(file),{recursive:true});await page.locator(selector).screenshot({path:file,animations:'disabled'});
 }
-async function noPageOverflow(page){expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1)).toBe(true);}
+async function noPageOverflow(page: Page){expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1)).toBe(true);}
 
 test('host can customize every module with either starting preset and preserve choices',async({page},info)=>{
   await openApp(page, '/');await page.locator('#home-alias').fill('RULESHOST');await page.locator('#open-create-btn').click();
@@ -55,11 +55,11 @@ test('finance off refuses new finance surfaces while accepted legacy repayment s
 test('new rent-share composer emits finite passive terms and previews the agreed amount',async({page},info)=>{
   const manager=new RoomManager(),room=manager.createRoom({socketId:'ui-investor',clientId:'ui-investor',nickname:'Investor',rulesProfile:'standard',playerFinance:true});
   room.addOrReconnectPlayer({socketId:'ui-owner',clientId:'ui-owner',nickname:'Owner'});room.startGame();
-  const game=room.game,owner=game.players[1],deed=game.getTile(3);deed.ownerId=owner.id;owner.properties.push(3);
-  const sent=[];
-  await page.exposeFunction('__rentProposal',payload=>{sent.push(payload);return game.proposePlayerContract('ui-investor',{...payload,toPlayerId:owner.id});});
+  const game=room.game,owner=game.players[1]!,deed=game.getTile(3);deed.ownerId=owner.id;owner.properties.push(3);
+  const sent: object[]=[];
+  await page.exposeFunction('__rentProposal',(payload: object)=>{sent.push(payload);return game.proposePlayerContract('ui-investor',{...payload,toPlayerId:owner.id});});
   await fixture(page);
-  await page.evaluate(()=>{const f=window.__ipadModalCapture;f.state.settings.rulesProfile='standard';f.state.settings.playerFinance=true;f.trade.configureTradeUi({emitServer:(event,payload,ack)=>window.__rentProposal(payload).then(ack),createRequestId:()=> 'ui-rent-offer'});f.trade.openFinancingModal('equity',3);});
+  await page.evaluate(()=>{const f=window.__ipadModalCapture;f.state.settings.rulesProfile='standard';f.state.settings.playerFinance=true;f.trade.configureTradeUi({emitServer:(_event: string,payload: object,ack: Ack)=>window.__rentProposal(payload).then(ack),createRequestId:()=> 'ui-rent-offer'});f.trade.openFinancingModal('equity',3);});
   await expect(page.locator('#financing-card')).toContainText('RENT SHARE');await expect(page.locator('#finance-equity-control-trigger')).toHaveCount(0);await expect(page.locator('#finance-equity-permanent')).toHaveCount(0);
   await page.locator('#finance-amount').fill('217');await expect(page.locator('#financing-preview')).toContainText('$217');
   await expect(page.locator('#finance-equity-duration')).toHaveValue('3');
@@ -70,22 +70,22 @@ test('new rent-share composer emits finite passive terms and previews the agreed
   await expect(page.locator('#financing-send')).toBeInViewport();
   await shot(page,info,'rent-share-composer','Temporary passive rent share with clear term and consequences','#financing-card');
   await page.locator('#financing-send').click();await expect.poll(()=>game.pendingPlayerContract?.amount).toBe(217);
-  expect(sent).toHaveLength(1);expect(game.pendingPlayerContract.rentShareVersion).toBe(1);expect(game.pendingPlayerContract.durationRounds).toBe(3);expect(game.pendingPlayerContract.permanent).toBe(false);expect(game.pendingPlayerContract.equityControl).toBe('passive');
-  const result=game.respondPlayerContract('ui-owner',true,'accept',game.pendingPlayerContract.id);expect(result.success).toBe(true);
+  expect(sent).toHaveLength(1);expect(game.pendingPlayerContract!.rentShareVersion).toBe(1);expect(game.pendingPlayerContract!.durationRounds).toBe(3);expect(game.pendingPlayerContract!.permanent).toBe(false);expect(game.pendingPlayerContract!.equityControl).toBe('passive');
+  const result=game.respondPlayerContract('ui-owner',true,'accept',game.pendingPlayerContract!.id);expect(result.success).toBe(true);
   expect(result.contract.expiresRound).toBe(game.roundNumber+3);expect(deed.ownerId).toBe(owner.id);
 });
 
 test('funding creates the same finite rent-share product and keeps side-by-side choices',async({page},info)=>{
   await fixture(page);
-  await page.evaluate(()=>{const f=window.__ipadModalCapture;window.__fundingTerms=[];f.sponsorship.configureSponsorshipUi({emitServer:(event,payload,ack)=>{window.__fundingTerms.push({event,payload});ack({success:false,error:'Fixture keeps request open.'});}});f.sponsorship.requestSponsorship(5);});
+  await page.evaluate(()=>{const f=window.__ipadModalCapture;window.__fundingTerms=[];f.sponsorship.configureSponsorshipUi({emitServer:(event: string,payload: Record<string, unknown>,ack: Ack)=>{window.__fundingTerms.push({event,payload});ack({success:false,error:'Fixture keeps request open.'});}});f.sponsorship.requestSponsorship(5);});
   const options=page.locator('#sponsorship-card .sponsorship-mode-options label');await expect(options).toHaveCount(2);
-  const bounds=await options.evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));expect(Math.abs(bounds[0].top-bounds[1].top)).toBeLessThanOrEqual(1);
+  const bounds=await options.evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));expect(Math.abs(bounds[0]!.top-bounds[1]!.top)).toBeLessThanOrEqual(1);
   await page.locator('#sponsorship-card input[name=mode][value=equity]').check();await expect(page.locator('#sponsorship-card')).toContainText('RENT SHARE');
   await expect(page.locator('#sponsorship-card input[name=durationRounds]')).toHaveValue('3');await expect(page.locator('#sponsorship-card [data-sponsorship-rent-terms]')).toContainText(/no capital refund/i);
   expect((await page.locator('#sponsorship-card [data-sponsorship-rent-terms]').innerText()).split(/\s+/).length).toBeLessThanOrEqual(15);
   await shot(page,info,'rent-share-funding','Gift or temporary rent-share funding at the restored width','#sponsorship-card');
   await page.locator('#sponsorship-card button[type=submit]').click();
-  const sent=await page.evaluate(()=>window.__fundingTerms);expect(sent).toHaveLength(1);expect(sent[0].event).toBe('request-sponsored-purchase');expect(Number(sent[0].payload.durationRounds)).toBe(3);expect(sent[0].payload.mode).toBe('equity');
+  const sent=await page.evaluate(()=>window.__fundingTerms);expect(sent).toHaveLength(1);expect(sent[0]!.event).toBe('request-sponsored-purchase');expect(Number(sent[0]!.payload.durationRounds)).toBe(3);expect(sent[0]!.payload.mode).toBe('equity');
   await noPageOverflow(page);
 });
 

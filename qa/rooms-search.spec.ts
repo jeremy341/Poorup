@@ -6,7 +6,7 @@ test('the rooms list narrows as you search by table name', async ({ browser }, t
   const tag = Math.random().toString(36).slice(2, 6).toUpperCase();
   const alpha = `ALPHA ${tag}`;
   const beta = `BETA ${tag}`;
-  const makeRoom = async (name, alias) => {
+  const makeRoom = async (name: string, alias: string) => {
     const page = await (await browser.newContext()).newPage();
     await page.goto('/');
     await page.locator('#home-alias').fill(alias);

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 
 for (const renderer of ['legacy', 'react']) {
   test(`outgoing deal keeps its keyboard focus while the other player rolls (${renderer})`, async ({ page: host, browser }) => {
@@ -39,7 +39,7 @@ for (const renderer of ['legacy', 'react']) {
       await sender.locator('#deals-filter-outgoing').click();
       const outgoing = sender.locator('[data-deal-view^="trade:"]');
       await outgoing.click();
-      const tradeId = (await outgoing.getAttribute('data-deal-view')).slice('trade:'.length);
+      const tradeId = (await outgoing.getAttribute('data-deal-view'))!.slice('trade:'.length);
       const adjust = sender.locator('#deal-detail-card [data-deal-action="adjust"]');
       await expect(sender.locator('#deal-detail-close')).toBeFocused();
       await sender.keyboard.press('Tab'); // Cancel trade
@@ -49,12 +49,12 @@ for (const renderer of ['legacy', 'react']) {
       await sender.evaluate(async (id) => {
         const { socket } = await import('/clientSocketAdapter.js');
         window.seenRollWithPendingTrade = false;
-        const observeRoll = ({ game }) => {
+        const observeRoll = ({ game }: { game: { lastDice?: number[]; pendingTrade?: { id?: string } | null } }) => {
           if (!game.lastDice?.some(die => die > 0) || game.pendingTrade?.id !== id) return;
           window.seenRollWithPendingTrade = true;
-          socket.off('update-state', observeRoll);
+          socket!.off('update-state', observeRoll);
         };
-        socket.on('update-state', observeRoll);
+        socket!.on('update-state', observeRoll);
       }, tradeId);
       await roller.locator('#roll-btn').click();
       await expect.poll(() => sender.evaluate(() => window.seenRollWithPendingTrade)).toBe(true);

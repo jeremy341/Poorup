@@ -1,4 +1,4 @@
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 
 async function installTurnFixture(page) {

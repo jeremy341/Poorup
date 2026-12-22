@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { clickPageNav } from './page-nav-test-helper.js';
+import { clickPageNav } from './page-nav-test-helper.ts';
 
 test('shared page headers keep active navigation and audio behavior', async ({ page }) => {
   await page.goto('/');
@@ -9,7 +9,7 @@ test('shared page headers keep active navigation and audio behavior', async ({ p
   await expect(home.locator('[data-shortcut-toggle]')).toHaveCount(0);
   await expect(home.locator('[data-global-nav] [data-about-link]')).toHaveCount(0);
   const narrow = await home.locator('[data-nav-toggle]').isVisible();
-  const navX = narrow ? null : (await home.locator('[data-global-nav]').boundingBox()).x;
+  const navX = narrow ? null : (await home.locator('[data-global-nav]').boundingBox())!.x;
 
   for (const view of ['profile', 'rankings', 'social', 'rules']) {
     await clickPageNav(home.locator(`[data-home-tab="${view}"], [data-top-surface="${view}"]`));
@@ -26,11 +26,11 @@ test('shared page headers keep active navigation and audio behavior', async ({ p
       await expect(header.locator('[data-nav-toggle]')).toBeVisible();
       await expect(header.locator('[data-nav-toggle]')).toHaveAttribute('aria-expanded', 'false');
       await expect(header.locator('[data-global-nav]')).toBeHidden();
-    } else expect(Math.abs((await header.locator('[data-global-nav]').boundingBox()).x - navX)).toBeLessThanOrEqual(1);
+    } else expect(Math.abs((await header.locator('[data-global-nav]').boundingBox())!.x - navX!)).toBeLessThanOrEqual(1);
     const canonical = page.locator('#sound-toggle-btn');
     const before = await canonical.getAttribute('aria-pressed');
     await header.locator(`#${view}-sound-toggle-btn`).click();
-    await expect(canonical).not.toHaveAttribute('aria-pressed', before);
+    await expect(canonical).not.toHaveAttribute('aria-pressed', before!);
     await header.locator('[data-page-back]').click();
     await expect(home).toBeVisible();
   }

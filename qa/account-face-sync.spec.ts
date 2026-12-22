@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '@playwright/test';
 
 // A signed-in player's face lives on the server account, so it follows them to any
@@ -7,11 +8,11 @@ test('a signed-in player keeps their face across browsers', async ({ browser }, 
   const suffix = Math.floor(Math.random() * 90000 + 10000);
   const user = `face${suffix}`;
   const pass = `Pw-${Math.random().toString(36).slice(2, 10)}!9`;
-  const face = (inkA, inkB) => Array.from({ length: 8 }, (_, r) => Array.from({ length: 8 }, (_, c) => ((r + c) % 2 ? inkA : inkB)));
+  const face = (inkA: string, inkB: string) => Array.from({ length: 8 }, (_, r) => Array.from({ length: 8 }, (_, c) => ((r + c) % 2 ? inkA : inkB)));
   const firstFace = face('#12ab34', '#cc1155');
   const secondFace = face('#2255ee', '#cc1155');
 
-  const signIn = async (page, mode) => {
+  const signIn = async (page: Page, mode: string) => {
     await page.evaluate(async (m) => { (await import('/clientAccountIdentity.js')).openAccountModal(m); }, mode);
     await page.locator('#account-username-input').fill(user);
     await page.locator('#account-password-input').fill(pass);
@@ -19,7 +20,7 @@ test('a signed-in player keeps their face across browsers', async ({ browser }, 
       await page.locator('#account-display-input').fill('FACETEST').catch(() => {});
       await expect(page.locator('#account-username-status')).toContainText('available');
     }
-    await page.locator('#account-form').evaluate(form => form.requestSubmit());
+    await page.locator('#account-form').evaluate((form: HTMLFormElement) => form.requestSubmit());
     const hasCurrentCookieAccount = async () => page.evaluate(async () => {
       const { state } = await import('/clientState.js');
       if (!state.account?.account?.id) return false;
@@ -41,17 +42,17 @@ test('a signed-in player keeps their face across browsers', async ({ browser }, 
       { timeout: 10_000 },
     ).toBe(true);
   };
-  const activeFace = page => page.evaluate(async () => {
+  const activeFace = (page: Page) => page.evaluate(async () => {
     const { state, getAppearanceMeta } = await import('/clientState.js');
     const meta = getAppearanceMeta(state.appearance);
     return { color: meta.color, grid: meta.avatarGrid };
   });
-  const choose = (page, id, color, grid) => page.evaluate(async ([id, color, grid]) => {
+  const choose = (page: Page, id: string, color: string, grid: string[][]) => page.evaluate(async ({ id, color, grid }) => {
     const { upsertProfile } = await import('/clientState.js');
     upsertProfile({ id, designName: id.toUpperCase().slice(0, 12), color, avatarGrid: grid });
     const { setActiveAppearance } = await import('/clientLobbyUi.js');
     setActiveAppearance(id);
-  }, [id, color, grid]);
+  }, { id, color, grid });
 
   const a = await (await browser.newContext()).newPage();
   await a.goto('/');

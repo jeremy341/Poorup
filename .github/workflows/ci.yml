@@ -86,7 +86,7 @@ jobs:
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
       - name: Verify typed source and checked runtime outputs
-        run: npm run typecheck:server && npm run typecheck:tests && npm run check:server-build && npm run check:typed-clients
+        run: npm run typecheck:server && npm run typecheck:tests && npm run check:server-build && npm run check:typed-clients && npm run typecheck:qa
       - name: Verify browser assets against the pinned production build
         run: npm run check:client-build
       - run: npm run lint

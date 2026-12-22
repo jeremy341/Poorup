@@ -1,37 +1,56 @@
+import type { BrowserContext, Page } from "@playwright/test";
+
+interface AccountRecord extends Record<string, unknown> {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
+interface AccountPair {
+  accountA: AccountRecord;
+  accountB: AccountRecord;
+}
+
+interface AccountReply {
+  success?: boolean;
+  sessionToken?: string;
+  account?: { id: string };
+}
+
 import { test, expect } from "@playwright/test";
 
 const DESKTOP_ONLY = "One desktop browser project proves the account flow.";
 const CLEARED_SESSION_COOKIE = "poorup_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
 
-function accountRecord({ id, username, displayName, color = "#d74438" }) {
+function accountRecord({ id, username, displayName, color = "#d74438" }: { id: string; username: string; displayName: string; color?: string }) {
   return { id, username, displayName, color, avatarGrid: null, achievements: [], stats: {}, history: [], privacy: {} };
 }
 
-function sessionCookie(value) {
+function sessionCookie(value: string) {
   return `poorup_session=${value}; Path=/; HttpOnly; SameSite=Lax`;
 }
 
-function jsonHeaders(cookie) {
+function jsonHeaders(cookie?: string): Record<string, string> {
   return cookie ? { "content-type": "application/json", "Set-Cookie": cookie } : { "content-type": "application/json" };
 }
 
-function sessionReply(account) {
+function sessionReply(account: AccountRecord) {
   return JSON.stringify({ success: true, account });
 }
 
 function signal() {
-  let fire;
-  const promise = new Promise(resolve => { fire = resolve; });
+  let fire!: () => void;
+  const promise = new Promise<void>(resolve => { fire = resolve; });
   return { promise, fire };
 }
 
 function gate() {
-  let open;
-  const promise = new Promise(resolve => { open = resolve; });
+  let open!: () => void;
+  const promise = new Promise<void>(resolve => { open = resolve; });
   return { promise, open };
 }
 
-async function readSessionCookie(context) {
+async function readSessionCookie(context: BrowserContext) {
   return (await context.cookies()).find(cookie => cookie.name === "poorup_session")?.value;
 }
 
@@ -39,7 +58,7 @@ async function readSessionCookie(context) {
 // The served page imports its selected renderer and application asynchronously.
 // Wait until the app has bound its production hooks before installing test seams,
 // or a late application boot can overwrite the test's account/socket callbacks.
-async function openReadyHome(page) {
+async function openReadyHome(page: Page) {
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-poorup-client", /^(legacy|react)$/);
   await expect(page.locator("#home-signal-sync-value")).toHaveText("LIVE SERVER");
@@ -48,7 +67,7 @@ async function openReadyHome(page) {
 // Page-side seeds. Playwright serialises these functions, so they must not
 // reference anything defined outside their own bodies.
 
-async function seedLateReplyTab(accountA) {
+async function seedLateReplyTab(accountA: AccountRecord) {
   const [{ state, saveAccountSession }, identity, social, listeners] = await Promise.all([
     import("/clientState.js"),
     import("/clientAccountIdentity.js"),
@@ -58,16 +77,16 @@ async function seedLateReplyTab(accountA) {
   window.__accountA = accountA;
   const originalFetch = window.fetch.bind(window);
   window.__logoutSessionHeader = "";
-  const routeAccountFetch = (url, options = {}) => {
-    const token = options.headers?.["x-poorup-session-token"];
+  const routeAccountFetch = (url: RequestInfo | URL, options: RequestInit = {}): Promise<Response> => {
+    const token = (options.headers as Record<string, string> | undefined)?.["x-poorup-session-token"];
     if (url === "/account/session" && token === "legacy-a") {
-      return new Promise(resolve => { window.__resolveLateSession = resolve; });
+      return new Promise<Response>(resolve => { window.__resolveLateSession = resolve as (response: unknown) => void; });
     }
     if (url === "/account/logout") {
       window.__logoutSessionHeader = token || "";
-      return Promise.resolve({ ok: true, status: 204, json: async () => ({ success: true }) });
+      return Promise.resolve({ ok: true, status: 204, json: async () => ({ success: true }) } as Response);
     }
-    if (url === "/account/session") return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) });
+    if (url === "/account/session") return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) } as Response);
     return originalFetch(url, options);
   };
   window.fetch = routeAccountFetch;
@@ -79,20 +98,20 @@ async function seedLateReplyTab(accountA) {
     requests: [], outgoing: [], invites: [], notifications: [{ id: "notice-a", title: "PRIVATE NOTICE", body: "Account A only." }], recentPlayers: [],
   };
   social.renderSocialSurface("#social-page-content");
-  window.__accountAVisibleBeforeLogout = document.querySelector("#social-page-content").textContent.includes("PRIVATE FRIEND");
+  window.__accountAVisibleBeforeLogout = document.querySelector("#social-page-content")!.textContent!.includes("PRIVATE FRIEND");
 
-  const socketHandlers = new Map();
+  const socketHandlers = new Map<string, () => void>();
   const socket = {
-    on(event, handler) { socketHandlers.set(event, handler); },
+    on(event: string, handler: () => void) { socketHandlers.set(event, handler); },
     emit() {},
   };
   listeners.configureSocketListeners(socket, { emitServer() {}, setConnectionStatus() {}, renderAll() {} });
-  socketHandlers.get("connect")();
+  socketHandlers.get("connect")!();
   window.__startLogout = () => { window.__logoutPromise = identity.logoutAccount(); };
   window.__updateAccount = identity.updateAccountFromResponse;
 }
 
-async function seedCrossTabOwner(accountA) {
+async function seedCrossTabOwner(accountA: AccountRecord) {
   const [{ state }, identity, sanitize, listeners] = await Promise.all([
     import("/clientState.js"), import("/clientAccountIdentity.js"), import("/clientSanitize.js"), import("/clientSocketListeners.js"),
   ]);
@@ -108,7 +127,7 @@ async function seedCrossTabOwner(accountA) {
   });
 }
 
-async function seedCrossTabWatcher({ accountA, accountB }) {
+async function seedCrossTabWatcher({ accountA, accountB }: AccountPair) {
   const [{ state }, identity, sanitize] = await Promise.all([
     import("/clientState.js"), import("/clientAccountIdentity.js"), import("/clientSanitize.js"),
   ]);
@@ -118,7 +137,7 @@ async function seedCrossTabWatcher({ accountA, accountB }) {
   window.__switchToB = () => identity.updateAccountFromResponse({ sessionToken: "legacy-b", account: window.__accountB });
 }
 
-async function seedLogoutTab(accountA) {
+async function seedLogoutTab(accountA: AccountRecord) {
   const [{ state }, identity, sanitize, listeners] = await Promise.all([
     import("/clientState.js"), import("/clientAccountIdentity.js"), import("/clientSanitize.js"), import("/clientSocketListeners.js"),
   ]);
@@ -129,7 +148,7 @@ async function seedLogoutTab(accountA) {
   window.__startLogout = () => { window.__logoutPromise = identity.logoutAccount(); };
 }
 
-async function seedWaitingWatcher({ accountA, accountB }) {
+async function seedWaitingWatcher({ accountA, accountB }: AccountPair) {
   const [{ state }, identity, sanitize] = await Promise.all([
     import("/clientState.js"), import("/clientAccountIdentity.js"), import("/clientSanitize.js"),
   ]);
@@ -139,12 +158,12 @@ async function seedWaitingWatcher({ accountA, accountB }) {
   window.__startLoginB = () => identity.updateAccountFromResponse({ sessionToken: "logout-legacy-b", account: accountB });
 }
 
-async function seedStalledCookieTab({ accountA, accountB }) {
+async function seedStalledCookieTab({ accountA, accountB }: AccountPair) {
   const identity = await import("/clientAccountIdentity.js");
   const nativeFetch = window.fetch.bind(window);
   window.__sessionAbortCount = 0;
   window.__sessionFetchHadSignal = false;
-  window.fetch = (url, options = {}) => {
+  window.fetch = (url: RequestInfo | URL, options: RequestInit = {}) => {
     if (url === "/account/session") {
       window.__sessionFetchHadSignal = Boolean(options.signal);
       options.signal?.addEventListener("abort", () => { window.__sessionAbortCount += 1; }, { once: true });
@@ -167,7 +186,7 @@ async function probeLegacyTokenReconnect() {
   window.__probeSocket = socket;
   window.__exchangeStatus = null;
   const realFetch = window.fetch.bind(window);
-  window.fetch = (url, options) => {
+  window.fetch = (url: RequestInfo | URL, options?: RequestInit) => {
     const request = realFetch(url, options);
     if (url !== "/account/session") return request;
     return request.then((response) => {
@@ -175,10 +194,10 @@ async function probeLegacyTokenReconnect() {
       return response;
     });
   };
-  const relayRestore = (event, payload, callback) => {
+  const relayRestore = (event: string, payload: Record<string, unknown>, callback: Ack) => {
     if (event === "restore-session") socket.emit(event, { ...payload, clientId: state.clientId }, callback);
   };
-  const ack = (event, payload) => new Promise((resolve) => socket.emit(event, payload, resolve));
+  const ack = (event: string, payload: object) => new Promise<AccountReply>((resolve) => socket.emit(event, payload, (reply) => resolve(reply as AccountReply)));
   identity.configureAccountIdentity({
     emitServer: relayRestore,
     notice() {},
@@ -193,15 +212,15 @@ async function probeLegacyTokenReconnect() {
     renderSocialSurfaces() {},
     closePlayerSurface() {},
   });
-  await new Promise((resolve) => { socket.once("connect", resolve); socket.connect(); });
+  await new Promise<void>((resolve) => { socket.once("connect", resolve); socket.connect(); });
   const username = "recon" + Date.now().toString(36).slice(-8);
   const registration = await ack("account-register", { username, displayName: "Reconnect Probe", password: "reconnect-probe-password" });
   if (!registration?.success) throw new Error("Account registration failed: " + JSON.stringify(registration));
   const login = await ack("account-login", { username, password: "reconnect-probe-password" });
   if (!login?.success) throw new Error("Account login failed: " + JSON.stringify(login));
-  window.__legacyToken = login.sessionToken;
+  window.__legacyToken = login.sessionToken!;
   identity.updateAccountFromResponse(login);
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const deadline = Date.now() + 5_000;
     const check = () => {
       if (window.__exchangeStatus === 200) return resolve();
@@ -211,10 +230,10 @@ async function probeLegacyTokenReconnect() {
     check();
   });
   await new Promise((resolve) => setTimeout(resolve, 100));
-  const accountId = login.account.id;
+  const accountId = login.account!.id;
   const tokenAfterExchange = state.account?.sessionToken || "";
   const socialBeforeReconnect = await ack("get-social-data", {});
-  const reconnected = new Promise((resolve) => socket.once("connect", resolve));
+  const reconnected = new Promise<void>((resolve) => socket.once("connect", resolve));
   socket.disconnect();
   socket.connect();
   await reconnected;
@@ -240,11 +259,11 @@ test("lost account acknowledgements release registration and account submit gate
     window.__accountEvents = [];
     window.__replyAccountRegister = false;
     const originalFetch = window.fetch.bind(window);
-    window.fetch = (url, options) => url === "/account/session"
-      ? Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) })
+    window.fetch = (url: RequestInfo | URL, options?: RequestInit) => url === "/account/session"
+      ? Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true }) } as Response)
       : originalFetch(url, options);
     configureAccountIdentity({
-      emitServer(event, payload, callback) {
+      emitServer(event: string, _payload: unknown, callback: Ack) {
         window.__accountEvents.push(event);
         if (event === "account-register" && window.__replyAccountRegister) {
           callback({
@@ -270,14 +289,14 @@ test("lost account acknowledgements release registration and account submit gate
   await expect(page.locator("#account-username-status")).toContainText("Could not check now");
   await expect(page.locator('#account-form button[type="submit"]')).toBeEnabled();
 
-  await page.locator("#account-form").evaluate((form) => form.requestSubmit());
+  await page.locator("#account-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(page.locator('#account-form button[type="submit"]')).toBeDisabled();
   await page.clock.fastForward(8_000);
   await expect(page.locator("#account-form-error")).toContainText("timed out");
   await expect(page.locator('#account-form button[type="submit"]')).toBeEnabled();
 
   await page.evaluate(() => { window.__replyAccountRegister = true; });
-  await page.locator("#account-form").evaluate((form) => form.requestSubmit());
+  await page.locator("#account-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect.poll(() => page.evaluate(async () => (await import("/clientState.js")).state.account?.account?.id)).toBe("browser-test-account");
   expect(await page.evaluate(() => window.__accountEvents.filter((event) => event === "account-register").length)).toBe(2);
 });
@@ -343,7 +362,7 @@ test("a non-null cross-tab account replacement clears the previous account state
     await expect.poll(() => pageA.evaluate(async () => (await import("/clientState.js")).state.account)).toBeNull();
     expect(await pageA.evaluate(async () => {
       const { state } = await import("/clientState.js");
-      return { friends: state.social.friends, selectedPlayer: state.selectedPlayer, stored: JSON.parse(localStorage.getItem("poorup.account.session.v1"))?.account?.id };
+      return { friends: state.social.friends, selectedPlayer: state.selectedPlayer, stored: JSON.parse(localStorage.getItem("poorup.account.session.v1")!)?.account?.id };
     })).toEqual({ friends: [], selectedPlayer: null, stored: "browser-account-b" });
     expect(sessionCalls).toBe(0);
     logoutGate.open();
@@ -414,7 +433,7 @@ test("an auth transition still releases an interrupted account submit", async ({
   });
   await page.locator("#account-username-input").fill("clock_test");
   await page.locator("#account-password-input").fill("clock-test-password-1");
-  await page.locator("#account-form").evaluate((form) => form.requestSubmit());
+  await page.locator("#account-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   const submit = page.locator('#account-form button[type="submit"]');
   await expect(submit).toBeDisabled();
   await page.evaluate(() => window.__beginAuthTransition());
@@ -436,7 +455,7 @@ test("direct logout drops a private profile draft and its edit target", async ({
     };
     state.editingProfileId = "private-profile";
     identity.configureAccountIdentity({ emitServer() {}, notice() {} });
-    window.fetch = async () => ({ ok: true, status: 204 });
+    window.fetch = async () => ({ ok: true, status: 204 }) as Response;
     await identity.logoutAccount();
     return { draft: state.profileDraft, editingProfileId: state.editingProfileId };
   });

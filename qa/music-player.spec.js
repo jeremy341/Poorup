@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { clickPageNav } from './page-nav-test-helper.js';
+import { clickPageNav } from './page-nav-test-helper.ts';
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";

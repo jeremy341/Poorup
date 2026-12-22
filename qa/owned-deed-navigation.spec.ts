@@ -1,10 +1,10 @@
-/* global window, document, process */
-import { openApp } from './support/open-app.mjs';
+import type { Page, TestInfo } from '@playwright/test';
+import { openApp } from './support/open-app.ts';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
-async function prepareBoard(page, mode) {
+async function prepareBoard(page: Page, mode?: string) {
   await openApp(page, mode ? '/?client=' + mode : '/');
   await page.evaluate(async () => {
     const [{ state }, data, board, popup, deeds] = await Promise.all([
@@ -22,27 +22,27 @@ async function prepareBoard(page, mode) {
       houses: {}, mortgaged: {}, serverTiles: [], highlight: null,
       selectedTile: null, pendingDebt: null,
     });
-    document.querySelector('#view-home').classList.add('is-hidden');
-    document.querySelector('#view-game').classList.remove('is-hidden');
+    document.querySelector('#view-home')!.classList.add('is-hidden');
+    document.querySelector('#view-game')!.classList.remove('is-hidden');
     board.buildBoard(popup.onTileClick);
     board.renderBoardState();
     window.__deedRequests = [];
     deeds.configureDeedDetail({
-      emitServer(event, payload) { window.__deedRequests.push({ event, payload }); },
+      emitServer(event: string, payload: unknown) { window.__deedRequests.push({ event, payload }); },
       renderAll() {},
     });
     window.__ownedDeedNavigation = { state, board };
   });
 }
 
-async function activateOwnedTile(page, index, activation) {
+async function activateOwnedTile(page: Page, index: number, activation: string) {
   const tile = page.locator(`#board-grid .tile[data-tile="${index}"]`);
   if (activation === 'click') await tile.click();
   else { await tile.focus(); await page.keyboard.press(activation); }
   return tile;
 }
 
-async function expectOwnedDeedOpened(page) {
+async function expectOwnedDeedOpened(page: Page) {
   await expect(page.locator('#deed-modal')).toBeVisible();
   await expect(page.locator('#popup')).toBeHidden();
   await expect(page.locator('#deed-detail-mortgage')).toBeVisible();
@@ -50,31 +50,32 @@ async function expectOwnedDeedOpened(page) {
   await expect(page.locator('#log-drawer')).toHaveClass(/is-open/);
 }
 
-async function expectPlayerOwnedActions(page) {
+async function expectPlayerOwnedActions(page: Page) {
   await expect(page.locator('#deed-detail-buy')).toBeVisible();
   await expect(page.locator('#deed-detail-trade-deed')).toBeVisible();
   await expect(page.locator('#deed-detail-bank-sale')).toHaveCount(0);
 }
 
-async function captureOwnedDeedCard(page, testInfo) {
+async function captureOwnedDeedCard(page: Page, testInfo: TestInfo) {
   const output = process.env.POORUP_OWNED_DEED_CAPTURE_DIR;
   if (!output) return;
   await mkdir(output, { recursive: true });
   await page.locator('#deed-card-detail').screenshot({ path: path.join(output, `${testInfo.project.name}.png`), animations: 'disabled' });
 }
 
-async function closeOwnedDeed(page, activation) {
+async function closeOwnedDeed(page: Page, activation: string) {
   if (activation === 'Space') await page.keyboard.press('Escape');
   else await page.locator('#deed-detail-close').click();
   await expect(page.locator('#deed-modal')).toBeHidden();
 }
 
 test('owned board deeds open management directly and return focus without an intermediate inspector', async ({ page }, testInfo) => {
-  const pageErrors = [];
+  const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await prepareBoard(page);
   await page.evaluate(async () => (await import('/clientLogDrawer.js')).toggleLogDrawerFromButton());
-  for (const [index, activation] of [[1, 'click'], [5, 'Enter'], [12, 'Space']]) {
+  const activations: [number, string][] = [[1, 'click'], [5, 'Enter'], [12, 'Space']];
+  for (const [index, activation] of activations) {
     const tile = await activateOwnedTile(page, index, activation);
     await expectOwnedDeedOpened(page);
     if (index === 1) {
@@ -122,11 +123,11 @@ for (const mode of ['legacy', 'react']) test(`${mode}: deed replies do not chang
   await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
   await page.evaluate(async () => {
     const deeds = await import('/clientDeedDetailUi.js');
-    const requests = [];
-    const announcements = [];
+    const requests: Window['__deedAcknowledgements']['requests'] = [];
+    const announcements: string[] = [];
     deeds.configureDeedDetail({
-      emitServer: (event, payload, respond) => requests.push({ event, payload, respond }),
-      announceActionStatus: message => announcements.push(message),
+      emitServer: (event: string, payload: Record<string, unknown>, respond: Ack) => requests.push({ event, payload, respond } as Window['__deedAcknowledgements']['requests'][number]),
+      announceActionStatus: (message: string) => announcements.push(message),
       renderAll: deeds.renderDeedDetail,
     });
     window.__deedAcknowledgements = { requests, announcements };
@@ -140,13 +141,13 @@ for (const mode of ['legacy', 'react']) test(`${mode}: deed replies do not chang
     await expect(modal).toBeVisible();
     await expect(close).toBeFocused();
   };
-  const submit = async count => {
+  const submit = async (count: number) => {
     await mortgage.click();
     expect(await page.evaluate(() => window.__deedAcknowledgements.requests.map(({ event, payload }) => ({ event, payload }))))
       .toEqual(Array(count).fill({ event: 'manage-property', payload: { tileIndex: 1, action: 'mortgage' } }));
   };
-  const reply = (index, response) => page.evaluate(({ index, response }) => {
-    window.__deedAcknowledgements.requests[index].respond(response);
+  const reply = (index: number, response: unknown) => page.evaluate(({ index, response }) => {
+    window.__deedAcknowledgements.requests[index]!.respond(response);
   }, { index, response });
 
   await open();
@@ -186,7 +187,7 @@ for (const mode of ['legacy', 'react']) test(`${mode}: airport fee disclosure la
     state.serverTiles = [{ index: 5, departureFee: 100, arrivalFee: 200 }];
     window.__feeRequests = [];
     flight.configureFlightUi({
-      emitServer: (event, payload, respond) => { window.__feeRequests.push({ event, payload }); respond({ success: true }); },
+      emitServer: (event: string, payload: unknown, respond: Ack) => { window.__feeRequests.push({ event, payload }); respond({ success: true }); },
       renderAll: () => {
         state.serverTiles = [{ index: 5, departureFee: 110, arrivalFee: 200 }];
         deeds.renderDeedDetail();
