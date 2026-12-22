@@ -100,10 +100,10 @@ test('all 36 server pairs × four edges × three seeds settle by 800ms; all cont
     assert.deepEqual(roll.dice.map(die => sampleDie(die, nativeSecondsAt(1240, roll.settle)).quaternion.toArray()), end.map(item => item.quaternion.toArray()));
   }
 });
-test('each actual indexed mesh face has its pip count as physically recessed wells, not flat stickers', () => {
-  const g = makeDieGeometry(), material = new MeshBasicMaterial({ vertexColors: true });
+for (const style of ['chamfer', 'sprite', 'notch']) test(`${style} die: each mesh face has its pip count as physically recessed wells, not flat stickers`, () => {
+  const g = makeDieGeometry(style), material = new MeshBasicMaterial({ vertexColors: true });
   const mesh = new Mesh(g, material); mesh.updateMatrixWorld();
-  assert.equal(g.index.count / 3, 9798);
+  assert.ok(g.index.count / 3 < 1200, 'flat pixel facets stay cheap for small devices');
   for (let f = 1; f <= 6; f++) {
     const n = new Vector3(...FACE_NORMALS[f]), tangent = Math.abs(n.x) > .5 ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0);
     const bitangent = new Vector3().crossVectors(n, tangent), ray = new Raycaster();
