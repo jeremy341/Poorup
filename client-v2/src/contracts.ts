@@ -96,6 +96,7 @@ export interface RoomCreateModel {
 export interface PurchaseChoiceModel {
   readonly title: string;
   readonly price: string;
+  readonly facts: string;
   readonly canAfford: boolean;
   readonly auction: boolean;
   readonly funding: boolean;

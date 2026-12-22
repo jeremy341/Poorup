@@ -6,6 +6,7 @@ export interface ModalTile {
   readonly kind: string;
   readonly price?: number;
   readonly group?: string;
+  readonly rent?: number;
   readonly canSeekSponsorship?: boolean;
 }
 
