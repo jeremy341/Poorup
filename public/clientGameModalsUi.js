@@ -168,6 +168,18 @@ export function presentPurchaseChoice(tile) {
     host.renderAll();
     $("#hud-choice-buy")?.focus({ preventScroll: true });
 }
+// What the buyer needs before deciding: base rent, progress in the set and cash after paying.
+function purchaseFacts(tile, price) {
+    const me = state.players[0];
+    const set = tile.group ? TILES.filter(other => other.group === tile.group) : [];
+    const held = set.filter(other => (state.owners || {})[other.i] === me?.id).length;
+    const left = Number(me?.cash ?? 0) - price;
+    return [
+        tile.rent ? `Base rent $${tile.rent.toLocaleString()}` : "",
+        set.length ? `You own ${held} of ${set.length} in this set` : "",
+        left >= 0 ? `$${left.toLocaleString()} left after buying` : `$${Math.abs(left).toLocaleString()} short`,
+    ].filter(Boolean).join(" · ");
+}
 function purchaseChoiceView(tile) {
     const price = tile.price ?? 0;
     const canAfford = Number(state.players[0]?.cash ?? 0) >= price;
@@ -175,13 +187,14 @@ function purchaseChoiceView(tile) {
     return {
         title: tile.name + (canAfford || !auction ? "" : " · TOO POOR TO BUY"),
         price: "$" + price.toLocaleString(),
+        facts: purchaseFacts(tile, price),
         canAfford,
         auction,
         funding: !auction && Boolean(tile.canSeekSponsorship) && playerFinanceEnabled(state.settings),
         onChoice: runInlineChoice,
     };
 }
-function choiceRowHTML({ title, price, canAfford, auction, funding }) {
+function choiceRowHTML({ title, price, facts, canAfford, auction, funding }) {
     const buy = `<button class="cta-red hud-choice-btn" id="hud-choice-buy" type="button" data-choice="buy" ${canAfford ? "" : "disabled"}><span class="t-label">BUY ${price}</span></button>`;
     const second = auction
         ? '<button class="btn-dark hud-choice-btn" id="hud-choice-auction" type="button" data-choice="auction"><span class="t-label">AUCTION</span></button>'
@@ -189,7 +202,7 @@ function choiceRowHTML({ title, price, canAfford, auction, funding }) {
     const sponsor = funding
         ? '<button class="btn-dark hud-choice-btn" id="hud-choice-sponsor" type="button" data-choice="sponsor"><span class="t-label">FUNDING</span></button>'
         : "";
-    const label = `<p class="hud-choice-title t-label">${esc(title)}</p>`;
+    const label = `<p class="hud-choice-title t-label">${esc(title)}</p><p class="hud-choice-facts t-micro">${esc(facts)}</p>`;
     return label + '<div class="hud-choice-buttons">' + buy + second + sponsor + '</div>';
 }
 function settleInlineChoice() {

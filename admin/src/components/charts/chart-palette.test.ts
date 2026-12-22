@@ -2,23 +2,24 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// The chart palette is read from tokens.css at render. These tests check that every chart token the palette reads
-// is defined, and that each chart label and series pair passes WCAG AA in light and dark (text 4.5:1, non-text 3:1).
-const css = readFileSync(join(resolve(process.cwd(), 'src', 'styles'), 'tokens.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const palettePath = join(resolve(process.cwd(), 'src', 'components', 'charts'), 'chart-palette.ts');
-const paletteSource = readFileSync(palettePath, 'utf8');
+// Charts are SVG, so their colours are CSS variables. These tests check that every desk token charts.css points at
+// is defined in tokens.css, and that chart text and marks pass WCAG AA in light and dark (text 4.5:1, marks 3:1).
+const read = (...parts: string[]) => readFileSync(join(resolve(process.cwd(), 'src'), ...parts), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = read('styles', 'tokens.css');
+const chartCss = read('components', 'charts', 'charts.css');
 
-function declarations(selector: string): Record<string, string> {
+function declarations(source: string, selector: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if ((match[1] ?? '').trim() !== selector) continue;
     for (const decl of (match[2] ?? '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[decl[1] ?? ''] = (decl[2] ?? '').trim();
   }
   return out;
 }
 
-const LIGHT = declarations(':root');
-const DARK = { ...LIGHT, ...declarations(":root[data-theme='dark']") };
+const SERIES = declarations(chartCss, '.chart-figure,\n.chart-spark');
+const LIGHT = { ...declarations(css, ':root'), ...SERIES };
+const DARK = { ...LIGHT, ...declarations(css, ":root[data-theme='dark']") };
 
 function resolveValue(theme: Record<string, string>, name: string): string {
   let value = theme[name];
@@ -45,9 +46,9 @@ function contrast(a: string, b: string): number {
   return ((sorted[0] ?? 0) + 0.05) / ((sorted[1] ?? 0) + 0.05);
 }
 
-describe('chart palette tokens', () => {
-  it('reads only chart tokens that tokens.css defines', () => {
-    const names = [...paletteSource.matchAll(/'(--(?:chart|desk-font)-[\w-]+)'/g)].map(match => match[1] ?? '');
+describe('chart colour tokens', () => {
+  it('points only at tokens that tokens.css defines', () => {
+    const names = [...chartCss.matchAll(/var\((--desk-[\w-]+)\)/g)].map(match => match[1] ?? '');
     expect(names.length).toBeGreaterThan(0);
     for (const name of names) expect(LIGHT[name] ?? DARK[name], name).toBeDefined();
   });
@@ -59,10 +60,10 @@ describe('chart palette tokens', () => {
     expect(contrast(resolveValue(theme, '--chart-tooltip-muted'), resolveValue(theme, '--chart-tooltip-background'))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each([['light', LIGHT], ['dark', DARK]] as const)('%s: series, baseline and gap marks pass 3:1 on the chart background', (_name, theme) => {
+  it.each([['light', LIGHT], ['dark', DARK]] as const)('%s: series, baseline and sparkline marks pass 3:1 on the chart background', (_name, theme) => {
     const background = resolveValue(theme, '--chart-background');
-    expect(contrast(resolveValue(theme, '--chart-series-primary'), background)).toBeGreaterThanOrEqual(3);
-    expect(contrast(resolveValue(theme, '--chart-series-secondary'), background)).toBeGreaterThanOrEqual(3);
-    expect(contrast(resolveValue(theme, '--chart-baseline'), background)).toBeGreaterThanOrEqual(3);
+    for (const name of ['--chart-series-primary', '--chart-series-secondary', '--chart-baseline', '--chart-spark-neutral', '--chart-spark-warn', '--chart-spark-bad']) {
+      expect(contrast(resolveValue(theme, name), background), name).toBeGreaterThanOrEqual(3);
+    }
   });
 });

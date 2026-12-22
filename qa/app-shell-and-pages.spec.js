@@ -77,12 +77,13 @@ test.describe('Poorup ruleset and social surfaces', () => {
     await expect(page.locator('#social-page-content')).toBeVisible();
     await clickPageNav(page.locator('#view-social [data-home-tab="profile"]'));
     await expect(page.locator('#view-profile')).toBeVisible();
+    await expect(page.locator('#profile-panel-overview')).toBeVisible();
     await expect(page.locator('#profile-panel-designs .profile-editor-actions')).toHaveCount(0);
     await expect(page.locator('#profile-panel-designs #profile-library-save-btn')).toHaveCount(1);
-    await expect(page.locator('#profile-panel-designs #profile-cancel-btn')).toBeVisible();
     await expect(page.locator('#profile-tab-collection, #profile-panel-collection')).toHaveCount(0);
     await page.locator('#profile-tab-designs').click();
     await expect(page.locator('#profile-panel-designs')).toBeVisible();
+    await expect(page.locator('#profile-panel-designs #profile-cancel-btn')).toBeVisible();
   });
 
   test('rankings uses one readable stage with keyboard metric navigation', async ({ page }, testInfo) => {
@@ -227,7 +228,7 @@ test.describe('Poorup ruleset and social surfaces', () => {
 
     await guest.goto('/');
     await guest.locator('#home-alias').fill('BETA');
-    await guest.locator('#play-now-btn').click();
+    await guest.locator('#join-code-btn').click();
     await guest.locator('#room-join').fill(metroCode);
     await guest.locator('#join-nickname').fill('BETA');
     await guest.locator('#join-room-submit').click();
@@ -470,7 +471,7 @@ test.describe('Landscape iPad desk contract', () => {
 
     await guest.goto('/');
     await guest.locator('#home-alias').fill('BETA');
-    await guest.locator('#play-now-btn').click();
+    await guest.locator('#join-code-btn').click();
     await guest.locator('#room-join').fill(code);
     await guest.locator('#join-nickname').fill('BETA');
     await guest.locator('#join-room-submit').click();

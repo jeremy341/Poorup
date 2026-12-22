@@ -10,7 +10,17 @@ function StatisticsRecords({ records }: { readonly records: ProfileStatisticsMod
     </div>)}</dl>;
 }
 
-export function ProfileStatistics({ headline, recent, emptyResults, records, economy, activity }: ProfileStatisticsModel) {
+function EmptyStatistics({ note, kept }: NonNullable<ProfileStatisticsModel['empty']>) {
+  return <section className="profile-stats-empty panel noise pad-16" aria-labelledby="profile-stats-empty-title">
+    <h2 className="t-section g100" id="profile-stats-empty-title">No finished games yet</h2>
+    {note && <p className="t-body ink-2">{note}</p>}
+    <button className="cta-red profile-stats-play" type="button" data-play-now=""><span className="cta-text cta-text-sm">Play Now</span></button>
+    {kept.length > 0 && <StatisticsRecords records={kept} />}
+  </section>;
+}
+
+export function ProfileStatistics({ empty, recent, emptyResults, records, economy, activity }: ProfileStatisticsModel) {
+  if (empty) return <EmptyStatistics {...empty} />;
   const content = {
     results: <>
       {recent.length
@@ -24,11 +34,7 @@ export function ProfileStatistics({ headline, recent, emptyResults, records, eco
     'deals-events': <StatisticsRecords records={activity} />,
   } satisfies Record<StatTab, React.ReactNode>;
   return <>
-    <section className="profile-stats-overview panel noise" aria-label="Statistics overview">
-      <div><span className="t-micro g400">PERFORMANCE</span><h2 className="t-section g100">Statistics</h2></div>
-      <div className="profile-stats-headline">{headline.map(([label, value, tone]) =>
-        <div className="profile-stats-kpi" key={label}><span className="t-micro ink-3">{label}</span><strong className={'t-label f18 ' + tone}>{value}</strong></div>)}</div>
-    </section>
+    <h2 className="sr-only">Statistics</h2>
     <div className="profile-stats-categories">
       <div className="profile-stat-tabs" role="tablist" aria-label="Statistics categories">{PROFILE_STAT_TABS.map(({ id, label }, index) =>
         <button key={id} className={'profile-stat-tab' + (index === 0 ? ' is-active' : '')} type="button" role="tab" id={'profile-stat-tab-' + id}

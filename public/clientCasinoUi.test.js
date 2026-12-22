@@ -16,8 +16,9 @@ assert.doesNotMatch(source, /EUROPEAN WHEEL|Choose a disclosed pocket|The server
 assert.match(source, /class="sr-only" id="casino-modal-description">Choose a pocket and stake your in-game cash\.<\/p>/, 'the dialog retains a short accessible description');
 assert.match(source, /18\/37 · 1:1/);
 assert.match(source, /1\/37 · 35:1/);
-assert.match(source, /limits\.lastResult \? "" : " hidden"/, 'hide only the empty result');
-assert.match(source, /removeAttribute\("hidden"\)/, 'a settled result becomes visible');
+assert.match(source, /hidden: !limits\.lastResult/, 'hide only the empty result');
+assert.match(source, /result\.hidden \? " hidden" : ""/, 'the legacy markup applies that visibility');
+assert.match(source, /if \(casinoResult\)\s+return \{ text: casinoResultCopy\(casinoResult\), live: "off", hidden: false \}/, 'a settled result becomes visible');
 const css = siteCss();
 assert.match(css, /#casino-modal \.casino-choice\s*\{[^}]*min-height: 60px/, 'the bet choices provide a taller target');
 assert.match(css, /input:focus-visible/, 'radio choices retain keyboard focus');

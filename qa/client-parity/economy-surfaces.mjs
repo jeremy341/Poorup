@@ -284,7 +284,7 @@ async function reachBoard(host, guest, server, roomCode) {
   await host.locator('#room-create-btn').click();
   await host.locator('#setup-start-btn').click();
   await visit(guest, 'UXGUEST');
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill(roomCode);
   await guest.locator('#join-nickname').fill('UXGUEST');
   await guest.locator('#join-room-submit').click();

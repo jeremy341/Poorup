@@ -2,188 +2,71 @@
 // Generated from client-ts/clientRailRender.ts. Do not edit directly.
 // rail. Complex computations stay in small helpers so every tab renders from
 // the same server snapshot.
-import { esc, setHtml, setText } from "./clientDom.js";
+import { esc, hasInPlaceMutation, setHtml, setText } from "./clientDom.js";
 import { avatarFaceView, avatarHTML, hydrateSprites } from "./clientSprites.js";
 import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { TILES } from "./clientBoardData.js";
 import { state as roomState } from "./clientState.js";
-import { playerFinanceEnabled, isRentShare, contractLabel, collateralCreditSummary } from "./clientFinanceRules.js";
 import { propertyRowHTML, propertyRowView } from "./clientDeedsRender.js";
-import { contractOfferRailActionCopy } from "./clientDealUi.js";
-import { MARKET_LABELS } from "./clientMarketCatalog.js";
-import { formatMoney } from "./clientMoney.js";
+import { activityProjection, normalizeActivityMode } from "./clientRailActivity.js";
+import { dealContracts, dealsPlayerRow, dealsProjection, displayCash, itemCountForPlayer, normalizeDealsFilter } from "./clientRailDeals.js";
 // This adapter reads the existing room state at render time, not a second store.
 const state = roomState;
 const $ = (selector) => document.querySelector(selector);
-const renderHoldingsSlot = renderClientSlot;
-function displayCash(player) {
-    return Number(player?.visualCash ?? player?.cash ?? 0).toLocaleString();
-}
-export function tradePlayerRowHTML(p, seed) {
-    const deedCount = TILES.filter((t) => state.owners[t.i] === p.id).length;
-    const canTrade = state.phase === "playing";
+const renderRailSlot = renderClientSlot;
+const DEAL_FILTERS = [["needs-you", "NEEDS YOU"], ["active", "ACTIVE"], ["outgoing", "OUTGOING"]];
+function playerRowHTML(row, avatar) {
     return `<div class="trade-player-row">
-    <div class="trade-player-avatar">${avatarHTML(p, 4, seed)}</div>
+    <div class="trade-player-avatar">${avatar}</div>
     <div class="trade-player-info">
-      <span class="t-label f13" style="color:${p.textColor}">${esc(p.name)}</span>
-      <span class="t-micro ink-3 trade-player-detail">$${displayCash(p)} · ${deedCount} DEED${deedCount === 1 ? "" : "S"}</span>
+      <span class="t-label f13" style="color:${row.textColor}">${esc(row.name)}</span>
+      <span class="t-micro ink-3 trade-player-detail">${row.detail}</span>
     </div>
-    <button class="btn-dark" data-trade="${p.id}" ${canTrade ? "" : "disabled"}><span class="t-label f11">TRADE</span></button>
+    <button class="btn-dark" data-trade="${row.id}" ${row.canTrade ? "" : "disabled"}><span class="t-label f11">TRADE</span></button>
   </div>`;
 }
-function financeStatusTone(loan) {
-    if (loan?.status === "defaulted")
-        return "red";
-    return "g300";
-}
-function financeStatusText(loan) {
-    if (!loan)
-        return "NO DEBT";
-    return String(loan.status).toUpperCase();
+export function tradePlayerRowHTML(p, seed) {
+    return playerRowHTML(dealsPlayerRow(state, p, seed), avatarHTML(p, 4, seed));
 }
 function financeMetricCellHTML([label, value]) {
-    return `<div><span class="t-micro ink-3">${label}</span><strong class="t-label f12 g100">${esc(String(value))}</strong></div>`;
+    return `<div><span class="t-micro ink-3">${label}</span><strong class="t-label f12 g100">${esc(value)}</strong></div>`;
 }
-function financeMetricsBlock(loanMetrics) {
-    if (!loanMetrics.length)
+function financeMetricsBlock(metrics) {
+    if (!metrics.length)
         return "";
-    return `<div class="finance-bank-metrics">${loanMetrics.map(financeMetricCellHTML).join("")}</div>`;
+    return `<div class="finance-bank-metrics">${metrics.map(financeMetricCellHTML).join("")}</div>`;
 }
-function financeActionsBlock(loanAction) {
-    if (!loanAction)
-        return "";
-    return `<div class="finance-bank-actions">${loanAction}</div>`;
-}
-function repayActionHTML(loan, disabled) {
-    const remaining = Math.max(1, Math.floor(Number(loan.remaining) || 1));
-    const flag = disabled ? "disabled" : "";
+function bankActionHTML(action) {
+    if (action.kind === "unavailable")
+        return `<p class="t-body ink-2 finance-bank-unavailable" data-bank-offer-reason>${esc(action.reason)}</p>`;
+    const flag = action.disabled ? "disabled" : "";
+    if (action.kind === "review")
+        return `<button class="cta-red finance-bank-action" type="button" data-bank-offer-open aria-haspopup="dialog" aria-controls="bank-loan-modal" ${flag}><span class="cta-text cta-text-sm">${action.label}</span></button>`;
+    const remaining = action.remaining;
     return `<div class="finance-repay-controls"><label class="t-micro ink-3" for="bank-repay-amount">AMOUNT TO REPAY</label><input class="field finance-repay-input" id="bank-repay-amount" data-bank-repay-amount type="number" min="1" max="${remaining}" step="1" value="${remaining}" inputmode="numeric" ${flag} aria-label="Amount to repay on bank loan"><button class="cta-red finance-bank-action" type="button" data-bank-action="repay" ${flag}><span class="cta-text cta-text-sm">REPAY</span></button></div>`;
 }
-function takeActionHTML(offer, disabled) {
-    const amount = Number(offer.principal || 0).toLocaleString();
-    const flag = disabled ? "disabled" : "";
-    return `<button class="cta-red finance-bank-action" type="button" data-bank-offer-open aria-haspopup="dialog" aria-controls="bank-loan-modal" ${flag}><span class="cta-text cta-text-sm">REVIEW $${amount} CREDIT</span></button>`;
-}
-function bankLoanActionHTML(loan, offer, disabled) {
-    if (loan && ["active", "due"].includes(loan.status))
-        return repayActionHTML(loan, disabled);
-    if (state.settings.bankLoans === true && offer?.available)
-        return takeActionHTML(offer, disabled);
-    if (!loan && offer?.reason)
-        return `<p class="t-body ink-2 finance-bank-unavailable" data-bank-offer-reason>${esc(offer.reason)}</p>`;
-    return "";
-}
-function activeLoanMetrics(loan) {
-    const remaining = `$${Number(loan.remaining || 0).toLocaleString()}`;
-    const dueRound = loan.dueRound || "-";
-    const collateral = loan.collateralName || "NONE";
-    return [["STATUS", String(loan.status).toUpperCase()], ["REMAINING", remaining], ["DUE ROUND", dueRound], ["COLLATERAL", collateral]];
-}
-function offerMetrics(offer) {
-    const advance = `$${Number(offer.principal || 0).toLocaleString()}`;
-    const totalDue = `$${Number(offer.totalDue || 0).toLocaleString()}`;
-    const collateral = offer.collateralName || "NONE";
-    const interestRate = Number(offer.principal) > 0 ? `${(Number(offer.premium || 0) / Number(offer.principal) * 100).toFixed(0)}%` : "-";
-    return [["ADVANCE", advance], ["INTEREST", `$${Number(offer.premium || 0).toLocaleString()} · ${interestRate}`], ["TOTAL DUE", totalDue], ["DUE ROUND", offer.dueRound ?? "-"], ["CURE ROUND", offer.cureRound ?? "-"], ["SEVERITY", String(offer.severity || "-").toUpperCase()], ["COLLATERAL", collateral]];
-}
-function bankLoanMetrics(loan, offer) {
-    if (loan)
-        return activeLoanMetrics(loan);
-    if (offer?.available)
-        return offerMetrics(offer);
-    return [];
-}
-function paidLoanCopy(loan) {
-    const paidRound = loan.paidRound || "-";
-    return `PAID IN ROUND ${paidRound} · You may qualify for emergency credit again when cash is low.`;
-}
-function bankOfferCopy(offer) {
-    if (offer?.available)
-        return "Emergency liquidity is available. Read every term before accepting.";
-    const reason = offer?.reason;
-    if (reason)
-        return reason;
-    return "Bank credit is unavailable right now.";
-}
-function bankLoanCopy(loan, offer) {
-    if (!loan)
-        return offer?.available ? bankOfferCopy(offer) : "Emergency credit is unavailable right now.";
-    if (loan.status === "defaulted")
-        return "DEFAULTED · The bank has closed this credit line for the rest of the round.";
-    if (loan.status === "paid")
-        return paidLoanCopy(loan);
-    return `Repay before round ${loan.dueRound}. The cure window ends after round ${loan.cureRound}.`;
-}
-function financeBankHeadHTML(loan) {
-    return '<div><div class="t-micro g400">BANK CREDIT · LIVE</div><h3 class="t-section g100" id="bank-credit-heading">Emergency liquidity</h3></div><span class="t-micro ' + financeStatusTone(loan) + '">' + financeStatusText(loan) + '</span>';
-}
-function railFinanceBodyHTML() {
-    const me = state.players[0];
-    const loan = me?.bankLoan;
-    const offer = me?.bankLoanOffer;
-    if (state.settings.bankLoans === false && !loan && !offer)
+function financeActionsBlock(action) {
+    if (!action)
         return "";
-    const loanCopy = [bankLoanCopy(loan, offer), collateralCreditSummary(loan || offer)].filter(Boolean).join(" ");
-    const bankActionDisabled = state.phase !== "playing" || state.turnIndex !== 0;
-    const loanAction = bankLoanActionHTML(loan, offer, bankActionDisabled);
-    const loanMetrics = bankLoanMetrics(loan, offer);
-    return '<details class="finance-bank panel noise"' + (state.financeBankOpen ? ' open' : '') + '><summary class="finance-bank-head">' + financeBankHeadHTML(loan) + '</summary>' + financeMetricsBlock(loanMetrics) + '<p class="t-body ink-2 finance-bank-copy">' + esc(loanCopy) + '</p>' + financeActionsBlock(loanAction) + '<p class="t-micro ink-3 finance-bank-note">Predatory terms are fixed at acceptance. The bank never negotiates.</p></details>';
+    return `<div class="finance-bank-actions">${bankActionHTML(action)}</div>`;
 }
-function casinoResultCopy(last) {
-    if (!last)
-        return "NO SPIN YET · THE HOUSE EDGE IS VISIBLE";
-    const color = String(last.resultColor || "").toUpperCase();
-    const pocket = Number(last.pocket || 0);
-    const net = Number(last.net || 0);
-    const sign = Number(last.net) >= 0 ? "+" : "";
-    return "LAST SPIN · " + color + " " + pocket + " · " + sign + formatMoney(net);
+function railFinanceBodyHTML(bank) {
+    if (!bank)
+        return "";
+    const head = '<div><div class="t-micro g400">BANK CREDIT · LIVE</div><h3 class="t-section g100" id="bank-credit-heading">Emergency liquidity</h3></div><span class="t-micro ' + bank.tone + '">' + esc(bank.status) + '</span>';
+    return '<details class="finance-bank panel noise"' + (bank.open ? ' open' : '') + '><summary class="finance-bank-head">' + head + '</summary>' + financeMetricsBlock(bank.metrics) + '<p class="t-body ink-2 finance-bank-copy">' + esc(bank.copy) + '</p>' + financeActionsBlock(bank.action) + '<p class="t-micro ink-3 finance-bank-note">Predatory terms are fixed at acceptance. The bank never negotiates.</p></details>';
 }
 const CASINO_OFF_HTML = '<section class="economy-empty panel noise"><img src="/assets/casino-wheel.svg" alt="" width="40" height="40"><span class="t-micro g400">OPTIONAL TABLE ADD-ON</span><strong class="t-label f13 g100">CASINO ACCESS IS OFF</strong><p class="t-body ink-2">The host can enable virtual-money European roulette before the round begins.</p></section>';
-function railCasinoBodyHTML() {
-    const casino = state.economy?.casino || {};
-    if (!casino.enabled)
-        return CASINO_OFF_HTML;
-    const last = casino.lastResult;
-    const resultCopy = casinoResultCopy(last);
-    return `<section class="economy-surface casino-surface" aria-labelledby="casino-heading"><div class="economy-surface-head"><img src="/assets/casino-wheel.svg" alt="" width="32" height="32"><div><span class="t-micro g400">EUROPEAN WHEEL · SERVER SETTLED</span><h3 class="t-section g100" id="casino-heading">Place a bet</h3></div></div><div class="casino-odds" aria-label="Roulette odds"><span><strong>RED</strong><small>18 / 37 · 1:1</small></span><span><strong>BLACK</strong><small>18 / 37 · 1:1</small></span><span><strong class="green">GREEN 0</strong><small>1 / 37 · 35:1</small></span></div><button class="btn-dark casino-desk-open" type="button" data-casino-desk aria-haspopup="dialog" aria-controls="casino-modal"><span class="t-label f11">OPEN CASINO DESK</span></button><div class="economy-result" aria-live="polite">${resultCopy}</div><p class="t-micro ink-3 economy-note">Stakes come from your in-game cash. Loan-backed cash cannot enter the casino. Bets open in the Casino Desk.</p></section>`;
+function casinoHTML({ result }) {
+    return `<section class="economy-surface casino-surface" aria-labelledby="casino-heading"><div class="economy-surface-head"><img src="/assets/casino-wheel.svg" alt="" width="32" height="32"><div><span class="t-micro g400">EUROPEAN WHEEL · SERVER SETTLED</span><h3 class="t-section g100" id="casino-heading">Place a bet</h3></div></div><div class="casino-odds" aria-label="Roulette odds"><span><strong>RED</strong><small>18 / 37 · 1:1</small></span><span><strong>BLACK</strong><small>18 / 37 · 1:1</small></span><span><strong class="green">GREEN 0</strong><small>1 / 37 · 35:1</small></span></div><button class="btn-dark casino-desk-open" type="button" data-casino-desk aria-haspopup="dialog" aria-controls="casino-modal"><span class="t-label f11">OPEN CASINO DESK</span></button><div class="economy-result" aria-live="polite">${result}</div><p class="t-micro ink-3 economy-note">Stakes come from your in-game cash. Loan-backed cash cannot enter the casino. Bets open in the Casino Desk.</p></section>`;
 }
 const MARKET_OFF_HTML = '<section class="economy-empty panel noise"><img src="/assets/market-chart.svg" alt="" width="40" height="40"><span class="t-micro g400">OPTIONAL TABLE ADD-ON</span><strong class="t-label f13 g100">MARKET ACCESS IS OFF</strong><p class="t-body ink-2">The host can enable fictional sector indexes before the round begins.</p></section>';
-function pnlSign(pnl) {
-    if (pnl >= 0)
-        return "+";
-    return "";
-}
-function marketRowHTML(id, label, quotes, positions) {
-    const quote = Number(quotes[id] || 100);
-    const position = positions[id] || {};
-    const pnl = Number(position.realizedPnl || 0);
-    return '<div class="market-row"><div><strong class="t-label f11 g100">' + label + '</strong><span class="t-micro ink-3">' + Number(position.quantity || 0) + ' UNITS · ' + pnlSign(pnl) + formatMoney(pnl) + ' REALIZED</span></div><strong class="t-label f13 g300">' + formatMoney(quote) + '</strong></div>';
-}
-function marketRowsHTML(market) {
-    const quotes = market.quotes || {};
-    const positions = market.positions || state.players[0]?.marketPositions || {};
-    return Object.keys(MARKET_LABELS).map(id => marketRowHTML(id, MARKET_LABELS[id], quotes, positions)).join("");
-}
-function marketRound(market) {
-    return Number(market.round || 0);
-}
 function marketRiskSummaryHTML(market) {
-    const margin = market.margin || {};
-    const shortQuantity = Object.values(market.shorts?.positions || {})
-        .reduce((sum, position) => sum + Math.max(0, Math.floor(Number(position?.quantity) || 0)), 0);
-    const openOptions = (market.options || []).filter(option => option.status === "open").length;
-    return `<div class="market-risk-strip" aria-label="Market obligations"><div><span class="t-micro ink-3">MARGIN</span><strong class="t-label f11 g100">${formatMoney(margin.balance)}</strong><span class="t-micro ink-3">MAINT ${formatMoney(margin.maintenance)}</span></div><div><span class="t-micro ink-3">RESERVED</span><strong class="t-label f11 g300">${formatMoney(market.shorts?.reservedCash)}</strong><span class="t-micro ink-3">CASH HELD</span></div><div><span class="t-micro ink-3">SHORTS</span><strong class="t-label f11 g100">${shortQuantity}</strong><span class="t-micro ink-3">UNITS OPEN</span></div><div><span class="t-micro ink-3">OPTIONS</span><strong class="t-label f11 g100">${openOptions}</strong><span class="t-micro ink-3">POSITIONS OPEN</span></div></div>`;
+    return `<div class="market-risk-strip" aria-label="Market obligations"><div><span class="t-micro ink-3">MARGIN</span><strong class="t-label f11 g100">${market.marginBalance}</strong><span class="t-micro ink-3">MAINT ${market.marginMaintenance}</span></div><div><span class="t-micro ink-3">RESERVED</span><strong class="t-label f11 g300">${market.reservedCash}</strong><span class="t-micro ink-3">CASH HELD</span></div><div><span class="t-micro ink-3">SHORTS</span><strong class="t-label f11 g100">${market.shortQuantity}</strong><span class="t-micro ink-3">UNITS OPEN</span></div><div><span class="t-micro ink-3">OPTIONS</span><strong class="t-label f11 g100">${market.openOptions}</strong><span class="t-micro ink-3">POSITIONS OPEN</span></div></div>`;
 }
-function railMarketBodyHTML() {
-    const market = state.economy?.market || {};
-    if (!market.enabled)
-        return MARKET_OFF_HTML;
-    const rows = marketRowsHTML(market);
-    const complexity = String(market.complexity || "basic").toUpperCase();
-    const expansion = complexity === "BASIC"
-        ? "No leverage, shorting, or derivatives."
-        : `COMPLEXITY ${complexity} · obligations are fully disclosed and collateralized.`;
-    return `<section class="economy-surface market-surface" aria-labelledby="market-heading"><div class="economy-surface-head"><img src="/assets/market-chart.svg" alt="" width="32" height="32"><div><span class="t-micro g400">FICTIONAL EXCHANGE · ROUND ${marketRound(market)}</span><h3 class="t-section g100" id="market-heading">Sector indexes</h3></div><span class="t-micro g300">${complexity}</span></div>${marketRiskSummaryHTML(market)}<button class="btn-dark market-desk-open" type="button" data-market-desk aria-haspopup="dialog" aria-controls="market-modal"><span class="t-label f11">OPEN MARKET DESK · 11 INDEXES</span></button><div class="market-list thin-scroll" aria-label="Shared sector index quotes">${rows}</div><p class="t-micro ink-3 economy-note">Sector names are display labels, not deed ownership. Round drift and global events move all shared quotes; your orders affect only your holdings and P&amp;L. ${expansion} Select an index, review its chart, and place orders in the Market Desk.</p></section>`;
+function marketHTML(market) {
+    const rows = market.rows.map(row => '<div class="market-row"><div><strong class="t-label f11 g100">' + row.label + '</strong><span class="t-micro ink-3">' + row.holding + '</span></div><strong class="t-label f13 g300">' + row.quote + '</strong></div>').join("");
+    return `<section class="economy-surface market-surface" aria-labelledby="market-heading"><div class="economy-surface-head"><img src="/assets/market-chart.svg" alt="" width="32" height="32"><div><span class="t-micro g400">FICTIONAL EXCHANGE · ROUND ${market.round}</span><h3 class="t-section g100" id="market-heading">Sector indexes</h3></div><span class="t-micro g300">${market.complexity}</span></div>${marketRiskSummaryHTML(market)}<button class="btn-dark market-desk-open" type="button" data-market-desk aria-haspopup="dialog" aria-controls="market-modal"><span class="t-label f11">OPEN MARKET DESK · 11 INDEXES</span></button><div class="market-list thin-scroll" aria-label="Shared sector index quotes">${rows}</div><p class="t-micro ink-3 economy-note">Sector names are display labels, not deed ownership. Round drift and global events move all shared quotes; your orders affect only your holdings and P&amp;L. ${market.expansion} Select an index, review its chart, and place orders in the Market Desk.</p></section>`;
 }
 const LEGACY_RAIL_TABS = {
     deeds: "holdings",
@@ -196,23 +79,6 @@ const LEGACY_RAIL_TABS = {
 function normalizeRailTab(value) {
     const next = value && (LEGACY_RAIL_TABS[value] || value);
     return next === "deals" || next === "activity" ? next : "holdings";
-}
-function normalizeDealsFilter(value) {
-    return value === "active" || value === "outgoing" ? value : "needs-you";
-}
-function normalizeActivityMode(value) {
-    return value === "predictions" || value === "casino" ? value : "indexes";
-}
-function itemEntriesForPlayer(player) {
-    const source = player?.items;
-    if (Array.isArray(source))
-        return source.filter((item) => !!item && typeof item === "object");
-    if (!source || typeof source !== "object")
-        return [];
-    return Object.entries(source).map(([itemId, item]) => ({ itemId, ...(item || {}) }));
-}
-function itemCountForPlayer(player) {
-    return itemEntriesForPlayer(player).reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item.quantity) || 0)), 0);
 }
 function walletLineHTML(player) {
     const items = itemCountForPlayer(player);
@@ -259,97 +125,159 @@ function holdingsProjection(owned) {
         deeds: sortedDeeds(owned).map(tile => propertyRowView(tile, { showRent: false })),
     };
 }
-function holdingsHost(rail) {
-    return rail?.querySelector("#react-holdings");
+const REACT_HOSTS = { holdings: "react-holdings", railPanel: "react-rail-panel" };
+function reactHost(rail, slot) {
+    return rail?.querySelector(`#${REACT_HOSTS[slot]}`);
 }
-function renderReactHoldings(rail, owned) {
-    if (!rail || !hasClientRenderer("holdings"))
+function renderReactRail(rail, slot, model) {
+    if (!rail || !hasClientRenderer(slot))
         return false;
-    let mount = holdingsHost(rail);
+    let mount = reactHost(rail, slot);
     if (!mount) {
         mount = document.createElement("div");
-        mount.id = "react-holdings";
+        mount.id = REACT_HOSTS[slot];
         mount.style.display = "contents";
         rail.replaceChildren(mount);
     }
-    return renderHoldingsSlot("holdings", mount, holdingsProjection(owned));
+    return renderRailSlot(slot, mount, model());
 }
-function releaseReactHoldings(rail) {
-    const mount = hasClientRenderer("holdings") && holdingsHost(rail);
+function releaseReactRail(rail, slot) {
+    const mount = hasClientRenderer(slot) && reactHost(rail, slot);
     if (!mount)
         return;
-    // Deals, Activity, and spectator continue to own their original DOM.
-    // Unmount before those renderers replace the right-rail contents.
-    renderHoldingsSlot("holdings", mount, null);
+    // Each surface owns the rail alone. Unmount before another one replaces the
+    // right-rail contents.
+    renderRailSlot(slot, mount, null);
     mount.remove();
 }
-function dealsFilterHTML() {
-    const current = normalizeDealsFilter(state.dealsFilter);
-    return `<div class="deals-filter-bar" role="tablist" aria-label="Deal views"><button class="deals-filter${current === "needs-you" ? " is-active" : ""}" id="deals-filter-needs-you" type="button" role="tab" aria-selected="${current === "needs-you"}" aria-controls="deals-panel" data-deals-filter="needs-you"><span class="t-label f11">NEEDS YOU</span></button><button class="deals-filter${current === "active" ? " is-active" : ""}" id="deals-filter-active" type="button" role="tab" aria-selected="${current === "active"}" aria-controls="deals-panel" data-deals-filter="active"><span class="t-label f11">ACTIVE</span></button><button class="deals-filter${current === "outgoing" ? " is-active" : ""}" id="deals-filter-outgoing" type="button" role="tab" aria-selected="${current === "outgoing"}" aria-controls="deals-panel" data-deals-filter="outgoing"><span class="t-label f11">OUTGOING</span></button></div>`;
+function dealsFilterHTML(current) {
+    return `<div class="deals-filter-bar" role="tablist" aria-label="Deal views">${DEAL_FILTERS.map(([id, label]) => `<button class="deals-filter${current === id ? " is-active" : ""}" id="deals-filter-${id}" type="button" role="tab" aria-selected="${current === id}" aria-controls="deals-panel" data-deals-filter="${id}"><span class="t-label f11">${label}</span></button>`).join("")}</div>`;
 }
-function dealsPlayerDirectoryHTML(filter) {
-    if (filter !== "needs-you")
+function dealsPlayerDirectoryHTML(directory) {
+    if (!directory)
         return "";
-    if (!state.settings.trading)
-        return `<section class="rail-section deals-directory"><span class="t-micro ink-3">PLAYER DEALS</span><p class="t-body ink-3 right-rail-empty">TRADING IS OFF FOR THIS ROUND.</p></section>`;
-    const others = state.players.filter((player) => player.id !== "p1");
-    if (!others.length)
-        return `<section class="rail-section deals-directory"><span class="t-micro ink-3">PLAYER DEALS</span><p class="t-body ink-3 right-rail-empty">NO OTHER PLAYERS AT THE TABLE.</p></section>`;
-    const rows = others.map((player) => tradePlayerRowHTML(player, state.players.indexOf(player))).join("");
-    return `<section class="rail-section deals-directory" aria-labelledby="deals-directory-heading"><div class="rail-section-head"><span class="t-micro g400" id="deals-directory-heading">PLAYER DEALS</span><span class="t-micro ink-3">${others.length} AVAILABLE</span></div><div class="deals-player-list">${rows}</div></section>`;
+    if (directory.kind === "note")
+        return `<section class="rail-section deals-directory"><span class="t-micro ink-3">PLAYER DEALS</span><p class="t-body ink-3 right-rail-empty">${directory.note}</p></section>`;
+    const rows = directory.rows.map((row) => {
+        const seat = state.players.findIndex((player) => player.id === row.id);
+        return playerRowHTML(row, avatarHTML(state.players[seat], 4, seat));
+    }).join("");
+    return `<section class="rail-section deals-directory" aria-labelledby="deals-directory-heading"><div class="rail-section-head"><span class="t-micro g400" id="deals-directory-heading">PLAYER DEALS</span><span class="t-micro ink-3">${directory.available}</span></div><div class="deals-player-list">${rows}</div></section>`;
 }
-function railDealsBodyHTML() {
+function financeSubheadHTML(label) {
+    return '<span class="t-micro g400">' + label + '</span>';
+}
+function contractRepayHTML(id, remaining) {
+    return '<div class="contract-repay-controls"><label class="t-micro ink-3" for="contract-repay-' + esc(id) + '">AMOUNT</label><input class="field contract-repay-input" id="contract-repay-' + esc(id) + '" data-contract-repay-amount type="number" min="1" max="' + remaining + '" step="1" value="' + remaining + '" inputmode="numeric" aria-label="Amount to repay on player contract"><button class="btn-dark" type="button" data-player-contract-repay="' + esc(id) + '"><span class="t-label f11">REPAY</span></button></div>';
+}
+function financeViewHTML(id) {
+    if (!id)
+        return "";
+    return '<button class="btn-dark" type="button" data-finance-view="' + esc(id) + '"><span class="t-label f11">VIEW</span></button>';
+}
+function dealItemHTML(item) {
+    if (item.kind === "card") {
+        return '<button class="' + item.className + '" type="button" data-deal-view="' + esc(item.view) + '"><strong class="t-label f12 g100">' + esc(item.title) + '</strong><span class="t-micro ink-3">' + esc(item.detail) + '</span><span class="t-micro g400">' + esc(item.action) + '</span></button>';
+    }
+    const copy = '<div><strong class="t-label f11 g100">' + esc(item.title) + '</strong><span class="t-micro ink-3">' + esc(item.detail) + '</span></div>';
+    if (item.kind === "share")
+        return '<div class="player-contract-row">' + copy + financeViewHTML(item.viewId) + '</div>';
+    const repay = item.repayMax === null ? "" : contractRepayHTML(item.id, item.repayMax);
+    return '<div class="player-contract-row">' + copy + repay + financeViewHTML(item.id) + '</div>';
+}
+function dealGroupHTML({ label, items }) {
+    return (label ? financeSubheadHTML(label) : "") + items.map(dealItemHTML).join("");
+}
+function financeZoneHTML({ heading, empty, groups }) {
+    const body = groups.length ? groups.map(dealGroupHTML).join("") : '<span class="t-micro ink-3">' + empty + '</span>';
+    return '<div class="player-contract-active">' + financeSubheadHTML(heading) + body + '</div>';
+}
+function financeSendHTML(canSend) {
+    if (!canSend)
+        return '<p class="t-micro ink-3">Enable Player Finance in the lobby to create new player loans or rent shares.</p>';
+    return '<div class="finance-rail-actions"><button class="btn-dark" type="button" data-finance-open="loan"><span class="t-label f11">SEND A DEAL</span></button></div>';
+}
+function contractSectionHTML(model) {
+    const header = '<div class="finance-status"><span class="t-micro ink-3">DEALS</span><span class="t-label f11 g-muted">' + model.summary + '</span></div>';
+    return '<section class="player-contracts">' + header + model.lead.map(dealGroupHTML).join("") + financeZoneHTML(model.zone) + financeSendHTML(model.canSend) + '</section>';
+}
+export function playerContractRailHTML(filter = state.dealsFilter) {
+    return contractSectionHTML(dealContracts(state, normalizeDealsFilter(filter)));
+}
+function railDealsBodyHTML(model) {
+    return `<div class="deals-surface" id="deals-panel" role="tabpanel" aria-labelledby="deals-filter-${model.filter}">${dealsFilterHTML(model.filter)}${dealsPlayerDirectoryHTML(model.directory)}${contractSectionHTML(model)}${railFinanceBodyHTML(model.bank)}<p class="t-micro ink-3 deals-note">Close any detail view to keep the deal pending. Only an explicit action changes the ledger.</p></div>`;
+}
+// The legacy rail rewrites its markup only when it changes, or when a rail
+// action left a control pending, and that resets typed amounts and focus. The
+// React panel is keyed on the same two conditions so both reset together.
+let dealsPaint = { signature: "", revision: 0 };
+function dealsPanelModel(body, model) {
+    const signature = JSON.stringify(model);
+    if (signature !== dealsPaint.signature || hasInPlaceMutation(reactHost(body, "railPanel"))) {
+        dealsPaint = { signature, revision: dealsPaint.revision + 1 };
+    }
+    return { ...model, revision: dealsPaint.revision };
+}
+function renderDeals(body) {
     const filter = normalizeDealsFilter(state.dealsFilter);
     state.dealsFilter = filter;
-    const contractHTML = playerContractRailHTML(filter);
-    const bankHTML = filter === "outgoing" ? "" : railFinanceBodyHTML();
-    return `<div class="deals-surface" id="deals-panel" role="tabpanel" aria-labelledby="deals-filter-${filter}">${dealsFilterHTML()}${dealsPlayerDirectoryHTML(filter)}${contractHTML}${bankHTML}<p class="t-micro ink-3 deals-note">Close any detail view to keep the deal pending. Only an explicit action changes the ledger.</p></div>`;
+    const model = dealsProjection(state, filter);
+    if (!renderReactRail(body, "railPanel", () => dealsPanelModel(body, model)))
+        setHtml(body, railDealsBodyHTML(model));
+    hydrateSprites();
 }
-function activityModeTabsHTML() {
-    const current = normalizeActivityMode(state.activityMode);
+function activityModeTabsHTML(current) {
     const tabs = [["indexes", "INDEXES"], ["predictions", "PREDICTIONS"], ["casino", "CASINO"]];
     return `<div class="activity-mode-tabs" role="tablist" aria-label="Activity views">${tabs.map(([id, label]) => `<button class="activity-mode-tab${current === id ? " is-active" : ""}" id="activity-mode-${id}" type="button" role="tab" aria-selected="${current === id}" aria-controls="activity-mode-panel-${id}" data-activity-mode="${id}"><span class="t-label f11">${label}</span></button>`).join("")}</div>`;
 }
-function railPredictionsBodyHTML() {
-    const predictions = Array.isArray(state.economy?.predictions) ? state.economy.predictions : [];
-    if (!predictions.length)
-        return `<section class="economy-empty panel noise"><img src="/assets/market-chart.svg" alt="" width="40" height="40"><span class="t-micro g400">OPTIONAL TABLE ADD-ON</span><strong class="t-label f13 g100">PREDICTIONS ARE QUIET</strong><p class="t-body ink-2">No fictional prediction tickets are open for this round. Locked outcomes are settled by the server.</p></section>`;
-    const rows = predictions.slice(0, 20).map((prediction) => `<div class="prediction-summary-row"><div><strong class="t-label f11 g100">${esc(prediction.title || prediction.market || "PREDICTION")}</strong><span class="t-micro ink-3">${esc(String(prediction.status || "OPEN").toUpperCase())} · LOCK R${Number(prediction.lockRound || 0)}</span></div><span class="t-label f12 g300">$${Number(prediction.stake || 0).toLocaleString()}</span></div>`).join("");
-    return `<section class="economy-surface prediction-surface"><div class="economy-surface-head"><img src="/assets/market-chart.svg" alt="" width="32" height="32"><div><span class="t-micro g400">FICTIONAL TICKETS · SERVER SETTLED</span><h3 class="t-section g100">Predictions</h3></div></div><div class="prediction-list thin-scroll">${rows}</div><p class="t-micro ink-3 economy-note">Virtual board cash only. Odds, fees, lock round, and maximum profit are shown before confirmation.</p></section>`;
+function predictionsHTML({ rows }) {
+    const list = rows.map(row => `<div class="prediction-summary-row"><div><strong class="t-label f11 g100">${esc(row.title)}</strong><span class="t-micro ink-3">${esc(row.detail)}</span></div><span class="t-label f12 g300">${row.stake}</span></div>`).join("");
+    return `<section class="economy-surface prediction-surface"><div class="economy-surface-head"><img src="/assets/market-chart.svg" alt="" width="32" height="32"><div><span class="t-micro g400">FICTIONAL TICKETS · SERVER SETTLED</span><h3 class="t-section g100">Predictions</h3></div></div><div class="prediction-list thin-scroll">${list}</div><p class="t-micro ink-3 economy-note">Virtual board cash only. Odds, fees, lock round, and maximum profit are shown before confirmation.</p></section>`;
 }
-function railActivityBodyHTML() {
+const PREDICTIONS_QUIET_HTML = '<section class="economy-empty panel noise"><img src="/assets/market-chart.svg" alt="" width="40" height="40"><span class="t-micro g400">OPTIONAL TABLE ADD-ON</span><strong class="t-label f13 g100">PREDICTIONS ARE QUIET</strong><p class="t-body ink-2">No fictional prediction tickets are open for this round. Locked outcomes are settled by the server.</p></section>';
+function activityContentHTML(content) {
+    switch (content.kind) {
+        case "market": return marketHTML(content);
+        case "predictions": return predictionsHTML(content);
+        case "casino": return casinoHTML(content);
+        case "market-off": return MARKET_OFF_HTML;
+        case "predictions-quiet": return PREDICTIONS_QUIET_HTML;
+        case "casino-off": return CASINO_OFF_HTML;
+    }
+}
+const ACTIVITY_STATUS_HTML = {
+    stale: '<p class="t-micro red activity-data-status" role="status" aria-live="polite">ACTIVITY DATA STALE · RECONNECTING…</p>',
+    fresh: '<p class="t-micro ink-3 activity-data-status" role="status" aria-live="polite">ACTIVITY DATA VERIFIED</p>',
+};
+function railActivityBodyHTML({ mode, status, content }) {
+    const statusHTML = status ? ACTIVITY_STATUS_HTML[status] : "";
+    return `<div class="activity-surface">${activityModeTabsHTML(mode)}${statusHTML}<div class="activity-mode-content" id="activity-mode-panel-${mode}" role="tabpanel" aria-labelledby="activity-mode-${mode}">${activityContentHTML(content)}</div></div>`;
+}
+function renderActivity(body) {
     const mode = normalizeActivityMode(state.activityMode);
     state.activityMode = mode;
-    let content = railMarketBodyHTML();
-    if (mode === "predictions")
-        content = railPredictionsBodyHTML();
-    if (mode === "casino")
-        content = railCasinoBodyHTML();
-    const status = state.economySnapshotStatus === "stale"
-        ? `<p class="t-micro red activity-data-status" role="status" aria-live="polite">ACTIVITY DATA STALE · RECONNECTING…</p>`
-        : state.economySnapshotStatus === "fresh"
-            ? `<p class="t-micro ink-3 activity-data-status" role="status" aria-live="polite">ACTIVITY DATA VERIFIED</p>`
-            : "";
-    return `<div class="activity-surface">${activityModeTabsHTML()}${status}<div class="activity-mode-content" id="activity-mode-panel-${mode}" role="tabpanel" aria-labelledby="activity-mode-${mode}">${content}</div></div>`;
+    const model = activityProjection(state, mode);
+    if (!renderReactRail(body, "railPanel", () => model))
+        setHtml(body, railActivityBodyHTML(model));
 }
-function spectatorRailHTML(player) {
-    const name = esc(player?.name || "PLAYER");
+function spectatorRailHTML(playerName) {
+    const name = esc(playerName);
     return `<section class="spectator-rail panel noise" aria-labelledby="spectator-rail-heading"><div class="spectator-rail-kicker t-micro g400">ROUND OBSERVER</div><h3 class="t-section g100" id="spectator-rail-heading">SPECTATOR MODE</h3><p class="t-body ink-2">${name}, you are out of the turn order. The board, public ledger, chat, log, and event headlines remain visible.</p><p class="t-micro ink-3">No rolls, purchases, trades, loans, auctions, or market actions are available.</p><button class="btn-dark" type="button" data-spectator-leave><span class="t-label f11">LEAVE TABLE</span></button></section>`;
 }
 function renderRailBody(tab, owned) {
     const body = $("#right-rail-body");
     if (tab !== "holdings")
-        releaseReactHoldings(body);
+        releaseReactRail(body, "holdings");
     if (tab === "deals") {
-        setHtml(body, railDealsBodyHTML());
-        hydrateSprites();
+        renderDeals(body);
         return;
     }
     if (tab === "activity") {
-        setHtml(body, railActivityBodyHTML());
+        renderActivity(body);
         return;
     }
-    if (!renderReactHoldings(body, owned)) {
+    releaseReactRail(body, "railPanel");
+    if (!renderReactRail(body, "holdings", () => holdingsProjection(owned))) {
         setHtml(body, railHoldingsBodyHTML(owned));
         hydrateSprites();
     }
@@ -414,346 +342,11 @@ export function renderRightRail() {
     renderRailHeader(tab, owned);
     if (state.players[0]?.spectating || (state.players[0]?.bankrupt && !state.players[0]?.bot)) {
         const body = $("#right-rail-body");
-        releaseReactHoldings(body);
-        if (body)
-            setHtml(body, spectatorRailHTML(state.players[0]));
+        releaseReactRail(body, "holdings");
+        const name = state.players[0].name || "PLAYER";
+        if (!renderReactRail(body, "railPanel", () => ({ kind: "spectator", name })))
+            setHtml(body, spectatorRailHTML(name));
         return;
     }
     renderRailBody(tab, owned);
-}
-function outgoingContract(pending, localServerId) {
-    if (!pending)
-        return null;
-    const contractDepth = Math.max(0, Math.floor(Number(pending.counterDepth) || 0));
-    const lastProposerId = contractDepth % 2 === 0 ? pending.fromPlayerId : pending.toPlayerId;
-    if (lastProposerId === localServerId)
-        return pending;
-    return null;
-}
-function contractContext() {
-    const pending = state.playerContracts?.pending;
-    const localServerId = state.players[0]?.serverId;
-    return {
-        offer: state.playerContractOffer,
-        outgoing: outgoingContract(pending, localServerId),
-        active: state.playerContracts?.active || [],
-        localServerId,
-    };
-}
-function contractOfferHybridHTML(offer) {
-    if (offer.kind !== "hybrid")
-        return "";
-    const tile = TILES[Number(offer.propertyIndex)];
-    const deed = tile ? " · " + tile.name : "";
-    return " · CONVERTS " + Number(offer.conversionShare || 0) + "%" + deed;
-}
-function contractCounterpartyName(offer, localServerId) {
-    if (localServerId == null)
-        return "PLAYER";
-    // A counteroffer does not swap the economic lender and borrower IDs.
-    const viewerIsLender = offer.fromPlayerId === localServerId;
-    if (!viewerIsLender && offer.toPlayerId !== localServerId)
-        return "PLAYER";
-    const otherId = viewerIsLender ? offer.toPlayerId : offer.fromPlayerId;
-    const projectedName = viewerIsLender ? offer.toPlayerName : offer.fromPlayerName;
-    if (projectedName)
-        return projectedName;
-    if (otherId == null)
-        return "PLAYER";
-    return state.players.find(player => player.serverId === otherId)?.name || "PLAYER";
-}
-function contractOfferBlockHTML(offer, localServerId) {
-    if (!offer)
-        return "";
-    const interest = ["loan", "hybrid"].includes(offer.kind || "loan") ? ' · ' + Number(offer.premiumRate || 0) + '% TOTAL INTEREST' : "";
-    return '<button class="player-contract-offer deal-collapsed" type="button" data-deal-view="contract:' + esc(offer.id) + '"><strong class="t-label f12 g100">' + esc(contractLabel(offer).toUpperCase()) + ' FROM ' + esc(contractCounterpartyName(offer, localServerId)) + '</strong><span class="t-micro ink-3">$' + Number(offer.amount || 0).toLocaleString() + ' ADVANCE' + interest + ' · ' + Number(offer.durationRounds || 0) + ' ROUNDS' + esc(contractOfferHybridHTML(offer)) + '</span><span class="t-micro g400">' + esc(contractOfferRailActionCopy(offer, localServerId ?? null)) + '</span></button>';
-}
-function contractOutgoingBlockHTML(outgoing, localServerId) {
-    if (!outgoing)
-        return "";
-    return '<button class="player-contract-offer is-outgoing deal-collapsed" type="button" data-deal-view="contract:' + esc(outgoing.id) + '"><strong class="t-label f12 g100">CONTRACT SENT TO ' + esc(contractCounterpartyName(outgoing, localServerId)) + '</strong><span class="t-micro ink-3">' + esc(contractLabel(outgoing).toUpperCase()) + ' · AWAITING REVIEW</span><span class="t-micro g400">' + esc(contractOfferRailActionCopy(outgoing, localServerId ?? null)) + '</span></button>';
-}
-function tradeRailPresentation(trade, outgoing) {
-    const other = outgoing ? trade.toPlayerName : trade.fromPlayerName;
-    const cash = Number(outgoing ? trade.giveCash : trade.requestCash) || 0;
-    const deeds = (outgoing ? trade.givePropertyIndexes : trade.requestPropertyIndexes) || [];
-    const headline = `$${cash.toLocaleString()} CASH · ${deeds.length} DEED${deeds.length === 1 ? "" : "S"}`;
-    return { other: other || "PLAYER", headline };
-}
-const TRADE_OFFER_COPY = {
-    outgoing: { cssClass: "is-outgoing", direction: "TO ", status: "AWAITING REVIEW", action: "ADJUST OR CANCEL" },
-    incoming: { cssClass: "", direction: "FROM ", status: "NEEDS YOU", action: "ACCEPT OR NEGOTIATE" },
-};
-function tradeRailBlockHTML(trade, localServerId) {
-    if (!trade)
-        return "";
-    const outgoing = trade.fromPlayerId === localServerId;
-    const copy = outgoing ? TRADE_OFFER_COPY.outgoing : TRADE_OFFER_COPY.incoming;
-    const { other, headline } = tradeRailPresentation(trade, outgoing);
-    return '<button class="player-contract-offer deal-collapsed ' + copy.cssClass + '" type="button" data-deal-view="trade:' + esc(trade.id) + '"><strong class="t-label f12 g100">TRADE ' + copy.direction + esc(other) + '</strong><span class="t-micro ink-3">' + esc(headline) + ' · ' + copy.status + '</span><span class="t-micro g400">VIEW DEAL · ' + copy.action + '</span></button>';
-}
-function contractHybridDetailHTML(contract) {
-    if (contract.status === "converted") {
-        return Number(contract.conversionShare || 0) + "% EQUITY · CONVERTED";
-    }
-    const remaining = Number(contract.remaining || 0).toLocaleString();
-    const dueRound = Number(contract.dueRound || 0);
-    const conversion = Number(contract.conversionShare || 0);
-    return "$" + remaining + " REMAINING · DUE R" + dueRound + " · CONVERTS " + conversion + "%";
-}
-// Third-party rows are redacted server-side (no amounts), so they render a
-// neutral status line, not garbage zeros.
-function contractDetailRedacted(contract) {
-    if (contract.remaining != null)
-        return false;
-    return contract.equityShare == null;
-}
-function contractRowDetailHTML(contract) {
-    if (contractDetailRedacted(contract)) {
-        return String(contract.status || "active").toUpperCase() + " · PRIVATE TERMS";
-    }
-    if (contract.kind === "loan") {
-        const remaining = Number(contract.remaining || 0).toLocaleString();
-        const dueRound = Number(contract.dueRound || 0);
-        return "$" + remaining + " REMAINING · DUE R" + dueRound;
-    }
-    if (contract.kind === "hybrid")
-        return contractHybridDetailHTML(contract);
-    return contractEquityDetailHTML(contract);
-}
-function contractEquityDetailHTML(contract) {
-    const share = Number(contract.equityShare || 0) + (isRentShare(contract) ? "% RENT SHARE" : "% LEGACY EQUITY");
-    if (contract.expiresRound == null)
-        return share;
-    return share + (isRentShare(contract) ? " · EXPIRES AT START R" : " · EXPIRES R") + Number(contract.expiresRound);
-}
-function contractDebtKind(kind) {
-    if (kind === "loan")
-        return true;
-    return kind === "hybrid";
-}
-function contractRepayableStatus(contract) {
-    if (contract.status === "active")
-        return true;
-    return contract.status === "due";
-}
-function contractRepayHTML(contract, localServerId) {
-    if (!contractDebtKind(contract.kind))
-        return "";
-    if (!contractRepayableStatus(contract))
-        return "";
-    if (contract.toPlayerId !== localServerId)
-        return "";
-    const remaining = Math.max(1, Math.floor(Number(contract.remaining) || 1));
-    return '<div class="contract-repay-controls"><label class="t-micro ink-3" for="contract-repay-' + esc(contract.id) + '">AMOUNT</label><input class="field contract-repay-input" id="contract-repay-' + esc(contract.id) + '" data-contract-repay-amount type="number" min="1" max="' + remaining + '" step="1" value="' + remaining + '" inputmode="numeric" aria-label="Amount to repay on player contract"><button class="btn-dark" type="button" data-player-contract-repay="' + esc(contract.id) + '"><span class="t-label f11">REPAY</span></button></div>';
-}
-function contractRowHTML(contract, localServerId) {
-    const kind = esc(contractLabel(contract).toUpperCase());
-    const from = esc(contract.fromPlayerName || "PLAYER");
-    const to = esc(contract.toPlayerName || "PLAYER");
-    const detail = contractRowDetailHTML(contract);
-    return '<div class="player-contract-row"><div><strong class="t-label f11 g100">' + kind + ' · ' + from + ' → ' + to + '</strong><span class="t-micro ink-3">' + detail + '</span></div>' + contractRepayHTML(contract, localServerId) + '<button class="btn-dark" type="button" data-finance-view="' + esc(contract.id) + '"><span class="t-label f11">VIEW</span></button></div>';
-}
-function isMyDueDebt(contract, localServerId) {
-    if (contract.status !== "due")
-        return false;
-    if (contract.toPlayerId !== localServerId)
-        return false;
-    return true;
-}
-function financeMyDueDebts(active, localServerId) {
-    return active.filter((contract) => isMyDueDebt(contract, localServerId));
-}
-function financeNeedsCount(offer, dueDebts, trade) {
-    return (offer ? 1 : 0) + dueDebts.length + (trade ? 1 : 0);
-}
-function financeHeaderHTML(offer, dueDebts, active, trade) {
-    const needs = financeNeedsCount(offer, dueDebts, trade);
-    const live = active.length;
-    return '<div class="finance-status"><span class="t-micro ink-3">DEALS</span><span class="t-label f11 g-muted">' + needs + ' NEED YOU · ' + live + ' ACTIVE</span></div>';
-}
-function byCureRound(a, b) {
-    return Number(a.cureRound || 0) - Number(b.cureRound || 0);
-}
-function financeSortedDueDebts(dueDebts) {
-    return [...dueDebts].sort(byCureRound);
-}
-function financeNeedsRowsHTML(dueDebts, localServerId) {
-    return financeSortedDueDebts(dueDebts).map((contract) => contractRowHTML(contract, localServerId)).join("");
-}
-function financeNeedsEmpty(offerHTML, rowsHTML) {
-    if (offerHTML)
-        return false;
-    if (rowsHTML)
-        return false;
-    return true;
-}
-function financeNeedsZoneHTML(offer, dueDebts, localServerId) {
-    const offerHTML = contractOfferBlockHTML(offer, localServerId);
-    const rowsHTML = financeNeedsRowsHTML(dueDebts, localServerId);
-    if (financeNeedsEmpty(offerHTML, rowsHTML))
-        return '<div class="player-contract-active"><span class="t-micro g400">NEEDS YOU</span><span class="t-micro ink-3">Nothing needs you.</span></div>';
-    return '<div class="player-contract-active"><span class="t-micro g400">NEEDS YOU</span>' + offerHTML + rowsHTML + '</div>';
-}
-function isOwedByYou(contract, localServerId) {
-    if (!contractDebtKind(contract.kind))
-        return false;
-    if (contract.toPlayerId !== localServerId)
-        return false;
-    return true;
-}
-function isOwedToYou(contract, localServerId) {
-    if (contract.fromPlayerId !== localServerId)
-        return false;
-    return true;
-}
-function financeOwedByRowsHTML(active, localServerId) {
-    return active.filter((contract) => isOwedByYou(contract, localServerId)).map((contract) => contractRowHTML(contract, localServerId)).join("");
-}
-function financeOwedToRowsHTML(active, localServerId) {
-    return active.filter((contract) => isOwedToYou(contract, localServerId)).map((contract) => contractRowHTML(contract, localServerId)).join("");
-}
-function isMyEquityHolder(holderId, localServerId) {
-    if (holderId === localServerId)
-        return true;
-    const me = state.players[0];
-    if (!me)
-        return false;
-    if (holderId === me.id)
-        return true;
-    return false;
-}
-function financeEquityEntries(localServerId) {
-    const found = [];
-    const tiles = state.serverTiles || [];
-    for (const serverTile of tiles) {
-        const shares = serverTile.equityShares || [];
-        for (const entry of shares) {
-            if (isMyEquityHolder(entry.holderId, localServerId))
-                found.push({ tile: serverTile, share: entry.share, contractId: entry.contractId, rentShareVersion: entry.rentShareVersion });
-        }
-    }
-    return found;
-}
-function financeEquityTileName(serverTile) {
-    const tile = TILES[Number(serverTile.index)];
-    if (tile)
-        return tile.name;
-    return "DEED";
-}
-function financeEquityViewHTML(entry) {
-    if (!entry.contractId)
-        return "";
-    return '<button class="btn-dark" type="button" data-finance-view="' + esc(entry.contractId) + '"><span class="t-label f11">VIEW</span></button>';
-}
-function financeEquityRowHTML(entry) {
-    const name = financeEquityTileName(entry.tile);
-    const share = Number(entry.share || 0);
-    const label = Number(entry.rentShareVersion) === 1 || isRentShare(state.playerContracts?.active?.find(contract => contract.id === entry.contractId)) ? "RENT SHARE HELD" : "LEGACY EQUITY HELD";
-    return '<div class="player-contract-row"><div><strong class="t-label f11 g100">' + esc(name) + ' · ' + share + '%</strong><span class="t-micro ink-3">' + label + '</span></div>' + financeEquityViewHTML(entry) + '</div>';
-}
-function financeEquityRowsHTML(equityEntries) {
-    return equityEntries.map(financeEquityRowHTML).join("");
-}
-function financeSubheadHTML(label) {
-    return '<span class="t-micro g400">' + label + '</span>';
-}
-function financeOwedBySectionHTML(rowsHTML) {
-    if (!rowsHTML)
-        return "";
-    return financeSubheadHTML("OWED BY YOU") + rowsHTML;
-}
-function financeOwedToSectionHTML(rowsHTML) {
-    if (!rowsHTML)
-        return "";
-    return financeSubheadHTML("OWED TO YOU") + rowsHTML;
-}
-function financeEquitySectionHTML(rowsHTML) {
-    if (!rowsHTML)
-        return "";
-    return financeSubheadHTML("YOUR SHARES") + rowsHTML;
-}
-function financeAwaitingSectionHTML(outgoingHTML) {
-    if (!outgoingHTML)
-        return "";
-    return financeSubheadHTML("AWAITING THEM") + outgoingHTML;
-}
-function financePositionsGlobalEmpty(offer, outgoing, active, equityRowsHTML) {
-    if (offer)
-        return false;
-    if (outgoing)
-        return false;
-    if (active.length)
-        return false;
-    if (equityRowsHTML)
-        return false;
-    return true;
-}
-function financePositionsZoneHTML(ctx, equityEntries, includeOutgoing = true) {
-    const owedBy = financeOwedByRowsHTML(ctx.active, ctx.localServerId);
-    const owedTo = financeOwedToRowsHTML(ctx.active, ctx.localServerId);
-    const equityRows = financeEquityRowsHTML(equityEntries);
-    const outgoingHTML = includeOutgoing ? contractOutgoingBlockHTML(ctx.outgoing, ctx.localServerId) : "";
-    const empty = includeOutgoing
-        ? financePositionsGlobalEmpty(ctx.offer, ctx.outgoing, ctx.active, equityRows)
-        : (!owedBy && !owedTo && !equityRows);
-    if (empty)
-        return '<div class="player-contract-active"><span class="t-micro g400">YOUR POSITIONS</span><span class="t-micro ink-3">No live deals. Send one when ready.</span></div>';
-    return '<div class="player-contract-active"><span class="t-micro g400">YOUR POSITIONS</span>' + financeOwedBySectionHTML(owedBy) + financeOwedToSectionHTML(owedTo) + financeEquitySectionHTML(equityRows) + financeAwaitingSectionHTML(outgoingHTML) + '</div>';
-}
-function financeOutgoingZoneHTML(ctx, trade) {
-    const contractHTML = contractOutgoingBlockHTML(ctx.outgoing, ctx.localServerId);
-    const tradeHTML = trade && trade.fromPlayerId === ctx.localServerId ? tradeRailBlockHTML(trade, ctx.localServerId) : "";
-    if (!contractHTML && !tradeHTML)
-        return '<div class="player-contract-active"><span class="t-micro g400">OUTGOING</span><span class="t-micro ink-3">No offers waiting for review.</span></div>';
-    return '<div class="player-contract-active"><span class="t-micro g400">OUTGOING</span>' + (tradeHTML ? financeSubheadHTML("TRADE") + tradeHTML : "") + (contractHTML ? financeSubheadHTML("CONTRACT") + contractHTML : "") + '</div>';
-}
-function financeSendHTML() {
-    if (!playerFinanceEnabled(state.settings))
-        return '<p class="t-micro ink-3">Enable Player Finance in the lobby to create new player loans or rent shares.</p>';
-    return '<div class="finance-rail-actions"><button class="btn-dark" type="button" data-finance-open="loan"><span class="t-label f11">SEND A DEAL</span></button></div>';
-}
-function normalizeDirectTradeOffer(offer) {
-    if (!offer)
-        return null;
-    return {
-        ...offer,
-        fromPlayerId: offer.fromPlayerId || offer.from,
-        toPlayerId: offer.toPlayerId || offer.to,
-        givePropertyIndexes: offer.givePropertyIndexes || offer.giveDeeds || [],
-        requestPropertyIndexes: offer.requestPropertyIndexes || offer.wantDeeds || [],
-        requestCash: offer.requestCash ?? offer.wantCash ?? 0,
-    };
-}
-function tradeIncludesViewer(trade, localServerId) {
-    return trade.fromPlayerId === localServerId || trade.toPlayerId === localServerId
-        || trade.from === localServerId || trade.to === localServerId;
-}
-function railTradeForViewer(localServerId) {
-    const incoming = (state.offers || []).find(offer => offer?.id && (offer.toPlayerId === localServerId || offer.to === localServerId));
-    const trade = state.pendingTrade || normalizeDirectTradeOffer(incoming);
-    return trade && tradeIncludesViewer(trade, localServerId) ? trade : null;
-}
-function financeNeedsTabHTML(ctx, dueDebts, incoming) {
-    const tradeBlock = tradeRailBlockHTML(incoming, ctx.localServerId);
-    const tradeSection = tradeBlock ? financeSubheadHTML("TRADE") + tradeBlock : "";
-    return tradeSection + financeNeedsZoneHTML(ctx.offer, dueDebts, ctx.localServerId);
-}
-function contractRailFilterHTML(filter, view) {
-    if (filter === "needs-you")
-        return financeNeedsTabHTML(view.ctx, view.dueDebts, view.incoming);
-    if (filter === "outgoing")
-        return financeOutgoingZoneHTML(view.ctx, view.trade);
-    return financePositionsZoneHTML(view.ctx, view.equityEntries, false);
-}
-export function playerContractRailHTML(filter = state.dealsFilter) {
-    const currentFilter = normalizeDealsFilter(filter);
-    const ctx = contractContext();
-    const dueDebts = financeMyDueDebts(ctx.active, ctx.localServerId);
-    const equityEntries = financeEquityEntries(ctx.localServerId);
-    const trade = railTradeForViewer(ctx.localServerId);
-    const incoming = trade && trade.toPlayerId === ctx.localServerId ? trade : null;
-    const header = financeHeaderHTML(ctx.offer, dueDebts, ctx.active, incoming);
-    const body = contractRailFilterHTML(currentFilter, { ctx, dueDebts, equityEntries, trade, incoming });
-    return '<section class="player-contracts">' + header + body + financeSendHTML() + '</section>';
 }

@@ -119,6 +119,12 @@ const measure = (numerator, denominator) => ({ numerator, denominator, value: de
 const quality = { ...healthyBalance, dataQuality: { ...healthyBalance.dataQuality, suppressionCount: 0 } };
 
 export const balanceTabs = {
+  bots: { ...quality, breakdowns: [{ rows: [
+    { botMode: 'ai', provider: 'Fixture provider', matches: 18, completed: 15, wins: 6, completionRate: measure(15, 18),
+      winShare: measure(6, 18), medianPlacement: { value: 2, denominator: 18 }, actionAdoption: { roll: 120, 'auction:bid': 34, 'property:buy': 28, 'trade:offer': 9 } },
+    { botMode: 'no-ai', provider: 'none', matches: 7, completed: 7, wins: 2, completionRate: measure(7, 7),
+      winShare: measure(2, 7), medianPlacement: { value: 3, denominator: 7 }, actionAdoption: { roll: 41, 'property:buy': 8 } },
+  ] }] },
   'match-health': { ...quality, breakdowns: [{ startedMatches: 42, completedMatches: 35, stalledMatches: 2,
     completionRate: measure(35, 42), reconnectRate: measure(7, 42), afkRate: measure(2, 42),
     bankruptcies: { value: 8, denominator: 42 }, comebacks: { value: 4, denominator: 42 },

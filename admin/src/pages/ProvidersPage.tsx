@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ApiError, api, request } from '../lib/api';
-import { formatMs, formatUtc, labelForState } from '../lib/format';
+import { formatCount, formatMs, formatUtc, labelForState } from '../lib/format';
+import { Activity, History, KeyRound, Server } from 'lucide-react';
 import { isOlderThan } from '../lib/freshness';
 import { useAdminResource } from '../lib/useAdminResource';
 import { useShellStatus } from '../shell/AppShell';
@@ -12,21 +13,23 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field, Input, Select } from '../components/ui/Input';
+import { DefinitionGrid, Grid, type Definition } from '../components/ui/Layout';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Panel } from '../components/ui/Panel';
 import { ResourceNotice } from '../components/ui/ResourceNotice';
 import { StateDisplay } from '../components/ui/StateDisplay';
+import { StatusBadge } from '../components/ui/StatusBadge';
 import { DeniedGate, SkeletonBlock, isDenied, isStaleSnapshot } from './pageStates';
 import { blockReason, emptyProviderForm, profileBody } from './providerHelpers';
 import type { OpsAudit } from '../lib/types';
-import type { ProviderForm, ProviderProfile } from './providerHelpers';
+import type { ProviderForm, ProviderHealth, ProviderProfile, ProviderStorage } from './providerHelpers';
 import './providers.css';
 import './desk-pages.css';
 
-interface ProviderResponse { providers: ProviderProfile[]; active: ProviderProfile | null; provider?: { state?: string } | null }
+interface ProviderResponse { providers: ProviderProfile[]; active: ProviderProfile | null; provider?: ProviderHealth | null; storage?: ProviderStorage | null }
 interface ProviderTest { ok: boolean; reason?: string }
 interface WriteResponse { audited?: boolean; test?: ProviderTest }
-interface ProviderAudit { area?: string; action?: string; outcome?: string; at?: string; timestamp?: string }
+interface ProviderAudit { area?: string; action?: string; target?: string; outcome?: string; at?: string; timestamp?: string }
 type ConfirmAction = 'activate' | 'delete';
 type ProviderAction = 'test' | ConfirmAction;
 interface Confirmation { action: ConfirmAction; profile: ProviderProfile }
@@ -60,14 +63,37 @@ function describeFailure(error: unknown): string {
 function lastTestText(profile: ProviderProfile): string {
   const test = profile.lastTest;
   if (!test) return 'Not tested';
-  const reason = test.ok || !test.reason ? '' : ` · ${test.reason}`;
-  return `${test.ok ? 'Passed' : 'Failed'} · ${formatUtc(test.testedAt)} · ${formatMs(test.latencyMs)}${reason}`;
+  const reason = test.ok || !test.reason ? null : test.reason;
+  const facts = [test.testedAt ? formatUtc(test.testedAt) : null, typeof test.latencyMs === 'number' ? formatMs(test.latencyMs) : null, reason];
+  return [test.ok ? 'Passed' : 'Failed', ...facts.filter(Boolean)].join(' · ');
+}
+
+const protocolLabel = (profile: ProviderProfile): string => profile.detectedProtocol && profile.detectedProtocol !== profile.protocol
+  ? `${profile.protocol} (detected ${profile.detectedProtocol})` : profile.protocol;
+
+const stamp = (value: string | null | undefined): string | undefined => value ? formatUtc(value) : undefined;
+const tally = (value: number | undefined): string | undefined => typeof value === 'number' ? formatCount(value) : undefined;
+
+const HEALTH_TONES: Record<string, 'ok' | 'warn' | 'bad' | 'unknown'> = {
+  healthy: 'ok', degraded: 'warn', open: 'bad', 'quota-exhausted': 'bad', unconfigured: 'unknown', unknown: 'unknown',
+};
+
+function HealthBadge({ state }: { state: string }) {
+  const label = state === 'open' ? 'Circuit open' : labelForState(state);
+  return <StatusBadge state={state} tone={HEALTH_TONES[state] ?? 'warn'} label={label} />;
+}
+
+function storageText(storage: ProviderStorage | null | undefined): string | undefined {
+  if (!storage || typeof storage.persistent !== 'boolean') return undefined;
+  if (!storage.persistent) return 'In memory only; lost on restart';
+  return storage.encrypted ? 'Saved on disk, keys encrypted' : 'Saved on disk, keys not encrypted';
 }
 
 const auditColumns: Column<ProviderAudit & { rowKey: string }>[] = [
   { key: 'time', header: 'Time (UTC)', render: row => formatUtc(row.at ?? row.timestamp) },
   { key: 'action', header: 'Action', render: row => labelForState(row.action ?? 'action') },
-  { key: 'outcome', header: 'Recorded outcome', render: row => labelForState(row.outcome ?? 'unknown') },
+  { key: 'target', header: 'Profile', render: row => row.target && row.target !== 'unknown' ? row.target : <span className="reading-missing">Not recorded</span> },
+  { key: 'outcome', header: 'Recorded outcome', render: row => <StatusBadge state={row.outcome === 'failed' ? 'bad' : row.outcome ?? 'unknown'} label={labelForState(row.outcome ?? 'unknown')} /> },
 ];
 
 function writeNotice(result: WriteResponse, kind: WriteKind): { notice: Notice; success: boolean } {
@@ -126,31 +152,65 @@ function activeKeyLabel(active: ProviderProfile | null): string {
   return active.keyConfigured ? 'Configured · write-only' : 'Not configured';
 }
 
+// What the active connection is, then what it has done since this process started.
+function activeFacts(data: ProviderResponse): Definition[] {
+  const { active, provider } = data;
+  const storage = { term: 'Profile storage', value: storageText(data.storage) };
+  if (!active) {
+    return [
+      { term: 'Profile', value: 'None' },
+      { term: 'Health', value: <span className="reading-missing">Not active</span> },
+      { term: 'Key', value: activeKeyLabel(active) },
+      storage,
+    ];
+  }
+  return [
+    { term: 'Profile', value: active.label },
+    { term: 'Health', value: <HealthBadge state={provider?.state ?? 'unknown'} /> },
+    { term: 'Model', value: active.model },
+    { term: 'Protocol', value: active.protocol ? protocolLabel(active) : undefined },
+    { term: 'Base URL', value: active.baseUrl || undefined },
+    { term: 'Key', value: activeKeyLabel(active) },
+    { term: 'Source', value: active.source === 'environment' ? 'Server environment' : active.source ? 'Saved profile' : undefined },
+    storage,
+  ];
+}
+
+function runtimeFacts(provider: ProviderHealth): Definition[] {
+  const failure = provider.lastFailure;
+  return [
+    { term: 'AI calls', value: tally(provider.aiCalls) },
+    { term: 'Fallbacks to house bot', value: tally(provider.fallbackCount) },
+    { term: 'Failure streak', value: tally(provider.failureStreak) },
+    { term: 'Last failure', value: failure ? failure.reason ?? 'Not recorded' : provider.failureStreak === 0 ? 'None' : undefined,
+      detail: failure?.at ? formatUtc(failure.at) : undefined },
+  ];
+}
+
 function ActiveProviderPanel({ data, refreshing }: { data: ProviderResponse | undefined; refreshing: boolean }) {
+  const runtime = data?.active && typeof data.provider?.aiCalls === 'number' ? data.provider : null;
   return (
-    <Panel title="Active provider" busy={refreshing}>
-      {data ? (
-        <dl className="desk-facts">
-          <div><dt>Profile</dt><dd>{data.active?.label ?? 'None'}</dd></div>
-          {data.active ? (
-            <div><dt>Health</dt><dd>{labelForState(data.provider?.state ?? 'unknown')}</dd></div>
-          ) : (
-            <div><dt>Health</dt><dd className="reading-missing">Not active</dd></div>
-          )}
-          <div><dt>Model</dt><dd>{data.active?.model ?? '—'}</dd></div>
-          <div><dt>Key</dt><dd>{activeKeyLabel(data.active)}</dd></div>
-        </dl>
-      ) : <SkeletonBlock rows={4} height={18} />}
+    <Panel title="Active provider" icon={Server} busy={refreshing} tone={data?.active ? 'accent' : 'default'}
+      description="The connection new AI decisions use.">
+      {data ? <>
+        <DefinitionGrid items={activeFacts(data)} />
+        {runtime ? (
+          <div className="subsection provider-runtime">
+            <h3 className="subsection-title"><Activity size={14} aria-hidden="true" /> Since server start</h3>
+            <DefinitionGrid items={runtimeFacts(runtime)} />
+          </div>
+        ) : null}
+      </> : <SkeletonBlock rows={4} height={18} />}
     </Panel>
   );
 }
 
 function ProviderProfiles({ data, refreshing, ...options }: ProviderListOptions & { data: ProviderResponse | undefined; refreshing: boolean }) {
   return (
-    <Panel title="Profiles" busy={refreshing} actions={<Button variant="secondary" size="small" onClick={options.onReset} disabled={options.busy}>New profile</Button>}>
+    <Panel title="Profiles" icon={KeyRound} busy={refreshing} actions={<Button variant="secondary" size="small" onClick={options.onReset} disabled={options.busy}>New profile</Button>}>
       {data ? (
         data.providers.length === 0 ? (
-          <EmptyState title="No provider profiles configured" description="Create a profile below. Its key is stored on the server and is never shown again." />
+          <EmptyState title="No provider profiles configured" description="Create a profile with the form. Its key is stored on the server and is never shown again." />
         ) : (
           <ul className="provider-list">
             {data.providers.map(profile => <ProviderListItem key={profile.id} profile={profile} options={options} />)}
@@ -161,6 +221,11 @@ function ProviderProfiles({ data, refreshing, ...options }: ProviderListOptions 
   );
 }
 
+function TestBadge({ profile }: { profile: ProviderProfile }) {
+  if (!profile.lastTest) return <StatusBadge state="unknown" label="Not tested" />;
+  return profile.lastTest.ok ? <StatusBadge state="ok" label="Test passed" /> : <StatusBadge state="bad" label="Test failed" />;
+}
+
 function ProviderListItem({ profile, options }: { profile: ProviderProfile; options: ProviderListOptions }) {
   const { activeId, busy, onEdit, onTest, onConfirm } = options;
   const actions = CONFIRM_ACTIONS.map(item => ({ ...item, reason: blockReason(item.action, profile, activeId) }));
@@ -169,12 +234,21 @@ function ProviderListItem({ profile, options }: { profile: ProviderProfile; opti
   return (
     <li className="provider-item" key={profile.id}>
       <div className="provider-item-head">
-        <strong className="provider-name">{profile.label}</strong>
-        {activeId === profile.id ? <Badge tone="success">Active</Badge> : null}
+        <h3 className="provider-name">{profile.label}</h3>
+        {activeId === profile.id ? <Badge tone="accent">Active</Badge> : null}
         {profile.readOnly ? <Badge>Read-only</Badge> : null}
+        <TestBadge profile={profile} />
       </div>
-      <p className="provider-detail">{profile.model} · {profile.detectedProtocol || profile.protocol} · {profile.keyConfigured ? 'Key stored on server' : 'No key'}</p>
-      <p className="provider-detail">Last test: {lastTestText(profile)}</p>
+      <DefinitionGrid items={[
+        { term: 'Model', value: profile.model },
+        { term: 'Protocol', value: protocolLabel(profile) },
+        { term: 'Base URL', value: profile.baseUrl || undefined },
+        { term: 'API key', value: profile.keyConfigured ? 'Key stored on server' : 'No key' },
+        { term: 'Timeout', value: formatMs(profile.timeoutMs) },
+        { term: 'Decisions per game', value: tally(profile.maxDecisionsPerGame) },
+        { term: 'Last test', value: lastTestText(profile) },
+        { term: 'Updated', value: stamp(profile.updatedAt) },
+      ]} />
       <div className="provider-actions" role="group" aria-label={`Actions for ${profile.label}`}>
         <Button variant="secondary" size="small" disabled={busy} onClick={() => onEdit(profile)}>View / edit</Button>
         <Button variant="secondary" size="small" disabled={busy || profile.readOnly} onClick={() => onTest(profile)}>Test</Button>
@@ -183,6 +257,7 @@ function ProviderListItem({ profile, options }: { profile: ProviderProfile; opti
             key={action}
             variant={variant}
             size="small"
+            className={action === 'delete' ? 'provider-delete' : undefined}
             disabled={busy || !!reason}
             aria-label={`${label} ${profile.label}`}
             aria-describedby={reason ? `provider-${profile.id}-reason` : undefined}
@@ -197,6 +272,12 @@ function ProviderListItem({ profile, options }: { profile: ProviderProfile; opti
   );
 }
 
+const PROTOCOL_OPTIONS = [
+  { value: 'auto', label: 'Auto detect' },
+  { value: 'chat', label: 'Chat completions' },
+  { value: 'responses', label: 'Responses' },
+];
+
 function ProviderEditor({ form, current, selected, busy, onSave, onReset, update }: {
   form: ProviderForm; current: ProviderProfile | undefined; selected: string | null; busy: boolean;
   onSave: () => void; onReset: () => void; update: (field: keyof ProviderForm, value: string) => void;
@@ -207,31 +288,38 @@ function ProviderEditor({ form, current, selected, busy, onSave, onReset, update
       <form className="provider-form" onSubmit={event => { event.preventDefault(); onSave(); }}>
         <fieldset className="provider-fieldset" disabled={busy || !!current?.readOnly || (!!selected && !current)}>
           <legend className="sr-only">{formTitle}</legend>
-          <div className="form-grid">
-            <Field id="provider-label" label="Profile name">
-              <Input id="provider-label" required value={form.label} onChange={event => update('label', event.target.value)} />
-            </Field>
-            <Field id="provider-base-url" label="Base URL">
-              <Input id="provider-base-url" type="url" required value={form.baseUrl} onChange={event => update('baseUrl', event.target.value)} />
-            </Field>
-            <Field id="provider-model" label="Model">
-              <Input id="provider-model" required value={form.model} onChange={event => update('model', event.target.value)} />
-            </Field>
-            <Field id="provider-protocol" label="Protocol">
-              <Select id="provider-protocol" value={form.protocol} onChange={event => update('protocol', event.target.value)}>
-                <option value="auto">Auto detect</option>
-                <option value="chat">Chat completions</option>
-                <option value="responses">Responses</option>
-              </Select>
-            </Field>
-            <Field id="provider-timeout" label="Timeout (ms)" hint="Between 1,000 and 60,000 ms.">
-              <Input id="provider-timeout" type="number" min={1000} max={60000} required value={form.timeoutMs} onChange={event => update('timeoutMs', event.target.value)} />
-            </Field>
-            <Field id="provider-cap" label="Decision cap per game" hint="Between 1 and 10,000 decisions.">
-              <Input id="provider-cap" type="number" min={1} max={10000} required value={form.maxDecisionsPerGame} onChange={event => update('maxDecisionsPerGame', event.target.value)} />
-            </Field>
+          <fieldset className="form-group">
+            <legend>Connection</legend>
+            <div className="form-grid">
+              <Field id="provider-label" label="Profile name">
+                <Input id="provider-label" required value={form.label} onChange={event => update('label', event.target.value)} />
+              </Field>
+              <Field id="provider-base-url" label="Base URL">
+                <Input id="provider-base-url" type="url" required value={form.baseUrl} onChange={event => update('baseUrl', event.target.value)} />
+              </Field>
+              <Field id="provider-model" label="Model">
+                <Input id="provider-model" required value={form.model} onChange={event => update('model', event.target.value)} />
+              </Field>
+              <Field id="provider-protocol" label="Protocol">
+                <Select id="provider-protocol" value={form.protocol} onValueChange={next => update('protocol', next)} options={PROTOCOL_OPTIONS} />
+              </Field>
+            </div>
+          </fieldset>
+          <fieldset className="form-group">
+            <legend>Limits</legend>
+            <div className="form-grid">
+              <Field id="provider-timeout" label="Timeout (ms)" hint="Between 1,000 and 60,000 ms.">
+                <Input id="provider-timeout" type="number" min={1000} max={60000} required value={form.timeoutMs} onChange={event => update('timeoutMs', event.target.value)} />
+              </Field>
+              <Field id="provider-cap" label="Decision cap per game" hint="Between 1 and 10,000 decisions.">
+                <Input id="provider-cap" type="number" min={1} max={10000} required value={form.maxDecisionsPerGame} onChange={event => update('maxDecisionsPerGame', event.target.value)} />
+              </Field>
+            </div>
+          </fieldset>
+          <fieldset className="form-group">
+            <legend>Secret</legend>
             <ProviderKeyField configured={Boolean(current?.keyConfigured)} value={form.apiKey} onChange={value => update('apiKey', value)} />
-          </div>
+          </fieldset>
           <div className="form-actions">
             {selected ? <Button variant="ghost" onClick={onReset}>Cancel</Button> : null}
             <Button variant="primary" type="submit">{selected ? 'Save changes' : 'Create profile'}</Button>
@@ -244,7 +332,7 @@ function ProviderEditor({ form, current, selected, busy, onSave, onReset, update
 
 function ProviderAuditPanel({ audit }: { audit: ReturnType<typeof useAdminResource<OpsAudit>> }) {
   return (
-    <Panel title="Provider audit history" description="Recent provider actions from the fetched audit window." busy={audit.refreshing}>
+    <Panel title="Provider audit history" icon={History} description="Recent provider actions from the fetched audit window." busy={audit.refreshing}>
       <ResourceNotice result={audit.result} refresh={audit.refresh} />
       {audit.result.data ? <>
         <ProviderAuditNotice health={audit.result.data.health} />
@@ -385,11 +473,13 @@ export function ProvidersPage() {
 
     <ActiveProviderPanel data={data} refreshing={providers.refreshing} />
 
-    <ProviderProfiles data={data} activeId={activeId} refreshing={providers.refreshing} busy={busy}
-      onReset={reset} onEdit={edit} onTest={profile => void run('test', profile)} onConfirm={setConfirmation} />
+    <Grid layout="main-aside" align="start">
+      <ProviderProfiles data={data} activeId={activeId} refreshing={providers.refreshing} busy={busy}
+        onReset={reset} onEdit={edit} onTest={profile => void run('test', profile)} onConfirm={setConfirmation} />
 
-    <ProviderEditor form={form} current={current} selected={selected} busy={busy}
-      onSave={() => void save()} onReset={reset} update={update} />
+      <ProviderEditor form={form} current={current} selected={selected} busy={busy}
+        onSave={() => void save()} onReset={reset} update={update} />
+    </Grid>
 
     <ProviderAuditPanel audit={audit} />
 

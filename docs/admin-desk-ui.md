@@ -61,7 +61,7 @@ failure kinds independently: denied, rate limited (with `Retry-After`), unavaila
 and cancelled. Shared components are `PageHeader`, `StatTile`, `StatusBadge`,
 `DataTable`, `FreshnessStamp`, `StateDisplay` (zero, unobserved, empty, partial,
 suppressed, stale, unavailable, loading), `ConfirmDialog`, `ActionResult` (effective / persisted /
-audited) and `Panel`. Charts are chart.js (`admin/src/components/charts/`), lazy-loaded so the main bundle stays small. Overview and Match health draw matches per bucket, Economy draws feature adoption, and Bot usage draws decisions and fallbacks. Each has a text summary, a data table, and a gap rule: a bucket the rollup did not report is "not recorded", never zero.
+audited) and `Panel`. Charts are [Bklit UI](https://bklit.com) (MIT), copied into `admin/src/components/charts/bklit/` (local changes are listed in its `README.md`) and drawn as SVG with d3-scale, d3-shape and motion. They are lazy-loaded so the main bundle stays small. Overview and Match health draw matches per bucket, Economy draws feature adoption, and Bot usage draws decisions and fallbacks. Buckets over time are upright bars; rankings, and windows with fewer than four buckets, are rows. Colours come from CSS variables, so light, dark and forced colors need no JavaScript palette, and reduced motion turns the animation off. Each chart has a text summary, a data table, and a gap rule: a bucket the rollup did not report is "not recorded" (hatched or dashed), never zero and never interpolated.
 
 - **Overview** separates live server readings, since-start counters, and the match analytics rollup.
 - **Diagnostics** loads readiness history, rate-limit rejection counts by family, and analytics pipeline freshness independently.

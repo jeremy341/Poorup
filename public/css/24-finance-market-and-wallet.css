@@ -548,17 +548,11 @@ summary.finance-bank-head::-webkit-details-marker { display: none; }
   .profile-stat-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .profile-stat-joined { grid-column: span 2; }
   .profile-overview-grid { grid-template-columns: 1fr; }
-  .profile-stats-overview { align-items: stretch; flex-direction: column; gap: 10px; }
-  .profile-stats-headline { width: 100%; }
   .profile-history-toggle, .profile-history-summary { grid-template-columns: 30px minmax(0, 1fr) auto; }
   .profile-history-meta { grid-column: 2 / -1; grid-row: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px; }
   .profile-history-player-list .profile-history-player { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .profile-history-player-deeds { display: none; }
   .profile-personal-records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .achievements-intro { flex-direction: column; }
-  .achievements-progress { width: 100%; text-align: left; }
-  .achievements-progress strong { display: inline; margin-right: 7px; }
-  .achievements-panel { height: min(620px, max(420px, calc(100vh - 260px))); max-height: none; }
   .social-surface-card { max-height: 92vh; max-height: 92dvh; }
   .social-tab { flex: 0 0 auto; }
   .player-profile-actions { grid-template-columns: 1fr; }

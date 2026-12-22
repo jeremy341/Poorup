@@ -65,3 +65,71 @@
   .about-summary { font-size: 18px; }
   :where(.about-reading) p { font-size: 17px; }
 }
+
+/* Destructive actions are red in every theme and never look like the primary action.
+   The first step is outlined; only the final confirmation is filled. */
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]) {
+  background: #2a0f0d;
+  border-color: #e0564a;
+  box-shadow: none;
+}
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]),
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn) > span { color: #ffd9d2; }
+body :is(#bank-declare-confirm, #bank-retire-confirm) {
+  background: #a82a22;
+  border-color: #e0564a;
+}
+body :is(#bank-declare-confirm, #bank-retire-confirm),
+body :is(#bank-declare-confirm, #bank-retire-confirm) > span { color: #fff6e8; }
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]):hover:not(:disabled) { background: #43140f; }
+body :is(#bank-declare-confirm, #bank-retire-confirm):hover:not(:disabled) { background: #8f201a; }
+body #bank-declare { grid-column: 1 / -1; margin-top: 16px; }
+@media (forced-colors: active) {
+  body :is(#bank-declare, #bank-declare-confirm, #bank-retire-confirm, #game-retire-btn, #profile-delete-btn, [data-account-delete]) { background: ButtonFace; border-color: CanvasText; color: ButtonText; }
+  body :is(#bank-declare, #bank-declare-confirm, #bank-retire-confirm, #game-retire-btn, #profile-delete-btn) > span { color: ButtonText; }
+}
+
+/* Lobby: the board centre asks for players. The one Start button lives in the settings rail. */
+#view-game .lobby-invite { display: none; }
+body:has(#right-rail-lobby:not(.is-hidden)) #view-game #roll-btn { display: none; }
+body:has(#right-rail-lobby:not(.is-hidden)) #view-game .lobby-invite {
+  display: grid; grid-column: 1 / -1; justify-items: center; gap: 8px; padding: 12px; text-align: center;
+}
+#view-game .lobby-invite-code { font-size: 40px; line-height: 1; letter-spacing: 0.08em; overflow-wrap: anywhere; }
+#view-game .lobby-invite-copy { min-height: 44px; padding: 0 20px; }
+#view-game .lobby-invite-open { display: none; }
+#view-game .lobby-invite.is-public :is(.lobby-invite-code, .lobby-invite-copy) { display: none; }
+#view-game .lobby-invite.is-public .lobby-invite-open { display: block; }
+
+/* Room codes are read aloud and typed: Jersey keeps B, 8, C and O apart. */
+#view-game :is(#lobby-invite-code, #topnav-room) { font-family: var(--font-display); }
+#view-game #lobby-invite-code { font-size: 56px; }
+#view-game #topnav-room { font-size: 18px; }
+
+/* Dialog titles lead their dialog; eyebrows that only repeat it are dropped. */
+.popup-card :is(#account-modal-title, #confirm-title, #achievement-detail-title, #player-modal-title, #bank-loan-title,
+  #trade-card-title, #choice-card-title, #auction-card-title, #offer-card-title, #deed-card-title, #financing-card-title,
+  #wallet-modal-title, #flight-card-title, #market-modal-title, #casino-modal-title, #deal-detail-title,
+  #sponsorship-card-title, #bankruptcy-card-title) {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.1;
+}
+.popup-card .t-micro:has(+ :is(#account-modal-title, #wallet-modal-title, #flight-card-title, #financing-card-title)) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* Buy prompt: the lot leads, with what it costs and earns under it. */
+#view-game .center-field .hud-choice-title { font-family: var(--font-display); font-size: 26px; line-height: 1.1; color: var(--text-primary); }
+#view-game .center-field .hud-choice-facts { margin: 0; font-family: var(--font-body); font-size: 13px; line-height: 1.4; color: var(--text-primary); text-align: center; text-transform: none; }
+
+/* One place per fact: the player list and HUD carry the turn and cash, so the header chip,
+   the rail's cash figure and the board wordmark step back. The chip stays for screen readers. */
+#view-game .topnav-turn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#view-game .rail-wallet-cash { display: none; }
+#view-game .rail-wallet-actions { margin-inline-start: auto; }
+#view-game .deck-card-inner { visibility: hidden; }
+
+/* Player names are read in the text colour; the avatar beside them carries the player colour. */
+#view-game :is(.player-row-name, .hud-name) { color: var(--text-primary) !important; }
+#view-game .rail-wallet { display: flex; justify-content: flex-end; border: 0; background: none; padding: 0; }

@@ -64,7 +64,7 @@ async function run(browser,{ checkout,revision,width,mode }) {
       await expect(variant).toHaveValue('metro-52');
     }
     const guest=await seat(guestAlias);
-    await guest.page.locator('#play-now-btn').click();
+    await guest.page.locator('#join-code-btn').click();
     await guest.page.locator('#room-join').fill(code);
     await guest.page.locator('#join-nickname').fill(guestAlias);
     await guest.page.locator('#join-room-submit').click();

@@ -30,14 +30,21 @@ function check(name, fn) {
 }
 
 check("statisticsUseCompactOverviewAndInternalTabs", () => {
-  const html = profileStatisticsHTML({ account: { stats: {} }, stats: {}, games: 0, wins: 0, bankruptcies: 0, winShare: 0, chronological: [] });
+  const html = profileStatisticsHTML({ account: { stats: {} }, stats: {}, games: 1, chronological: [] });
   for (const label of ["RESULTS", "ECONOMY", "DEALS &amp; EVENTS"]) assert.ok(html.includes(label), `${label} tab missing`);
   assert.match(html, /role="tablist"/);
   assert.doesNotMatch(html, /stats-metric-grid/);
 });
 
+check("aPlayerWithoutFinishedGamesGetsAPlayButtonInsteadOfZeroes", () => {
+  const html = profileStatisticsHTML({ account: { stats: {} }, stats: {}, games: 0, chronological: [] });
+  assert.match(html, /No finished games yet/);
+  assert.match(html, /<button[^>]*data-play-now/);
+  assert.doesNotMatch(html, /role="tablist"|NOT RECORDED|profile-stats-kpi/);
+});
+
 check("recentResultsAreCategoricalAndTruthful", () => {
-  const html = profileStatisticsHTML({ account: {}, accountId: "self", games: 2, wins: 1, bankruptcies: 0, winShare: 50, stats: {}, chronological: [
+  const html = profileStatisticsHTML({ account: {}, accountId: "self", games: 2, stats: {}, chronological: [
     { matchId: "winner", result: "WIN", playedAt: "2026-09-01" },
     { matchId: "unknown", playedAt: "2026-09-02" }
   ] });
@@ -70,7 +77,7 @@ check("legacyRowsDoNotInventDateDeedOrEventCounts", () => {
 });
 
 check("scrollableDefaultResultsPanelIsKeyboardFocusable", () => {
-  const html = profileStatisticsHTML({ account: {}, stats: {}, games: 0, wins: 0, bankruptcies: 0, winShare: 0, chronological: [] });
+  const html = profileStatisticsHTML({ account: {}, stats: {}, games: 1, chronological: [] });
   assert.match(html, /id="profile-stat-panel-results"[^>]*tabindex="0"/);
 });
 

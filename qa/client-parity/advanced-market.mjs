@@ -125,7 +125,7 @@ try {
   const auction = h.locator('[data-setting=auction]');
   if (await auction.getAttribute('aria-pressed') === 'true') await auction.click();
   await expect(auction).toHaveAttribute('aria-pressed', 'false');
-  await g.locator('#play-now-btn').click();
+  await g.locator('#join-code-btn').click();
   await g.locator('#room-join').fill('MARGIN');
   await g.locator('#join-nickname').fill('SAGE');
   await g.locator('#join-room-submit').click();

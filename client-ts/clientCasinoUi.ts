@@ -5,11 +5,13 @@ import { formatMoney } from "./clientMoney.js";
 import { state as roomState } from "./clientState.js";
 import { closeSurface, openSurface, setSurfaceReturnFocus } from "./clientSurfaces.js";
 import { emitWithTimeout } from "./clientRequestController.js";
-import { casinoReelHTML, startCasinoReel, stopCasinoReel } from "./clientCasinoReel.js";
+import { casinoReelHTML, casinoReelModel, startCasinoReel, stopCasinoReel } from "./clientCasinoReel.js";
 import { closeButtonHTML } from "./clientCloseButton.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 
 import type { CasinoColor, CasinoProjection, CasinoResult } from "./clientCasinoTypes.js";
 import type { ClientEmit, EmitWithTimeout } from "./economyUiTypes.js";
+import type { CasinoDeskModel } from "../client-v2/src/CasinoDesk";
 
 interface EconomyProjection extends Readonly<Record<string, unknown>> {
   readonly market?: Readonly<Record<string, unknown>>;
@@ -49,6 +51,7 @@ let host: CasinoHooks = { emitServer: noop, createRequestId: () => undefined, re
 function noop() {}
 let casinoDraft: CasinoDraft | null = null;
 let casinoResult: CasinoResult | null = null;
+let deskRevision = 0;
 
 function casino(): CasinoProjection {
   return state.economy?.casino || {};
@@ -110,10 +113,29 @@ function captureCasinoDraft(card: HTMLElement): CasinoDraft | null {
   };
 }
 
-function casinoDeskHTML(limits: CasinoProjection) {
+// A settled spin owns the result line and stays quiet: the reel announces it.
+function casinoResultView(limits: CasinoProjection): CasinoDeskModel["result"] {
+  if (casinoResult) return { text: casinoResultCopy(casinoResult), live: "off", hidden: false };
+  return { text: casinoResultCopy(limits.lastResult), live: "polite", hidden: !limits.lastResult };
+}
+
+/** One view of the desk for both renderers. Every call is a new desk. */
+function casinoDeskModel(limits: CasinoProjection): CasinoDeskModel {
   const maxBet = Number(limits.maxBet || 500);
   const entryFee = Number(limits.entryFee || 0);
-  return `<div class="casino-modal-body"><div class="casino-modal-head"><div><h2 class="t-section g100" id="casino-modal-title">Casino Desk</h2><p class="sr-only" id="casino-modal-description">Choose a pocket and stake your in-game cash.</p></div>${closeButtonHTML({ id: "casino-modal-close", label: "Close casino desk" })}</div><form class="casino-form" data-casino-desk-form><fieldset><legend class="t-micro ink-3">SELECT POCKET</legend><div class="casino-choice-row"><label class="casino-choice casino-choice-red"><input type="radio" name="casino-desk-color" value="red" checked><span class="t-label f11">RED</span><span class="casino-choice-odds">18/37 · 1:1</span></label><label class="casino-choice casino-choice-black"><input type="radio" name="casino-desk-color" value="black"><span class="t-label f11">BLACK</span><span class="casino-choice-odds">18/37 · 1:1</span></label><label class="casino-choice casino-choice-green"><input type="radio" name="casino-desk-color" value="green"><span class="t-label f11">GREEN 0</span><span class="casino-choice-odds">1/37 · 35:1</span></label></div></fieldset><label class="casino-stake"><span class="t-micro ink-3">STAKE · MAX $${maxBet.toLocaleString()}${entryFee ? ` · EVENT FEE $${entryFee.toLocaleString()}` : ""}</span><input class="field" name="casino-desk-stake" type="number" min="1" max="${maxBet}" step="1" value="10" inputmode="numeric"></label><button class="cta-red" type="submit"><span class="cta-text cta-text-sm">SPIN THE WHEEL</span></button></form><div class="economy-result" aria-live="polite"${limits.lastResult ? "" : " hidden"}>${esc(casinoResultCopy(limits.lastResult))}</div><p class="t-micro ink-3 economy-note">Stakes come from your in-game cash. Loan-backed cash cannot enter the casino.</p></div>`;
+  return {
+    revision: ++deskRevision,
+    maxBet,
+    stakeLabel: `STAKE · MAX $${maxBet.toLocaleString()}${entryFee ? ` · EVENT FEE $${entryFee.toLocaleString()}` : ""}`,
+    result: casinoResultView(limits),
+    reel: casinoResult ? casinoReelModel(casinoResult) : null,
+    onClose: closeCasinoDesk,
+    onSubmit: submitCasinoBet,
+  };
+}
+
+function casinoDeskHTML({ maxBet, stakeLabel, result, reel }: CasinoDeskModel) {
+  return `<div class="casino-modal-body"><div class="casino-modal-head"><div><h2 class="t-section g100" id="casino-modal-title">Casino Desk</h2><p class="sr-only" id="casino-modal-description">Choose a pocket and stake your in-game cash.</p></div>${closeButtonHTML({ id: "casino-modal-close", label: "Close casino desk" })}</div><form class="casino-form" data-casino-desk-form><fieldset><legend class="t-micro ink-3">SELECT POCKET</legend><div class="casino-choice-row"><label class="casino-choice casino-choice-red"><input type="radio" name="casino-desk-color" value="red" checked><span class="t-label f11">RED</span><span class="casino-choice-odds">18/37 · 1:1</span></label><label class="casino-choice casino-choice-black"><input type="radio" name="casino-desk-color" value="black"><span class="t-label f11">BLACK</span><span class="casino-choice-odds">18/37 · 1:1</span></label><label class="casino-choice casino-choice-green"><input type="radio" name="casino-desk-color" value="green"><span class="t-label f11">GREEN 0</span><span class="casino-choice-odds">1/37 · 35:1</span></label></div></fieldset><label class="casino-stake"><span class="t-micro ink-3">${stakeLabel}</span><input class="field" name="casino-desk-stake" type="number" min="1" max="${maxBet}" step="1" value="10" inputmode="numeric"></label><button class="cta-red" type="submit"><span class="cta-text cta-text-sm">SPIN THE WHEEL</span></button></form>${reel ? casinoReelHTML(reel) : ""}<div class="economy-result" aria-live="${result.live}"${result.hidden ? " hidden" : ""}>${esc(result.text)}</div><p class="t-micro ink-3 economy-note">Stakes come from your in-game cash. Loan-backed cash cannot enter the casino.</p></div>`;
 }
 
 function restoreCasinoDraft(card: HTMLElement, maxBet: number) {
@@ -124,16 +146,12 @@ function restoreCasinoDraft(card: HTMLElement, maxBet: number) {
   if (color) color.checked = true;
 }
 
-function applyCasinoResult(card: HTMLElement, spinId: string) {
+function presentCasinoResult(card: HTMLElement, spinId: string) {
   if (!casinoResult) {
     delete card.dataset.casinoSpinId;
     return;
   }
-  card.querySelector("[data-casino-desk-form]")?.insertAdjacentHTML("afterend", casinoReelHTML(casinoResult));
   card.dataset.casinoSpinId = spinId;
-  card.querySelector(".economy-result")?.replaceChildren(document.createTextNode(casinoResultCopy(casinoResult)));
-  card.querySelector(".economy-result")?.removeAttribute("hidden");
-  card.querySelector(".economy-result")?.setAttribute("aria-live", "off");
   startCasinoReel(card.querySelector<HTMLElement>("[data-casino-reel]"), casinoResult, {
     playTick: () => host.playSound?.("step"),
   });
@@ -143,15 +161,28 @@ function casinoReelIsCurrent(card: HTMLElement, spinId: string) {
   return Boolean(spinId && card.dataset.casinoSpinId === spinId && card.querySelector<HTMLElement>("[data-casino-reel]"));
 }
 
-function populateCasinoModal(card: HTMLElement, spinId: string) {
-  casinoDraft = captureCasinoDraft(card) || casinoDraft;
-  const limits = casino();
-  const maxBet = Number(limits.maxBet || 500);
-  card.innerHTML = casinoDeskHTML(limits);
-  applyCasinoResult(card, spinId);
-  restoreCasinoDraft(card, maxBet);
+function mountCasinoDesk(card: HTMLElement, model: CasinoDeskModel) {
+  // The request status note is appended to the card itself. Rewriting the markup
+  // drops it; React only replaces its own nodes, so drop it here.
+  card.querySelector(":scope > .action-status")?.remove();
+  if (renderClientSlot("casinoDesk", card, model)) return;
+  card.innerHTML = casinoDeskHTML(model);
+}
+
+function bindCasinoDesk(card: HTMLElement) {
+  // React binds its own close and submit handlers.
+  if (hasClientRenderer("casinoDesk")) return;
   card.querySelector("#casino-modal-close")?.addEventListener("click", closeCasinoDesk);
   card.querySelector("[data-casino-desk-form]")?.addEventListener("submit", onCasinoSubmit);
+}
+
+function populateCasinoModal(card: HTMLElement, spinId: string) {
+  casinoDraft = captureCasinoDraft(card) || casinoDraft;
+  const model = casinoDeskModel(casino());
+  mountCasinoDesk(card, model);
+  presentCasinoResult(card, spinId);
+  restoreCasinoDraft(card, model.maxBet);
+  bindCasinoDesk(card);
 }
 
 function renderCasinoModal() {
@@ -182,9 +213,7 @@ function casinoResponse(submit: HTMLButtonElement | null, statusNode: HTMLElemen
   host.renderRightRail();
 }
 
-function onCasinoSubmit(event: Event) {
-  event.preventDefault();
-  const form = event.currentTarget as HTMLFormElement | null;
+function submitCasinoBet(form: HTMLFormElement | null) {
   const submit = form?.querySelector<HTMLButtonElement>("button[type=submit]") ?? null;
   if (!form || !markPending(submit)) return;
   const statusNode = host.captureActionStatusNode(submit);
@@ -196,6 +225,11 @@ function onCasinoSubmit(event: Event) {
       host.refreshEconomySnapshot?.();
     }
   });
+}
+
+function onCasinoSubmit(event: Event) {
+  event.preventDefault();
+  submitCasinoBet(event.currentTarget as HTMLFormElement | null);
 }
 
 export function configureCasinoUi(hooks: Partial<CasinoHooks>) {

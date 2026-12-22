@@ -47,7 +47,7 @@
     min-height: 100%;
   }
   .title-screen-join { min-height: 60px; }
-  #quick-play-btn { min-height: 44px; }
+  #join-code-btn { min-height: 44px; }
 
   #view-game { height: 100vh; overflow: hidden; }
   .game-main {

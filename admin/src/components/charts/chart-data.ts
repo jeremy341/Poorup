@@ -1,5 +1,5 @@
 // Pure chart models: they turn rollup numbers into bars, axis labels, tooltip text, a visible summary and the
-// data-table rows. Nothing here imports chart.js, so the mapping rules are unit-tested without a canvas.
+// data-table rows. Nothing here draws, so the mapping rules are unit-tested without a canvas.
 import type { WindowSlot } from '../../lib/buckets';
 import { formatCount, formatPercent } from '../../lib/format';
 import type { RangeKey } from '../../lib/types';

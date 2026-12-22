@@ -68,7 +68,7 @@ const TEXT_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', 
 const MUTED_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', '--desk-chrome', '--desk-bg-hover', '--desk-bg-active'];
 // Faint text is limited to grounds it passes on. It is never used on hover or active fills.
 const FAINT_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', '--desk-bg-sunken', '--desk-chrome'];
-const SHARED_STYLESHEETS = ['index.css', 'base.css', 'shell.css', 'components.css', 'layout.css'];
+const SHARED_STYLESHEETS = ['index.css', 'base.css', 'shell.css', 'components.css', 'controls.css', 'layout.css'];
 
 const STATUS = ['success', 'warning', 'error', 'info', 'neutral'] as const;
 
@@ -136,32 +136,27 @@ describe('Admin Desk tokens: contrast (WCAG 2.2 AA)', () => {
   });
 });
 
-describe('Admin Desk tokens: Orchard dashboard values', () => {
-  // The colour values are Orchard's dashboard palette (values only). These pins stop a drift back to the old palette.
-  const LIGHT_VALUES: Record<string, string> = {
-    '--desk-bg-app': '#f7eeee', '--desk-bg-surface': '#fffafa', '--desk-bg-raised': '#fffbfb', '--desk-bg-sunken': '#f7eded',
-    '--desk-bg-hover': '#f2e6e6', '--desk-bg-active': '#eddfdf', '--desk-border': '#eddedd', '--desk-text': '#221e1e',
-    '--desk-text-muted': '#594f50', '--desk-accent': '#df3047', '--desk-accent-solid': '#df3047', '--desk-accent-text': '#ad2c3a',
-    '--desk-error-text': '#b1282b', '--desk-success-text': '#237542',
-  };
-  const DARK_VALUES: Record<string, string> = {
-    '--desk-bg-app': '#180c0d', '--desk-bg-surface': '#1c1111', '--desk-bg-raised': '#241919', '--desk-bg-sunken': '#231819',
-    '--desk-bg-hover': '#2a1d1e', '--desk-bg-active': '#322425', '--desk-border': '#2f2222', '--desk-text': '#f2ecec',
-    '--desk-text-muted': '#a19594', '--desk-accent': '#eb4b58', '--desk-accent-solid': '#da394a', '--desk-accent-text': '#e8acab',
-    '--desk-error-text': '#eaaca6', '--desk-success-text': '#74d791',
-  };
-  it('light uses Orchard light values', () => {
-    for (const [name, value] of Object.entries(LIGHT_VALUES)) expect(LIGHT[name], name).toBe(value);
+describe('Admin Desk tokens: neutral palette with a blue accent', () => {
+  // docs/admin-orchard-spec.md section 2.1: grey neutral plus blue accent, so red only ever means danger.
+  const channels = (hex: string): number[] => [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
+
+  it.each(themes)('%s: the accent is blue and can never be read as an error', (_name, theme) => {
+    for (const name of ['--desk-accent', '--desk-accent-solid', '--desk-accent-text']) {
+      const [red = 0, , blue = 0] = channels(hexOf(theme, name));
+      expect(blue, name).toBeGreaterThan(red);
+    }
   });
-  it('dark uses Orchard dark values, with near-black warm surfaces', () => {
-    for (const [name, value] of Object.entries(DARK_VALUES)) expect(hexOf(DARK_THEME, name), name).toBe(value);
+
+  it.each(themes)('%s: surfaces are near grey and step up from the app frame', (_name, theme) => {
+    for (const name of ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-sunken', '--desk-border']) {
+      const values = channels(hexOf(theme, name));
+      expect(Math.max(...values) - Math.min(...values), name).toBeLessThanOrEqual(8);
+    }
+    expect(luminance(hexOf(theme, '--desk-bg-surface'))).toBeGreaterThan(luminance(hexOf(theme, '--desk-bg-app')));
+  });
+
+  it('keeps the dark app frame near black', () => {
     expect(luminance(hexOf(DARK_THEME, '--desk-bg-app'))).toBeLessThan(0.01);
-  });
-  it('keeps the two adjusted faint values and says so in tokens.css', () => {
-    expect(LIGHT['--desk-text-faint']).toBe('#756a6b');
-    expect(DARK['--desk-text-faint']).toBe('#8e8080');
-    expect(tokensCss).toContain('neutral-8 (#877c7c) is 3.51:1');
-    expect(tokensCss).toContain('neutral-8 (#837475) is 3.84:1');
   });
 });
 

@@ -64,13 +64,13 @@ test.describe("responsive and accessibility contracts", () => {
       await menuToggle.click();
     }
     const sizes = await page.evaluate(() => {
-      const selectors = ["#home-nav .home-nav-tab", "#sound-toggle-btn", "#music-toggle-btn", "#quick-play-btn", "#chair-edit-btn"];
+      const selectors = ["#home-nav .home-nav-tab", "#sound-toggle-btn", "#music-toggle-btn", "#join-code-btn", "#chair-edit-btn"];
       return Object.fromEntries(selectors.map((selector) => {
         const rect = document.querySelector(selector)?.getBoundingClientRect();
         return [selector, rect ? { width: rect.width, height: rect.height } : null];
       }));
     });
-    for (const selector of ["#home-nav .home-nav-tab", "#sound-toggle-btn", "#music-toggle-btn", "#quick-play-btn", "#chair-edit-btn"]) {
+    for (const selector of ["#home-nav .home-nav-tab", "#sound-toggle-btn", "#music-toggle-btn", "#join-code-btn", "#chair-edit-btn"]) {
       expect(sizes[selector]).not.toBeNull();
       expect(sizes[selector].height).toBeGreaterThanOrEqual(44);
     }
@@ -143,6 +143,7 @@ test.describe("responsive and accessibility contracts", () => {
   test("touch painting follows a captured pointer across cells", async ({ page }) => {
     await page.goto("/");
     await clickPageNav(page.locator("#home-profile-tab"));
+    await page.locator("#profile-tab-designs").click();
     await page.locator("#face-clear-btn").click();
     await page.locator("#face-palette [data-ink]").first().click();
     const first = page.locator('.face-cell[data-x="0"][data-y="0"]');

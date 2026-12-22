@@ -174,3 +174,41 @@ for (const mode of ['legacy', 'react']) test(`${mode}: deed replies do not chang
   await reply(2, { success: true });
   if (mode === 'react') await expect(notice).toHaveText('New visit action refused.');
 });
+
+for (const mode of ['legacy', 'react']) test(`${mode}: airport fee disclosure lasts one deed visit and its steppers send fee edits`, async ({ page }) => {
+  await prepareBoard(page, mode);
+  await expect(page.locator('html')).toHaveAttribute('data-poorup-client', mode);
+  await page.evaluate(async () => {
+    const [{ state }, flight, deeds] = await Promise.all([
+      import('/clientState.js'), import('/clientFlightUi.js'), import('/clientDeedDetailUi.js'),
+    ]);
+    state.flights = { enabled: true, defaultFare: 100, maxFee: 200, options: [] };
+    state.serverTiles = [{ index: 5, departureFee: 100, arrivalFee: 200 }];
+    window.__feeRequests = [];
+    flight.configureFlightUi({
+      emitServer: (event, payload, respond) => { window.__feeRequests.push({ event, payload }); respond({ success: true }); },
+      renderAll: () => {
+        state.serverTiles = [{ index: 5, departureFee: 110, arrivalFee: 200 }];
+        deeds.renderDeedDetail();
+      },
+    });
+  });
+  const card = page.locator('#deed-card-detail');
+  const details = card.locator('.deed-detail-airport-details');
+  await activateOwnedTile(page, 5, 'click');
+  if (mode === 'react') await expect(card).toHaveAttribute('data-client-renderer', 'react');
+  await expect(details).not.toHaveAttribute('open');
+  await details.locator('summary').press('Enter');
+  await expect(card.locator('[data-airport-fee="arrival"][data-delta="10"]')).toBeDisabled();
+  await card.locator('[data-airport-fee="departure"][data-delta="10"]').click();
+  await expect(card.locator('.fee-value').first()).toHaveText('$110');
+  await expect(details).toHaveAttribute('open', '');
+  await card.locator('[data-airport-fee="departure"][data-delta="10"]').click();
+  expect(await page.evaluate(() => window.__feeRequests)).toEqual([
+    { event: 'set-airport-fees', payload: { tileIndex: 5, departure: 110 } },
+    { event: 'set-airport-fees', payload: { tileIndex: 5, departure: 120 } },
+  ]);
+  await page.locator('#deed-detail-close').click();
+  await activateOwnedTile(page, 5, 'click');
+  await expect(details).not.toHaveAttribute('open');
+});

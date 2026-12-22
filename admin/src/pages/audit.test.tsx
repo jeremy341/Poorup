@@ -1,5 +1,5 @@
 import type * as ApiModule from '../lib/api';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditPage } from './AuditPage';
@@ -49,7 +49,8 @@ describe('AuditPage trail health', () => {
   it('builds the area filter from the entries it actually has', async () => {
     page({ state: 'ok', since: null, preservedAs: null, message: null });
     const select = await screen.findByLabelText('Filter by area');
-    const options = [...select.querySelectorAll('option')].map(option => option.value);
-    expect(options).toEqual(['', 'provider', 'release']);
+    fireEvent.click(select);
+    const options = screen.getAllByRole('option').map(option => option.textContent);
+    expect(options).toEqual(['All areas', 'Provider', 'Release']);
   });
 });

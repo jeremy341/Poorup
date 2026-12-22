@@ -3438,7 +3438,7 @@ button[id$="-close"],
     min-height: 100%;
   }
   .title-screen-join { min-height: 60px; }
-  #quick-play-btn { min-height: 44px; }
+  #join-code-btn { min-height: 44px; }
 
   #view-game { height: 100vh; overflow: hidden; }
   .game-main {
@@ -3673,8 +3673,6 @@ button[id$="-close"],
 .account-identity-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .account-identity-actions .btn-dark { min-height: 34px; padding: 0 10px; }
 .account-signout { height: 34px; padding: 0 12px; }
-.account-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-.account-stats > div { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; background: var(--surface-panel-deep); border: 1px solid var(--line-dark); }
 .account-card { max-width: 480px; width: 100%; overflow: hidden; }
 .account-modal-body { padding: 16px; }
 .account-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -4042,26 +4040,36 @@ button[id$="-close"],
 }
 .profile-stat strong { font-variant-numeric: tabular-nums; }
 .profile-stat-joined strong { white-space: nowrap; }
+/* Only Overview carries the full player card. The other tabs keep one slim line
+   (face, name, account button) so their content starts high on the screen. */
+#view-profile[data-profile-tab]:not([data-profile-tab="overview"]) .profile-hero { padding: 10px 14px; }
+#view-profile[data-profile-tab]:not([data-profile-tab="overview"]) .profile-hero-main { gap: 12px; }
+#view-profile[data-profile-tab]:not([data-profile-tab="overview"]) .profile-hero-avatar { width: 42px; height: 42px; border-width: 1px; box-shadow: none; }
+#view-profile[data-profile-tab]:not([data-profile-tab="overview"]) .profile-hero-avatar svg { width: 32px; height: 32px; }
+#view-profile[data-profile-tab]:not([data-profile-tab="overview"]) .profile-hero-copy > :not(.profile-hero-name),
+#view-profile[data-profile-tab]:not([data-profile-tab="overview"]) .profile-stat-rail { display: none; }
+#view-profile[data-profile-tab]:not([data-profile-tab="overview"]) .profile-hero-name { margin-top: 0; font-size: 26px; overflow-wrap: anywhere; }
 .profile-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  margin-top: 16px;
-  padding: 3px;
-  background: var(--surface-panel-deep);
-  border: 1px solid var(--line-subtle);
+  margin-top: 8px;
+  border-bottom: 1px solid var(--line-subtle);
 }
 .profile-tab {
+  position: relative;
   min-height: 42px;
   padding: 0 16px;
-  color: var(--text-muted);
-  border: 1px solid transparent;
-  transition: color var(--dur-xs) var(--ease-snap), background var(--dur-xs) var(--ease-snap), border-color var(--dur-xs) var(--ease-snap);
+  color: var(--text-secondary);
+  transition: color var(--dur-xs) var(--ease-snap);
 }
-.profile-tab:hover { color: var(--gold-100); background: var(--surface-button-dark); }
-.profile-tab.is-active { color: var(--gold-050); background: var(--surface-panel-raised); border-color: var(--line-active); }
+.profile-tab:hover { color: var(--gold-100); }
+.profile-tab.is-active, .profile-tab.is-active:hover { color: var(--gold-300); }
+.profile-tab.is-active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--gold-400); }
+.profile-tab:focus-visible { outline-offset: -2px; }
+@media (forced-colors: active) { .profile-tab.is-active::after { background: Highlight; } }
 .profile-tab-count { display: inline-block; margin-left: 6px; color: var(--gold-400); font-family: var(--font-numeric); font-size: 11px; }
-.profile-tab-panel { margin-top: 16px; animation: profile-panel-in var(--dur-s) var(--ease-out) both; }
+.profile-tab-panel { margin-top: 12px; animation: profile-panel-in var(--dur-s) var(--ease-out) both; }
 @keyframes profile-panel-in { from { opacity: 0.55; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .profile-overview-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 16px; }
 .profile-overview-card { min-height: 238px; }
@@ -4079,7 +4087,7 @@ button[id$="-close"],
 .profile-preference-row:first-of-type { margin-top: 4px; }
 .profile-preference-row > div { display: flex; flex-direction: column; gap: 5px; }
 #view-profile { height: 100dvh; min-height: 0; overflow: hidden; }
-#view-profile .profile-main { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+#view-profile .profile-main { flex: 1; min-height: 0; padding-top: 12px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .profile-preferences-local { white-space: nowrap; }
 .theme-preference-board { display: grid; gap: 12px; margin-top: 16px; padding: 14px; background: var(--surface-panel-deep); border: 1px solid var(--line-default); }
 .theme-preference-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line-dark); }
@@ -4126,21 +4134,20 @@ button[id$="-close"],
 /* Profile achievements, statistics and match history. */
 
 /* PROFILE: ACHIEVEMENT DECK */
-.achievements-panel { border-color: var(--line-board); display: flex; flex-direction: column; max-height: min(720px, max(280px, calc(100vh - 410px))); overflow: hidden; }
-.achievements-intro { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
-.achievements-intro h2 { margin-top: 7px; color: var(--gold-050); }
-.achievements-intro .t-body { max-width: 66ch; margin-top: 10px; }
-.achievements-progress { min-width: 86px; padding: 9px 10px; text-align: right; background: var(--surface-panel-deep); border: 1px solid var(--line-active); }
-.achievements-progress strong { display: block; color: var(--gold-050); font-variant-numeric: tabular-nums; }
-.achievements-progress span { display: block; margin-top: 4px; }
-.achievements-filter-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 18px; padding: 4px; background: var(--surface-panel-deep); border: 1px solid var(--line-subtle); }
+/* The badges scroll with the page: no second scroller inside the panel. */
+.achievements-panel { border-color: var(--line-board); }
+.achievements-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.achievements-title { display: flex; align-items: baseline; gap: 10px; }
+.achievements-title h2 { color: var(--gold-050); }
+.achievements-progress strong { color: var(--gold-400); font-variant-numeric: tabular-nums; }
+.achievements-filter-bar { display: flex; flex-wrap: wrap; gap: 4px; }
 .achievement-filter { min-height: 34px; padding: 0 10px; color: var(--text-muted); border: 1px solid transparent; }
 .achievement-filter:hover { color: var(--gold-100); background: var(--surface-button-dark); }
 .achievement-filter.is-active { color: var(--gold-050); background: var(--surface-panel-raised); border-color: var(--line-active); }
-.achievement-filter-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 12px; }
-.achievement-filter-field { display: flex; flex-direction: column; gap: 5px; min-width: 150px; }
+.achievement-filter-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+.achievement-filter-field { display: flex; flex-direction: column; min-width: 150px; }
 .achievement-filter-select { width: 100%; min-height: 34px; }
-.achievements-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; margin-top: 12px; flex: 1; min-height: 0; padding: 2px 6px 6px 2px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.achievements-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; margin-top: 12px; }
 .achievement-card { min-width: 0; background: var(--surface-panel-deep); border: 1px solid var(--line-subtle); transition: border-color var(--dur-s) var(--ease-out), background var(--dur-s) var(--ease-out); }
 .achievement-card:hover { border-color: var(--line-default); background: var(--surface-panel-raised); }
 .achievement-card.is-unlocked { border-color: rgb(53 166 83 / 62%); }
@@ -4183,12 +4190,11 @@ button[id$="-close"],
 .achievement-detail-close { width: 100%; min-height: 46px; margin-top: 18px; }
 
 /* PROFILE: STATISTICS DECK */
-.profile-stats-overview { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 16px; border-color: var(--line-board); }
-.profile-stats-overview h2 { margin-top: 5px; color: var(--gold-050); }
-.profile-stats-headline { display: grid; grid-template-columns: repeat(4, minmax(76px, 1fr)); gap: 8px; width: min(620px, 72%); }
-.profile-stats-kpi { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 8px 10px; background: var(--surface-panel-deep); border: 1px solid var(--line-subtle); }
-.profile-stats-kpi strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.profile-stats-categories { margin-top: 12px; border: 1px solid var(--line-subtle); background: var(--surface-panel); }
+.profile-stats-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; border-color: var(--line-board); }
+.profile-stats-empty h2 { color: var(--gold-050); }
+.profile-stats-play { min-height: 44px; padding: 0 22px; }
+.profile-stats-empty .profile-stat-list { align-self: stretch; padding: 0; }
+.profile-stats-categories { border: 1px solid var(--line-subtle); background: var(--surface-panel); }
 .profile-stat-tabs, .profile-history-detail-tabs { display: flex; gap: 4px; min-height: 42px; padding: 4px; overflow-x: auto; background: var(--surface-panel-deep); border-bottom: 1px solid var(--line-subtle); scrollbar-width: thin; }
 .profile-stat-tab, .profile-history-detail-tabs button { flex: 0 0 auto; min-width: 100px; min-height: 36px; padding: 0 12px; color: var(--text-secondary); border: 1px solid transparent; background: transparent; font-family: var(--font-pixel); font-size: 11px; }
 .profile-stat-tab:hover, .profile-stat-tab.is-active, .profile-history-detail-tabs button[aria-selected="true"] { color: var(--gold-050); border-color: var(--line-active); background: var(--surface-panel-raised); }
@@ -4815,17 +4821,11 @@ summary.finance-bank-head::-webkit-details-marker { display: none; }
   .profile-stat-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .profile-stat-joined { grid-column: span 2; }
   .profile-overview-grid { grid-template-columns: 1fr; }
-  .profile-stats-overview { align-items: stretch; flex-direction: column; gap: 10px; }
-  .profile-stats-headline { width: 100%; }
   .profile-history-toggle, .profile-history-summary { grid-template-columns: 30px minmax(0, 1fr) auto; }
   .profile-history-meta { grid-column: 2 / -1; grid-row: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px; }
   .profile-history-player-list .profile-history-player { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .profile-history-player-deeds { display: none; }
   .profile-personal-records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .achievements-intro { flex-direction: column; }
-  .achievements-progress { width: 100%; text-align: left; }
-  .achievements-progress strong { display: inline; margin-right: 7px; }
-  .achievements-panel { height: min(620px, max(420px, calc(100vh - 260px))); max-height: none; }
   .social-surface-card { max-height: 92vh; max-height: 92dvh; }
   .social-tab { flex: 0 0 auto; }
   .player-profile-actions { grid-template-columns: 1fr; }
@@ -6000,6 +6000,8 @@ summary.finance-bank-head::-webkit-details-marker { display: none; }
   #view-profile .profile-main {
     max-width: none;
     padding: 10px max(14px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-bottom));
+    /* A focused badge must not land under the sticky tab row. */
+    scroll-padding-top: 54px;
   }
   #view-profile .profile-hero { padding: 12px 14px; }
   #view-profile .profile-hero-main { gap: 12px; }
@@ -6012,12 +6014,13 @@ summary.finance-bank-head::-webkit-details-marker { display: none; }
   #view-profile .profile-stat strong { font-size: 16px; }
   #view-profile .profile-tabs {
     position: sticky;
-    top: 0;
+    top: -10px; /* cancels the page padding, so nothing scrolls past above the row */
     z-index: 20;
     flex-wrap: nowrap;
     gap: 2px;
     max-width: 100%;
-    margin-top: 10px;
+    margin-top: 8px;
+    background: var(--surface-panel-deep);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -6028,15 +6031,10 @@ summary.finance-bank-head::-webkit-details-marker { display: none; }
   }
   #view-profile .profile-tab { flex: 0 0 auto; min-height: 44px; padding-inline: 12px; white-space: nowrap; }
   #view-profile .profile-tab-panel { min-width: 0; scroll-margin-top: 54px; }
-  #view-profile .achievements-panel { height: auto; max-height: none; overflow: visible; }
-  #view-profile .achievements-grid { flex: none; min-height: 0; overflow: visible; overscroll-behavior: auto; scrollbar-gutter: auto; }
-  #view-profile .achievements-intro { align-items: center; gap: 12px; }
-  #view-profile .achievements-intro .t-body { margin-top: 6px; }
-  #view-profile .achievements-progress { flex: 0 0 auto; min-width: 70px; padding: 6px 8px; }
   #view-profile .achievements-progress strong { font-size: 16px; }
 
   /* Keep categories visible; put secondary time/rarity filters behind one control. */
-  #view-profile .achievements-filter-bar { flex-wrap: nowrap; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-color: var(--line-active) var(--surface-panel-deep); scrollbar-width: thin; }
+  #view-profile .achievements-filter-bar { flex: 1 1 320px; min-width: 0; flex-wrap: nowrap; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-color: var(--line-active) var(--surface-panel-deep); scrollbar-width: thin; }
   #view-profile .achievement-filter { flex: 0 0 auto; min-height: 44px; padding-inline: 10px; white-space: nowrap; }
   #view-profile .achievement-filter-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: 44px; padding-inline: 10px; }
   #view-profile .achievement-filter-controls { display: none; }
@@ -6808,6 +6806,7 @@ a.rules-index-link { text-decoration: none; }
 #view-home .home-entry-desk .title-screen-play { min-height: 84px; }
 #view-home .home-entry-desk .title-screen-play .cta-text { font-size: 20px; }
 #view-home .home-entry-desk .title-screen-secondary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#view-home .home-entry-desk .title-screen-secondary .title-screen-computer { grid-column: 1 / -1; border-color: transparent; text-decoration: underline; text-underline-offset: 4px; }
 #view-home .chair-name[hidden] { display: none; }
 #view-home .home-alias-error:empty { display: none; }
 #view-home .title-screen-kicker { display: none; }
@@ -8593,4 +8592,72 @@ body { --edge-1: var(--line-subtle); }
   .about-summary { font-size: 18px; }
   :where(.about-reading) p { font-size: 17px; }
 }
+
+/* Destructive actions are red in every theme and never look like the primary action.
+   The first step is outlined; only the final confirmation is filled. */
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]) {
+  background: #2a0f0d;
+  border-color: #e0564a;
+  box-shadow: none;
+}
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]),
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn) > span { color: #ffd9d2; }
+body :is(#bank-declare-confirm, #bank-retire-confirm) {
+  background: #a82a22;
+  border-color: #e0564a;
+}
+body :is(#bank-declare-confirm, #bank-retire-confirm),
+body :is(#bank-declare-confirm, #bank-retire-confirm) > span { color: #fff6e8; }
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]):hover:not(:disabled) { background: #43140f; }
+body :is(#bank-declare-confirm, #bank-retire-confirm):hover:not(:disabled) { background: #8f201a; }
+body #bank-declare { grid-column: 1 / -1; margin-top: 16px; }
+@media (forced-colors: active) {
+  body :is(#bank-declare, #bank-declare-confirm, #bank-retire-confirm, #game-retire-btn, #profile-delete-btn, [data-account-delete]) { background: ButtonFace; border-color: CanvasText; color: ButtonText; }
+  body :is(#bank-declare, #bank-declare-confirm, #bank-retire-confirm, #game-retire-btn, #profile-delete-btn) > span { color: ButtonText; }
+}
+
+/* Lobby: the board centre asks for players. The one Start button lives in the settings rail. */
+#view-game .lobby-invite { display: none; }
+body:has(#right-rail-lobby:not(.is-hidden)) #view-game #roll-btn { display: none; }
+body:has(#right-rail-lobby:not(.is-hidden)) #view-game .lobby-invite {
+  display: grid; grid-column: 1 / -1; justify-items: center; gap: 8px; padding: 12px; text-align: center;
+}
+#view-game .lobby-invite-code { font-size: 40px; line-height: 1; letter-spacing: 0.08em; overflow-wrap: anywhere; }
+#view-game .lobby-invite-copy { min-height: 44px; padding: 0 20px; }
+#view-game .lobby-invite-open { display: none; }
+#view-game .lobby-invite.is-public :is(.lobby-invite-code, .lobby-invite-copy) { display: none; }
+#view-game .lobby-invite.is-public .lobby-invite-open { display: block; }
+
+/* Room codes are read aloud and typed: Jersey keeps B, 8, C and O apart. */
+#view-game :is(#lobby-invite-code, #topnav-room) { font-family: var(--font-display); }
+#view-game #lobby-invite-code { font-size: 56px; }
+#view-game #topnav-room { font-size: 18px; }
+
+/* Dialog titles lead their dialog; eyebrows that only repeat it are dropped. */
+.popup-card :is(#account-modal-title, #confirm-title, #achievement-detail-title, #player-modal-title, #bank-loan-title,
+  #trade-card-title, #choice-card-title, #auction-card-title, #offer-card-title, #deed-card-title, #financing-card-title,
+  #wallet-modal-title, #flight-card-title, #market-modal-title, #casino-modal-title, #deal-detail-title,
+  #sponsorship-card-title, #bankruptcy-card-title) {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.1;
+}
+.popup-card .t-micro:has(+ :is(#account-modal-title, #wallet-modal-title, #flight-card-title, #financing-card-title)) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* Buy prompt: the lot leads, with what it costs and earns under it. */
+#view-game .center-field .hud-choice-title { font-family: var(--font-display); font-size: 26px; line-height: 1.1; color: var(--text-primary); }
+#view-game .center-field .hud-choice-facts { margin: 0; font-family: var(--font-body); font-size: 13px; line-height: 1.4; color: var(--text-primary); text-align: center; text-transform: none; }
+
+/* One place per fact: the player list and HUD carry the turn and cash, so the header chip,
+   the rail's cash figure and the board wordmark step back. The chip stays for screen readers. */
+#view-game .topnav-turn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#view-game .rail-wallet-cash { display: none; }
+#view-game .rail-wallet-actions { margin-inline-start: auto; }
+#view-game .deck-card-inner { visibility: hidden; }
+
+/* Player names are read in the text colour; the avatar beside them carries the player colour. */
+#view-game :is(.player-row-name, .hud-name) { color: var(--text-primary) !important; }
+#view-game .rail-wallet { display: flex; justify-content: flex-end; border: 0; background: none; padding: 0; }
 

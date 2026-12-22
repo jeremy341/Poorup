@@ -39,7 +39,8 @@ function noIndexHeaders(res) {
 function sendHtml(file, res, next) {
   noIndexHeaders(res);
   res.type('html');
-  return res.sendFile(file, error => { if (error) next(error); });
+  // Callers pass server-owned paths; a checkout under a dot folder must still be served.
+  return res.sendFile(file, { dotfiles: 'allow' }, error => { if (error) next(error); });
 }
 
 function deskPage(deskIndex) {
@@ -76,7 +77,7 @@ function deskAsset(root, deskReady) {
       const hashed = HASHED_ASSET.test(relative);
       res.setHeader('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
       res.type(path.extname(file));
-      return res.sendFile(file, sendError => { if (sendError) next(sendError); });
+      return res.sendFile(file, { dotfiles: 'allow' }, sendError => { if (sendError) next(sendError); });
     });
   };
 }
@@ -100,7 +101,7 @@ export function registerAdminAppRoutes(app, { publicPath, adminDistPath, mode = 
   // The legacy console stays reachable by URL in both modes. It uses the same session and API.
   app.get('/admin/legacy', (_req, res, next) => sendHtml(legacyIndex, res, next));
 
-  // Two named root files (copied from admin/public by Vite) and Vite's hashed bundle directory.
+  // Named root files (copied from admin/public by Vite) and Vite's hashed bundle directory.
   const assetHandler = deskAsset(root, deskReady);
-  app.get(['/admin/theme-init.js', '/admin/favicon.svg', '/admin/assets/*assetPath'], assetHandler);
+  app.get(['/admin/theme-init.js', '/admin/favicon.svg', '/admin/third-party-licenses.txt', '/admin/assets/*assetPath'], assetHandler);
 }

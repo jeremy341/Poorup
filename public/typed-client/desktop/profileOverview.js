@@ -168,9 +168,6 @@ export function createProfileOverview(host) {
         setHTML("#account-avatar", avatarMarkup({ grid: visual.grid, color: visual.color, size: 4 }));
         replaceText("#account-display-name", account.displayName);
         replaceText("#account-username", `@${account.username}`);
-        replaceText("#account-games", String(account.stats?.gamesPlayed || 0));
-        replaceText("#account-wins", String(account.stats?.wins || 0));
-        replaceText("#account-rate", accountRate(account.stats));
         const pending = account.accountDeactivated === true;
         const edit = $("#account-edit-btn");
         if (edit) {

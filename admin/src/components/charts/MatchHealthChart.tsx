@@ -1,6 +1,6 @@
 import type { RangeKey } from '../../lib/types';
 import type { WindowSlot } from '../../lib/buckets';
-import { healthModel } from './chart-data';
+import { healthModel, WINDOW_BUCKETS } from './chart-data';
 import ChartCanvas from './ChartCanvas';
 import { ChartFigure } from './ChartFigure';
 
@@ -31,15 +31,16 @@ export default function MatchHealthChart({ range, slots }: MatchHealthChartProps
         rows: model.table.map(row => [row.bucket, row.starts, row.completions]),
       }}
     >
-      <ChartCanvas
+      {model.coverage.reported === 0 ? <p className="chart-blank">Nothing recorded in this window</p> : <ChartCanvas
+        axisTitle={`Matches per ${WINDOW_BUCKETS[range].unit} (UTC)`}
         ariaLabel={model.summary}
         axis={model.axis}
         series={series}
         titles={model.titles}
         footers={model.footers}
         unit="matches"
-        height={220}
-      />
+        height={240}
+      />}
     </ChartFigure>
   );
 }

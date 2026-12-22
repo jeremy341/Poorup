@@ -92,6 +92,7 @@ export function createTableInput(state: TableInputState, hooks: TableInputHooks)
   function bindGameActions(): void {
     required('#brand-home').addEventListener('click', hooks.leaveRoomForHome);
     required('#topnav-room-copy').addEventListener('click', hooks.copyRoomCode);
+  required('#lobby-invite-copy').addEventListener('click', hooks.copyRoomCode);
     const wallet = select<HTMLButtonElement>('#hud-cash-action');
     wallet?.addEventListener('click', () => {
       if (!wallet.disabled) hooks.openWallet(wallet);

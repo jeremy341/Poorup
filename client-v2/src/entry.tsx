@@ -30,10 +30,14 @@ import { HudDice } from './HudDice';
 import { HudActions } from './HudActions';
 import { PurchaseChoice } from './PurchaseChoice';
 import { PropertyDeed } from './PropertyDeed';
+import { TilePopup } from './TilePopup';
 import { Holdings } from './Holdings';
+import { RailPanel } from './RailPanel';
 import { Wallet } from './Wallet';
 import { BankLoanOffer } from './BankLoanOffer';
 import { FlightDesk } from './FlightDesk';
+import { AirportFees } from './AirportFees';
+import { CasinoDesk } from './CasinoDesk';
 import { MarketQuote, MarketTicket } from './MarketViews';
 import { TradeColumns, TradeTotals } from './TradeComposer';
 import { TradeOfferReview } from './TradeOfferReview';
@@ -42,8 +46,10 @@ import { RoomCreate } from './RoomCreate';
 import { BoardTiles } from './BoardTiles';
 import { ChatFeed } from './ChatFeed';
 import { ThemeChoices } from './ThemeChoices';
-import { SocialFriends } from './SocialFriends';
+import { SocialSurface } from './SocialSurface';
+import { PlayerCard } from './PlayerCard';
 import { AccountEntry } from './AccountEntry';
+import { AccountRights, AccountRightsForm } from './AccountRights';
 import { AccountEditField, ProfileAppearance, ProfileSwatches, ProfileDesignLibrary, ProfileFaceCanvas } from './ProfileSettings';
 
 const roots = new WeakMap<HTMLElement, Root>();
@@ -82,8 +88,11 @@ export const clientRenderers: ClientRenderers = {
   sponsorship: (node, model) => render(node, <Sponsorship key={model.kind === 'funding' ? model.id : model.revision} {...model} />),
   chatFeed: (node, model) => render(node, <ChatFeed {...model} />),
   themeChoices: (node, model) => render(node, <ThemeChoices {...model} />),
-  socialFriends: (node, model) => { if (model) render(node, <SocialFriends {...model} />); else release(node); },
+  socialSurface: (node, model) => render(node, <SocialSurface key={model.revision} {...model} />),
+  playerCard: (node, model) => render(node, <PlayerCard key={model.revision} {...model} />),
   accountEntry: (node, model) => { if (model) render(node, <AccountEntry {...model} />); else release(node); },
+  accountRights: (node, model) => render(node, <AccountRights key={model.revision} {...model} />),
+  accountRightsForm: (node, model) => render(node, <AccountRightsForm {...model} />),
   accountEditField: (node, model) => { if (model) render(node, <AccountEditField {...model} />); else release(node); },
   profileAppearance: (node, model) => render(node, <ProfileAppearance {...model} />),
   profileSwatches: (node, model) => render(node, <ProfileSwatches {...model} />),
@@ -117,10 +126,14 @@ export const clientRenderers: ClientRenderers = {
   hudActions: (node, model) => render(node, <HudActions {...model} />),
   purchaseChoice: (node, model) => render(node, model ? <PurchaseChoice {...model} /> : null),
   propertyDeed: (node, model) => { if (model) render(node, <PropertyDeed {...model} />); else release(node); },
+  tilePopup: (node, model) => render(node, <TilePopup key={model.revision} {...model} />),
   holdings: (node, model) => { if (model) render(node, <Holdings {...model} />); else release(node); },
+  railPanel: (node, model) => { if (model) render(node, <RailPanel {...model} />); else release(node); },
   wallet: (node, model) => render(node, <Wallet {...model} />),
   bankLoanOffer: (node, model) => { if (model) render(node, <BankLoanOffer {...model} />); else release(node); },
   flightDesk: (node, model) => render(node, <FlightDesk {...model} />),
+  airportFees: (node, model) => render(node, <AirportFees {...model} />),
+  casinoDesk: (node, model) => render(node, <CasinoDesk key={model.revision} {...model} />),
   marketQuote: (node, model) => { if (model) render(node, <MarketQuote {...model} />); else release(node); },
   marketTicket: (node, model) => { if (model) render(node, <MarketTicket {...model} />); else release(node); },
   tradeColumns: (node, model) => { if (model) render(node, <TradeColumns {...model} />); else release(node); },

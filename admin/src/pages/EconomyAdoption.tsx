@@ -84,7 +84,7 @@ export function EconomyAdoption({ adoption, range, minimum }: { adoption: Adopti
           columns={adoptionColumns}
           rows={features}
           rowKey={row => row.feature}
-          emptyState={<StateDisplay compact state="empty" detail="No feature adoption was recorded in this window. This is an empty state, not a suppressed or failed response." />}
+          emptyState={<StateDisplay compact state="empty" detail="No feature adoption was recorded in this window." />}
         />
       </Card>
       <WithheldNotice count={withheld} minimum={minimum} />

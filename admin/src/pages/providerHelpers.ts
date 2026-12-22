@@ -9,6 +9,9 @@ export interface ProviderProfile {
   maxDecisionsPerGame: number;
   keyConfigured?: boolean;
   readOnly?: boolean;
+  source?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   lastTest?: { ok: boolean; testedAt?: string; latencyMs?: number; reason?: string; protocol?: string | null } | null;
 }
 
@@ -30,3 +33,15 @@ export function blockReason(action: 'edit' | 'delete' | 'activate', profile: Pro
   if (action === 'activate' && !profile.lastTest?.ok) return 'Test this connection successfully before activation.';
   return '';
 }
+
+// The advisor's own health report. Counters cover this server process only.
+export interface ProviderHealth {
+  state?: string;
+  aiConfigured?: boolean;
+  aiCalls?: number;
+  fallbackCount?: number;
+  failureStreak?: number;
+  lastFailure?: { reason?: string; at?: string } | null;
+}
+
+export interface ProviderStorage { persistent?: boolean; encrypted?: boolean }

@@ -80,7 +80,8 @@ describe('RoomsPage', () => {
     mocks.rooms.mockResolvedValue(roomsPayload());
     render(<MemoryRouter><RoomsPage /></MemoryRouter>);
 
-    expect(await screen.findByText('r-a1b2c3')).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: /Live rooms/ });
+    expect(within(table).getByText('r-a1b2c3')).toBeInTheDocument();
     expect(screen.getByText('Stalled')).toBeInTheDocument();
     expect(screen.getByTestId('state-partial')).toBeInTheDocument();
     expect(screen.getByText(/Showing the newest 2 of 3 rooms/)).toBeInTheDocument();

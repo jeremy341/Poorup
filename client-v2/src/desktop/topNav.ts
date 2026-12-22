@@ -124,6 +124,9 @@ export function createTopNav(host: TopNavHost) {
           copy.setAttribute('title', model.copyLabel);
         }
       }
+      const invite = boardHeaderModel(state, connectionView(state.connectionStatus));
+      host.setText(document.querySelector('#lobby-invite-code'), invite.room);
+      document.querySelector('#lobby-invite')?.classList.toggle('is-public', invite.publicRoom);
       renderConnectionStatus();
     },
   };
