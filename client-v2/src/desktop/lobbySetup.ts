@@ -20,6 +20,17 @@ export interface SetupGridModel {
   readonly choices: readonly SetupChoice[];
   onSelect(choice: AppearanceChoice): void;
 }
+interface SetupActiveDesignView {
+  readonly different: boolean;
+  readonly sourceLabel: string;
+  readonly textColor: string;
+  readonly name: string;
+  readonly note: string;
+}
+export interface SetupActiveDesignModel extends SetupActiveDesignView {
+  readonly avatar: PixelFace;
+  readonly revision: number;
+}
 
 type AvatarEntity = { readonly color?: string; readonly avatarGrid?: FaceGrid | null };
 type Preset = AvatarEntity & { readonly label: string; readonly textColor: string };
@@ -48,8 +59,8 @@ interface LobbySetupHost {
   escape(value: unknown): string;
   avatarFaceView(entity: AvatarEntity, size: number, seed: number): PixelFace;
   avatarHTML(entity: AvatarEntity, size: number, seed: number): string;
-  hasClientRenderer(slot: "setupGrid"): boolean;
-  renderClientSlot(slot: "setupGrid", root: HTMLElement | null, model: SetupGridModel): boolean;
+  hasClientRenderer(slot: "setupGrid" | "setupActiveDesign"): boolean;
+  renderClientSlot(...slot: ["setupGrid", HTMLElement | null, SetupGridModel] | ["setupActiveDesign", HTMLElement, SetupActiveDesignModel]): boolean;
 }
 
 interface SetupControlsHost {
@@ -124,6 +135,7 @@ export function createLobbySetup(host: LobbySetupHost) {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => host.getDocument().querySelector<T>(selector);
 
   let onSelectDesign: (choice: AppearanceChoice) => void = () => {};
+  let activeDesignRevision = 0;
 
   function configureSetupRenderer(onSelect: (choice: AppearanceChoice) => void) {
     onSelectDesign = onSelect;
@@ -198,12 +210,23 @@ export function createLobbySetup(host: LobbySetupHost) {
     const sourceLabel = state.tableAppearanceOverride == null ? "ACTIVE DESIGN" : "THIS TABLE ONLY";
     const activeName = activeDesignName();
     const activeIsDifferent = tableAppearanceIsDifferent();
+    const view: SetupActiveDesignView = {
+      different: activeIsDifferent, sourceLabel, textColor: meta.textColor, name: selectedName,
+      note: activeIsDifferent ? `ACTIVE DESIGN · ${activeName}` : "READY TO ENTER THE PARLOR",
+    };
     const activeCard = $("#setup-active-card");
-    if (activeCard) {
-      activeCard.innerHTML = `<div class="setup-active-avatar">${avatarHTML({ color: meta.color, avatarGrid: meta.avatarGrid }, 4, 0)}</div><div class="setup-active-copy"><span class="t-micro ${activeIsDifferent ? "g400" : "green"}">${sourceLabel}</span><strong class="t-label f14 setup-active-name" style="color:${meta.textColor}">${esc(selectedName)}</strong><span class="t-micro ink-3">${activeIsDifferent ? `ACTIVE DESIGN · ${esc(activeName)}` : "READY TO ENTER THE PARLOR"}</span></div>`;
-    }
+    if (activeCard) paintActiveDesign(activeCard, view, meta);
     toggleSetupOverrideButtons(!activeIsDifferent);
     $("#setup-chooser")?.classList.remove("is-hidden");
+  }
+
+  function paintActiveDesign(card: HTMLElement, view: SetupActiveDesignView, meta: Preset) {
+    const entity = { color: meta.color, avatarGrid: meta.avatarGrid };
+    if (hasClientRenderer("setupActiveDesign")) {
+      renderClientSlot("setupActiveDesign", card, { ...view, avatar: avatarFaceView(entity, 4, 0), revision: ++activeDesignRevision });
+      return;
+    }
+    card.innerHTML = `<div class="setup-active-avatar">${avatarHTML(entity, 4, 0)}</div><div class="setup-active-copy"><span class="t-micro ${view.different ? "g400" : "green"}">${view.sourceLabel}</span><strong class="t-label f14 setup-active-name" style="color:${view.textColor}">${esc(view.name)}</strong><span class="t-micro ink-3">${esc(view.note)}</span></div>`;
   }
 
   function toggleSetupOverrideButtons(hidden: boolean) {
