@@ -45,7 +45,8 @@ import { RoomCreate } from './RoomCreate';
 import { BoardTiles } from './BoardTiles';
 import { ChatFeed } from './ChatFeed';
 import { ThemeChoices } from './ThemeChoices';
-import { SocialFriends } from './SocialFriends';
+import { SocialSurface } from './SocialSurface';
+import { PlayerCard } from './PlayerCard';
 import { AccountEntry } from './AccountEntry';
 import { AccountRights, AccountRightsForm } from './AccountRights';
 import { AccountEditField, ProfileAppearance, ProfileSwatches, ProfileDesignLibrary, ProfileFaceCanvas } from './ProfileSettings';
@@ -86,7 +87,8 @@ export const clientRenderers: ClientRenderers = {
   sponsorship: (node, model) => render(node, <Sponsorship key={model.kind === 'funding' ? model.id : model.revision} {...model} />),
   chatFeed: (node, model) => render(node, <ChatFeed {...model} />),
   themeChoices: (node, model) => render(node, <ThemeChoices {...model} />),
-  socialFriends: (node, model) => { if (model) render(node, <SocialFriends {...model} />); else release(node); },
+  socialSurface: (node, model) => render(node, <SocialSurface key={model.revision} {...model} />),
+  playerCard: (node, model) => render(node, <PlayerCard key={model.revision} {...model} />),
   accountEntry: (node, model) => { if (model) render(node, <AccountEntry {...model} />); else release(node); },
   accountRights: (node, model) => render(node, <AccountRights key={model.revision} {...model} />),
   accountRightsForm: (node, model) => render(node, <AccountRightsForm {...model} />),

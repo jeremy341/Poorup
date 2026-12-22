@@ -16,6 +16,6 @@ export const { renderSocialSurface, socialSnapshotHasRows } = createSocialView({
   friendRequestPending,
   socialFriendRowView,
   socialPlayerRowHTML,
-  hasFriendsRenderer: () => hasClientRenderer("socialFriends"),
-  renderFriends: (feed, model) => renderClientSlot("socialFriends", feed, model),
+  hasSurfaceRenderer: () => hasClientRenderer("socialSurface"),
+  renderSurface: (card, model) => renderClientSlot("socialSurface", card, model),
 });
