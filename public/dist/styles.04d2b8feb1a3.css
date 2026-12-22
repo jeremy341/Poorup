@@ -8595,3 +8595,26 @@ body { --edge-1: var(--line-subtle); }
   :where(.about-reading) p { font-size: 17px; }
 }
 
+/* Destructive actions are red in every theme and never look like the primary action.
+   The first step is outlined; only the final confirmation is filled. */
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]) {
+  background: #2a0f0d;
+  border-color: #e0564a;
+  box-shadow: none;
+}
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]),
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn) > span { color: #ffd9d2; }
+body :is(#bank-declare-confirm, #bank-retire-confirm) {
+  background: #a82a22;
+  border-color: #e0564a;
+}
+body :is(#bank-declare-confirm, #bank-retire-confirm),
+body :is(#bank-declare-confirm, #bank-retire-confirm) > span { color: #fff6e8; }
+body :is(#bank-declare, #game-retire-btn, #profile-delete-btn, [data-account-delete]):hover:not(:disabled) { background: #43140f; }
+body :is(#bank-declare-confirm, #bank-retire-confirm):hover:not(:disabled) { background: #8f201a; }
+body #bank-declare { grid-column: 1 / -1; margin-top: 16px; }
+@media (forced-colors: active) {
+  body :is(#bank-declare, #bank-declare-confirm, #bank-retire-confirm, #game-retire-btn, #profile-delete-btn, [data-account-delete]) { background: ButtonFace; border-color: CanvasText; color: ButtonText; }
+  body :is(#bank-declare, #bank-declare-confirm, #bank-retire-confirm, #game-retire-btn, #profile-delete-btn) > span { color: ButtonText; }
+}
+
