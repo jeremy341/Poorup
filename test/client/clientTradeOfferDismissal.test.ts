@@ -4,13 +4,13 @@ import {
   dismissedTradeOfferId,
   isTradeOfferDismissed,
   reconcileTradeOfferDismissal,
-} from "./clientTradeOfferDismissal.js";
+} from "../../public/clientTradeOfferDismissal.js";
 
-const values = new Map();
+const values = new Map<string, string>();
 const storage = {
-  getItem: key => values.get(key) ?? null,
-  setItem: (key, value) => values.set(key, String(value)),
-  removeItem: key => values.delete(key),
+  getItem: (key: string) => values.get(key) ?? null,
+  setItem: (key: string, value: unknown) => values.set(key, String(value)),
+  removeItem: (key: string) => values.delete(key),
 };
 
 assert.equal(dismissTradeOffer("IPAD1", "trade-1", storage), true);

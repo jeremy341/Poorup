@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
-import { normalizeFinalPlacements, rankGameOverPlayers, gameOverScore, gameOverPlayerStatus } from './clientGameResults.js';
-import { siteCss } from '../qa/support/siteSource.mjs';
+import { normalizeFinalPlacements, rankGameOverPlayers as inferredRankGameOverPlayers, gameOverScore, gameOverPlayerStatus } from '../../public/clientGameResults.js';
+import { siteCss } from '../../qa/support/siteSource.mjs';
+
+interface Seat { id: string; serverId?: string; cash?: number; bankrupt?: boolean; disconnected?: boolean; finalNetWorth?: number }
+const rankGameOverPlayers = inferredRankGameOverPlayers as unknown as (
+  players: Seat[], placements?: Record<string, number> | null, winnerId?: string,
+) => Array<Seat & { isWinner: boolean; placement: number | null }>;
 
 const players = [
   { id: 'p1', serverId: 'uuid-winner', cash: 100, bankrupt: false },

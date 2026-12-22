@@ -7,7 +7,7 @@ const {
   previousAnalyticsPage,
   pageForKey,
   createAnalyticsPageController
-} = await import('./clientAnalyticsPage.js');
+} = await import('../../public/clientAnalyticsPage.js');
 
 assert.deepEqual(ANALYTICS_PAGES, ['status', 'rooms', 'matches', 'bots', 'economy', 'release']);
 assert.equal(normalizeAnalyticsPage('unknown'), 'status');
@@ -32,28 +32,31 @@ assert.equal(pageForKey('Enter', 'bots'), null, 'activation keys stay with the b
 assert.equal(pageForKey('a', 'bots'), null);
 
 // The controller keeps one tab in the tab order (roving tabindex) and shows one panel.
-function fakeNode(attrs) {
-  const attributes = { ...attrs };
-  const classes = new Set();
-  const listeners = {};
+type FakeEvent = { key?: string; ctrlKey?: boolean; currentTarget?: unknown; prevented?: boolean };
+
+function fakeNode(attrs: Record<string, string>) {
+  const attributes: Record<string, string> = { ...attrs };
+  const classes = new Set<string>();
+  const listeners: Record<string, (event: object) => void> = {};
   return {
-    hidden: false,
-    classList: { toggle: (name, force) => (force ? classes.add(name) : classes.delete(name)), contains: name => classes.has(name) },
-    getAttribute: name => attributes[name] ?? null,
-    setAttribute: (name, value) => { attributes[name] = String(value); },
+    focused: undefined as boolean | undefined,
+    hidden: false as boolean | undefined,
+    classList: { toggle: (name: string, force: boolean) => (force ? classes.add(name) : classes.delete(name)), contains: (name: string) => classes.has(name) },
+    getAttribute: (name: string) => attributes[name] ?? null,
+    setAttribute: (name: string, value: unknown) => { attributes[name] = String(value); },
     get id() { return attributes.id || ''; },
-    addEventListener: (name, handler) => { listeners[name] = handler; },
-    removeEventListener: name => { delete listeners[name]; },
+    addEventListener: (name: string, handler: (event: object) => void) => { listeners[name] = handler; },
+    removeEventListener: (name: string) => { delete listeners[name]; },
     focus() { this.focused = true; },
-    fire: (name, event = {}) => listeners[name]?.({ preventDefault() { event.prevented = true; }, ...event }),
+    fire: (name: string, event: FakeEvent = {}) => listeners[name]?.({ preventDefault() { event.prevented = true; }, ...event }),
   };
 }
 const tabs = ANALYTICS_PAGES.map(page => fakeNode({ 'data-analytics-tab': page, id: `analytics-tab-${page}` }));
 const panels = ANALYTICS_PAGES.map(page => fakeNode({ 'data-analytics-panel': page }));
-const root = { querySelectorAll: selector => (selector === '[data-analytics-tab]' ? tabs : selector === '[data-analytics-panel]' ? panels : []) };
-const changes = [];
-const spoken = [];
-const controller = createAnalyticsPageController({ root, initialPage: 'overview', onPageChange: page => changes.push(page), announce: message => spoken.push(message) });
+const root = { querySelectorAll: (selector: string) => (selector === '[data-analytics-tab]' ? tabs : selector === '[data-analytics-panel]' ? panels : []) };
+const changes: string[] = [];
+const spoken: string[] = [];
+const controller = createAnalyticsPageController({ root, initialPage: 'overview', onPageChange: (page: string) => changes.push(page), announce: (message: string) => spoken.push(message) });
 
 assert.equal(controller.page, 'status');
 assert.deepEqual(tabs.map(tab => tab.getAttribute('tabindex')), ['0', '-1', '-1', '-1', '-1', '-1']);
@@ -62,7 +65,7 @@ assert.deepEqual(panels.map(panel => panel.hidden), [false, true, true, true, tr
 assert.ok(panels.every(panel => panel.getAttribute('role') === 'tabpanel'));
 assert.equal(panels[2].getAttribute('aria-labelledby'), 'analytics-tab-matches');
 
-const down = { key: 'ArrowDown', currentTarget: tabs[0] };
+const down: { key: string; currentTarget: unknown; prevented?: boolean } = { key: 'ArrowDown', currentTarget: tabs[0] };
 tabs[0].fire('keydown', down);
 assert.equal(down.prevented, true, 'arrow keys do not scroll the page');
 assert.equal(controller.page, 'rooms');
@@ -102,15 +105,15 @@ assert.equal(controller.page, 'release', 'after teardown the rail no longer resp
   const viewTabs = views.map(id => fakeNode({ 'data-analytics-tab': id, id: 'analytics-tab-' + id }));
   const viewPanels = views.map(id => fakeNode({ 'data-analytics-panel': id }));
   const strips = {
-    querySelectorAll: selector => ({
+    querySelectorAll: (selector: string) => ({
       '[data-admin-section]': surfaceTabs, '[data-admin-section-panel]': surfacePanels,
       '[data-analytics-tab]': viewTabs, '[data-analytics-panel]': viewPanels,
-    })[selector] || [],
+    } as Record<string, object[]>)[selector] || [],
   };
-  const surfaceChanges = [];
-  const viewChanges = [];
-  const top = createAnalyticsPageController({ root: strips, pages: surfaces, tabAttr: 'data-admin-section', panelAttr: 'data-admin-section-panel', initialPage: 'bots', onPageChange: page => surfaceChanges.push(page) });
-  const sub = createAnalyticsPageController({ root: strips, pages: views, tabAttr: 'data-analytics-tab', panelAttr: 'data-analytics-panel', initialPage: 'match-health', onPageChange: page => viewChanges.push(page) });
+  const surfaceChanges: string[] = [];
+  const viewChanges: string[] = [];
+  const top = createAnalyticsPageController({ root: strips, pages: surfaces, tabAttr: 'data-admin-section', panelAttr: 'data-admin-section-panel', initialPage: 'bots', onPageChange: (page: string) => surfaceChanges.push(page) });
+  const sub = createAnalyticsPageController({ root: strips, pages: views, tabAttr: 'data-analytics-tab', panelAttr: 'data-analytics-panel', initialPage: 'match-health', onPageChange: (page: string) => viewChanges.push(page) });
   assert.equal(top.page, 'bots');
   assert.equal(sub.page, 'matches', 'a legacy id lands on its view');
   assert.deepEqual(surfacePanels.map(panel => panel.hidden), [true, true, false, true]);
@@ -143,9 +146,9 @@ assert.equal(controller.page, 'release', 'after teardown the rail no longer resp
   const activePanel = fakeNode({ [panelAttr]: 'matches' });
   const unpairedPanel = fakeNode({ [panelAttr]: 'absent', 'aria-labelledby': 'static-label' });
   delete unpairedPanel.hidden;
-  const root = { querySelectorAll: selector => selector === `[${tabAttr}]`
+  const root = { querySelectorAll: (selector: string) => selector === `[${tabAttr}]`
     ? [status, matches] : [inactivePanel, activePanel, unpairedPanel] };
-  const events = [];
+  const events: string[] = [];
   const checkVisible = () => {
     assert.equal(matches.getAttribute('tabindex'), '0');
     assert.equal(matches.getAttribute('aria-selected'), 'true');
@@ -156,10 +159,10 @@ assert.equal(controller.page, 'release', 'after teardown the rail no longer resp
     assert.equal(inactivePanel.classList.contains('is-hidden'), true);
   };
   matches.focus = () => { checkVisible(); events.push('focus'); };
-  const selection = createAnalyticsPageController({ pages, root, tabAttr, panelAttr, onPageChange(page) {
+  const selection = createAnalyticsPageController({ pages, root, tabAttr, panelAttr, onPageChange(page: string) {
     checkVisible();
     events.push('change:' + page);
-  }, announce: page => events.push('announce:' + page) });
+  }, announce: (page: string) => events.push('announce:' + page) });
   assert.equal(selection.setPage('match-health', { focus: true }), 'matches');
   assert.deepEqual(events, ['focus', 'change:matches', 'announce:matches']);
   assert.equal(selection.setPage('matches', { focus: true, announceChange: false }), 'matches');

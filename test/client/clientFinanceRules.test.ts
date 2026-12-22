@@ -1,5 +1,20 @@
+import { testGlobals } from './support/globals.ts';
 import assert from "node:assert/strict";
-import { playerFinanceEnabled, isRentShare, contractLabel, rentShareDisclosure, collateralCreditSummary } from "./clientFinanceRules.js";
+import * as inferredRules from "../../public/clientFinanceRules.js";
+
+// The hand-written clientFinanceRules.d.ts declares only the server's one export.
+interface Terms {
+  kind?: string; rentShareVersion?: number; status?: string; durationRounds?: number; expiresRound?: number;
+  collateralCreditVersion?: number | string; collateralCreditQuotes?: Array<{ name?: string; value: number | string }>;
+  collateralCreditApplied?: number; residualDebt?: number; remaining?: number; totalDue?: string;
+}
+const { playerFinanceEnabled, isRentShare, contractLabel, rentShareDisclosure, collateralCreditSummary } = inferredRules as unknown as {
+  playerFinanceEnabled(settings: { rulesProfile?: string; playerFinance: boolean }): boolean;
+  isRentShare(contract: Terms): boolean;
+  contractLabel(contract: Terms): string;
+  rentShareDisclosure(contract: Terms): string;
+  collateralCreditSummary(contract: Terms | null): string;
+};
 assert.equal(playerFinanceEnabled({ rulesProfile: "standard", playerFinance: true }), true);
 assert.equal(playerFinanceEnabled({ rulesProfile: "advanced", playerFinance: true }), true);
 assert.equal(playerFinanceEnabled({ rulesProfile: "advanced", playerFinance: false }), false);
@@ -8,7 +23,7 @@ assert.equal(playerFinanceEnabled({ rulesProfile: "standard", playerFinance: fal
 assert.equal(isRentShare({ kind: "equity", rentShareVersion: 1 }), true);
 assert.equal(contractLabel({ kind: "equity", rentShareVersion: 1 }), "Rent share");
 assert.equal(contractLabel({ kind: "equity" }), "Legacy equity");
-const words = text => text.trim().split(/\s+/).length;
+const words = (text: string) => text.trim().split(/\s+/).length;
 assert.ok(words(rentShareDisclosure({ durationRounds: 3, expiresRound: 9 })) <= 12, "modal risk copy stays brief; term fields carry dates");
 assert.equal(rentShareDisclosure({ durationRounds: 3 }), "Collected rent only. Deed sale/mortgage locked. No capital refund.");
 assert.match(rentShareDisclosure({}), /no capital refund/i);
@@ -35,11 +50,11 @@ assert.equal(collateralCreditSummary({ ...creditTerms, collateralCreditApplied: 
 assert.equal(collateralCreditSummary({ ...creditTerms, collateralCreditQuotes: [] }), "");
 assert.equal(collateralCreditSummary(null), "");
 
-const controls = [];
+const controls: Array<{ dataset: { setting: string | undefined }; disabled: boolean; setAttribute(): void }> = [];
 const settingsBody = {
   html: "",
   get innerHTML() { return this.html; },
-  set innerHTML(html) {
+  set innerHTML(html: string) {
     this.html = html;
     controls.length = 0;
     for (const match of html.matchAll(/<(?:button|select|input)\b[^>]*\bdata-setting="([^"]+)"[^>]*>/g)) controls.push({ dataset: { setting: match[1] }, disabled: false, setAttribute() {} });
@@ -48,12 +63,17 @@ const settingsBody = {
 };
 const rail = { classList: { toggle() {} } };
 const start = { querySelector: () => ({ textContent: "" }) };
-globalThis.window = { matchMedia: () => ({ matches: false }) };
-globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-globalThis.document = { querySelector: selector => ({ "#right-rail-game": rail, "#right-rail-lobby": rail, "#lobby-start-btn": start, "#lobby-settings-body": settingsBody })[selector] || null };
-const { state } = await import("./clientState.js");
-const { renderLobbyRail } = await import("./clientLobbyUi.js");
-const { playerContractRailHTML } = await import("./clientRailRender.js");
+testGlobals.window = { matchMedia: () => ({ matches: false }) };
+testGlobals.localStorage = testGlobals.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+testGlobals.document = { querySelector: (selector: string) => ({ "#right-rail-game": rail, "#right-rail-lobby": rail, "#lobby-start-btn": start, "#lobby-settings-body": settingsBody } as Record<string, object>)[selector] || null };
+const { state: inferredState } = await import("../../public/clientState.js");
+const state = inferredState as unknown as {
+  phase: string; players: Array<{ id: string; serverId: string; isHost: boolean }>; settings: Record<string, unknown>;
+  playerContracts: { active: object[] }; playerContractOffer: object | null; offers: Array<object | null>;
+  pendingTrade: object | null; serverTiles: object[];
+};
+const { renderLobbyRail } = await import("../../public/clientLobbyUi.js");
+const { playerContractRailHTML } = await import("../../public/clientRailRender.js");
 state.phase = "lobby";
 state.players = [{ id: "p1", serverId: "borrower", isHost: true }];
 state.settings = { ...state.settings, rulesProfile: "standard", playerFinance: false };
@@ -65,7 +85,7 @@ for (const key of ["playerFinance", "bankLoans", "casino", "flights", "market", 
 state.settings = { ...state.settings, rulesProfile: "advanced", playerFinance: true };
 renderLobbyRail();
 assert.match(settingsBody.innerHTML, /data-setting="playerFinance"/);
-assert.equal(controls.find(control => control.dataset.setting === "casino").disabled, false);
+assert.equal(controls.find(control => control.dataset.setting === "casino")!.disabled, false);
 state.settings = { ...state.settings, rulesProfile: "standard", playerFinance: false };
 state.phase = "playing";
 state.playerContracts = { active: [{ id: "legacy-debt", kind: "loan", status: "active", fromPlayerId: "lender", toPlayerId: "borrower", remaining: 80, dueRound: 7 }] };
@@ -98,7 +118,7 @@ state.offers = [];
 state.pendingTrade = null;
 
 state.phase = "lobby";
-state.players[0].isHost = false;
+state.players[0]!.isHost = false;
 renderLobbyRail();
 assert.ok(controls.every(control => control.disabled), "preset freedom preserves host-only settings");
 console.log("PASS all starting presets allow customization and preserve host-only settings and legacy repayment");

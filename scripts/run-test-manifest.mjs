@@ -40,11 +40,17 @@ function suiteEnvironment(suite, shard) {
   return environment;
 }
 
+// Node 22 runs a TypeScript suite by stripping its types; the flag is a no-op
+// on releases that already do so by default.
+function nodeArguments(absolutePath) {
+  return absolutePath.endsWith('.ts') ? ['--experimental-strip-types', absolutePath] : [absolutePath];
+}
+
 function runSuite(suite, shard) {
   const absolutePath = path.resolve(process.cwd(), suite);
   if (!existsSync(absolutePath)) return { suite, status: 1, elapsedMs: 0, error: 'Test file does not exist.' };
   const startedAt = Date.now();
-  const result = spawnSync(process.execPath, [absolutePath], {
+  const result = spawnSync(process.execPath, nodeArguments(absolutePath), {
     stdio: 'inherit',
     env: suiteEnvironment(suite, shard),
     timeout: SUITE_TIMEOUT_MS,
@@ -68,7 +74,7 @@ function runSuiteParallel(suite, shard, slot) {
     const startedAt = Date.now();
     const env = suiteEnvironment(suite, shard);
     env.PORT = String(8100 + slot);
-    const child = spawn(process.execPath, [absolutePath], { env });
+    const child = spawn(process.execPath, nodeArguments(absolutePath), { env });
     let output = '';
     const capture = (chunk) => {
       output += chunk;

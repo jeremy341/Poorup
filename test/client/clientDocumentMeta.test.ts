@@ -1,5 +1,6 @@
+import { testGlobals } from './support/globals.ts';
 import assert from "node:assert/strict";
-import { metadataConfig, renderDocumentMeta, setDocumentMeta } from "./clientDocumentMeta.js";
+import { metadataConfig, renderDocumentMeta, setDocumentMeta } from "../../public/clientDocumentMeta.js";
 
 const missingOrigin = metadataConfig({ origin: "", path: "/" });
 assert.equal(missingOrigin.indexPolicy, "noindex,nofollow");
@@ -47,9 +48,9 @@ assert.doesNotMatch(invalidPrecomputed, /evil\.example|rel="canonical"|og:url|og
 assert.match(invalidPrecomputed, /name="robots" content="noindex,nofollow"/);
 
 const announcer = { textContent: "" };
-globalThis.document = {
+testGlobals.document = {
   title: "",
-  querySelector(selector) { return selector === "[data-document-announcer]" ? announcer : null; },
+  querySelector(selector: string) { return selector === "[data-document-announcer]" ? announcer : null; },
 };
 const viewMeta = setDocumentMeta({ view: "game", status: "Your turn", roomCode: "ab12cd" });
 assert.equal(viewMeta.title, "Poorup | Table | AB12CD");
@@ -66,10 +67,10 @@ assert.match(announcer.textContent, /Your turn/);
     ["/rules", "rules", "Poorup Rules \u2013 How to Play the Online Property Board Game", "Poorup | Rules"],
   ];
   for (const [pathname, view, serverTitle, appTitle] of publicPages) {
-    globalThis.location = { pathname };
-    globalThis.document = { title: serverTitle, querySelector: () => null };
+    testGlobals.location = { pathname };
+    testGlobals.document = { title: serverTitle, querySelector: () => null };
     // A fresh module instance re-reads the served title, as a page load does.
-    const served = await import(`./clientDocumentMeta.js?served=${view}`);
+    const served = await import(`../../public/clientDocumentMeta.js?served=${view}`) as typeof import("../../public/clientDocumentMeta.js");
     // Boot asks for "home" before the About/Rules surface opens; the served
     // page title must survive that first call too.
     assert.equal(served.setDocumentMeta({ view: "home" }).title, serverTitle, `${pathname} keeps its server title at boot`);
@@ -79,10 +80,10 @@ assert.match(announcer.textContent, /Your turn/);
     // The live announcement stays short even when the title is search copy.
     assert.equal(result.announcement, appTitle, `${pathname} announces its in-app name`);
     // A different in-app view on another URL is not stuck with the served title.
-    globalThis.location = { pathname: "/profile" };
+    testGlobals.location = { pathname: "/profile" };
     assert.equal(served.setDocumentMeta({ view: "profile" }).title, "Poorup | Profile", `${pathname} does not leak its title to other views`);
   }
-  delete globalThis.location;
+  delete testGlobals.location;
 }
 
 console.log("client document metadata tests: passed");

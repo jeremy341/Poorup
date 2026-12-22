@@ -1,17 +1,18 @@
+import { testGlobals } from './support/globals.ts';
 import assert from 'node:assert/strict';
 
-const removedKeys = [];
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: key => removedKeys.push(key) };
-globalThis.window = { matchMedia: () => ({ matches: false }), location: { pathname: '/' } };
-globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
-const { state } = await import('./clientState.js');
-const { configureGameSave, handleRestoreSessionResponse } = await import('./clientGameSave.js');
+const removedKeys: string[] = [];
+testGlobals.localStorage = { getItem: () => null, setItem: () => {}, removeItem: (key: string) => removedKeys.push(key) };
+testGlobals.window = { matchMedia: () => ({ matches: false }), location: { pathname: '/' } };
+testGlobals.document = { querySelector: () => null, querySelectorAll: () => [] };
+const { state } = await import('../../public/clientState.js');
+const { configureGameSave, handleRestoreSessionResponse } = await import('../../public/clientGameSave.js');
 
-const shown = [];
-const statuses = [];
+const shown: string[] = [];
+const statuses: Array<{ status: string; announce: boolean }> = [];
 configureGameSave({
-  showView: view => shown.push(view),
-  setConnectionStatus: (status, announce) => statuses.push({ status, announce }),
+  showView: (view: string) => shown.push(view),
+  setConnectionStatus: (status: string, announce: boolean) => statuses.push({ status, announce }),
   renderAll: () => {},
   emitServer: () => {}
 });

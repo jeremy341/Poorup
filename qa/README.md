@@ -2,7 +2,9 @@
 
 Playwright specs that drive the real client against a real server, plus the
 screenshot-capture and load tools. (Unit and wire tests are not here: they sit
-beside the code as `server/*.test.js` and `public/*.test.js`.)
+beside the code as `server/*.test.js` and `public/*.test.js`; client suites converted
+to TypeScript live in `test/client/`, are type-checked by `npm run typecheck:tests`
+and run through Node's type stripping.)
 
 ## Run the browser specs
 

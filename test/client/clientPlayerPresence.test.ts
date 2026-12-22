@@ -1,33 +1,38 @@
 import assert from "node:assert/strict";
-import { createPresenceMonitor } from "./clientPlayerPresence.js";
+import { createPresenceMonitor } from "../../public/clientPlayerPresence.js";
+
+const createMonitor = createPresenceMonitor as unknown as (options: object) => { destroy(): void };
+
+type InputEvent = { type: string; clientX: number; key: string };
+type Listener = (event?: InputEvent) => void;
 
 function harness() {
-  const listeners = new Map();
-  const timers = new Map();
-  const emitted = [];
+  const listeners = new Map<string, Listener>();
+  const timers = new Map<number, { fn: () => void; delay: number }>();
+  const emitted: unknown[][] = [];
   let nextTimer = 1;
   let visible = true;
   const document = {
     get visibilityState() { return visible ? "visible" : "hidden"; },
-    addEventListener(type, listener) { listeners.set(type, listener); },
-    removeEventListener(type, listener) { if (listeners.get(type) === listener) listeners.delete(type); },
+    addEventListener(type: string, listener: Listener) { listeners.set(type, listener); },
+    removeEventListener(type: string, listener: Listener) { if (listeners.get(type) === listener) listeners.delete(type); },
   };
   const window = {
-    addEventListener(type, listener) { listeners.set(type, listener); },
-    removeEventListener(type, listener) { if (listeners.get(type) === listener) listeners.delete(type); },
+    addEventListener(type: string, listener: Listener) { listeners.set(type, listener); },
+    removeEventListener(type: string, listener: Listener) { if (listeners.get(type) === listener) listeners.delete(type); },
   };
-  const schedule = (fn, delay) => {
+  const schedule = (fn: () => void, delay: number) => {
     const id = nextTimer++;
     timers.set(id, { fn, delay });
     return id;
   };
-  const cancel = id => timers.delete(id);
+  const cancel = (id: number) => timers.delete(id);
   return {
     document, window, emitted, timers, listeners,
-    start() { return createPresenceMonitor({ document, window, emit: (...args) => emitted.push(args), schedule, cancel }); },
-    visibility(isVisible) { visible = isVisible; listeners.get("visibilitychange")?.(); },
-    input(type) { listeners.get(type)?.({ type, clientX: 999, key: "secret" }); },
-    fire(delay) {
+    start() { return createMonitor({ document, window, emit: (...args: unknown[]) => emitted.push(args), schedule, cancel }); },
+    visibility(isVisible: boolean) { visible = isVisible; listeners.get("visibilitychange")?.(); },
+    input(type: string) { listeners.get(type)?.({ type, clientX: 999, key: "secret" }); },
+    fire(delay: number) {
       const match = [...timers].find(([, timer]) => timer.delay === delay);
       if (!match) throw new Error(`No timer scheduled for ${delay}ms`);
       timers.delete(match[0]);

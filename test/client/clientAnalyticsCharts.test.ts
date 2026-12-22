@@ -1,27 +1,28 @@
+import { testGlobals } from './support/globals.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import process from 'node:process';
 
-function check(name, assertion) {
+function check(name: string, assertion: () => void) {
   try {
     assertion();
     console.log(`PASS ${name}`);
   } catch (error) {
-    console.error(`FAIL ${name}: ${error.message}`);
+    console.error(`FAIL ${name}: ${(error as Error).message}`);
     process.exitCode = 1;
   }
 }
 
 function fakeElement() {
-  const attributes = new Map();
+  const attributes = new Map<string, string>();
   let markup = '';
   return {
-    clientWidth: 480, clientHeight: 240, dataset: {}, tabIndex: -1,
+    clientWidth: 480, clientHeight: 240, dataset: {} as { chartEngine?: string }, tabIndex: -1,
     get innerHTML() { return markup; },
-    set innerHTML(value) { markup = value; },
-    setAttribute(name, value) { attributes.set(name, String(value)); },
-    getAttribute(name) { return attributes.has(name) ? attributes.get(name) : null; },
-    removeAttribute(name) { attributes.delete(name); },
+    set innerHTML(value: string) { markup = value; },
+    setAttribute(name: string, value: unknown) { attributes.set(name, String(value)); },
+    getAttribute(name: string) { return attributes.has(name) ? attributes.get(name) : null; },
+    removeAttribute(name: string) { attributes.delete(name); },
     addEventListener() {}, removeEventListener() {},
     querySelector() { return null; },
     querySelectorAll() { return []; },
@@ -31,12 +32,12 @@ function fakeElement() {
 // The analytics container: innerHTML holds the figure; querySelectorAll hands back one fake engine per
 // `.analytics-chart-engine` the markup declared, so the real mountChart paints into them.
 function fakeAnalyticsContainer() {
-  const engines = [];
+  const engines: Array<ReturnType<typeof fakeElement>> = [];
   let markup = '';
   const container = {
     engines,
     get innerHTML() { return markup; },
-    set innerHTML(value) {
+    set innerHTML(value: string) {
       markup = value;
       engines.length = 0;
       for (let count = (value.match(/class="analytics-chart-engine"/g) || []).length; count > 0; count -= 1) engines.push(fakeElement());
@@ -44,8 +45,8 @@ function fakeAnalyticsContainer() {
     get firstElementChild() { return {}; },
     getAttribute() { return null; },
     setAttribute() {},
-    querySelectorAll(selector) { return selector === '.analytics-chart-engine' ? engines : []; },
-    querySelector(selector) {
+    querySelectorAll(selector: string) { return selector === '.analytics-chart-engine' ? engines : []; },
+    querySelector(selector: string): object | null {
       if (selector.includes('toggle')) return { addEventListener() {}, setAttribute() {}, textContent: '' };
       return { classList: { toggle() {}, contains() { return true; } } };
     },
@@ -53,8 +54,8 @@ function fakeAnalyticsContainer() {
   return container;
 }
 
-globalThis.document = {};
-const { renderAnalyticsChart, renderBoardMetricMap, disposeAnalyticsChart } = await import('./clientAnalyticsCharts.js');
+testGlobals.document = {};
+const { renderAnalyticsChart, renderBoardMetricMap, disposeAnalyticsChart } = await import('../../public/clientAnalyticsCharts.js');
 
 check('lineChartsPaintSynchronouslyIntoTheEngineSlotWithATableBesideThem', () => {
   const container = fakeAnalyticsContainer();
@@ -71,10 +72,10 @@ check('lineChartsPaintSynchronouslyIntoTheEngineSlotWithATableBesideThem', () =>
 check('chartPointsDescribeTheSummaryTheEngineSlotRefersTo', () => {
   const container = fakeAnalyticsContainer();
   renderAnalyticsChart(container, [{ label: 'A', value: 1 }], { mode: 'line', title: 'Activity', unit: 'players' });
-  const summaryId = container.innerHTML.match(/id="(analytics-chart-table-\d+-summary)"/)[1];
+  const summaryId = container.innerHTML.match(/id="(analytics-chart-table-\d+-summary)"/)![1];
   assert.equal(container.engines[0].getAttribute('aria-describedby'), summaryId);
   assert.equal(container.engines[0].getAttribute('role'), 'group');
-  assert.match(container.engines[0].getAttribute('aria-label'), /^Activity\./);
+  assert.match(container.engines[0].getAttribute('aria-label')!, /^Activity\./);
 });
 
 check('barChartsLabelEveryCategoryAndValueAndSkipMissingPoints', () => {
@@ -153,25 +154,32 @@ check('forcedColorsUpdatesAndReleasesBothMediaListenerKinds', () => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
   try {
     for (const legacy of [false, true]) {
-      const current = new Set();
+      const current = new Set<(event: { matches: boolean }) => void>();
       const figure = fakeElement();
       const container = fakeAnalyticsContainer();
       const originalQuery = container.querySelector;
-      container.querySelector = selector => selector === '.analytics-chart' ? figure : originalQuery(selector);
-      const media = { matches: false };
+      container.querySelector = (selector: string) => selector === '.analytics-chart' ? figure : originalQuery(selector);
+      type ColorHandler = (event: { matches: boolean }) => void;
+      const media: {
+        matches: boolean;
+        addListener?: (handler: ColorHandler) => void;
+        removeListener?: (handler: ColorHandler) => void;
+        addEventListener?: (name: string, handler: ColorHandler) => void;
+        removeEventListener?: (name: string, handler: ColorHandler) => void;
+      } = { matches: false };
       if (legacy) {
-        media.addListener = handler => current.add(handler);
-        media.removeListener = handler => current.delete(handler);
+        media.addListener = (handler: ColorHandler) => current.add(handler);
+        media.removeListener = (handler: ColorHandler) => current.delete(handler);
       } else {
-        media.addEventListener = (name, handler) => { assert.equal(name, 'change'); current.add(handler); };
-        media.removeEventListener = (name, handler) => { assert.equal(name, 'change'); current.delete(handler); };
+        media.addEventListener = (name: string, handler: ColorHandler) => { assert.equal(name, 'change'); current.add(handler); };
+        media.removeEventListener = (name: string, handler: ColorHandler) => { assert.equal(name, 'change'); current.delete(handler); };
       }
-      Object.defineProperty(globalThis, 'matchMedia', { value: query => query === '(forced-colors: active)' ? media : { matches: false }, configurable: true });
+      Object.defineProperty(globalThis, 'matchMedia', { value: (query: string) => query === '(forced-colors: active)' ? media : { matches: false }, configurable: true });
       const draw = () => renderAnalyticsChart(container, [{ label: 'A', value: 1 }], { mode: 'bar' });
 
       draw();
       assert.equal(current.size, 1);
-      const firstHandler = [...current][0];
+      const firstHandler = [...current][0]!;
       firstHandler({ matches: true });
       assert.equal(figure.getAttribute('data-forced-colors'), 'active');
       firstHandler({ matches: false });
@@ -184,7 +192,7 @@ check('forcedColorsUpdatesAndReleasesBothMediaListenerKinds', () => {
     }
   } finally {
     if (descriptor) Object.defineProperty(globalThis, 'matchMedia', descriptor);
-    else delete globalThis.matchMedia;
+    else delete testGlobals.matchMedia;
   }
 });
 
@@ -197,10 +205,10 @@ check('boardMetricMapStaysATableAndSaysItShowsAssociationOnly', () => {
 });
 
 check('noChartEngineLibraryIsReferencedAnywhereInTheFacade', () => {
-  const source = ['./clientAnalyticsCharts.js', '../client-v2/src/desktop/analyticsCharts.ts']
+  const source = ['../../public/clientAnalyticsCharts.js', '../../client-v2/src/desktop/analyticsCharts.ts']
     .map(file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
   assert.doesNotMatch(source, /\b(?:uPlot|uplot|echarts)\b|createElement\(.script/);
   assert.doesNotMatch(source, /function\s+geometry\s*\(/);
 });
 
-delete globalThis.document;
+delete testGlobals.document;

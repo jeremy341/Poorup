@@ -1,17 +1,23 @@
 import assert from "node:assert/strict";
-import { createVoteKickUi } from "./clientVoteKickUi.js";
+import { createVoteKickUi } from "../../public/clientVoteKickUi.js";
 
-const emitted = [];
-const listeners = new Map();
+type Click = { target: { closest(selector: string): { disabled?: boolean; dataset: Record<string, string> } | null } };
+type Listeners = Map<string, (event: Click) => void>;
+type Ack = (reply: object) => void;
+type Payload = Record<string, string>;
+interface FakeNode { textContent?: string; setAttribute(): void; focus?(): void; querySelector?(): object }
+
+const emitted: Array<{ event: string; payload: Payload }> = [];
+const listeners: Listeners = new Map();
 const container = {
   hidden: true,
   innerHTML: "",
-  addEventListener(type, fn) { listeners.set(type, fn); },
-  removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+  addEventListener(type: string, fn: (event: Click) => void) { listeners.set(type, fn); },
+  removeEventListener(type: string, fn: (event: Click) => void) { if (listeners.get(type) === fn) listeners.delete(type); },
 };
 const ui = createVoteKickUi({
   container,
-  emit: (event, payload, ack) => { emitted.push({ event, payload }); ack?.({ success: true }); },
+  emit: (event: string, payload: Payload, ack?: Ack) => { emitted.push({ event, payload }); ack?.({ success: true }); },
   createRequestId: () => "request-1",
   now: () => 1000,
   schedule: () => 1,
@@ -24,7 +30,7 @@ const players = [
 
 ui.requestStart("room-target", players);
 assert.match(container.innerHTML, /If passed, this player leaves this room/);
-listeners.get("click")({ target: { closest: selector => selector === '[data-votekick-action]' ? { dataset: { votekickAction: "start" } } : null } });
+listeners.get("click")!({ target: { closest: (selector: string) => selector === '[data-votekick-action]' ? { dataset: { votekickAction: "start" } } : null } });
 assert.deepEqual(emitted[0], {
   event: "room-votekick-start",
   payload: { targetPlayerId: "room-target", requestId: "request-1" },
@@ -53,7 +59,7 @@ assert.match(container.innerHTML, /data-votekick-choice="no"/, "an open vote exp
 assert.match(container.innerHTML, /30 seconds remaining/, "an open vote shows its deadline countdown");
 assert.doesNotMatch(container.innerHTML, /voterId|voterName|accountId/);
 
-listeners.get("click")({ target: { closest: selector => selector === '[data-votekick-choice]' ? { disabled: false, dataset: { votekickChoice: "no" } } : null } });
+listeners.get("click")!({ target: { closest: (selector: string) => selector === '[data-votekick-choice]' ? { disabled: false, dataset: { votekickChoice: "no" } } : null } });
 assert.deepEqual(emitted[1], {
   event: "room-votekick-cast",
   payload: { voteId: "vote-1", choice: "no", requestId: "request-1" },
@@ -68,35 +74,36 @@ assert.equal(listeners.size, 0);
 // 'closed' wire status: show the server's sentence politely, then clear.
 {
   const closedHost = { hidden: true, innerHTML: "", addEventListener() {}, removeEventListener() {} };
-  const timers = [];
-  const closedUi = createVoteKickUi({ container: closedHost, schedule: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, cancel() {}, now: () => 1000 });
+  const timers: Array<{ fn: () => void; ms: number }> = [];
+  const closedUi = createVoteKickUi({ container: closedHost, schedule: (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }, cancel() {}, now: () => 1000 });
   closedUi.update({ voteId: "vc", targetPlayerId: "room-target", expiresAt: 31_000, status: "closed", summary: "Juno left; vote closed." }, players, 1000);
   assert.match(closedHost.innerHTML, /Juno left; vote closed\./);
   assert.match(closedHost.innerHTML, /aria-live="polite"/);
   assert.doesNotMatch(closedHost.innerHTML, /data-votekick-choice/);
-  timers.filter(timer => timer.ms === 8000).pop().fn();
+  timers.filter(timer => timer.ms === 8000).pop()!.fn();
   assert.equal(closedHost.hidden, true);
 }
 
 // ---- behaviour: keyed pending choice, rejection text, ineligible seats,
 // text-node patching and closed-vote clearing ----
 function richHost() {
-  const listeners = new Map();
+  const listeners: Listeners = new Map();
   const host = {
     hidden: true,
     sets: 0,
-    nodes: {},
-    buttons: [],
-    addEventListener(type, fn) { listeners.set(type, fn); },
-    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
-    querySelector(selector) { return this.nodes[selector] || null; },
+    _html: "",
+    nodes: {} as Record<string, FakeNode>,
+    buttons: [] as Array<{ choice: string; disabled: boolean }>,
+    addEventListener(type: string, fn: (event: Click) => void) { listeners.set(type, fn); },
+    removeEventListener(type: string, fn: (event: Click) => void) { if (listeners.get(type) === fn) listeners.delete(type); },
+    querySelector(selector: string) { return this.nodes[selector] || null; },
     querySelectorAll() { return this.buttons; },
-    click(selector, attrs = {}) {
-      const target = { closest: wanted => (wanted === selector ? { disabled: false, dataset: attrs } : null) };
-      listeners.get("click")({ target });
+    click(selector: string, attrs: Record<string, string> = {}) {
+      const target = { closest: (wanted: string) => (wanted === selector ? { disabled: false, dataset: attrs } : null) };
+      listeners.get("click")!({ target });
     },
-    get innerHTML() { return this._html || ""; },
-    set innerHTML(html) {
+    get innerHTML(): string { return this._html || ""; },
+    set innerHTML(html: string) {
       this._html = html;
       this.sets += 1;
       this.nodes = {};
@@ -106,20 +113,20 @@ function richHost() {
       }
       if (/data-votekick-progress/.test(html)) this.nodes["[data-votekick-progress]"] = { setAttribute() {}, querySelector: () => ({ style: {} }) };
       this.buttons = [...html.matchAll(/<button[^>]*data-votekick-choice="(yes|no)"([^>]*)>/g)]
-        .map(match => ({ choice: match[1], disabled: /disabled/.test(match[0]) }));
+        .map(match => ({ choice: match[1]!, disabled: /disabled/.test(match[0]) }));
     },
   };
   return host;
 }
-function richUi(host, { ack, localId = "seat-me" } = {}) {
-  const timers = [];
-  const emits = [];
+function richUi(host: ReturnType<typeof richHost>, { ack, localId = "seat-me" }: { ack?: (event: string, payload: Payload) => object; localId?: string } = {}) {
+  const timers: Array<{ fn: () => void; ms: number }> = [];
+  const emits: Array<{ event: string; payload: Payload }> = [];
   const ui = createVoteKickUi({
     container: host,
-    emit: (event, payload, cb) => { emits.push({ event, payload }); if (ack) cb(ack(event, payload)); },
+    emit: (event: string, payload: Payload, cb?: Ack) => { emits.push({ event, payload }); if (ack) cb!(ack(event, payload)); },
     createRequestId: () => "rq",
     now: () => 1000,
-    schedule: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    schedule: (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; },
     cancel: () => {},
   });
   const seats = [
@@ -129,8 +136,8 @@ function richUi(host, { ack, localId = "seat-me" } = {}) {
   ];
   return { ui, emits, timers, seats };
 }
-const noteText = host => host.nodes["[data-votekick-note]"]?.textContent ?? "";
-const openVote = (voteId, extra = {}) => ({
+const noteText = (host: ReturnType<typeof richHost>) => host.nodes["[data-votekick-note]"]?.textContent ?? "";
+const openVote = (voteId: string, extra = {}) => ({
   voteId, targetPlayerId: "seat-target", openedAt: 1000, expiresAt: 31_000, eligibleCount: 2, yesCount: 1, noCount: 0, requiredYes: 2, status: "open", ...extra,
 });
 
@@ -181,7 +188,7 @@ const openVote = (voteId, extra = {}) => ({
   assert.doesNotMatch(host.innerHTML, /data-votekick-choice/);
   assert.match(host.innerHTML, /about you/);
   const starter = richHost();
-  const second = richUi(starter, { ack: event => (event === "room-votekick-start" ? { success: true, vote: { voteId: "v9" } } : { success: true }) });
+  const second = richUi(starter, { ack: (event: string) => (event === "room-votekick-start" ? { success: true, vote: { voteId: "v9" } } : { success: true }) });
   second.ui.requestStart("seat-target", second.seats);
   starter.click("[data-votekick-action]", { votekickAction: "start" });
   second.ui.update(openVote("v9"), second.seats, 1000);
@@ -211,7 +218,7 @@ const openVote = (voteId, extra = {}) => ({
   assert.match(host.innerHTML, /Vote closed without removing the player/);
   const closer = timers.filter(timer => timer.ms === 8000).pop();
   assert.ok(closer, "closed votes schedule their own removal");
-  closer.fn();
+  closer!.fn();
   assert.equal(host.hidden, true);
   assert.equal(host.innerHTML, "");
   ui.update(openVote("v1", { status: "failed" }), seats, 2000);
