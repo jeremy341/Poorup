@@ -19,3 +19,4 @@ test-results
 # Tests are never served or needed at runtime.
 public/**/*.test.js
 server/**/*.test.js
+test

@@ -193,6 +193,7 @@ assert.match(jobBody('tree-check'), /if: needs\.plan\.outputs\.tier == 'fast'/, 
 assert.match(jobBody('tree-check'), /HEAD\^\{tree\}/, 'the tree check proves main carries a byte-tested tree');
 assert.match(jobBody('lint'), /node server\/docs-parity\.test\.js/, 'docs-only pull requests still run the docs parity suite');
 assert.match(jobBody('lint'), /node server\/docsFeatureStatus\.test\.js/, 'docs-only pull requests still run the feature-status suite');
+assert.match(jobBody('lint'), /npm run typecheck:tests/, 'the TypeScript test suites are type-checked (Node strips their types without checking them)');
 assert.match(jobBody('boot'), /NODE_ENV=production[\s\S]*POORUP_ALLOWED_ORIGINS=[\s\S]*POORUP_DATA_DIR=[\s\S]*POORUP_BACKUP_DIR=[\s\S]*POORUP_HTTP_RATE_LIMIT=[\s\S]*POORUP_SOCKET_RATE_WINDOW_MS=/, 'boot smoke runs in production mode with its required directories and rate limits');
 assert.match(ci, /^ {2}docker:\n[\s\S]*docker build[\s\S]*\/healthz/m,'a CI job builds the Docker image and smokes /healthz');
 assert.match(jobBody('coverage'), /c8 report[^\n]*--check-coverage/, 'coverage enforces its floors');

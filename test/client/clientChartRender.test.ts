@@ -1,22 +1,40 @@
 import assert from "node:assert/strict";
 import process from "node:process";
 import {
-  normalizeChartSpec, layoutChart, chartSVG, chartMarkup, hoverMarkup, readoutText, nearestIndex, sparklineSVG,
+  normalizeChartSpec, layoutChart as inferredLayoutChart, chartSVG, chartMarkup as inferredChartMarkup, hoverMarkup, readoutText, nearestIndex, sparklineSVG,
   isHorizontal, preferredChartHeight, MAX_CHART_POINTS,
-} from "./clientChartRender.js";
+} from "../../public/clientChartRender.js";
 
-function check(name, assertion) {
+// layoutChart returns a different shape per chart kind; each check reads only
+// the fields of the kind it lays out.
+type Point = { x: number; y: number };
+type Box = Point & { w: number; h: number };
+interface ChartModel {
+  width: number; height: number; empty?: boolean; axis: string; horizontal?: boolean; zeroPos: number;
+  xs: number[]; ys: number[]; plot: Box; bars: Box[];
+  lines: Array<{ points: Point[]; d: string; area: string; dash: string }>;
+  legend: unknown[]; valueLabels: unknown[]; rowLabels: Array<{ text: string; full: string }>;
+  scale: { min: number; max: number }; yTicks: Array<{ label: string }>;
+}
+const chartMarkup = inferredChartMarkup as (
+  input: Parameters<typeof inferredChartMarkup>[0], options?: { width?: number; height?: number; label?: string; describedBy?: string },
+) => string;
+const layoutChart = inferredLayoutChart as unknown as (
+  spec: ReturnType<typeof normalizeChartSpec>, size: { width: number; height: number },
+) => ChartModel;
+
+function check(name: string, assertion: () => void) {
   try {
     assertion();
     console.log(`PASS ${name}`);
   } catch (error) {
-    console.error(`FAIL ${name}: ${error.message}`);
+    console.error(`FAIL ${name}: ${(error as Error).message}`);
     process.exitCode = 1;
   }
 }
 
-const lineInput = (values, extra = {}) => ({ kind: "line", unit: "dollars", labels: values.map((_, index) => `R${index + 1}`), series: [{ id: "q", name: "Quote", values }], ...extra });
-const modelOf = (input, size = { width: 400, height: 240 }) => {
+const lineInput = (values: Array<number | null>, extra = {}) => ({ kind: "line", unit: "dollars", labels: values.map((_, index) => `R${index + 1}`), series: [{ id: "q", name: "Quote", values }], ...extra });
+const modelOf = (input: Parameters<typeof normalizeChartSpec>[0], size = { width: 400, height: 240 }) => {
   const spec = normalizeChartSpec(input);
   return { spec, model: layoutChart(spec, size) };
 };
@@ -74,7 +92,7 @@ check("normalizeScalesZeroToOneSharesToPercentButKeepsRawForReadouts", () => {
 
 check("lineLayoutMapsHigherValuesToSmallerYAndKeepsPointsInsideThePlot", () => {
   const { model } = modelOf(lineInput([80, 86, 92]));
-  const [line] = model.lines;
+  const line = model.lines[0]!;
   const ys = line.points.map(point => point.y);
   assert.ok(ys[0] > ys[1] && ys[1] > ys[2], "a rising series climbs up the chart");
   line.points.forEach(point => {
@@ -129,7 +147,7 @@ check("singleSeriesChartsShowNoLegend", () => {
 
 check("barLayoutScalesHeightsInProportionAndHangsNegativesBelowZero", () => {
   const { model } = modelOf({ kind: "bar", unit: "matches", labels: ["a", "b", "c"], series: [{ values: [10, 5, -5] }] });
-  const [big, half, negative] = model.bars;
+  const [big, half, negative] = model.bars as [Box, Box, Box];
   assert.ok(Math.abs(big.h / half.h - 2) < 0.01, "10 is twice as tall as 5");
   assert.equal(big.y + big.h, model.zeroPos, "positive bars stand on the zero line");
   assert.equal(negative.y, model.zeroPos, "negative bars hang from the zero line");
@@ -155,7 +173,7 @@ check("horizontalBarsTruncateLongRowLabelsButKeepTheFullNameAsATitle", () => {
 });
 
 check("preferredHeightGrowsWithHorizontalRowsAndIsCapped", () => {
-  const rows = count => preferredChartHeight(normalizeChartSpec({ kind: "bar", orientation: "horizontal", labels: Array.from({ length: count }, (_, i) => `row${i}`), series: [{ values: [] }] }));
+  const rows = (count: number) => preferredChartHeight(normalizeChartSpec({ kind: "bar", orientation: "horizontal", labels: Array.from({ length: count }, (_, i) => `row${i}`), series: [{ values: [] }] }));
   assert.ok(rows(10) > rows(3));
   assert.equal(rows(100), 540);
   assert.equal(preferredChartHeight(normalizeChartSpec(lineInput([1, 2]))), 240);
@@ -205,8 +223,8 @@ check("hoverMarkupShowsTheFormattedValueAndFlipsAtTheRightEdge", () => {
   assert.match(first, /\$80/);
   const lastIndex = spec.labels.length - 1;
   const last = hoverMarkup(model, spec, lastIndex);
-  const boxX = Number(last.match(/<g class="pc-readout"><rect x="([\d.]+)"/)[1]);
-  const boxW = Number(last.match(/<g class="pc-readout"><rect x="[\d.]+" y="[\d.]+" width="([\d.]+)"/)[1]);
+  const boxX = Number(last.match(/<g class="pc-readout"><rect x="([\d.]+)"/)![1]);
+  const boxW = Number(last.match(/<g class="pc-readout"><rect x="[\d.]+" y="[\d.]+" width="([\d.]+)"/)![1]);
   assert.ok(boxX + boxW <= model.width - 4 + 0.01, "the readout box stays inside the chart");
   assert.equal(hoverMarkup(model, spec, 99), "");
   assert.equal(hoverMarkup(model, spec, -1), "");
@@ -255,7 +273,7 @@ check("layoutNeverProducesNaNGeometry", () => {
 check("theSvgRootClassNeverCollidesWithAnElementStyleClass", () => {
   for (const kind of ["line", "area", "bar"]) {
     const svg = chartMarkup({ kind, unit: "dollars", labels: ["a", "b"], series: [{ values: [1, 2] }] });
-    const root = svg.match(/^<svg class="([^"]+)"/)[1].split(" ");
+    const root = svg.match(/^<svg class="([^"]+)"/)![1]!.split(" ");
     assert.deepEqual(root, ["pc-svg", `pc-kind-${kind}`]);
     for (const reserved of ["pc-area", "pc-line", "pc-bar", "pc-dot"]) assert.ok(!root.includes(reserved), `${reserved} is an element class, and its inherited fill/stroke would leak into every label`);
   }
@@ -283,8 +301,8 @@ check("percentBarsAreMeasuredAgainstOneHundredPercentInBothOrientations", () => 
     const model = layoutChart(normalizeChartSpec({ ...input, orientation }), { width: 600, height: 300 });
     assert.equal(model.scale.min, 0);
     assert.equal(model.scale.max, 100, `${orientation} bars span the whole share`);
-    const [reconnect, afk] = model.bars;
-    const size = bar => (orientation === "horizontal" ? bar.w : bar.h);
+    const [reconnect, afk] = model.bars as [Box, Box];
+    const size = (bar: Box) => (orientation === "horizontal" ? bar.w : bar.h);
     const full = orientation === "horizontal" ? model.plot.w : model.plot.h;
     assert.ok(size(reconnect) < full * 0.12, "an 8% rate is a short bar, not a full one");
     assert.ok(Math.abs(size(reconnect) / size(afk) - 4) < 0.05, "8% is still four times 2%");

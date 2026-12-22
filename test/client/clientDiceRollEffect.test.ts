@@ -1,9 +1,13 @@
+import { testGlobals } from './support/globals.ts';
 import assert from "node:assert/strict";
-import { createDiceRollSequenceTracker, showDiceRollTotal } from "./clientDiceRollEffect.js";
-import { siteCss } from '../qa/support/siteSource.mjs';
+import { createDiceRollSequenceTracker, showDiceRollTotal } from "../../public/clientDiceRollEffect.js";
+import { siteCss } from '../../qa/support/siteSource.mjs';
 
-const totals = [];
-const tracker = createDiceRollSequenceTracker(total => totals.push(total));
+const totals: number[] = [];
+const createTracker = createDiceRollSequenceTracker as unknown as (announce: (total: number) => void) => {
+  receive(roll: { roomCode: string; sequence: number; dice: number[] }): number | null;
+};
+const tracker = createTracker((total: number) => totals.push(total));
 
 assert.equal(tracker.receive({ roomCode: "ROOM1", sequence: 0, dice: [0, 0] }), null, "initial snapshot is only a baseline");
 assert.equal(tracker.receive({ roomCode: "ROOM1", sequence: 0, dice: [0, 0] }), null, "replayed snapshot does not announce");
@@ -17,22 +21,22 @@ assert.equal(tracker.receive({ roomCode: "ROOM2", sequence: 3, dice: [6, 6] }), 
 assert.equal(tracker.receive({ roomCode: "ROOM2", sequence: 4, dice: [0, 4] }), null, "invalid faces never announce");
 assert.deepEqual(totals, [9, 8, 12]);
 
-const classes = new Set();
-const attributes = new Map();
+const classes = new Set<string>();
+const attributes = new Map<string, string>();
 const announcement = {
-  classList: { add: value => classes.add(value), remove: value => classes.delete(value), contains: value => classes.has(value) },
+  classList: { add: (value: string) => classes.add(value), remove: (value: string) => classes.delete(value), contains: (value: string) => classes.has(value) },
   textContent: "",
-  setAttribute: (name, value) => attributes.set(name, value),
+  setAttribute: (name: string, value: string) => attributes.set(name, value),
   get offsetWidth() { return 1; },
 };
 const boardArea = { querySelector: () => announcement, append() {} };
-let timeoutMs = null;
-let timeoutCallback = null;
+let timeoutMs: number | null = null;
+let timeoutCallback: () => void = () => { throw new Error("no hide timer was scheduled"); };
 let cleared = false;
-globalThis.document = { querySelector: selector => selector === "#view-game .board-area" ? boardArea : null };
-globalThis.window = {
+testGlobals.document = { querySelector: (selector: string) => selector === "#view-game .board-area" ? boardArea : null };
+testGlobals.window = {
   clearTimeout() { cleared = true; },
-  setTimeout(callback, delay) { timeoutCallback = callback; timeoutMs = delay; return 1; },
+  setTimeout(callback: () => void, delay: number) { timeoutCallback = callback; timeoutMs = delay; return 1; },
 };
 showDiceRollTotal(9);
 assert.equal(announcement.textContent, "9");

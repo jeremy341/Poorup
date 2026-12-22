@@ -6,8 +6,8 @@ import { shardedTestSuites, testSuites, TEST_GROUPS, timeShardedTestSuites } fro
 import { parseRunnerOptions, shardParts } from './test-runner-options.mjs';
 import { parseTimings, shardLoads } from './shard-balance.mjs';
 
-const SUITE_DIRS = ['server', 'public', 'scripts', path.join('qa', 'visual-capture')];
-const SUITE_PATTERN = /\.test\.(?:js|mjs)$/;
+const SUITE_DIRS = ['server', 'public', 'scripts', 'test', path.join('qa', 'visual-capture')];
+const SUITE_PATTERN = /\.test\.(?:js|mjs|ts)$/;
 const SELF = 'scripts/test-manifest.test.mjs';
 // Discovered test files that no manifest group runs, each with its reason. A
 // new entry needs a reason and must not also be listed in a group.
@@ -49,7 +49,7 @@ const onDisk = discoverSuites().filter(suite => !UNREGISTERED_ALLOW_LIST.has(sui
 assert.deepEqual(
   onDisk,
   [...allSuites].sort(),
-  'every checked-in test file under server, public, scripts and qa/visual-capture is registered in the manifest or allow-listed with a reason (add it to scripts/test-manifest.mjs)'
+  'every checked-in test file under server, public, scripts, test and qa/visual-capture is registered in the manifest or allow-listed with a reason (add it to scripts/test-manifest.mjs)'
 );
 for (const [suite, reason] of UNREGISTERED_ALLOW_LIST) {
   assert.ok(existsSync(suite), `allow-listed ${suite} exists`);

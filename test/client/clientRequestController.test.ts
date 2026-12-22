@@ -1,28 +1,30 @@
+import { testGlobals } from './support/globals.ts';
 import assert from "node:assert/strict";
-import { emitIntent, intentInFlight } from "./clientRequestController.js";
+import { emitIntent, intentInFlight } from "../../public/clientRequestController.js";
 
-const timers = new Map();
-const sent = [];
-const results = [];
+type Sent = { event: string; payload: { requestId: string }; ack: (reply: string) => void };
+const timers = new Map<number, () => void>();
+const sent: Sent[] = [];
+const results: string[] = [];
 let timerId = 0;
-globalThis.setTimeout = (callback, timeout) => {
+testGlobals.setTimeout = (callback: () => void, timeout: number) => {
   assert.equal(timeout, 1000);
   timers.set(++timerId, callback);
   return timerId;
 };
-globalThis.clearTimeout = id => { timers.delete(id); };
-const emit = (event, payload, ack) => { sent.push({ event, payload, ack }); };
+testGlobals.clearTimeout = (id: number) => { timers.delete(id); };
+const emit = (event: Sent["event"], payload: Sent["payload"], ack: Sent["ack"]) => { sent.push({ event, payload, ack }); };
 const request = () => emitIntent(emit, "buy", "buyDeed", { requestId: "buy-1" }, {
   timeoutMs: 1000,
   onTimeout: () => { results.push("timed out"); },
-  onResponse: reply => { results.push(reply); },
+  onResponse: (reply: string) => { results.push(reply); },
 });
 
 assert.equal(request(), true);
 assert.equal(request(), false);
 assert.equal(intentInFlight("buy"), true);
 assert.equal(sent.length, 1);
-const [id, timeout] = timers.entries().next().value;
+const [id, timeout] = timers.entries().next().value!;
 timers.delete(id);
 timeout();
 assert.equal(intentInFlight("buy"), false);

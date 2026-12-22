@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
-import { readinessView, readinessCopy } from "./typed-client/desktop/lobbyReadiness.js";
-import { readinessView as compatibilityView, readinessCopy as compatibilityCopy } from "./clientLobbyReadiness.js";
+import { readinessView as inferredView, readinessCopy as inferredCopy } from "../../public/typed-client/desktop/lobbyReadiness.js";
+import { readinessView as compatibilityView, readinessCopy as compatibilityCopy } from "../../public/clientLobbyReadiness.js";
 
-assert.equal(compatibilityView, readinessView, "the legacy URL uses the same canonical readiness projection");
-assert.equal(compatibilityCopy, readinessCopy, "the legacy URL uses the same canonical readiness labels");
+interface ReadinessView { lobby: boolean; isHost: boolean; isGuest: boolean; pendingNames: string[] }
+interface ReadinessCopy { note: string; startLabel?: string; startBlocked?: boolean; readyLabel?: string }
+const readinessView = inferredView as unknown as (players: object[] | null, context: { phase: string; hostId?: string }) => ReadinessView;
+const readinessCopy = inferredCopy as unknown as (view: ReadinessView) => ReadinessCopy;
+
+assert.equal(compatibilityView, inferredView, "the legacy URL uses the same canonical readiness projection");
+assert.equal(compatibilityCopy, inferredCopy, "the legacy URL uses the same canonical readiness labels");
 
 
-const seat = (name, extra = {}) => ({ name, serverId: `s-${name}`, online: true, bot: false, isHost: false, ready: false, ...extra });
+const seat = (name: string, extra = {}) => ({ name, serverId: `s-${name}`, online: true, bot: false, isHost: false, ready: false, ...extra });
 const host = seat("HOST", { isHost: true });
 
 // Host: pending guests block Start Round and are named.

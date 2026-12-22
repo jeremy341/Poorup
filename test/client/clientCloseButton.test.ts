@@ -1,6 +1,7 @@
+import { testGlobals } from './support/globals.ts';
 import assert from 'node:assert/strict';
-globalThis.window = { matchMedia: () => ({ matches: false }) };
-const { closeButtonHTML } = await import('./clientCloseButton.js');
+testGlobals.window = { matchMedia: () => ({ matches: false }) };
+const { closeButtonHTML } = await import('../../public/clientCloseButton.js');
 
 const html = closeButtonHTML({ id: 'wallet-close', label: 'Close wallet and items', className: 'wallet-close' });
 assert.match(html, /id="wallet-close"/);

@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers';
-import { createPresentationQueue } from './clientPresentation.js';
+import { createPresentationQueue } from '../../public/clientPresentation.js';
 
 let time = 0;
 let nextTimer = 0;
-const timers = new Map();
-const totals = [];
-const walks = [];
+type Timer = { fn: () => void; at: number };
+type Segment = { path: number[]; pacing?: string };
+const timers = new Map<number, Timer>();
+const totals: number[] = [];
+const walks: number[][] = [];
 let motionReduced = false;
 const queue = createPresentationQueue({
   now: () => time,
-  setTimer(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, at: time + ms }); return id; },
-  clearTimer: id => timers.delete(id),
-  announceTotal: total => totals.push(total),
-  animateSegment: segment => {
+  setTimer(fn: () => void, ms: number) { const id = ++nextTimer; timers.set(id, { fn, at: time + ms }); return id; },
+  clearTimer: (id: number) => timers.delete(id),
+  announceTotal: (total: number) => totals.push(total),
+  animateSegment: (segment: Segment) => {
     walks.push(segment.path);
     return motionReduced ? Promise.resolve({ motionSkipped: true }) : Promise.resolve();
   },
 });
-async function advance(to) {
+async function advance(to: number) {
   time = to;
   for (let n = 0; n < 8; n++) {
     for (const [id, timer] of timers) if (timer.at <= time) { timers.delete(id); timer.fn(); }
@@ -72,15 +74,15 @@ await advance(9640);
 assert.equal(queue.busy, false, 'the queue unlocks only when the authoritative presentation deadline is reached');
 queue.reset();
 
-let settleStaleMove;
-const delayedMoves = [];
+let settleStaleMove: (result: { motionSkipped: boolean }) => void = () => { throw new Error("no stale move is pending"); };
+const delayedMoves: Segment[] = [];
 const generationQueue = createPresentationQueue({
   now: () => time,
-  setTimer(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, at: time + ms }); return id; },
-  clearTimer: id => timers.delete(id),
-  animateSegment: segment => {
+  setTimer(fn: () => void, ms: number) { const id = ++nextTimer; timers.set(id, { fn, at: time + ms }); return id; },
+  clearTimer: (id: number) => timers.delete(id),
+  animateSegment: (segment: Segment) => {
     delayedMoves.push(segment);
-    return new Promise(resolve => { settleStaleMove = resolve; });
+    return new Promise<{ motionSkipped: boolean }>(resolve => { settleStaleMove = resolve; });
   },
 });
 generationQueue.receive('OLD', null);
@@ -94,7 +96,7 @@ assert.equal(generationQueue.pendingCashFor('me'), -50, 'only a valid delta stag
 await advance(time + 800);
 await advance(time + 440);
 assert.equal(delayedMoves.length, 1);
-assert.equal(delayedMoves[0].pacing, 'accelerated');
+assert.equal(delayedMoves[0]!.pacing, 'accelerated');
 const abandonedQueue = generationQueue.whenIdle();
 generationQueue.receive('NEW', null);
 await abandonedQueue;

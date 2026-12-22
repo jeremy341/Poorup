@@ -1,23 +1,27 @@
 /* global process */
+import { testGlobals } from './support/globals.ts';
 import assert from "node:assert/strict";
 
-globalThis.window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
-globalThis.document = { querySelector: () => null };
-const { setHtml, setText } = await import("./clientDom.js");
+testGlobals.window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
+testGlobals.document = { querySelector: () => null };
+const { setHtml, setText } = await import("../../public/clientDom.js");
 
 // A stand-in for a DOM element that behaves like the browser where it matters here: assigning
 // innerHTML replaces every child node and drops scroll position and focus inside the subtree.
+type Child = { html: string } | null;
+type TextNode = { nodeType: number; data: string; nextSibling: object | null };
+
 function fakeElement() {
   const el = {
     writes: 0,
     scrollTop: 0,
     focused: false,
-    marker: null,
-    firstChild: null,
-    lastChild: null,
+    marker: null as object | null,
+    firstChild: null as Child,
+    lastChild: null as Child,
     _html: "",
-    get innerHTML() { return el._html; },
-    set innerHTML(value) {
+    get innerHTML(): string { return el._html; },
+    set innerHTML(value: unknown) {
       el.writes += 1;
       el._html = String(value);
       el.firstChild = el._html ? { html: el._html } : null;
@@ -30,8 +34,8 @@ function fakeElement() {
   return el;
 }
 
-function test(name, fn) {
-  try { fn(); console.log(`ok - ${name}`); } catch (error) { console.error(`not ok - ${name}\n${error.stack}`); process.exitCode = 1; }
+function test(name: string, fn: () => void) {
+  try { fn(); console.log(`ok - ${name}`); } catch (error) { console.error(`not ok - ${name}\n${(error as Error).stack}`); process.exitCode = 1; }
 }
 
 test("the first write goes through and reports that it changed the element", () => {
@@ -105,13 +109,13 @@ test("a missing element is ignored", () => {
 });
 
 // A text-only stand-in: assigning textContent replaces every child with one text node (or none).
-function fakeTextElement(initialChildren = []) {
+function fakeTextElement(initialChildren: TextNode[] = []) {
   const el = {
     writes: 0,
     childNodes: initialChildren,
-    get firstChild() { return el.childNodes[0] || null; },
-    get textContent() { return el.childNodes.map((node) => node.data).join(""); },
-    set textContent(value) {
+    get firstChild(): TextNode | null { return el.childNodes[0] || null; },
+    get textContent(): string { return el.childNodes.map((node) => node.data).join(""); },
+    set textContent(value: unknown) {
       el.writes += 1;
       el.childNodes = String(value) === "" ? [] : [{ nodeType: 3, data: String(value), nextSibling: null }];
     },
@@ -138,7 +142,7 @@ test("setText still replaces markup that merely has the same text", () => {
   const el = fakeTextElement([{ nodeType: 1, data: "X", nextSibling: null }]);
   assert.equal(el.textContent, "X");
   assert.equal(setText(el, "X"), true, "an element child is not a plain text node");
-  assert.equal(el.firstChild.nodeType, 3);
+  assert.equal(el.firstChild!.nodeType, 3);
   const mixed = fakeTextElement();
   mixed.childNodes = [{ nodeType: 3, data: "A", nextSibling: {} }, { nodeType: 3, data: "B", nextSibling: null }];
   assert.equal(setText(mixed, "A"), true, "a text node with a sibling is not the whole content");

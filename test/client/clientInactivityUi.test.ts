@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { createInactivityUi, formatInactiveTime, inactiveBadgeHTML } from "./clientInactivityUi.js";
+import { createInactivityUi as inferredInactivityUi, formatInactiveTime, inactiveBadgeHTML } from "../../public/clientInactivityUi.js";
+
+const createInactivityUi = inferredInactivityUi as unknown as (options: object) => {
+  update(players: object[], now: number): void; destroy(): void;
+};
 
 assert.equal(formatInactiveTime(180_000), "3:00");
 assert.equal(formatInactiveTime(1), "0:01");
@@ -17,9 +21,9 @@ assert.match(inactiveBadgeHTML({ id: "p1", name: "Marlow", presence: { state: "i
 
 let currentTime = 5_000;
 let nextTimer = 1;
-const timers = new Map();
+const timers = new Map<number, () => void>();
 const announcer = { textContent: "", setAttribute() {} };
-const badgeFor = id => ({
+const badgeFor = (id: string) => ({
   dataset: { timerPlayer: id, urgent: "false" },
   textContent: "",
 });
@@ -29,8 +33,8 @@ const ui = createInactivityUi({
   listHost,
   announcementHost: announcer,
   now: () => currentTime,
-  schedule: callback => { const id = nextTimer++; timers.set(id, callback); return id; },
-  cancel: id => timers.delete(id),
+  schedule: (callback: () => void) => { const id = nextTimer++; timers.set(id, callback); return id; },
+  cancel: (id: number) => timers.delete(id),
 });
 const clockPlayers = [
   { id: "p1", name: "Marlow", presence: { state: "inactive", inactiveSince: 0, inactiveUntil: 150_000 } },
@@ -44,7 +48,7 @@ assert.equal(badges.p1.dataset.urgent, "false");
 assert.equal(announcer.textContent, "Marlow is inactive. Juno is inactive");
 const firstTransitionAnnouncement = announcer.textContent;
 currentTime = 6_000;
-const tick = timers.values().next().value;
+const tick = timers.values().next().value!;
 timers.clear();
 tick();
 assert.equal(badges.p1.textContent, "2:23");

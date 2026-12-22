@@ -1,15 +1,30 @@
 /* global process */
+import { testGlobals } from './support/globals.ts';
 import assert from 'node:assert/strict';
 
-globalThis.window = { location: { pathname: '/admin/analytics' } };
-const { normalizeOpsStatus, normalizeOpsRooms, normalizeOpsBots, normalizeOpsAudit, normalizeMaintenance, fetchOps, postMaintenance, postLockout, buildLockoutRequest, OPS_ENDPOINTS } = await import('./clientAdminOps.js');
-const panels = await import('./clientAdminPanels.js');
+testGlobals.window = { location: { pathname: '/admin/analytics' } };
+const adminOps = await import('../../public/clientAdminOps.js');
+const { normalizeOpsStatus, normalizeOpsRooms, normalizeOpsBots, normalizeOpsAudit, normalizeMaintenance, OPS_ENDPOINTS } = adminOps;
 
-function check(name, run) {
-  try { run(); console.log(`PASS ${name}`); } catch (error) { console.error(`FAIL ${name}: ${error.message}`); process.exitCode = 1; }
+// The emitted module infers its option defaults and early returns as the only
+// shapes, so the request helpers get the contract the checks below rely on.
+type FetchInit = { method: string; credentials: string; body: string; headers: Record<string, string> };
+type Fetcher = (path: string, init: FetchInit) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+type Maintenance = { mode: string; message: string; releaseId: string; drainDeadline: string | null; lockout: boolean };
+type Written = { ok: boolean; status: number; error: string; audited: boolean; maintenance: Maintenance | null };
+type Built = { ok: boolean; body: Record<string, string>; field: string; error: string };
+const fetchOps = adminOps.fetchOps as unknown as (kind: string, options?: { range?: string; fetcher?: Fetcher }) =>
+  Promise<{ ok: boolean; status: number; model: object | null; aborted?: boolean }>;
+const postMaintenance = adminOps.postMaintenance as unknown as (input: Record<string, string>, options: { fetcher: Fetcher }) => Promise<Written>;
+const postLockout = adminOps.postLockout as unknown as (input: Record<string, unknown>, options: { fetcher: Fetcher }) => Promise<Written>;
+const buildLockoutRequest = adminOps.buildLockoutRequest as unknown as (input: Record<string, unknown>) => Built;
+const panels = await import('../../public/clientAdminPanels.js');
+
+function check(name: string, run: () => void) {
+  try { run(); console.log(`PASS ${name}`); } catch (error) { console.error(`FAIL ${name}: ${(error as Error).message}`); process.exitCode = 1; }
 }
-async function checkAsync(name, run) {
-  try { await run(); console.log(`PASS ${name}`); } catch (error) { console.error(`FAIL ${name}: ${error.message}`); process.exitCode = 1; }
+async function checkAsync(name: string, run: () => Promise<void>) {
+  try { await run(); console.log(`PASS ${name}`); } catch (error) { console.error(`FAIL ${name}: ${(error as Error).message}`); process.exitCode = 1; }
 }
 
 check('status keeps the contract fields and turns unknown values into explicit nulls', () => {
@@ -20,7 +35,7 @@ check('status keeps the contract fields and turns unknown values into explicit n
     sessionToken: 'secret',
   });
   assert.equal(status.health.state, 'degraded');
-  assert.deepEqual(status.health.checks.map(check => check.id), ['backup', 'errors'], 'an unknown check id is dropped');
+  assert.deepEqual(status.health.checks.map((check: { id: string }) => check.id), ['backup', 'errors'], 'an unknown check id is dropped');
   assert.equal(status.health.checks[1].state, 'unknown', 'an unknown state reads as unknown, not ok');
   assert.equal(status.health.latencyP95Ms, null, 'null stays null');
   assert.equal(status.maintenance.mode, 'draining');
@@ -40,7 +55,7 @@ check('rooms keep only hashed ids; codes, names and extra fields never pass', ()
       { id: 'r-3d4e5f', phase: 'finished', visibility: 'private', humans: 1, bots: 0, roomCode: 'QWERTY', hostName: 'Ada', nickname: 'Bee', stalled: true },
     ],
   });
-  assert.deepEqual(model.rooms.map(room => room.id), ['r-0a1b2c', 'r-3d4e5f']);
+  assert.deepEqual(model.rooms.map((room: { id: string }) => room.id), ['r-0a1b2c', 'r-3d4e5f']);
   assert.equal(model.rooms[1].stalled, true);
   const serialized = JSON.stringify(model);
   for (const leak of ['ABCDEF', 'QWERTY', 'Ada', 'Bee', 'roomCode', 'hostName', 'nickname']) assert.equal(serialized.includes(leak), false, leak);
@@ -129,12 +144,12 @@ check('release actions follow the controller: drain only from open, resume only 
   assert.deepEqual(panels.releaseActions('normal'), { draining: true, maintenance: true, normal: false });
   assert.deepEqual(panels.releaseActions('draining'), { draining: false, maintenance: true, normal: true });
   assert.deepEqual(panels.releaseActions('maintenance'), { draining: false, maintenance: false, normal: true });
-  for (const mode of ['draining', 'maintenance', 'normal']) assert.ok(panels.RELEASE_COPY[mode].confirm.length > 0);
+  for (const mode of ['draining', 'maintenance', 'normal'] as const) assert.ok(panels.RELEASE_COPY[mode].confirm.length > 0);
 });
 
 await checkAsync('fetchOps reads the right endpoint and maps failures without throwing', async () => {
-  const seen = [];
-  const reply = (status, body) => async (path, init) => { seen.push({ path, init }); return { ok: status < 400, status, json: async () => body }; };
+  const seen: Array<{ path: string; init: FetchInit }> = [];
+  const reply = (status: number, body: object) => async (path: string, init: FetchInit) => { seen.push({ path, init }); return { ok: status < 400, status, json: async () => body }; };
   const ok = await fetchOps('bots', { range: 'week', fetcher: reply(200, { success: true, totals: {}, providers: [] }) });
   assert.equal(ok.ok, true);
   assert.equal(seen[0].path, '/admin/ops/bots?range=week');
@@ -149,11 +164,11 @@ await checkAsync('fetchOps reads the right endpoint and maps failures without th
 });
 
 await checkAsync('postMaintenance sends only mode and a trimmed message, and reports server refusals', async () => {
-  const seen = [];
-  const fetcher = async (path, init) => { seen.push({ path, init }); return { ok: true, status: 200, json: async () => ({ success: true, maintenance: { mode: 'draining', message: 'Back soon' } }) }; };
+  const seen: Array<{ path: string; init: FetchInit }> = [];
+  const fetcher = async (path: string, init: FetchInit) => { seen.push({ path, init }); return { ok: true, status: 200, json: async () => ({ success: true, maintenance: { mode: 'draining', message: 'Back soon' } }) }; };
   const done = await postMaintenance({ mode: 'draining', message: '  Back soon\u0007  ' }, { fetcher });
   assert.equal(done.ok, true);
-  assert.equal(done.maintenance.mode, 'draining');
+  assert.equal(done.maintenance!.mode, 'draining');
   assert.equal(seen[0].path, '/admin/ops/maintenance');
   assert.equal(seen[0].init.method, 'POST');
   assert.deepEqual(JSON.parse(seen[0].init.body), { mode: 'draining', message: 'Back soon' });
@@ -193,11 +208,12 @@ check('rooms and bots say not recorded yet for a counter nothing has incremented
 
 // ---- release request: id, deadline and the form's validation ------------------------
 
-const { buildMaintenanceRequest, MAX_DEADLINE_MINUTES } = await import('./clientAdminOps.js');
+const { MAX_DEADLINE_MINUTES } = adminOps;
+const buildMaintenanceRequest = adminOps.buildMaintenanceRequest as unknown as (input: Record<string, string>, now: number) => Built;
 const NOW_MS = Date.parse('2026-10-20T12:00:00.000Z');
-const localStamp = ms => {
+const localStamp = (ms: number) => {
   const date = new Date(ms);
-  const pad = value => String(value).padStart(2, '0');
+  const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
@@ -221,7 +237,7 @@ check('release request: a date and time is read as local time and sent as ISO', 
 });
 
 check('release request: bad ids and deadlines are refused with a reason before anything is sent', () => {
-  const refused = input => buildMaintenanceRequest({ mode: 'draining', ...input }, NOW_MS);
+  const refused = (input: Record<string, string>) => buildMaintenanceRequest({ mode: 'draining', ...input }, NOW_MS);
   for (const releaseId of ['rel 7', 'rel/7', '<b>x</b>', 'r'.repeat(81), 'ünï']) {
     const result = refused({ releaseId });
     assert.equal(result.ok, false, releaseId);
@@ -256,13 +272,13 @@ await checkAsync('postMaintenance and postLockout flag a success whose audit ent
 });
 
 await checkAsync('release request: postMaintenance sends the id and deadline and nothing else the contract lacks', async () => {
-  const sent = [];
-  const fetcher = async (path, init) => { sent.push({ path, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ success: true, maintenance: { mode: 'draining', releaseId: 'rel-1', drainDeadline: '2026-10-20T12:30:00.000Z' } }) }; };
+  const sent: Array<{ path: string; body: object }> = [];
+  const fetcher = async (path: string, init: FetchInit) => { sent.push({ path, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ success: true, maintenance: { mode: 'draining', releaseId: 'rel-1', drainDeadline: '2026-10-20T12:30:00.000Z' } }) }; };
   const result = await postMaintenance({ mode: 'draining', message: 'Soon', releaseId: 'rel-1', deadline: '2026-10-20T12:30:00.000Z', accountId: 'acct-1' }, { fetcher });
   assert.equal(result.ok, true);
   assert.deepEqual(sent[0].body, { mode: 'draining', message: 'Soon', releaseId: 'rel-1', deadline: '2026-10-20T12:30:00.000Z' });
-  assert.equal(result.maintenance.releaseId, 'rel-1');
-  assert.equal(result.maintenance.drainDeadline, '2026-10-20T12:30:00.000Z');
+  assert.equal(result.maintenance!.releaseId, 'rel-1');
+  assert.equal(result.maintenance!.drainDeadline, '2026-10-20T12:30:00.000Z');
   const bad = await postMaintenance({ mode: 'draining', releaseId: 'rel 7' }, { fetcher });
   assert.equal(bad.ok, false);
   assert.equal(sent.length, 1, 'an invalid id never reaches the network');
@@ -303,7 +319,7 @@ check('lockout: the change log keeps the lockout action instead of blanking it',
     { at: '2026-10-20T12:00:00.000Z', area: 'release', action: 'lockout', target: 'on', actor: 'admin-1a2b3c4d', outcome: 'ok' },
     { at: '2026-10-20T12:01:00.000Z', area: 'release', action: 'mystery', target: 'on', actor: 'admin-1a2b3c4d', outcome: 'ok' },
   ] });
-  assert.deepEqual(log.entries.map(entry => entry.action), ['lockout'], 'unknown actions are still dropped');
+  assert.deepEqual(log.entries.map((entry: { action: string }) => entry.action), ['lockout'], 'unknown actions are still dropped');
   assert.match(panels.auditMarkup(log.entries), /LOCKOUT · on/);
 });
 
@@ -321,14 +337,14 @@ check('lockout: request building follows the contract and refuses a bad release 
 });
 
 await checkAsync('lockout: postLockout sends one JSON body with the account credentials and reads the snapshot back', async () => {
-  const seen = [];
-  const fetcher = async (path, init) => {
+  const seen: Array<{ path: string; init: FetchInit }> = [];
+  const fetcher = async (path: string, init: FetchInit) => {
     seen.push({ path, init });
     return { ok: true, status: 200, json: async () => ({ success: true, maintenance: { mode: 'maintenance', lockout: true, message: 'Back at nine', releaseId: 'rel-1' } }) };
   };
   const done = await postLockout({ enabled: true, message: 'Back at nine', releaseId: 'rel-1' }, { fetcher });
   assert.equal(done.ok, true);
-  assert.equal(done.maintenance.lockout, true);
+  assert.equal(done.maintenance!.lockout, true);
   assert.equal(seen.length, 1);
   assert.equal(seen[0].path, '/admin/ops/lockout');
   assert.equal(seen[0].init.method, 'POST');

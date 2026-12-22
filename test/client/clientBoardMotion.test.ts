@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { createWalkTimeline } from "./clientBoardMotion.js";
+import { createWalkTimeline as inferredWalkTimeline } from "../../public/clientBoardMotion.js";
+
+const createWalkTimeline = inferredWalkTimeline as unknown as (options: {
+  path: number[]; startedAt: number; stepMs?: number; now?: () => number;
+}) => { duration: number; snapshot(at?: number): { index: number; beforeFirst: boolean; done: boolean; elapsed: number } };
 
 const timeline = createWalkTimeline({ path: [2, 3, 4], stepMs: 130, startedAt: 1000, now: () => 1000 });
 assert.deepEqual(timeline.snapshot(), { index: 0, beforeFirst: true, done: false, elapsed: 0 });

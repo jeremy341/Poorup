@@ -1,21 +1,26 @@
 import assert from "node:assert/strict";
 import process from "node:process";
 import {
-  finite, clamp, niceStep, niceScale, naturalLimits, barDomain, linearScale, visibleLabelIndices, truncateLabel, unitKind, formatValue, formatTick,
-} from "./clientChartMath.js";
+  finite, clamp, niceStep, niceScale as inferredNiceScale, naturalLimits, barDomain, linearScale, visibleLabelIndices, truncateLabel, unitKind, formatValue, formatTick,
+} from "../../public/clientChartMath.js";
 
-function check(name, assertion) {
+// The emitted module infers its null defaults as the only accepted value.
+const niceScale = inferredNiceScale as (values: ReadonlyArray<number | null | undefined>, options?: {
+  zero?: boolean; pad?: number; targetTicks?: number; floor?: number; ceil?: number; domain?: number[];
+}) => { min: number; max: number; step: number; ticks: number[] };
+
+function check(name: string, assertion: () => void) {
   try {
     assertion();
     console.log(`PASS ${name}`);
   } catch (error) {
-    console.error(`FAIL ${name}: ${error.message}`);
+    console.error(`FAIL ${name}: ${(error as Error).message}`);
     process.exitCode = 1;
   }
 }
 
 // Number text follows the system locale (like the rest of the app), so compare with separators removed.
-const bare = text => text.replace(/[\s.,]/g, "");
+const bare = (text: string) => text.replace(/[\s.,]/g, "");
 
 check("finiteTreatsNullAndBlankAsMissingNotZero", () => {
   assert.equal(finite(null), null);

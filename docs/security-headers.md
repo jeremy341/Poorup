@@ -78,7 +78,7 @@ WebSocket upgrades are not HTTP responses and carry no headers of their own.
 
 `server/server.js` mounts the static guard first, then `express.static` (with `dotfiles` left at its default of `ignore`), and never serves a directory listing (`index: false`; a directory request falls through to the 404 page).
 
-- **Private files are 404 at any path.** `isPrivateStaticPath` blocks `*.test.js`, `*.test.mjs`, `*.test.cjs` (the 69 test files under `public/`), source maps (`*.map`), and editor or backup copies (`*.bak`, `*.orig`, `*.old`, `*.swp`, `*~`). The check runs on the decoded path, so `%2e` and double-encoded forms are covered too.
+- **Private files are 404 at any path.** `isPrivateStaticPath` blocks `*.test.js`, `*.test.mjs`, `*.test.cjs` (the 49 test files still under `public/`), source maps (`*.map`), and editor or backup copies (`*.bak`, `*.orig`, `*.old`, `*.swp`, `*~`). The check runs on the decoded path, so `%2e` and double-encoded forms are covered too.
 - **Traversal.** `resolveInside` (in `staticAssets.js`) and `express.static`'s `send` both reject `..`, backslashes, NUL bytes and dot segments, after one decode. Double-encoded forms (`%252e%252e`) decode to a literal file name, which does not exist, so they are 404.
 - **Dotfiles** such as `/.env` are 404.
 - **Content types** come from the file extension through `express.static` and `staticAssets.js`. `X-Content-Type-Options: nosniff` stops a browser from re-sniffing a file's type.
