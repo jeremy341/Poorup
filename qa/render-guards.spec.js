@@ -65,7 +65,7 @@ test('unchanged renders leave the rail, dice and top bar DOM alone and changed s
     body.scrollTop = 17;
     const scrollBefore = body.scrollTop;
     const focusable = body.querySelector('button, [tabindex], a, summary');
-    focusable?.focus();
+    focusable?.focus({ preventScroll: true });
     const focused = document.activeElement;
 
     const records = [];
