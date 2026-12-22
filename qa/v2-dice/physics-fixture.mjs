@@ -11,8 +11,8 @@ const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-10, `${a} vs ${b}`);
 export function describeDieGeometry(makeDieGeometry) {
   const mesh = makeDieGeometry();
   try {
-    assert.equal(mesh.name, 'Rounded ivory die with recessed inked pips');
-    assert.equal(mesh.index.count, 9798 * 3);
+    assert.equal(mesh.name, 'Ivory pixel die with recessed square pips');
+    assert.equal(mesh.index.count, 974 * 3);
     const attributes = Object.fromEntries(['position', 'normal', 'color'].map(key => {
       const attribute = mesh.getAttribute(key);
       assert.equal(attribute.itemSize, 3);
@@ -20,7 +20,7 @@ export function describeDieGeometry(makeDieGeometry) {
       const { buffer, byteOffset, byteLength } = attribute.array;
       return [key, { vertices: attribute.count, sha256: sha256(Buffer.from(buffer, byteOffset, byteLength)) }];
     }));
-    assert.equal(attributes.position.vertices, 5109);
+    assert.equal(attributes.position.vertices, 1956);
     assert.equal(attributes.normal.vertices, attributes.position.vertices);
     assert.equal(attributes.color.vertices, attributes.position.vertices);
     assert.ok(mesh.index.array.every(index => index < attributes.position.vertices));
