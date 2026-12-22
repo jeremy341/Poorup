@@ -8618,3 +8618,20 @@ body #bank-declare { grid-column: 1 / -1; margin-top: 16px; }
   body :is(#bank-declare, #bank-declare-confirm, #bank-retire-confirm, #game-retire-btn, #profile-delete-btn) > span { color: ButtonText; }
 }
 
+/* Lobby: the board centre asks for players. The one Start button lives in the settings rail. */
+#view-game .lobby-invite { display: none; }
+body:has(#right-rail-lobby:not(.is-hidden)) #view-game #roll-btn { display: none; }
+body:has(#right-rail-lobby:not(.is-hidden)) #view-game .lobby-invite {
+  display: grid; grid-column: 1 / -1; justify-items: center; gap: 8px; padding: 12px; text-align: center;
+}
+#view-game .lobby-invite-code { font-size: 40px; line-height: 1; letter-spacing: 0.08em; overflow-wrap: anywhere; }
+#view-game .lobby-invite-copy { min-height: 44px; padding: 0 20px; }
+#view-game .lobby-invite-open { display: none; }
+#view-game .lobby-invite.is-public :is(.lobby-invite-code, .lobby-invite-copy) { display: none; }
+#view-game .lobby-invite.is-public .lobby-invite-open { display: block; }
+
+/* Room codes are read aloud and typed: Jersey keeps B, 8, C and O apart. */
+#view-game :is(#lobby-invite-code, #topnav-room) { font-family: var(--font-display); }
+#view-game #lobby-invite-code { font-size: 56px; }
+#view-game #topnav-room { font-size: 18px; }
+
