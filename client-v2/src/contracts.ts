@@ -5,6 +5,7 @@ import type { SponsorshipModel } from './Sponsorship';
 import type { BankLoanOfferModel } from './BankLoanOffer';
 import type { AirportFeesModel } from './AirportFees';
 import type { CasinoDeskModel } from './CasinoDesk';
+import type { AccountRightsModel, AccountRightsFormModel } from './AccountRights';
 import type { FlightDeskModel } from './FlightDesk';
 import type { PropertyDeedModel } from './PropertyDeed';
 import type { MarketQuoteModel, MarketTicketModel } from './MarketViews';
@@ -121,6 +122,8 @@ export type SlotViews = {
   socialFriends: SocialFriendsModel | null;
   accountEditField: AccountEditFieldModel | null;
   accountEntry: AccountEntryModel | null;
+  accountRights: AccountRightsModel & { readonly revision: number };
+  accountRightsForm: AccountRightsFormModel;
   profileAppearance: ProfileAppearanceModel;
   profileSwatches: ProfileSwatchesModel;
   profileLibrary: ProfileLibraryModel;

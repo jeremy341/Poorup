@@ -47,6 +47,7 @@ import { ChatFeed } from './ChatFeed';
 import { ThemeChoices } from './ThemeChoices';
 import { SocialFriends } from './SocialFriends';
 import { AccountEntry } from './AccountEntry';
+import { AccountRights, AccountRightsForm } from './AccountRights';
 import { AccountEditField, ProfileAppearance, ProfileSwatches, ProfileDesignLibrary, ProfileFaceCanvas } from './ProfileSettings';
 
 const roots = new WeakMap<HTMLElement, Root>();
@@ -87,6 +88,8 @@ export const clientRenderers: ClientRenderers = {
   themeChoices: (node, model) => render(node, <ThemeChoices {...model} />),
   socialFriends: (node, model) => { if (model) render(node, <SocialFriends {...model} />); else release(node); },
   accountEntry: (node, model) => { if (model) render(node, <AccountEntry {...model} />); else release(node); },
+  accountRights: (node, model) => render(node, <AccountRights key={model.revision} {...model} />),
+  accountRightsForm: (node, model) => render(node, <AccountRightsForm {...model} />),
   accountEditField: (node, model) => { if (model) render(node, <AccountEditField {...model} />); else release(node); },
   profileAppearance: (node, model) => render(node, <ProfileAppearance {...model} />),
   profileSwatches: (node, model) => render(node, <ProfileSwatches {...model} />),
