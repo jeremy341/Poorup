@@ -1,6 +1,6 @@
 /* global process, document, window, innerWidth, innerHeight, getComputedStyle */
 import { test, expect } from '@playwright/test';
-import { clickPageNav } from './page-nav-test-helper.js';
+import { clickPageNav } from './page-nav-test-helper.ts';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 
 test.describe('Poorup ruleset and social surfaces', () => {

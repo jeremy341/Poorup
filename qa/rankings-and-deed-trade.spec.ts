@@ -1,7 +1,7 @@
-/* global window, document */
+import type { TestGameSummary } from './types/server.js';
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
-import { clickPageNav } from './page-nav-test-helper.js';
+import { clickPageNav } from './page-nav-test-helper.ts';
 import { RoomManager } from '../server/gameLogic.js';
 
 test('rankings page uses ten readable rows and rules and settings omit removed controls', async ({ page }, testInfo) => {
@@ -19,7 +19,7 @@ test('rankings page uses ten readable rows and rules and settings omit removed c
   const list = page.locator('#view-rankings .ranking-list');
   expect(await list.evaluate(element => getComputedStyle(element).overflowY)).toBe('auto');
   const main = await page.locator('#view-rankings .social-page-main').boundingBox();
-  if (page.viewportSize().width >= 2400) expect(main.x).toBeLessThanOrEqual(28);
+  if (page.viewportSize()!.width >= 2400) expect(main!.x).toBeLessThanOrEqual(28);
   await page.getByRole('button', { name: 'Next leaderboard page' }).click();
   await expect(page.locator('#rankings-page-content .ranking-row')).toHaveCount(10);
   await page.getByRole('button', { name: 'Next leaderboard page' }).click();
@@ -37,13 +37,13 @@ test('rankings page uses ten readable rows and rules and settings omit removed c
 // deed leaves through a negotiated player trade (#deed-detail-trade-deed, labelled SELL DEED). This
 // spec pins that contract.
 // Runs in the page: opens the owned deed with a deed-detail harness that forwards sales to the server.
-async function openSaleDeed(summary) {
+async function openSaleDeed(summary: TestGameSummary) {
   await window.__installIpadModalCapture();
   const f = window.__ipadModalCapture;
   f.state.serverTiles = summary.tiles;
   f.state.houses = {};
   f.deed.configureDeedDetail({
-    async emitServer(event, payload, ack) {
+    async emitServer(event: string, payload: unknown, ack: Ack) {
       const result = await window.__manageBankSale(event, payload);
       if (result.response.success) {
         delete f.state.owners[5];
@@ -63,14 +63,14 @@ test('owned deed offers a player trade, not a bank sale, and the server refuses 
   room.addOrReconnectPlayer({ socketId: 'sale-guest', clientId: 'sale-guest-client', nickname: 'GUEST' });
   room.startGame();
   const game = room.game;
-  const owner = game.players[0];
+  const owner = game.players[0]!;
   const airport = game.getTile(5);
   airport.ownerId = owner.id;
   airport.purchasePricePaid = 180;
   owner.properties.push(5);
   const startingCash = owner.cash;
-  const requests = [];
-  await page.exposeFunction('__manageBankSale', (event, payload) => {
+  const requests: { event: string; payload: object }[] = [];
+  await page.exposeFunction('__manageBankSale', (event: string, payload: object) => {
     requests.push({ event, payload });
     const response = game.manageProperty('sale-host', payload);
     return { response, cash: owner.cash, owner: airport.ownerId, summary: game.getGameSummary(owner.id) };
@@ -83,9 +83,9 @@ test('owned deed offers a player trade, not a bank sale, and the server refuses 
     const { state } = await import('/clientState.js');
     state.players = [{ id: 'p1', serverId: ownerId, name: 'HOST', cash: 1500, color: '#d74438' }, { id: 'p2', serverId: otherId, name: 'GUEST', cash: 1500, color: '#286ea1' }];
     state.phase = 'playing'; state.roomCode = 'SALEUI';
-    document.querySelector('#view-home').classList.add('is-hidden');
-    document.querySelector('#view-game').classList.remove('is-hidden');
-  }, { ownerId: owner.id, otherId: game.players[1].id });
+    document.querySelector('#view-home')!.classList.add('is-hidden');
+    document.querySelector('#view-game')!.classList.remove('is-hidden');
+  }, { ownerId: owner.id, otherId: game.players[1]!.id });
   const fixture = await readFile(new URL('./visual-capture/ipad-modal-fixture.browser.js', import.meta.url), 'utf8');
   await page.route('**/qa/sale-fixture.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fixture }));
   await page.addScriptTag({ url: new URL('/qa/sale-fixture.js', page.url()).href, type: 'module' });

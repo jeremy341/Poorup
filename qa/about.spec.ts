@@ -1,6 +1,7 @@
+import type { Locator } from '@playwright/test';
 import { test, expect } from '@playwright/test';
-import { openApp } from './support/open-app.mjs';
-import { clickPageNav } from './page-nav-test-helper.js';
+import { openApp } from './support/open-app.ts';
+import { clickPageNav } from './page-nav-test-helper.ts';
 
 test.describe('About in the parlor shell', () => {
   test('opens in the current document with shared identity, audio, navigation and history', async ({ page }) => {
@@ -16,13 +17,13 @@ test.describe('About in the parlor shell', () => {
     const sound = page.locator('#sound-toggle-btn');
     const initialSound = await sound.getAttribute('aria-pressed');
     await page.locator('#about-sound-toggle-btn').click();
-    await expect(sound).not.toHaveAttribute('aria-pressed', initialSound);
-    await expect(page.locator('#about-sound-toggle-btn')).toHaveAttribute('aria-pressed', await sound.getAttribute('aria-pressed'));
+    await expect(sound).not.toHaveAttribute('aria-pressed', initialSound!);
+    await expect(page.locator('#about-sound-toggle-btn')).toHaveAttribute('aria-pressed', (await sound.getAttribute('aria-pressed'))!);
     const music = page.locator('#music-toggle-btn');
     const initialMusic = await music.getAttribute('aria-pressed');
     await page.locator('#about-music-toggle-btn').click();
-    await expect(music).not.toHaveAttribute('aria-pressed', initialMusic);
-    await expect(page.locator('#about-music-toggle-btn')).toHaveAttribute('aria-pressed', await music.getAttribute('aria-pressed'));
+    await expect(music).not.toHaveAttribute('aria-pressed', initialMusic!);
+    await expect(page.locator('#about-music-toggle-btn')).toHaveAttribute('aria-pressed', (await music.getAttribute('aria-pressed'))!);
     await page.goBack();
     await expect(page.locator('#view-home')).toBeVisible();
     await expect(page.locator('#view-home .ticker a[href="/about"]')).toBeFocused();
@@ -51,7 +52,7 @@ test.describe('About in the parlor shell', () => {
     await page.keyboard.press('Enter');
     await expect(question.locator('p')).toBeVisible();
     await expect(question.locator('p')).toContainText('An account is optional');
-    const geometry = await page.evaluate(() => ({ x: document.documentElement.scrollWidth - innerWidth, y: document.documentElement.scrollHeight - innerHeight, page: scrollY, content: document.querySelector('#about-page-content').scrollTop }));
+    const geometry = await page.evaluate(() => ({ x: document.documentElement.scrollWidth - innerWidth, y: document.documentElement.scrollHeight - innerHeight, page: scrollY, content: document.querySelector('#about-page-content')!.scrollTop }));
     expect(geometry.x).toBeLessThanOrEqual(1);
     expect(geometry.y).toBeLessThanOrEqual(1);
     expect(geometry.page).toBe(0);
@@ -73,7 +74,7 @@ test.describe('About in the parlor shell', () => {
     await expect(ticket.locator('.about-ticket-stub')).toHaveAttribute('aria-hidden', 'true');
     await expect(ticket.locator('.about-dice')).toHaveAttribute('aria-hidden', 'true');
     await expect(page.locator('#about-page-content')).toContainText(/a name and a room code/i);
-    expect(await page.locator('#about-page-content').evaluate(node => (node.textContent.match(/a name and a room code/gi) || []).length)).toBe(1);
+    expect(await page.locator('#about-page-content').evaluate(node => (node.textContent!.match(/a name and a room code/gi) || []).length)).toBe(1);
     const steps = page.locator('#about-page-content .about-steps > li');
     await expect(steps).toHaveCount(5);
     await expect(steps.first()).toBeVisible();
@@ -89,8 +90,8 @@ test.describe('About in the parlor shell', () => {
       await expect(page.locator('#view-about')).toBeVisible();
       await page.locator('#about-page-content .about-music-credits summary').click();
       const report = await page.evaluate(() => {
-        const content = document.querySelector('#about-page-content');
-        const small = [...content.querySelectorAll('a[href], summary')]
+        const content = document.querySelector('#about-page-content')!;
+        const small = [...content.querySelectorAll<HTMLElement>('a[href], summary')]
           .filter(element => element.getClientRects().length)
           .map(element => ({ name: (element.textContent || '').trim().slice(0, 24), box: element.getBoundingClientRect() }))
           .filter(({ box }) => box.width < 43.5 || box.height < 43.5)
@@ -111,16 +112,16 @@ test.describe('About in the parlor shell', () => {
 
       // The contents strip stays under the header on wide screens, never hogs a phone, and never hides where a link lands.
       const sticky = width >= 900;
-      await page.evaluate(() => { document.querySelector('#about-page-content').scrollTop = 1400; });
+      await page.evaluate(() => { document.querySelector('#about-page-content')!.scrollTop = 1400; });
       const main = await page.locator('#about-page-content').boundingBox();
       const stripAfterScroll = await page.locator('.about-contents').boundingBox();
-      if (sticky) expect(Math.abs(stripAfterScroll.y - main.y), `${label}: the strip stays pinned`).toBeLessThanOrEqual(1);
-      else expect(stripAfterScroll.y + stripAfterScroll.height, `${label}: the strip scrolls away on phones`).toBeLessThanOrEqual(main.y + 1);
-      await page.evaluate(() => { document.querySelector('#about-page-content').scrollTop = 0; });
+      if (sticky) expect(Math.abs(stripAfterScroll!.y - main!.y), `${label}: the strip stays pinned`).toBeLessThanOrEqual(1);
+      else expect(stripAfterScroll!.y + stripAfterScroll!.height, `${label}: the strip scrolls away on phones`).toBeLessThanOrEqual(main!.y + 1);
+      await page.evaluate(() => { document.querySelector('#about-page-content')!.scrollTop = 0; });
       await page.locator('#view-about a[href="#about-faq"]').click();
       const title = await page.locator('#about-faq-title').boundingBox();
       const strip = await page.locator('.about-contents').boundingBox();
-      if (sticky) expect(title.y, `${label}: the landed heading clears the sticky strip`).toBeGreaterThanOrEqual(strip.y + strip.height - 1);
+      if (sticky) expect(title!.y, `${label}: the landed heading clears the sticky strip`).toBeGreaterThanOrEqual(strip!.y + strip!.height - 1);
     }
   });
 
@@ -130,7 +131,7 @@ test.describe('About in the parlor shell', () => {
     await page.keyboard.press('Tab');
     // Large desktops zoom the page 1.25 (like the shared header); computed lengths are
     // un-zoomed there, so the drawn ring is its computed width times the element's zoom.
-    const ring = element => element.evaluate(node => {
+    const ring = (element: Locator) => element.evaluate((node: HTMLElement) => {
       const style = getComputedStyle(node);
       const zoom = node.offsetHeight ? node.getBoundingClientRect().height / node.offsetHeight : 1;
       return { style: style.outlineStyle, width: parseFloat(style.outlineWidth) * zoom, visible: node.matches(':focus-visible') };
@@ -190,9 +191,9 @@ test.describe('About in the parlor shell', () => {
 
   test('keeps a real lobby connection and seat when opening and closing About', async ({ page }) => {
     await page.addInitScript(() => {
-      let wrapped;
-      Object.defineProperty(window, 'io', { configurable: true, get: () => wrapped, set: value => {
-        wrapped = (...args) => { const socket = value(...args); window.__aboutSocket = socket; return socket; };
+      let wrapped: Window['io'];
+      Object.defineProperty(window, 'io', { configurable: true, get: () => wrapped, set: (value: Window['io']) => {
+        wrapped = (...args: Parameters<Window['io']>) => { const socket = value(...args); window.__aboutSocket = socket; return socket; };
         Object.assign(wrapped, value);
       } });
     });

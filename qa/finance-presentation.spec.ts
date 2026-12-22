@@ -1,4 +1,4 @@
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 
 test('finance deal entry keeps loan, legacy-equity, and rent-share ledger paths distinct', async ({ page }) => {

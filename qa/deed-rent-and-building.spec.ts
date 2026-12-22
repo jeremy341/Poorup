@@ -1,13 +1,14 @@
 import { test, expect } from '@playwright/test';
-import { createRoom, finishedSnapshot, openDeedDetail, installFinishedRoom, expectNoPageScroll, grantDeeds, captureDeedSurface } from './support/deed-harness.mjs';
+import { createRoom, finishedSnapshot, openDeedDetail, installFinishedRoom, expectNoPageScroll, grantDeeds, captureDeedSurface } from './support/deed-harness.ts';
 
 test('every owned deed manager shows its complete rent schedule without expanding details', async ({ page }, testInfo) => {
   const room = createRoom('rent-ladder');
   const game = room.game;
-  const owner = game.players[0];
+  const owner = game.players[0]!;
   grantDeeds(game, owner, [1, 3, 5, 12, 28]);
   await installFinishedRoom(page, room, owner);
-  for (const [index, name, rows] of [[1, 'property', 6], [5, 'airport', 4], [12, 'electric', 2], [28, 'water', 2]]) {
+  const ladders: [number, string, number][] = [[1, 'property', 6], [5, 'airport', 4], [12, 'electric', 2], [28, 'water', 2]];
+  for (const [index, name, rows] of ladders) {
     await openDeedDetail(page, index);
     const ladder = page.locator('#deed-card-detail .deed-detail-ladder');
     await expect(ladder).toBeVisible();
@@ -29,7 +30,7 @@ test('every owned deed manager shows its complete rent schedule without expandin
 test('building stays available beyond the old shared supply totals even with legacy zero limits', async ({ page }, testInfo) => {
   const room = createRoom('uncapped-ui', 2, { evenBuild: false });
   const game = room.game;
-  const owner = game.players[0];
+  const owner = game.players[0]!;
   for (const tile of game.tiles.filter(entry => entry.type === 'property')) {
     tile.ownerId = owner.id; tile.purchasePricePaid = tile.price; tile.houseCount = 4;
     owner.properties.push(tile.index);
@@ -40,7 +41,7 @@ test('building stays available beyond the old shared supply totals even with leg
   game.settings.hotelLimit = 0;
   owner.cash = 50000;
   expect(game.tiles.reduce((sum, tile) => sum + (tile.houseCount || 0), 0)).toBeGreaterThan(32);
-  await page.exposeFunction('__deedTruthAction', (event, payload) => {
+  await page.exposeFunction('__deedTruthAction', (event: string, payload: object) => {
     expect(event).toBe('manage-property');
     return { response: game.manageProperty('uncapped-ui-host', payload), snapshot: finishedSnapshot(room, owner) };
   });

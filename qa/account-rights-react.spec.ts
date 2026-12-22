@@ -1,6 +1,22 @@
-/* global document, window */
+import type { BrowserContext, Page } from '@playwright/test';
+
+interface AccountFixture {
+  username: string;
+  isAdmin?: boolean;
+  accountDeactivated?: boolean;
+  deletionDueAt?: string;
+}
+
+interface DataForm {
+  name: 'delete' | 'cancel' | 'recovery';
+  account: string;
+  trigger: string;
+  event: string;
+  fill: Record<string, string>;
+}
+
 import { test, expect } from '@playwright/test';
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 
 // The React account controls and data desk forms must publish the same DOM and
 // submit the same requests as the legacy HTML. emitServer is a recorder here:
@@ -11,14 +27,14 @@ test.beforeEach(({ page }, testInfo) => {
 });
 
 const owner = { username: 'qa_owner' };
-const ACCOUNTS = {
+const ACCOUNTS: Record<string, AccountFixture | null> = {
   active: owner,
   'active admin': { ...owner, isAdmin: true },
   pending: { ...owner, accountDeactivated: true, deletionDueAt: '2026-10-17T12:00:00.000Z' },
   'pending admin without date': { ...owner, accountDeactivated: true, isAdmin: true },
   guest: null,
 };
-const FORMS = [
+const FORMS: DataForm[] = [
   { name: 'delete', account: 'active', trigger: '[data-account-delete]', event: 'account-delete-request',
     fill: { password: 'throwaway-pass', phrase: 'DELETE ACCOUNT' } },
   { name: 'cancel', account: 'pending', trigger: '[data-account-cancel-deletion]', event: 'account-delete-cancel',
@@ -27,7 +43,7 @@ const FORMS = [
     fill: { email: 'qa@example.test', password: 'throwaway-pass' } },
 ];
 
-async function open(page, renderer) {
+async function open(page: Page, renderer: string) {
   await openApp(page, `/?client=${renderer}`);
   await page.getByRole('button', { name: 'PROFILE', exact: true }).first().click();
   await page.locator('[data-profile-tab="account"]').click();
@@ -37,37 +53,37 @@ async function open(page, renderer) {
     window.__owner = { account: { sessionToken: 'qa-session', account: { username: 'qa_owner', deletionRequestId: 'qa-request' } } };
     rights.configureAccountRights({
       state: window.__owner,
-      emitServer: (event, payload, ack) => { window.__sent.push({ event, payload }); window.__ack = ack; },
+      emitServer: (event: string, payload: unknown, ack: Ack) => { window.__sent.push({ event, payload }); window.__ack = ack; },
       announce: () => {},
       refresh: () => {},
     });
   });
 }
 
-async function paint(page, account) {
+async function paint(page: Page, account: AccountFixture | null | undefined) {
   await page.evaluate(async (value) => {
     const { renderAccountRights } = await import('/clientAccountRights.js');
     renderAccountRights(value);
     // The app repaints the guest panel on its own schedule; show the signed-in one.
-    document.querySelector('#account-guest-state').classList.add('is-hidden');
-    document.querySelector('#account-signed-state').classList.remove('is-hidden');
+    document.querySelector('#account-guest-state')!.classList.add('is-hidden');
+    document.querySelector('#account-signed-state')!.classList.remove('is-hidden');
   }, account);
 }
 
-async function describe(page, selector) {
+async function describe(page: Page, selector: string) {
   return page.locator(selector).evaluate((root) => {
-    const walk = (node) => node.nodeType === 3 ? node.textContent : [
-      node.tagName,
-      Object.fromEntries([...node.attributes].map(a => [a.name, a.value]).filter(([name]) => name !== 'data-client-renderer').sort()),
+    const walk = (node: Node): unknown => node.nodeType === 3 ? node.textContent : [
+      (node as Element).tagName,
+      Object.fromEntries([...(node as Element).attributes].map(a => [a.name, a.value]).filter(([name]) => name !== 'data-client-renderer').sort()),
       ...[...node.childNodes].map(walk),
     ];
     return [...root.childNodes].map(walk);
   });
 }
 
-const rendererOf = (page, selector) => page.locator(selector).evaluate(el => el.dataset.clientRenderer || 'html');
+const rendererOf = (page: Page, selector: string) => page.locator(selector).evaluate((el: HTMLElement) => el.dataset.clientRenderer || 'html');
 
-async function pair(page, context) {
+async function pair(page: Page, context: BrowserContext): Promise<[Page, Page]> {
   const legacy = await context.newPage();
   await legacy.setViewportSize({ width: 1920, height: 1080 });
   await open(page, 'react');
@@ -88,11 +104,11 @@ test('account controls match the legacy markup in every state', async ({ page, c
   expect(await rendererOf(legacy, '#account-rights-content')).toBe('html');
 });
 
-async function submitJourney(page, form) {
+async function submitJourney(page: Page, form: DataForm) {
   const password = page.locator('#account-rights-password');
   const send = page.locator('#account-rights-form button[type=submit]');
   const error = page.locator('#account-rights-form-error');
-  const record = [];
+  const record: unknown[] = [];
   await paint(page, ACCOUNTS[form.account]);
   await page.locator(`#account-rights-content ${form.trigger}`).click();
   await expect(password).toBeFocused();
@@ -135,7 +151,7 @@ async function submitJourney(page, form) {
 }
 
 // requestId and requestedAt are clock values.
-const settled = value => JSON.parse(JSON.stringify(value)
+const settled = (value: Awaited<ReturnType<typeof submitJourney>>): Awaited<ReturnType<typeof submitJourney>> => JSON.parse(JSON.stringify(value)
   .replace(/delete-\d+/g, 'delete-time')
   .replace(/"deletionRequestedAt":"[^"]+"/g, '"deletionRequestedAt":"time"'));
 
@@ -148,7 +164,7 @@ for (const form of FORMS) {
     expect(fromReact.sent.map(request => request.event)).toEqual([form.event, form.event, form.event]);
     // Existing behaviour, kept on purpose: the controller looks the fields up
     // without "#", so the typed password, phrase and email are sent empty.
-    expect(fromReact.sent[0].payload).toEqual({
+    expect(fromReact.sent[0]!.payload).toEqual({
       sessionToken: 'qa-session',
       currentPassword: '',
       ...({
@@ -160,7 +176,7 @@ for (const form of FORMS) {
   });
 }
 
-async function sessionActions(page) {
+async function sessionActions(page: Page) {
   const status = page.locator('#account-rights-status');
   const revoke = page.locator('[data-account-revoke-sessions]');
   await paint(page, ACCOUNTS.active);

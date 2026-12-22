@@ -1,6 +1,23 @@
-/* global document */
+import type { Page } from '@playwright/test';
+import type { FixturePlayer } from './types/clientState.js';
+
+interface DealsFixture {
+  name?: string;
+  filter: string;
+  table?: boolean;
+  trading?: boolean;
+  offer?: string;
+  trade?: string;
+  debts?: boolean;
+  loan?: string;
+  phase?: string;
+  finance?: boolean;
+  open?: boolean;
+  pending?: boolean;
+}
+
 import { test, expect } from '@playwright/test';
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 
 // The React Deals, Activity and spectator panels must publish the same DOM, focus and
 // keyboard behaviour as the legacy HTML rail, from the same room state.
@@ -32,25 +49,25 @@ const FIXTURES = [
   { name: 'spectator', mode: 'indexes', status: 'fresh', economy: {}, spectator: '<A & B>' },
 ];
 
-async function renderFixture(page, fixture) {
+async function renderFixture(page: Page, fixture: (typeof FIXTURES)[number]) {
   return page.evaluate(async (value) => {
     const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
-    state.players[0].spectating = Boolean(value.spectator);
-    if (value.spectator) state.players[0].name = value.spectator;
+    state.players[0]!.spectating = Boolean(value.spectator);
+    if (value.spectator) state.players[0]!.name = value.spectator;
     state.tab = 'activity';
     state.activityMode = value.mode;
     state.economySnapshotStatus = value.status;
     state.economy = value.economy;
     renderRightRail();
     // The shared roving-tab-stop observer writes tabindex on the next frame.
-    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await new Promise<number>(done => requestAnimationFrame(() => requestAnimationFrame(done)));
     // Compare the panel itself: React adds one display:contents mount around it.
-    const describe = (node) => node.nodeType === 3 ? node.textContent : [
-      node.tagName,
-      Object.fromEntries([...node.attributes].map(a => [a.name, a.value]).sort()),
+    const describe = (node: Node): unknown => node.nodeType === 3 ? node.textContent : [
+      (node as Element).tagName,
+      Object.fromEntries([...(node as Element).attributes].map(a => [a.name, a.value]).sort()),
       ...[...node.childNodes].map(describe),
     ];
-    const body = document.querySelector('#right-rail-body');
+    const body = document.querySelector('#right-rail-body')!;
     const mount = body.querySelector(':scope > #react-rail-panel');
     return { react: Boolean(mount), dom: [...(mount || body).childNodes].map(describe) };
   }, fixture);
@@ -69,7 +86,7 @@ test('Activity and spectator panels match the legacy markup', async ({ page, con
   }
 });
 
-const DEALS_FIXTURES = [
+const DEALS_FIXTURES: DealsFixture[] = [
   { name: 'needs you, empty table', filter: 'needs-you' },
   { name: 'needs you, trading off', filter: 'needs-you', table: true, trading: false },
   { name: 'needs you, full', filter: 'needs-you', table: true, offer: 'hybrid', trade: 'incoming', debts: true, loan: 'offer' },
@@ -81,11 +98,11 @@ const DEALS_FIXTURES = [
 ];
 
 // Runs in the page: put one Deals situation into the room state and paint it.
-async function seedDeals(value) {
+async function seedDeals(value: DealsFixture) {
   const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
-  const me = { id: 'p1', serverId: 's1', name: 'LOCAL', textColor: '#e8d3ab', color: '#cfa75f', cash: 1234 };
-  const them = { id: 'p2', serverId: 's2', name: '<b>"THEM" & CO</b>', textColor: '#7bd88f', color: '#35a653', cash: 90 };
-  const pair = (from, to) => ({ fromPlayerId: from.serverId, fromPlayerName: from.name, toPlayerId: to.serverId, toPlayerName: to.name });
+  const me: FixturePlayer & { serverId: string } = { id: 'p1', serverId: 's1', name: 'LOCAL', textColor: '#e8d3ab', color: '#cfa75f', cash: 1234 };
+  const them: typeof me = { id: 'p2', serverId: 's2', name: '<b>"THEM" & CO</b>', textColor: '#7bd88f', color: '#35a653', cash: 90 };
+  const pair = (from: typeof me, to: typeof them) => ({ fromPlayerId: from.serverId, fromPlayerName: from.name, toPlayerId: to.serverId, toPlayerName: to.name });
   const contract = { id: 'c-offer', kind: value.offer || 'loan', amount: 380, premiumRate: 10, durationRounds: 4, conversionShare: 15, propertyIndex: 5 };
   Object.assign(state, { phase: value.phase || 'playing', turnIndex: 0, tab: 'deals', dealsFilter: value.filter, financeBankOpen: Boolean(value.open) });
   Object.assign(state.settings, { trading: value.trading !== false, playerFinance: value.finance !== false, bankLoans: Boolean(value.loan) });
@@ -108,14 +125,14 @@ async function seedDeals(value) {
   me.bankLoanOffer = value.loan === 'offer' ? { available: true, principal: 300, premium: 150, totalDue: 450, dueRound: 10, severity: 'predatory' }
     : value.loan === 'refused' ? { available: false, reason: 'Cash is too high.' } : null;
   renderRightRail();
-  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  await new Promise<number>(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   // Whitespace between the legacy template's flex children is not rendered.
-  const describe = (node) => node.nodeType === 3 ? node.textContent : [
-    node.tagName,
-    Object.fromEntries([...node.attributes].map(a => [a.name, a.name === 'style' ? node.style.cssText : a.value]).sort()),
-    ...[...node.childNodes].filter(child => child.nodeType !== 3 || child.textContent.trim()).map(describe),
+  const describe = (node: Node): unknown => node.nodeType === 3 ? node.textContent : [
+    (node as HTMLElement).tagName,
+    Object.fromEntries([...(node as HTMLElement).attributes].map(a => [a.name, a.name === 'style' ? (node as HTMLElement).style.cssText : a.value]).sort()),
+    ...[...node.childNodes].filter(child => child.nodeType !== 3 || child.textContent!.trim()).map(describe),
   ];
-  const body = document.querySelector('#right-rail-body');
+  const body = document.querySelector('#right-rail-body')!;
   const mount = body.querySelector(':scope > #react-rail-panel');
   return { react: Boolean(mount), dom: [...(mount || body).childNodes].map(describe) };
 }
@@ -139,20 +156,20 @@ for (const renderer of ['react', 'legacy']) {
     await page.evaluate(seedDeals, { filter: 'active', table: true, debts: true, loan: 'active', open: true });
     const values = await page.evaluate(async () => {
       const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
-      const amount = () => document.querySelector('[data-bank-repay-amount]');
-      const seen = [];
+      const amount = () => document.querySelector<HTMLInputElement>('[data-bank-repay-amount]')!;
+      const seen: (string | null)[] = [];
       const paint = () => { renderRightRail(); seen.push(amount().value); };
       amount().value = '12';
       paint();
-      state.players[0].bankLoan = { ...state.players[0].bankLoan, remaining: 200 };
+      state.players[0]!.bankLoan = { ...state.players[0]!.bankLoan, remaining: 200 };
       paint();
       amount().value = '13';
-      const button = document.querySelector('[data-bank-action]');
+      const button = document.querySelector<HTMLButtonElement>('[data-bank-action]')!;
       button.disabled = true;
       button.dataset.pending = 'true';
-      button.querySelector('.cta-text').textContent = 'PROCESSING…';
+      button.querySelector('.cta-text')!.textContent = 'PROCESSING…';
       paint();
-      seen.push(document.querySelector('[data-bank-action]').textContent);
+      seen.push(document.querySelector('[data-bank-action]')!.textContent);
       return seen;
     });
     expect(values).toEqual(['12', '200', '200', 'REPAY']);
@@ -163,11 +180,11 @@ test('switching rail surfaces leaves a single owner of the rail body', async ({ 
   await openApp(page, '/?client=react');
   const owners = await page.evaluate(async () => {
     const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
-    const body = document.querySelector('#right-rail-body');
-    const steps = [['holdings'], ['activity'], ['deals'], ['activity'], ['holdings', true], ['activity'], ['holdings']];
+    const body = document.querySelector('#right-rail-body')!;
+    const steps: [string, boolean?][] = [['holdings'], ['activity'], ['deals'], ['activity'], ['holdings', true], ['activity'], ['holdings']];
     return steps.map(([tab, spectating]) => {
       state.tab = tab;
-      state.players[0].spectating = Boolean(spectating);
+      state.players[0]!.spectating = Boolean(spectating);
       renderRightRail();
       return [...body.children].map(node => node.id || node.className);
     });
@@ -184,7 +201,7 @@ for (const renderer of ['react', 'legacy']) {
     // No table is needed for input behaviour: show the in-game view and its rail.
     await page.evaluate(() => {
       for (const view of document.querySelectorAll('.view')) view.classList.toggle('is-hidden', view.id !== 'view-game');
-      document.querySelector('#right-rail-game').classList.remove('is-hidden');
+      document.querySelector('#right-rail-game')!.classList.remove('is-hidden');
     });
     await page.locator('#tab-activity').click();
     await page.locator('#activity-mode-casino').click();

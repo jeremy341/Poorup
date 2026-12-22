@@ -1,9 +1,9 @@
-/* global window */
+import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '@playwright/test';
 
 const TARGET_PROJECTS = new Set(['desktop-1440x900', 'ipad-1194x834']);
 
-async function createGameWithFlights(page, context, code) {
+async function createGameWithFlights(page: Page, context: BrowserContext, code: string) {
   const guest = await context.newPage();
   await page.goto('/');
   await page.locator('#home-alias').fill('FLYHOST');
@@ -50,7 +50,7 @@ test.describe('airport flights UI', () => {
     const airport = await page.evaluate(async () => {
       const { state } = await import('/clientState.js');
       const tile = state.serverTiles.find(entry => entry.type === 'railroad');
-      return { departureFee: tile.departureFee, arrivalFee: tile.arrivalFee };
+      return { departureFee: tile!.departureFee, arrivalFee: tile!.arrivalFee };
     });
     expect(airport).toEqual({ departureFee: 100, arrivalFee: 100 });
     await guest.close();
@@ -69,14 +69,14 @@ test.describe('airport flights UI', () => {
       ]);
       window.__flightEmits = [];
       flight.configureFlightUi({
-        emitServer: (event, payload, ack) => { window.__flightEmits.push({ event, payload }); ack?.({ success: true, fare: 40, basis: 'arrival' }); },
+        emitServer: (event: string, payload: unknown, ack?: Ack) => { window.__flightEmits.push({ event, payload }); ack?.({ success: true, fare: 40, basis: 'arrival' }); },
         renderAll: () => hud.renderHud(),
       });
       // Pose the local player on ACC Airport with three priced destinations.
       state.phase = 'playing';
       state.turnIndex = 0;
       state.turnStage = 'roll';
-      state.players[0].pos = 5;
+      state.players[0]!.pos = 5;
       state.flights = {
         enabled: true, defaultFare: 100, maxFee: 200,
         options: [
@@ -152,13 +152,13 @@ test.describe('airport flights UI', () => {
       ]);
       window.__feeEmits = [];
       flight.configureFlightUi({
-        emitServer: (event, payload, ack) => { window.__feeEmits.push({ event, payload }); ack?.({ success: true }); },
+        emitServer: (event: string, payload: unknown, ack?: Ack) => { window.__feeEmits.push({ event, payload }); ack?.({ success: true }); },
         renderAll: () => {},
       });
       state.owners[5] = 'p1';
       const tile = state.serverTiles.find(entry => entry.index === 5);
-      tile.departureFee = 60;
-      tile.arrivalFee = 200;
+      tile!.departureFee = 60;
+      tile!.arrivalFee = 200;
       deeds.openDeedDetail(5);
     });
     const card = page.locator('#deed-card-detail');

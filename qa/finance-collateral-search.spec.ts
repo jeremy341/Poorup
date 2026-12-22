@@ -1,7 +1,8 @@
-import { openApp } from './support/open-app.mjs';
+import type { Page } from '@playwright/test';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 
-async function openCollateralSurface(page, surface) {
+async function openCollateralSurface(page: Page, surface: string) {
   await openApp(page, '/');
   return page.evaluate(async (view) => {
     const { state } = await import('/clientState.js');
@@ -20,19 +21,19 @@ async function openCollateralSurface(page, surface) {
     state.mortgaged = {};
     state.playerContractOffer = view === 'negotiation' ? {
       id: 'qa-contract', kind: 'loan', counterDepth: 0, fromPlayerId: 'server-p1', toPlayerId: 'server-p2',
-      amount: 100, premiumRate: 10, durationRounds: 3, collateralTileIndices: [deeds[0].i]
+      amount: 100, premiumRate: 10, durationRounds: 3, collateralTileIndices: [deeds[0]!.i]
     } : null;
     configureTradeUi({ emitServer() {}, say() {}, renderChat() {}, renderRightRail() {}, record() {}, createRequestId: () => 'qa-request' });
     if (view === 'builder') openFinancingModal('loan');
     else openFinancingNegotiation('qa-contract');
     return {
       names: (view === 'negotiation' ? deeds.slice(0, -1) : deeds).map(tile => tile.name),
-      excludedName: view === 'negotiation' ? deeds.at(-1).name : null
+      excludedName: view === 'negotiation' ? deeds.at(-1)!.name : null
     };
   }, surface);
 }
 
-async function expectPickerOpen(page, names) {
+async function expectPickerOpen(page: Page, names: string[]) {
   const modal = page.locator('#financing-modal');
   const trigger = modal.locator('[data-collateral-trigger]');
   const panel = modal.locator('[data-collateral-panel]');
@@ -53,17 +54,17 @@ async function expectPickerOpen(page, names) {
   await expect(trigger).toBeFocused();
   await expect(panel.getByText('Every selected deed is at risk on uncured default.')).toHaveCount(0);
   const visibleDeedRows = await options.evaluateAll(rows => {
-    const list = rows[0].closest('.financing-collateral-options');
+    const list = rows[0]!.closest('.financing-collateral-options')!;
     const bounds = list.getBoundingClientRect();
     return rows.filter(row => {
       const rect = row.getBoundingClientRect();
-      return !row.hidden && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      return !(row as HTMLElement).hidden && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
     }).length;
   });
   expect(visibleDeedRows).toBeLessThanOrEqual(2);
   await expect.poll(() => list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
 
-  const deedName = names[0];
+  const deedName = names[0]!;
   await expect(options.filter({ hasText: deedName })).toBeVisible();
   await expect(options.filter({ hasNotText: deedName })).toHaveCount(names.length - 1);
   const checkbox = options.filter({ hasText: deedName }).locator('input[type="checkbox"]');
@@ -105,7 +106,7 @@ test('negotiation collateral selector preserves existing selections', async ({ p
   await expectPickerOpen(page, fixture.names);
   const trigger = page.locator('#financing-modal [data-collateral-trigger]');
   await expect(trigger).toHaveAttribute('placeholder', /1 SELECTED/);
-  await expect(page.locator('#financing-modal [data-collateral-option]').filter({ hasText: fixture.excludedName })).toHaveCount(0);
+  await expect(page.locator('#financing-modal [data-collateral-option]').filter({ hasText: fixture.excludedName! })).toHaveCount(0);
 });
 
 
@@ -126,7 +127,7 @@ test('legacy loan negotiation sends the correct action and refuses stale limits'
     window.__legacyEmissions = [];
     window.__legacyState = state;
     window.__legacyTrade = trade;
-    trade.configureTradeUi({ emitServer: (event, payload) => window.__legacyEmissions.push({ event, payload }), createRequestId: () => 'legacy-request' });
+    trade.configureTradeUi({ emitServer: (event: string, payload: unknown) => window.__legacyEmissions.push({ event, payload }), createRequestId: () => 'legacy-request' });
     trade.openFinancingNegotiation('legacy');
   });
   await expect(page.locator('#financing-negotiate-send')).toContainText('SEND COUNTER');
@@ -134,14 +135,14 @@ test('legacy loan negotiation sends the correct action and refuses stale limits'
   expect(await page.evaluate(() => window.__legacyEmissions[0])).toMatchObject({ event: 'counter-player-contract', payload: { contractId: 'legacy', kind: 'loan', amount: 100 } });
   await page.evaluate(() => {
     window.__legacyTrade.closeFinancingModal();
-    window.__legacyState.playerContractOffer.lastProposerId = 'borrower';
-    window.__legacyState.playerContractOffer.counterDepth = 1;
+    window.__legacyState.playerContractOffer!.lastProposerId = 'borrower';
+    window.__legacyState.playerContractOffer!.counterDepth = 1;
     window.__legacyTrade.openFinancingNegotiation('legacy');
   });
   await expect(page.locator('#financing-negotiate-send')).toContainText('SEND ADJUSTMENT');
   await page.locator('#financing-negotiate-send').click();
-  expect(await page.evaluate(() => window.__legacyEmissions[1].event)).toBe('adjust-player-contract');
-  await page.evaluate(() => { window.__legacyState.playerContractOffer.counterDepth = 2; });
+  expect(await page.evaluate(() => window.__legacyEmissions[1]!.event)).toBe('adjust-player-contract');
+  await page.evaluate(() => { window.__legacyState.playerContractOffer!.counterDepth = 2; });
   await page.locator('#financing-negotiate-send').click();
   expect(await page.evaluate(() => window.__legacyEmissions.length)).toBe(2);
 });

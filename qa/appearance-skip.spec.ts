@@ -1,12 +1,13 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '@playwright/test';
 
 // Joining a table skips the appearance step once a design is saved. The first confirm saves
 // the look; later tables go straight to the lobby.
-async function createTable(page, name) {
+async function createTable(page: Page, name: string) {
   await page.goto('/');
   if (await page.locator('#home-alias').isVisible()) {
     await page.locator('#home-alias').fill('Cora');
-    await page.locator('#home-alias-form').evaluate(form => form.requestSubmit());
+    await page.locator('#home-alias-form').evaluate((form: HTMLFormElement) => form.requestSubmit());
   }
   await page.click('#open-create-btn');
   await page.fill('#room-create-name', name);

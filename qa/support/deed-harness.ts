@@ -1,14 +1,18 @@
-import { openApp } from './open-app.mjs';
+import { openApp } from './open-app.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { expect } from '@playwright/test';
+import { expect, type Page, type TestInfo } from '@playwright/test';
 import { RoomManager } from '../../server/gameLogic.js';
+import type { TestGame, TestPlayer, TestRoom } from '../types/server.js';
 import { captureScreenshot } from '../visual-capture/screenshot.mjs';
 
 // Shared fixtures for the deed specs: a finished game room, the client wired to it, and the screenshot helpers.
 
-export function createRoom(prefix, players = 2, settings = {}) {
+export type PropertyBridge = (event: string, payload: object) => unknown;
+type Snapshot = ReturnType<typeof finishedSnapshot>;
+
+export function createRoom(prefix: string, players = 2, settings: Record<string, unknown> = {}): TestRoom {
   const manager = new RoomManager();
   const room = manager.createRoom({ socketId: `${prefix}-host`, clientId: `${prefix}-host-client`, nickname: 'HOST' });
   for (let index = 1; index < players; index += 1) {
@@ -19,14 +23,14 @@ export function createRoom(prefix, players = 2, settings = {}) {
   return room;
 }
 
-export function finishedSnapshot(room, viewer) {
+export function finishedSnapshot(room: TestRoom, viewer: TestPlayer): { room: unknown; game: ReturnType<TestGame['getGameSummary']> } {
   return JSON.parse(JSON.stringify({
     room: room.getRoomSummary(viewer.id),
     game: room.game.getGameSummary(viewer.id),
   }));
 }
 
-export async function captureState(page, testInfo, surfaceId, label) {
+export async function captureState(page: Page, testInfo: TestInfo, surfaceId: string, label: string): Promise<void> {
   if (!process.env.POORUP_VISUAL_CAPTURE_DIR) return;
   await captureScreenshot(page, testInfo, { group: 'game', surfaceId, label });
   if (await page.locator('#gameover-modal').isVisible()) {
@@ -36,7 +40,7 @@ export async function captureState(page, testInfo, surfaceId, label) {
   }
 }
 
-async function captureDeedDetail(page, testInfo, fileName) {
+async function captureDeedDetail(page: Page, testInfo: TestInfo, fileName: string): Promise<void> {
   const root = process.env.POORUP_VISUAL_CAPTURE_DIR;
   if (!root) return;
   const detailPath = path.join(path.resolve(root), testInfo.project.name, 'game', fileName);
@@ -44,34 +48,34 @@ async function captureDeedDetail(page, testInfo, fileName) {
   await page.locator('#deed-card-detail').screenshot({ path: detailPath, animations: 'disabled' });
 }
 
-export async function openDeedDetail(page, index) {
+export async function openDeedDetail(page: Page, index: number): Promise<void> {
   await page.evaluate(i => window.__deedTruthHarness.deeds.openDeedDetail(i), index);
 }
 
-export async function installFinishedRoom(page, room, viewer, propertyBridge = null) {
+export async function installFinishedRoom(page: Page, room: TestRoom, viewer: TestPlayer, propertyBridge: PropertyBridge | boolean | null = null): Promise<void> {
   await installClient(page, finishedSnapshot(room, viewer), propertyBridge);
 }
 
-export async function expectNoPageScroll(page) {
+export async function expectNoPageScroll(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
 }
 
-export async function captureDeedSurface(page, testInfo, surfaceId, label, fileName) {
+export async function captureDeedSurface(page: Page, testInfo: TestInfo, surfaceId: string, label: string, fileName: string): Promise<void> {
   await captureState(page, testInfo, surfaceId, label);
   await captureDeedDetail(page, testInfo, fileName);
 }
 
-export function grantDeeds(game, owner, indexes) {
+export function grantDeeds(game: TestGame, owner: TestPlayer, indexes: number[]): void {
   for (const index of indexes) {
     const tile = game.getTile(index);
     tile.ownerId = owner.id; tile.purchasePricePaid = tile.price; owner.properties.push(index);
   }
 }
 
-export async function expectTradeFitsCard(page) {
+export async function expectTradeFitsCard(page: Page): Promise<void> {
   const geometry = await page.locator('#trade-card').evaluate(card => {
     const box = card.getBoundingClientRect();
-    const body = card.querySelector('.trade-body').getBoundingClientRect();
+    const body = card.querySelector('.trade-body')!.getBoundingClientRect();
     return { width: card.clientWidth, scrollWidth: card.scrollWidth,
       bodyLeft: body.left - box.left, bodyRight: body.right - box.right };
   });
@@ -80,7 +84,7 @@ export async function expectTradeFitsCard(page) {
   expect(geometry.bodyRight, 'trade body right edge stays inside the card').toBeLessThanOrEqual(0);
 }
 
-export async function installClient(page, snapshot, propertyBridge = null) {
+export async function installClient(page: Page, snapshot: Snapshot, propertyBridge: PropertyBridge | boolean | null = null): Promise<void> {
   await openApp(page, '/');
   await page.evaluate(async ({ initialSnapshot, usePropertyBridge }) => {
     const [{ state }, sync, modals, deeds, board, popup, hud, rail, topNav, sprites, dom, trades] = await Promise.all([
@@ -90,19 +94,19 @@ export async function installClient(page, snapshot, propertyBridge = null) {
       import('/clientSprites.js'), import('/clientDom.js'), import('/clientTradeUi.js'),
     ]);
     Object.assign(state, { clientId: initialSnapshot.game.players.find(player => player.clientId)?.clientId || '', phase: 'home' });
-    document.querySelector('#view-home').classList.add('is-hidden');
-    document.querySelector('#view-game').classList.remove('is-hidden');
+    document.querySelector('#view-home')!.classList.add('is-hidden');
+    document.querySelector('#view-game')!.classList.remove('is-hidden');
     board.buildBoard(popup.onTileClick);
     const renderAll = () => {
       board.renderBoardState(); hud.renderHud(); rail.renderRightRail(); topNav.renderTopNav();
-      document.querySelector('#player-list').innerHTML = state.players.map((player, index) =>
+      document.querySelector('#player-list')!.innerHTML = state.players.map((player, index) =>
         `<button class="player-row player-row-action" type="button" data-player-id="${dom.esc(player.serverId || player.id)}"><div class="player-row-avatar">${sprites.avatarHTML(player, 4, index)}</div><div class="player-row-main"><div class="player-row-nameline"><span class="player-row-name">${dom.esc(player.name)}</span></div><div class="player-row-cash">$${Number(player.cash).toLocaleString()}</div></div></button>`,
       ).join('');
       deeds.renderDeedDetail();
     };
     modals.configureGameModals({ renderAll, startGame() {} });
     const actionHooks = {
-      async emitServer(event, payload, ack) {
+      async emitServer(event: string, payload: unknown, ack?: (response: unknown) => void) {
         if (!usePropertyBridge) return;
         const result = await window.__deedTruthAction(event, payload);
         sync.applyServerState(result.snapshot, syncHost);

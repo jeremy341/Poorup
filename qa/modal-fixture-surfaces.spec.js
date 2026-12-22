@@ -1,5 +1,5 @@
 /* global window, document */
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {RoomManager} from '../server/gameLogic.js';
