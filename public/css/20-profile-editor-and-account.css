@@ -35,8 +35,6 @@
 .account-identity-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .account-identity-actions .btn-dark { min-height: 34px; padding: 0 10px; }
 .account-signout { height: 34px; padding: 0 12px; }
-.account-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-.account-stats > div { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; background: var(--surface-panel-deep); border: 1px solid var(--line-dark); }
 .account-card { max-width: 480px; width: 100%; overflow: hidden; }
 .account-modal-body { padding: 16px; }
 .account-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }

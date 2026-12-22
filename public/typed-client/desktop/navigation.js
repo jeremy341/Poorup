@@ -85,6 +85,8 @@ export function createHomeNavigation(host) {
         // About content has its own existing URL/modified-click controller.
         if (clicked.closest('#about-page-content'))
             return;
+        if (clicked.closest('[data-play-now]'))
+            return openPlayNow();
         const top = clicked.closest('[data-top-surface]');
         if (top)
             return onTopSurfaceClick(top);

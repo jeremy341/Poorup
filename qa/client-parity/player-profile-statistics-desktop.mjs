@@ -238,7 +238,8 @@ async function run(browser, checkout, revision, width) {
     await expect(statsRoot(owner)).toBeVisible();
     if (ownerMode === 'react') await expect(statsRoot(owner)).toHaveAttribute('data-client-renderer', 'react');
     else await expect(statsRoot(owner)).not.toHaveAttribute('data-client-renderer', 'react');
-    await expect(statsRoot(owner).locator('.profile-stats-kpi strong')).toHaveText(['1', '1', '100%', '0']);
+    // These four figures sit on the Overview card only; Statistics does not repeat them.
+    await expect(owner.locator('#profile-stat-games, #profile-stat-wins, #profile-stat-rate, #profile-stat-bankruptcies')).toHaveText(['1', '1', '100%', '0']);
     await expect(statsRoot(owner).locator('.profile-personal-record strong')).toHaveText(['$1,300', '$1,300', '1', '1 ROUNDS']);
     await expect(statsRoot(owner).locator('.profile-result-row strong')).toHaveText('WIN');
     assert.doesNotMatch(await statsRoot(owner).innerHTML(), /qa_fallow_quay|qa_cinder_ferry|CINDER FERRY|\$1,500|sessionToken/);

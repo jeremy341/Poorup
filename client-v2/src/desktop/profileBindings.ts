@@ -24,7 +24,7 @@ export function createProfileBindings(getDependencies: () => ProfileDependencies
   }
 
   const bindProfileUi: ProfileEditor["bindProfileUi"] = () => getEditor().bindProfileUi();
-  const openProfileEditor: ProfileEditor["openProfileEditor"] = (fromPhase, id) => getEditor().openProfileEditor(fromPhase, id);
+  const openProfileEditor: ProfileEditor["openProfileEditor"] = (fromPhase, id, tab) => getEditor().openProfileEditor(fromPhase, id, tab);
   const closeProfileEditor: ProfileEditor["closeProfileEditor"] = save => getEditor().closeProfileEditor(save);
   const showComputerProfile: ProfileEditor["showComputerProfile"] = subject => getEditor().showComputerProfile(subject);
   return { configureProfileBindings, bindProfileUi, openProfileEditor, closeProfileEditor, showComputerProfile };

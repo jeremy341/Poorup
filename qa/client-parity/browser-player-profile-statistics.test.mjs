@@ -106,7 +106,8 @@ test('Statistics resolves the current signed-in owner for each render without us
   statistics.bindProfileStatisticsControls();
   assert.deepEqual([...listeners.keys()], ['click', 'keydown']);
   statistics.renderProfileStatistics();
-  assert.match(statisticsRoot.innerHTML, /ACCOUNT HISTORY UNAVAILABLE/);
+  assert.match(statisticsRoot.innerHTML, /No finished games yet/);
+  assert.match(statisticsRoot.innerHTML, /data-play-now/);
   assert.doesNotMatch(statisticsRoot.innerHTML, /unrelated-|OTHER PROFILE|909090|PATROL VERIFIED/);
 
   const account = { id: 'signed-in-owner', stats: { gamesPlayed: 1, wins: 1 }, matchHistory: [{
@@ -117,9 +118,9 @@ test('Statistics resolves the current signed-in owner for each render without us
   }] };
   state.account = { account };
   statistics.renderProfileStatistics();
-  assert.doesNotMatch(statisticsRoot.innerHTML, /ACCOUNT HISTORY UNAVAILABLE|909090|signed-in-owner|unrelated-record/);
+  assert.doesNotMatch(statisticsRoot.innerHTML, /No finished games yet|909090|signed-in-owner|unrelated-record/);
   assert(statisticsRoot.innerHTML.includes('$' + (1300).toLocaleString()));
-  assert.match(statisticsRoot.innerHTML, /100%/);
+  assert.match(statisticsRoot.innerHTML, /1 ROUNDS/);
   assert.equal(statisticsRoot.innerHTML, statistics.profileStatisticsHTML(typedStats.summarizeProfileStatistics(account)));
   assert.deepEqual(writes, [], 'render and bind did not rewrite saved player data');
 });

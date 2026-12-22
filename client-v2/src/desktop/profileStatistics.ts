@@ -18,9 +18,6 @@ interface ProfileStatisticsContext {
   readonly accountId?: AccountId;
   readonly stats: StatValues;
   readonly games: number;
-  readonly wins: number;
-  readonly bankruptcies: number;
-  readonly winShare: number;
   readonly averageCash?: number | null;
   readonly bestCash?: number | null;
   readonly bestProperties?: number | null;
@@ -31,7 +28,6 @@ interface ProfileStatisticsContext {
 type StatFormatter = (value: number) => string;
 type StatField = readonly [label: string, key: StatKey, format?: StatFormatter];
 type StatRecord = readonly [label: string, value: string];
-type StatHeadline = readonly [label: string, value: string, tone: "g100" | "green" | "g300" | "g-muted"];
 export const PROFILE_STAT_TABS = [
   { id: "results", label: "RESULTS" },
   { id: "economy", label: "ECONOMY" },
@@ -44,8 +40,15 @@ interface RecentResult {
   readonly tone: "green" | "red" | "g100";
 }
 
+// Shown instead of the sub-tabs while the player has no finished game. `kept`
+// holds figures already recorded without one (Patrol runs), which have no other home.
+interface EmptyStatistics {
+  readonly note: string;
+  readonly kept: readonly StatRecord[];
+}
+
 export interface ProfileStatisticsModel {
-  readonly headline: readonly StatHeadline[];
+  readonly empty: EmptyStatistics | null;
   readonly recent: readonly RecentResult[];
   readonly emptyResults: string;
   readonly records: readonly StatRecord[];
@@ -71,9 +74,7 @@ export function formatStatDate(value: string | number | null | undefined) {
 function baseSummary(account: StatisticsAccount | null) {
   const stats = account?.stats || {};
   const games = Math.max(0, Number(stats.gamesPlayed) || 0);
-  const wins = Math.max(0, Math.min(games, Number(stats.wins) || 0));
-  const bankruptcies = Math.max(0, Number(stats.bankruptcies) || 0);
-  return { account, stats, games, wins, bankruptcies, winShare: games ? Math.round((wins / games) * 100) : 0 };
+  return { account, stats, games };
 }
 
 function recordedOwnValue(entry: HistoryEntry, accountId: AccountId, key: "endingCash" | "propertyCount", fallbackKey?: "properties") {
@@ -146,20 +147,24 @@ function recentResults(ctx: ProfileStatisticsContext): RecentResult[] {
   });
 }
 
-function headlineStats(ctx: ProfileStatisticsContext): ProfileStatisticsModel['headline'] {
-  const account = ctx.account;
-  return [
-    ["ROUNDS", account ? String(ctx.games) : "-", "g100"],
-    ["WINS", account ? String(ctx.wins) : "-", "green"],
-    ["WIN RATE", account ? `${ctx.winShare}%` : "-", "g300"],
-    ["BANKRUPTCIES", account ? String(ctx.bankruptcies) : "-", "g-muted"],
-  ];
+function hasFigure(ctx: ProfileStatisticsContext, key: StatKey) {
+  const value = Number(ctx.stats[key]);
+  return Number.isFinite(value) && value !== 0;
+}
+
+function emptyStatistics(ctx: ProfileStatisticsContext, fields: readonly StatField[]): EmptyStatistics | null {
+  if (ctx.games > 0 || ctx.chronological.length > 0) return null;
+  return {
+    note: ctx.account ? "" : "Results are recorded for account players.",
+    kept: statisticsGroup(ctx, fields.filter(([, key]) => hasFigure(ctx, key))),
+  };
 }
 
 export function profileStatisticsModel(ctx: ProfileStatisticsContext, patrolEnabled: boolean): ProfileStatisticsModel {
   const account = ctx.account;
+  const economy = [...ECONOMY_STAT_FIELDS, ...(patrolEnabled ? patrolStatFields(ctx.stats) : [])];
   return {
-    headline: headlineStats(ctx),
+    empty: emptyStatistics(ctx, [...economy, ...ACTIVITY_STAT_FIELDS]),
     recent: recentResults(ctx),
     emptyResults: account ? "NO COMPLETED ROUNDS YET" : "ACCOUNT HISTORY UNAVAILABLE",
     records: [
@@ -168,7 +173,7 @@ export function profileStatisticsModel(ctx: ProfileStatisticsContext, patrolEnab
       ["MOST PROPERTIES", ctx.bestProperties == null ? "NOT RECORDED" : String(ctx.bestProperties)],
       ["DATA WINDOW", account ? (ctx.historyLength ? `${ctx.historyLength} ROUNDS` : "NO ROUNDS") : "ACCOUNT ONLY"],
     ],
-    economy: statisticsGroup(ctx, [...ECONOMY_STAT_FIELDS, ...(patrolEnabled ? patrolStatFields(ctx.stats) : [])]),
+    economy: statisticsGroup(ctx, economy),
     activity: statisticsGroup(ctx, ACTIVITY_STAT_FIELDS),
   };
 }
@@ -192,8 +197,13 @@ function statisticsTabsHTML(model: ProfileStatisticsModel) {
     <section class="profile-stat-tab-panel" role="tabpanel" id="profile-stat-panel-deals-events" aria-labelledby="profile-stat-tab-deals-events" tabindex="0" hidden>${statRecordsHTML(model.activity)}</section>`;
 }
 
+function emptyStatisticsHTML({ note, kept }: EmptyStatistics) {
+  return `<section class="profile-stats-empty panel noise pad-16" aria-labelledby="profile-stats-empty-title"><h2 class="t-section g100" id="profile-stats-empty-title">No finished games yet</h2>${note ? `<p class="t-body ink-2">${note}</p>` : ""}<button class="cta-red profile-stats-play" type="button" data-play-now><span class="cta-text cta-text-sm">Play Now</span></button>${kept.length ? statRecordsHTML(kept) : ""}</section>`;
+}
+
 function statisticsHTML(model: ProfileStatisticsModel) {
-  return `<section class="profile-stats-overview panel noise" aria-label="Statistics overview"><div><span class="t-micro g400">PERFORMANCE</span><h2 class="t-section g100">Statistics</h2></div><div class="profile-stats-headline">${model.headline.map(([label, value, tone]) => `<div class="profile-stats-kpi"><span class="t-micro ink-3">${label}</span><strong class="t-label f18 ${tone}">${value}</strong></div>`).join("")}</div></section>
+  if (model.empty) return emptyStatisticsHTML(model.empty);
+  return `<h2 class="sr-only">Statistics</h2>
     <div class="profile-stats-categories">${statisticsTabsHTML(model)}</div>`;
 }
 

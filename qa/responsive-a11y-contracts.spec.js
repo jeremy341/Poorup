@@ -143,6 +143,7 @@ test.describe("responsive and accessibility contracts", () => {
   test("touch painting follows a captured pointer across cells", async ({ page }) => {
     await page.goto("/");
     await clickPageNav(page.locator("#home-profile-tab"));
+    await page.locator("#profile-tab-designs").click();
     await page.locator("#face-clear-btn").click();
     await page.locator("#face-palette [data-ink]").first().click();
     const first = page.locator('.face-cell[data-x="0"][data-y="0"]');

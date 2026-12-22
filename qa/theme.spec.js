@@ -266,6 +266,10 @@ test.describe("Poorup seasonal worlds", () => {
   test("keeps inline preferences in internal Profile scrolling without document overflow", async ({ page }) => {
     await openThemeChooser(page);
     await page.locator('[data-theme-choice="light"]').click();
+    // Tall screens show the panel without scrolling, so only expect a scroll when it starts below the fold.
+    const startsBelowFold = await page.evaluate(() =>
+      document.querySelector("#theme-music-panel").getBoundingClientRect().bottom
+        > document.querySelector("#view-profile .profile-main").getBoundingClientRect().bottom);
     await page.locator("#theme-music-panel").scrollIntoViewIfNeeded();
     const metrics = await page.evaluate(() => ({
       documentX: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
@@ -281,9 +285,16 @@ test.describe("Poorup seasonal worlds", () => {
     expect(metrics.documentY).toBeLessThanOrEqual(1);
     expect(metrics.pageScrollY).toBe(0);
     expect(metrics.profileOverflowY).toBe("auto");
-    const profileOverflows = metrics.profileScrollHeight > metrics.profileClientHeight;
-    if (profileOverflows) expect(metrics.profileScrollTop).toBeGreaterThan(0);
-    else expect(metrics.profileScrollTop).toBe(0);
+    if (startsBelowFold) expect(metrics.profileScrollTop).toBeGreaterThan(0);
+    if (metrics.profileScrollHeight > metrics.profileClientHeight) {
+      const end = await page.evaluate(() => {
+        const main = document.querySelector("#view-profile .profile-main");
+        main.scrollTop = main.scrollHeight;
+        return { inner: main.scrollTop, page: window.scrollY };
+      });
+      expect(end.inner).toBeGreaterThan(0);
+      expect(end.page).toBe(0);
+    } else expect(metrics.profileScrollTop).toBe(0);
     expect(metrics.panel.left).toBeGreaterThanOrEqual(0);
     expect(metrics.panel.right).toBeLessThanOrEqual(page.viewportSize().width + 1);
     expect(metrics.panel.top).toBeGreaterThanOrEqual(0);
