@@ -31,6 +31,7 @@ import { HudActions } from './HudActions';
 import { PurchaseChoice } from './PurchaseChoice';
 import { PropertyDeed } from './PropertyDeed';
 import { Holdings } from './Holdings';
+import { RailPanel } from './RailPanel';
 import { Wallet } from './Wallet';
 import { BankLoanOffer } from './BankLoanOffer';
 import { FlightDesk } from './FlightDesk';
@@ -118,6 +119,7 @@ export const clientRenderers: ClientRenderers = {
   purchaseChoice: (node, model) => render(node, model ? <PurchaseChoice {...model} /> : null),
   propertyDeed: (node, model) => { if (model) render(node, <PropertyDeed {...model} />); else release(node); },
   holdings: (node, model) => { if (model) render(node, <Holdings {...model} />); else release(node); },
+  railPanel: (node, model) => { if (model) render(node, <RailPanel {...model} />); else release(node); },
   wallet: (node, model) => render(node, <Wallet {...model} />),
   bankLoanOffer: (node, model) => { if (model) render(node, <BankLoanOffer {...model} />); else release(node); },
   flightDesk: (node, model) => render(node, <FlightDesk {...model} />),

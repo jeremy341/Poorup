@@ -12,6 +12,7 @@ import type { ChatFeedModel } from './ChatFeed';
 import type { ThemeChoicesModel } from './ThemeChoices';
 import type { SocialFriendsModel } from './SocialFriends';
 import type { HoldingsModel, WalletModel } from './economyContracts';
+import type { RailPanelModel } from './railContracts';
 import type { PlayerRailModel } from './PlayerRail';
 import type { RulesPageModel } from './RulesPage';
 import type { RankingsPageModel } from './RankingsPage';
@@ -145,6 +146,7 @@ export type SlotViews = {
   purchaseChoice: PurchaseChoiceModel | null;
   propertyDeed: PropertyDeedModel | null;
   holdings: HoldingsModel | null;
+  railPanel: RailPanelModel | null;
   wallet: WalletModel;
   bankLoanOffer: BankLoanOfferModel | null;
   flightDesk: FlightDeskModel;
