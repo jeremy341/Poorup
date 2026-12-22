@@ -3,6 +3,7 @@ import type { FinancePanelModel } from './FinancingPanel';
 import type { PlayerContractOfferModel } from './PlayerContractOffer';
 import type { SponsorshipModel } from './Sponsorship';
 import type { BankLoanOfferModel } from './BankLoanOffer';
+import type { AirportFeesModel } from './AirportFees';
 import type { FlightDeskModel } from './FlightDesk';
 import type { PropertyDeedModel } from './PropertyDeed';
 import type { MarketQuoteModel, MarketTicketModel } from './MarketViews';
@@ -147,6 +148,7 @@ export type SlotViews = {
   holdings: HoldingsModel | null;
   wallet: WalletModel;
   bankLoanOffer: BankLoanOfferModel | null;
+  airportFees: AirportFeesModel;
   flightDesk: FlightDeskModel;
   marketQuote: MarketQuoteModel | null;
   marketTicket: MarketTicketModel | null;

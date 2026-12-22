@@ -10,7 +10,7 @@ import { deedRentSchedule, ownsFullGroup } from "./clientDeedRules.js";
 import { deedCurrentRentLabel, deedLadderHTML, propertyRentSteps } from "./clientDeedsRender.js";
 import { closeSurface, openSurface } from "./clientSurfaces.js";
 import { accentOf, kindLabel, popIconHTML, popRow } from "./clientPopupUi.js";
-import { airportFeesHTML, bindAirportFees } from "./clientFlightUi.js";
+import { airportFeesHTML, mountAirportFees } from "./clientFlightUi.js";
 import { boardBuildingFaceView } from "./clientSprites.js";
 import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { openTradeModalForDeed } from "./clientTradeUi.js";
@@ -390,7 +390,7 @@ function renderLegacyDeed(context: DeedDetailRenderContext) {
     </div>`;
 
 
-  if (mine) bindAirportFees(card, tile);
+  mountAirportFees(card, tile, mine);
   const actions: Readonly<Record<string, DeedAction>> = { "deed-detail-close": "close", "deed-detail-buy": "build", "deed-detail-sell": "sell",
     "deed-detail-trade-deed": "trade", "deed-detail-mortgage": "mortgage" };
   for (const [id, action] of Object.entries(actions)) {

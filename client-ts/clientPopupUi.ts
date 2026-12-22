@@ -10,7 +10,7 @@ import { renderBoardState } from "./clientBoardRender.js";
 import { openSurface, closeSurface } from "./clientSurfaces.js";
 import { deedCurrentRentLabel, deedLadderHTML, tileRentExplanation } from "./clientDeedsRender.js";
 import { tileSupportsInspection } from "./clientTileInteraction.js";
-import { airportFeesHTML } from "./clientFlightUi.js";
+import { airportFeesHTML, mountAirportFees } from "./clientFlightUi.js";
 
 import type { DeedTile } from "./clientDeedTypes.js";
 
@@ -273,6 +273,7 @@ export function openPopup(tile: DeedTile) {
   const card = $("#popup-card");
   if (!card) return;
   card.innerHTML = popupCardHTML({ tile, owner, buyable, unowned, level });
+  mountAirportFees(card, tile, false);
   openSurface("#popup", "#pop-close");
   $("#pop-close")?.addEventListener("click", closePopup);
   $("#pop-manage")?.addEventListener("click", () => {

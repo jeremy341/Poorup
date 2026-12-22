@@ -34,6 +34,7 @@ import { Holdings } from './Holdings';
 import { Wallet } from './Wallet';
 import { BankLoanOffer } from './BankLoanOffer';
 import { FlightDesk } from './FlightDesk';
+import { AirportFees } from './AirportFees';
 import { MarketQuote, MarketTicket } from './MarketViews';
 import { TradeColumns, TradeTotals } from './TradeComposer';
 import { TradeOfferReview } from './TradeOfferReview';
@@ -121,6 +122,7 @@ export const clientRenderers: ClientRenderers = {
   wallet: (node, model) => render(node, <Wallet {...model} />),
   bankLoanOffer: (node, model) => { if (model) render(node, <BankLoanOffer {...model} />); else release(node); },
   flightDesk: (node, model) => render(node, <FlightDesk {...model} />),
+  airportFees: (node, model) => render(node, <AirportFees {...model} />),
   marketQuote: (node, model) => { if (model) render(node, <MarketQuote {...model} />); else release(node); },
   marketTicket: (node, model) => { if (model) render(node, <MarketTicket {...model} />); else release(node); },
   tradeColumns: (node, model) => { if (model) render(node, <TradeColumns {...model} />); else release(node); },

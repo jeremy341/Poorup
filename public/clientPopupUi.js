@@ -11,7 +11,7 @@ import { renderBoardState } from "./clientBoardRender.js";
 import { openSurface, closeSurface } from "./clientSurfaces.js";
 import { deedCurrentRentLabel, deedLadderHTML, tileRentExplanation } from "./clientDeedsRender.js";
 import { tileSupportsInspection } from "./clientTileInteraction.js";
-import { airportFeesHTML } from "./clientFlightUi.js";
+import { airportFeesHTML, mountAirportFees } from "./clientFlightUi.js";
 // The current room and static board remain the only sources for these values.
 const state = roomState;
 const $ = (selector) => document.querySelector(selector);
@@ -233,6 +233,7 @@ export function openPopup(tile) {
     if (!card)
         return;
     card.innerHTML = popupCardHTML({ tile, owner, buyable, unowned, level });
+    mountAirportFees(card, tile, false);
     openSurface("#popup", "#pop-close");
     $("#pop-close")?.addEventListener("click", closePopup);
     $("#pop-manage")?.addEventListener("click", () => {
