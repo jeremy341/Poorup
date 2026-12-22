@@ -61,20 +61,51 @@ test('the server sibling level controls the mortgage explanation without overrid
   assert.equal(view.mortgage.reason,'You cannot mortgage this property right now.');
 });
 
-test('a rival sees a readable schedule but no controls; railroad reclaims the shared mount',()=>{
+test('a rival sees a readable schedule but no controls', () => {
   const v=display({owned:false,level:2});assert.equal(v.mortgage,null);assert.equal(v.controls,null);
+  assert.equal(v.trade,null);assert.equal(v.airportFees,null);
   assert.deepEqual(v.steps.filter(t=>t.current).map(t=>t.label),['2 HOUSES']);
-  const airport=TILES.find(t=>t.kind==='railroad');
+});
+
+test('railroad and utility cards share the React mount with their own marks, schedule and deed sale', () => {
   const originalFlights=state.flights;
-  state.flights={ enabled:true, defaultFare:100, maxFee:200, options:[] };
-  state.deedDetail=airport.i;renderDeedDetail();assert.equal(view,null);
-  assert.equal(card.dataset.clientRenderer,undefined);assert.match(card.innerHTML,/Airport fees/);
-  assert.match(card.innerHTML,/DEPARTURE \$100 · ARRIVAL \$100/);
-  state.flights={ ...state.flights, enabled:false };
+  const [airport]=TILES.filter(t=>t.kind==='railroad');
+  Object.assign(state,{ flights:{ enabled:true, defaultFare:100, maxFee:200, options:[] },
+    owners:{[airport.i]:'p1'}, mortgaged:{}, serverTiles:[{ index:airport.i, departureFee:60 }], deedDetail:airport.i });
   renderDeedDetail();
-  assert.doesNotMatch(card.innerHTML,/Airport fees/);
+  assert.equal(card.dataset.clientRenderer,'react');
+  assert.equal(view.statLabel,'CURRENT RENT');
+  assert.deepEqual(view.icon,{kind:'airport'});assert.deepEqual(view.pips,{kind:'airport'});
+  assert.deepEqual(view.steps.map(row=>[row.label,row.rent,row.current]),
+    [['1 AIRPORT',25,true],['2 AIRPORTS',50,false],['3 AIRPORTS',100,false],['4 AIRPORTS',200,false]]);
+  assert.equal(view.controls,null);assert.equal(view.trade.label,'SELL DEED');
+  assert.deepEqual(view.airportFees.block.rows.map(row=>row.value),['$60','$100']);
+  assert.deepEqual(view.airportFees.disclosure,{open:false});
+  state.owners={[airport.i]:'p2'};renderDeedDetail();
+  assert.equal(view.trade,null);
+  assert.deepEqual([view.airportFees.block.departure,view.airportFees.block.arrival,view.airportFees.block.standard],['$60','$100','$100']);
+  state.flights={ ...state.flights, enabled:false };renderDeedDetail();
+  assert.equal(view.airportFees,null);
+
+  for (const name of ['ELECTRIC COMPANY','WATER COMPANY']) {
+    const tile=TILES.find(t=>t.name===name);
+    state.deedDetail=tile.i;renderDeedDetail();
+    assert.equal(view.statLabel,'RENT MULTIPLIER');
+    assert.equal(view.icon.kind,'sprite');assert.equal(view.icon.size,4);assert.equal(view.pips.size,2);
+    assert.deepEqual(view.steps.map(row=>row.rent),['4× DICE','10× DICE']);
+  }
   state.flights=originalFlights;
   assert.equal(display({}).name,property.name);
+  assert.equal(view.icon,null);assert.equal(view.pips,null);
+});
+
+test('the original renderer still writes the airport deed as HTML', async () => {
+  const { airportFeesHTML } = await import('../../public/clientFlightUi.js');
+  const [airport]=TILES.filter(t=>t.kind==='railroad');
+  const originalFlights=state.flights;
+  Object.assign(state,{ flights:{ enabled:true, defaultFare:100, maxFee:200, options:[] }, serverTiles:[] });
+  assert.match(airportFeesHTML(airport,false),/DEPARTURE \$100 · ARRIVAL \$100/);
+  state.flights=originalFlights;
 });
 
 test('a refused deed command stays with the correct card, uses shared error copy and clears on success',()=>{

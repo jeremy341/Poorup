@@ -293,7 +293,7 @@ function stepAirportFee(tileIndex: number, kind: FeeKind, delta: number) {
 interface FeeTile { readonly i: number; readonly kind: string }
 
 /** One view of the fee block for both renderers: steppers for the owner, a read-out for everyone else. */
-function airportFeesModel(tile: FeeTile | null, mine: boolean): AirportFeesModel | null {
+export function airportFeesModel(tile: FeeTile | null, mine: boolean): AirportFeesModel | null {
   if (!tile || !airportFeesApply(tile)) return null;
   const entry = serverTile(tile.i);
   if (!mine) {

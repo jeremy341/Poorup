@@ -8,11 +8,11 @@ import { closeButtonHTML } from "./clientCloseButton.js";
 import { state as roomState } from "./clientState.js";
 import { HOTEL_LEVEL, TILES, mortgageValue, unmortgageCost } from "./clientBoardData.js";
 import { deedRentSchedule, ownsFullGroup } from "./clientDeedRules.js";
-import { deedCurrentRentLabel, deedLadderHTML, propertyRentSteps } from "./clientDeedsRender.js";
+import { deedCurrentRentLabel, deedLadderHTML, groupRentSteps, propertyRentSteps } from "./clientDeedsRender.js";
 import { closeSurface, openSurface } from "./clientSurfaces.js";
 import { accentOf, kindLabel, popIconHTML, popRow } from "./clientPopupUi.js";
-import { airportFeesHTML, mountAirportFees } from "./clientFlightUi.js";
-import { boardBuildingFaceView } from "./clientSprites.js";
+import { airportFeesHTML, airportFeesModel, mountAirportFees } from "./clientFlightUi.js";
+import { boardBuildingFaceView, deedSpriteView } from "./clientSprites.js";
 import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { openTradeModalForDeed } from "./clientTradeUi.js";
 const state = roomState;
@@ -61,7 +61,7 @@ function manageProperty(tileIndex, action, trigger = document.activeElement) {
     const triggerId = trigger?.id;
     // Do not append a legacy status node inside a React root. This renderer
     // presents the same refusal inline, while the shared announcer speaks it.
-    const projected = hasClientRenderer("propertyDeed") && TILES[tileIndex]?.kind === "property";
+    const projected = hasClientRenderer("propertyDeed");
     const statusNode = projected ? null : host.captureActionStatusNode(trigger);
     const context = { visitId: deedVisitId, tileIndex, action, trigger, triggerId, projected, statusNode };
     const payload = { tileIndex, action };
@@ -256,14 +256,46 @@ function deedHeading(tile) {
 function deedCaption(tile, isMortgaged) {
     return `${deedHeading(tile)} · $${Number(tile.price).toLocaleString()}${isMortgaged ? " · MORTGAGED" : ""}`;
 }
+/** The railroad or utility mark at the given sprite size; colour properties use the card's own art. */
+function groupMark(tile, size) {
+    if (tile.kind === "railroad") {
+        if (tile.name.includes("AIRPORT"))
+            return { kind: "airport" };
+        return { kind: "sprite", ...deedSpriteView("train", size) };
+    }
+    if (tile.kind !== "utility")
+        return null;
+    return { kind: "sprite", ...deedSpriteView(tile.name === "ELECTRIC COMPANY" ? "bulb" : "faucet", size) };
+}
+function rentStatLabel(tile) {
+    return tile.kind === "utility" ? "RENT MULTIPLIER" : "CURRENT RENT";
+}
+// A fee edit publishes a new room snapshot and redraws the same card.
+// Keep the player's disclosure open only within that same deed visit.
+function airportDisclosureOpen(tile) {
+    const existing = $("#deed-card-detail")?.querySelector(`.deed-detail-airport-details[open][data-deed-index="${tile.i}"]`);
+    return Boolean(existing && $("#deed-modal")?.classList.contains("is-hidden") === false);
+}
+function deedAirportFees(tile, mine) {
+    const block = airportFeesModel(tile, mine);
+    if (!block)
+        return null;
+    const disclosure = /AIRPORT/i.test(tile.name) ? { open: airportDisclosureOpen(tile) } : null;
+    return { tileIndex: tile.i, disclosure, block };
+}
 function propertyDeedModel(tile, view) {
     const { mine, isMortgaged, level, table, mortgage, controls } = view;
+    const isProperty = tile.kind === "property";
+    const propertySteps = table ? propertyRentSteps(table, tile, level) : [];
     return {
         name: tile.name, caption: deedCaption(tile, isMortgaged), accent: accentOf(tile), mortgaged: isMortgaged,
-        currentRent: deedCurrentRentLabel(tile, level), steps: table ? propertyRentSteps(table, tile, level) : [],
+        statLabel: rentStatLabel(tile), currentRent: deedCurrentRentLabel(tile, level),
+        icon: groupMark(tile, 4), pips: groupMark(tile, 2), steps: isProperty ? propertySteps : groupRentSteps(tile),
         house: boardBuildingFaceView(false), hotel: boardBuildingFaceView(true),
         actionNotice: deedNotice?.tileIndex === tile.i ? deedNotice.text : "",
         controls, mortgage: mine ? mortgage : null,
+        trade: mine && !controls ? { ...tradeDeedAffordance(view.trade), kind: "deed", label: TRADE_DEED_LABEL } : null,
+        airportFees: deedAirportFees(tile, mine),
         onAction: (action, trigger) => onDeedAction(tile, action, trigger),
     };
 }
@@ -296,7 +328,7 @@ function renderLegacyDeed(context) {
     const { mine, isMortgaged, level, trade, controls, mortgage } = view;
     const mortgageBtn = mine ? mortgageControlHTML(mortgage, isMortgaged) : "";
     const sellButton = controls ? sellControlHTML(controls.sell) : tradeDeedActionHTML({ mine, action: trade });
-    const rentLabel = tile.kind === "utility" ? "RENT MULTIPLIER" : "CURRENT RENT";
+    const rentLabel = rentStatLabel(tile);
     card.innerHTML = `
     <div class="deed-detail-rail" style="background:${accentOf(tile)}"></div>
     <div class="deed-detail-body${isMortgaged ? " deed-detail-is-mortgaged" : ""}">
@@ -342,24 +374,11 @@ function resolveDeedDetailRenderContext() {
         return null;
     return { card, tile, view };
 }
-function releasePropertyDeedRenderer(card) {
-    if (card.dataset.clientRenderer !== "react")
-        return;
-    renderClientSlot("propertyDeed", card, null);
-    delete card.dataset.clientRenderer;
-}
 function renderDeedCard(context) {
     const { card, tile, view } = context;
     if (!hasClientRenderer("propertyDeed"))
         return renderLegacyDeed(context);
-    if (tile.kind === "property") {
-        renderClientSlot("propertyDeed", card, propertyDeedModel(tile, view));
-        return;
-    }
-    // A railroad or utility reuses the same physical card. Give its existing
-    // renderer exclusive ownership before it writes into that node.
-    releasePropertyDeedRenderer(card);
-    renderLegacyDeed(context);
+    renderClientSlot("propertyDeed", card, propertyDeedModel(tile, view));
 }
 function renderDeedDetail() {
     const context = resolveDeedDetailRenderContext();

@@ -215,7 +215,7 @@ function stepAirportFee(tileIndex, kind, delta) {
     });
 }
 /** One view of the fee block for both renderers: steppers for the owner, a read-out for everyone else. */
-function airportFeesModel(tile, mine) {
+export function airportFeesModel(tile, mine) {
     if (!tile || !airportFeesApply(tile))
         return null;
     const entry = serverTile(tile.i);
