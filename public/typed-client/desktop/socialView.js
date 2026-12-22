@@ -9,13 +9,17 @@ export function socialGuestGateHTML(surfaceKey = "social") {
     </div>
   </section>`;
 }
-export function createSocialView({ state, getDocument, escape: esc, surfaceCard, tableReturnBarHTML, friendRequestPending, socialFriendRowView, socialPlayerRowHTML, hasFriendsRenderer, renderFriends, }) {
-    function socialRoomRosterHTML() {
+const FRIENDS_EMPTY_COPY = "NO FRIENDS YET. Search by username or open someone from the table.";
+const SOCIAL_TABS = [["friends", "FRIENDS"], ["requests", "REQUESTS"], ["invites", "INVITES"], ["recent", "RECENT"], ["notifications", "INBOX"]];
+export function createSocialView({ state, getDocument, escape: esc, surfaceCard, tableReturnBarHTML, friendRequestPending, socialFriendRowView, socialPlayerRowHTML, hasSurfaceRenderer, renderSurface, }) {
+    function socialRoster(row) {
         const activeRoom = state.phase !== "home" && state.players?.length;
         if (!activeRoom)
-            return `<div class="social-context-empty"><span class="t-micro g400">NO ACTIVE ROOM</span><span class="t-body ink-2">Join a table to see the people currently sharing it.</span></div>`;
+            return { kind: "no-room" };
         const roster = state.players.filter((player) => player.id !== "p1").slice(0, 8);
-        return roster.length ? roster.map((player) => socialPlayerRowHTML({ ...player, id: player.serverId || player.id }, player.bot ? "BOT" : "VIEW")).join("") : `<div class="social-context-empty"><span class="t-micro ink-3">ONLY YOU AT THE TABLE</span></div>`;
+        if (!roster.length)
+            return { kind: "alone" };
+        return { kind: "rows", rows: roster.map((player) => row({ ...player, id: player.serverId || player.id }, player.bot ? "BOT" : "VIEW")) };
     }
     function listCount(list) {
         return (list || []).length;
@@ -44,47 +48,36 @@ export function createSocialView({ state, getDocument, escape: esc, surfaceCard,
         const found = tabs.find(([id]) => id === state.socialTab);
         return found ? found[1] : "FRIENDS";
     }
-    function socialSearchResultsHTML() {
+    function socialSearchResults(row) {
         const results = state.socialSearchResults || [];
         if (state.socialSearchLoading)
-            return `<p class="t-micro ink-3" data-social-search-status aria-live="polite">SEARCHING…</p>`;
+            return { kind: "searching" };
         if (state.socialSearchError)
-            return `<p class="t-micro red" data-social-search-status role="alert">${esc(state.socialSearchError)}</p>`;
+            return { kind: "error", message: String(state.socialSearchError) };
         if (!results.length)
-            return String(state.socialSearchQuery || "").trim().length >= 3 ? `<p class="t-micro ink-3">NO EXACT USERNAME MATCH.</p>` : "";
-        return results.map((player) => socialPlayerRowHTML(player, "VIEW")).join("");
+            return { kind: String(state.socialSearchQuery || "").trim().length >= 3 ? "no-match" : "none" };
+        return { kind: "rows", rows: results.map((player) => row(player, "VIEW")) };
     }
     function socialSnapshotHasRows() {
         return Object.values(state.social || {}).some((value) => Array.isArray(value) && value.length > 0);
     }
-    function socialSyncStatusHTML() {
+    function socialSyncStatus() {
         if (!state.account?.account)
-            return "";
+            return null;
         if (state.socialLoading) {
-            return `<p class="t-micro ink-3 social-sync-status" data-social-sync-status aria-live="polite">SYNCING SOCIAL…${socialSnapshotHasRows() ? " LAST SYNC SHOWN BELOW." : ""}</p>`;
+            return { kind: "loading", message: `SYNCING SOCIAL…${socialSnapshotHasRows() ? " LAST SYNC SHOWN BELOW." : ""}` };
         }
         if (!state.socialError)
-            return "";
-        return `<div class="social-sync-status social-sync-error" data-social-sync-status role="alert"><p class="t-body ink-2">${esc(state.socialError)}${socialSnapshotHasRows() ? " LAST SYNC SHOWN BELOW." : ""}</p><button class="btn-dark" type="button" data-social-retry><span class="t-label f11">TRY AGAIN</span></button></div>`;
+            return null;
+        return { kind: "error", message: `${state.socialError}${socialSnapshotHasRows() ? " LAST SYNC SHOWN BELOW." : ""}` };
     }
-    function signinBodyHTML() {
-        return `<div class="social-signin-note"><span class="t-label f13 g100">ACCOUNT REQUIRED</span><p class="t-body ink-2">Create an account to keep friends, invitations, and social history across rooms.</p></div>`;
-    }
-    const FRIENDS_EMPTY_COPY = "NO FRIENDS YET. Search by username or open someone from the table.";
-    function friendsBodyHTML(social) {
-        return social.friends?.length ? social.friends.map((player) => socialPlayerRowHTML(player)).join("") : `<p class="t-body ink-3 social-empty">${FRIENDS_EMPTY_COPY}</p>`;
-    }
-    function friendsFeedView(friends = []) {
+    function requestsBody(social, row) {
+        const request = (id, player) => ({ id: String(id), pending: friendRequestPending(id), row: row(player, "VIEW") });
         return {
-            emptyMessage: friends?.length ? null : FRIENDS_EMPTY_COPY,
-            rows: (friends || []).filter(Boolean).map(socialFriendRowView),
+            kind: "requests",
+            incoming: social.requests?.map((item) => request(item.id, item.from)) || [],
+            outgoing: social.outgoing?.map((item) => request(item.id, item.to)) || [],
         };
-    }
-    function requestsBodyHTML(social) {
-        const pending = (id) => friendRequestPending(id) ? ' disabled aria-busy="true"' : "";
-        const incoming = social.requests?.map((request) => `<div class="social-request-row">${socialPlayerRowHTML(request.from, "VIEW")}<div class="social-request-actions"><button class="btn-dark social-request-accept" type="button" data-social-request="accept" data-friendship-id="${esc(request.id)}"${pending(request.id)}><span class="t-label f11">ACCEPT</span></button><button class="btn-dark" type="button" data-social-request="decline" data-friendship-id="${esc(request.id)}"${pending(request.id)}><span class="t-label f11">DECLINE</span></button></div></div>`).join("") || "";
-        const outgoing = social.outgoing?.map((request) => `<div class="social-request-row">${socialPlayerRowHTML(request.to, "VIEW")}<div class="social-request-actions"><span class="t-micro ink-3">REQUEST SENT</span><button class="btn-dark" type="button" data-social-request-cancel data-friendship-id="${esc(request.id)}"${pending(request.id)}><span class="t-label f11">CANCEL</span></button></div></div>`).join("") || "";
-        return incoming || outgoing ? `${incoming}${outgoing}` : `<p class="t-body ink-3 social-empty">NO PENDING REQUESTS.</p>`;
     }
     function socialDateLabel(value) {
         const date = value ? new Date(value) : null;
@@ -92,33 +85,37 @@ export function createSocialView({ state, getDocument, escape: esc, surfaceCard,
             return "";
         return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).toUpperCase();
     }
-    function invitesBodyHTML(social) {
-        return social.invites?.length ? social.invites.map((invite) => `<div class="social-invite-row"><div><strong class="t-label f12 g100">${esc(invite.roomName || "AFTER HOURS")}</strong><span class="t-micro ink-3">${String(invite.visibility || "public").toUpperCase()} ROOM · EXPIRES ${esc(socialDateLabel(invite.expiresAt) || "-")}</span></div><div class="social-request-actions"><button class="cta-red" type="button" data-social-invite="accept" data-invite-id="${esc(invite.id)}"><span class="cta-text cta-text-sm">JOIN</span></button><button class="btn-dark" type="button" data-social-invite="decline" data-invite-id="${esc(invite.id)}"><span class="t-label f11">DECLINE</span></button></div></div>`).join("") : `<p class="t-body ink-3 social-empty">NO ROOM INVITES.</p>`;
+    function invitesBody(social) {
+        return {
+            kind: "invites",
+            invites: (social.invites || []).map((invite) => ({
+                id: String(invite.id), roomName: String(invite.roomName || "AFTER HOURS"),
+                visibility: String(invite.visibility || "public").toUpperCase(), expires: socialDateLabel(invite.expiresAt) || "-",
+            })),
+        };
     }
-    function recentBodyHTML(social) {
-        const body = social.recentPlayers?.length ? social.recentPlayers.map((player) => socialPlayerRowHTML(player, "REVISIT")).join("") : `<p class="t-body ink-3 social-empty">NO RECENT PLAYERS YET. COMPLETE A MATCH TO BUILD YOUR TABLE HISTORY.</p>`;
-        return `<div class="recent-players-wrap"><div class="recent-players-actions"><span class="t-micro ink-3">LAST 30 DAYS · 20 PLAYERS MAX</span><div class="recent-players-clear"><button class="btn-dark" type="button" data-social-clear-recent><span class="t-label f11">CLEAR RECENT PLAYERS</span></button><span class="t-micro ink-3">Removes this list only; friends stay.</span></div></div>${body}</div>`;
+    function notificationsBody(social) {
+        return {
+            kind: "notifications",
+            notifications: (social.notifications || []).map((notification) => ({
+                id: String(notification.id), title: String(notification.title), body: String(notification.body),
+                date: socialDateLabel(notification.createdAt), unread: !notification.readAt,
+            })),
+        };
     }
-    function notificationsBodyHTML(social) {
-        return social.notifications?.length ? social.notifications.map((notification) => `<div class="social-notification-row${notification.readAt ? "" : " is-unread"}"><div><strong class="t-label f12 g100">${esc(notification.title)}</strong><span class="t-body ink-2">${esc(notification.body)}</span><span class="t-micro ink-3">${esc(socialDateLabel(notification.createdAt))}</span></div>${notification.readAt ? "" : `<button class="btn-dark" type="button" data-notification-read="${esc(notification.id)}"><span class="t-label f11">READ</span></button>`}</div>`).join("") : `<p class="t-body ink-3 social-empty">NO NOTIFICATIONS.</p>`;
-    }
-    function socialTabBody(social, signedIn) {
+    function socialTabBody(social, signedIn, row) {
         if (!signedIn)
-            return signinBodyHTML();
-        if (state.socialTab === "friends")
-            return friendsBodyHTML(social);
+            return { kind: "signin" };
+        if (state.socialTab === "friends") {
+            return { kind: "friends", emptyMessage: social.friends?.length ? null : FRIENDS_EMPTY_COPY, rows: (social.friends || []).map((player) => row(player, "VIEW")) };
+        }
         if (state.socialTab === "requests")
-            return requestsBodyHTML(social);
+            return requestsBody(social, row);
         if (state.socialTab === "invites")
-            return invitesBodyHTML(social);
+            return invitesBody(social);
         if (state.socialTab === "recent")
-            return recentBodyHTML(social);
-        return notificationsBodyHTML(social);
-    }
-    function socialHeroContext(social, pageSurface) {
-        const shellClass = pageSurface ? "social-page-shell is-page" : "social-page-shell is-modal";
-        const closeBtn = pageSurface ? "" : tableReturnBarHTML("social-close", "Social");
-        return { shellClass, closeBtn, friendsCount: listCount(social.friends), inboxCount: unreadCount(social) };
+            return { kind: "recent", rows: (social.recentPlayers || []).map((player) => row(player, "REVISIT")) };
+        return notificationsBody(social);
     }
     function socialRailContext(signedIn) {
         const networkLabel = signedIn ? "ACCOUNT SYNC" : "GUEST VIEW";
@@ -128,41 +125,95 @@ export function createSocialView({ state, getDocument, escape: esc, surfaceCard,
     }
     function socialTableContext() {
         const home = state.phase === "home";
-        const roomValue = home ? "-" : esc(state.roomCode || "PUBLIC");
-        const seatedValue = home ? "-" : state.players.length;
+        const roomValue = home ? "-" : String(state.roomCode || "PUBLIC");
+        const seatedValue = home ? "-" : String(state.players.length);
         return { roomValue, seatedValue };
     }
-    const SOCIAL_TABS = [["friends", "FRIENDS"], ["requests", "REQUESTS"], ["invites", "INVITES"], ["recent", "RECENT"], ["notifications", "INBOX"]];
-    function socialSurfaceView(card) {
+    let revision = 0;
+    function socialSurfaceView(card, row) {
         const social = state.social || {};
         const signedIn = Boolean(state.account?.account);
         const pageSurface = card.id === "social-page-content";
-        const surfaceKey = pageSurface ? "page" : "modal";
-        const friendsFeed = signedIn && state.socialTab === "friends" && hasFriendsRenderer()
-            ? friendsFeedView(social.friends) : null;
+        const count = requestsTotal(social);
+        revision += 1;
         return {
-            social, signedIn, pageSurface, surfaceKey, tabs: SOCIAL_TABS,
-            count: requestsTotal(social), pending: pendingTotal(social),
-            body: friendsFeed ? "" : socialTabBody(social, signedIn), friendsFeed, activeLabel: activeTabLabel(SOCIAL_TABS),
-            searchResults: signedIn ? socialSearchResultsHTML() : "",
-            searchValue: esc(state.socialSearchQuery || ""), hero: socialHeroContext(social, pageSurface),
-            rail: socialRailContext(signedIn), info: socialTableContext(), syncStatus: socialSyncStatusHTML(),
+            revision, signedIn, surfaceKey: pageSurface ? "page" : "modal",
+            returnBar: pageSurface ? null : { closeId: "social-close", label: "Social", roomCode: String(state.roomCode || "") },
+            friendsCount: listCount(social.friends), pendingCount: pendingTotal(social), inboxCount: unreadCount(social),
+            sync: socialSyncStatus(),
+            searchValue: String(state.socialSearchQuery || ""),
+            searchResults: signedIn ? socialSearchResults(row) : { kind: "none" },
+            tabs: SOCIAL_TABS.map(([id, label]) => ({ id, label, count: tabCount(id, social, count), active: state.socialTab === id })),
+            activeLabel: activeTabLabel(SOCIAL_TABS), body: socialTabBody(social, signedIn, row),
+            ...socialRailContext(signedIn), ...socialTableContext(), roster: socialRoster(row),
         };
     }
+    function searchResultsHTML(results) {
+        if (results.kind === "searching")
+            return `<p class="t-micro ink-3" data-social-search-status aria-live="polite">SEARCHING…</p>`;
+        if (results.kind === "error")
+            return `<p class="t-micro red" data-social-search-status role="alert">${esc(results.message)}</p>`;
+        if (results.kind === "no-match")
+            return `<p class="t-micro ink-3">NO EXACT USERNAME MATCH.</p>`;
+        return results.kind === "rows" ? results.rows.join("") : "";
+    }
+    function syncStatusHTML(sync) {
+        if (!sync)
+            return "";
+        if (sync.kind === "loading")
+            return `<p class="t-micro ink-3 social-sync-status" data-social-sync-status aria-live="polite">${sync.message}</p>`;
+        return `<div class="social-sync-status social-sync-error" data-social-sync-status role="alert"><p class="t-body ink-2">${esc(sync.message)}</p><button class="btn-dark" type="button" data-social-retry><span class="t-label f11">TRY AGAIN</span></button></div>`;
+    }
+    function rosterHTML(roster) {
+        if (roster.kind === "no-room")
+            return `<div class="social-context-empty"><span class="t-micro g400">NO ACTIVE ROOM</span><span class="t-body ink-2">Join a table to see the people currently sharing it.</span></div>`;
+        return roster.kind === "rows" ? roster.rows.join("") : `<div class="social-context-empty"><span class="t-micro ink-3">ONLY YOU AT THE TABLE</span></div>`;
+    }
+    function requestsHTML({ incoming, outgoing }) {
+        const pending = (request) => request.pending ? ' disabled aria-busy="true"' : "";
+        const accept = incoming.map((request) => `<div class="social-request-row">${request.row}<div class="social-request-actions"><button class="btn-dark social-request-accept" type="button" data-social-request="accept" data-friendship-id="${esc(request.id)}"${pending(request)}><span class="t-label f11">ACCEPT</span></button><button class="btn-dark" type="button" data-social-request="decline" data-friendship-id="${esc(request.id)}"${pending(request)}><span class="t-label f11">DECLINE</span></button></div></div>`).join("");
+        const cancel = outgoing.map((request) => `<div class="social-request-row">${request.row}<div class="social-request-actions"><span class="t-micro ink-3">REQUEST SENT</span><button class="btn-dark" type="button" data-social-request-cancel data-friendship-id="${esc(request.id)}"${pending(request)}><span class="t-label f11">CANCEL</span></button></div></div>`).join("");
+        return accept || cancel ? `${accept}${cancel}` : `<p class="t-body ink-3 social-empty">NO PENDING REQUESTS.</p>`;
+    }
+    function invitesHTML(invites) {
+        return invites.length ? invites.map((invite) => `<div class="social-invite-row"><div><strong class="t-label f12 g100">${esc(invite.roomName)}</strong><span class="t-micro ink-3">${invite.visibility} ROOM · EXPIRES ${esc(invite.expires)}</span></div><div class="social-request-actions"><button class="cta-red" type="button" data-social-invite="accept" data-invite-id="${esc(invite.id)}"><span class="cta-text cta-text-sm">JOIN</span></button><button class="btn-dark" type="button" data-social-invite="decline" data-invite-id="${esc(invite.id)}"><span class="t-label f11">DECLINE</span></button></div></div>`).join("") : `<p class="t-body ink-3 social-empty">NO ROOM INVITES.</p>`;
+    }
+    function recentHTML(rows) {
+        const body = rows.length ? rows.join("") : `<p class="t-body ink-3 social-empty">NO RECENT PLAYERS YET. COMPLETE A MATCH TO BUILD YOUR TABLE HISTORY.</p>`;
+        return `<div class="recent-players-wrap"><div class="recent-players-actions"><span class="t-micro ink-3">LAST 30 DAYS · 20 PLAYERS MAX</span><div class="recent-players-clear"><button class="btn-dark" type="button" data-social-clear-recent><span class="t-label f11">CLEAR RECENT PLAYERS</span></button><span class="t-micro ink-3">Removes this list only; friends stay.</span></div></div>${body}</div>`;
+    }
+    function notificationsHTML(notifications) {
+        return notifications.length ? notifications.map((notification) => `<div class="social-notification-row${notification.unread ? " is-unread" : ""}"><div><strong class="t-label f12 g100">${esc(notification.title)}</strong><span class="t-body ink-2">${esc(notification.body)}</span><span class="t-micro ink-3">${esc(notification.date)}</span></div>${notification.unread ? `<button class="btn-dark" type="button" data-notification-read="${esc(notification.id)}"><span class="t-label f11">READ</span></button>` : ""}</div>`).join("") : `<p class="t-body ink-3 social-empty">NO NOTIFICATIONS.</p>`;
+    }
+    function bodyHTML(body) {
+        if (body.kind === "signin")
+            return `<div class="social-signin-note"><span class="t-label f13 g100">ACCOUNT REQUIRED</span><p class="t-body ink-2">Create an account to keep friends, invitations, and social history across rooms.</p></div>`;
+        if (body.kind === "friends")
+            return body.emptyMessage ? `<p class="t-body ink-3 social-empty">${body.emptyMessage}</p>` : body.rows.join("");
+        if (body.kind === "requests")
+            return requestsHTML(body);
+        if (body.kind === "invites")
+            return invitesHTML(body.invites);
+        if (body.kind === "recent")
+            return recentHTML(body.rows);
+        return notificationsHTML(body.notifications);
+    }
     function socialSearchMarkup(view) {
-        return `<div class="social-search-band panel noise"><form class="social-search" data-social-search-form id="social-${view.surfaceKey}-search-form"><div class="social-search-row"><label class="social-search-label" for="social-${view.surfaceKey}-search-input"><span class="t-micro g400">FIND A PLAYER</span><input class="field" id="social-${view.surfaceKey}-search-input" data-social-search-input name="username" autocomplete="off" placeholder="SEARCH USERNAME…" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" value="${view.searchValue}" aria-describedby="social-${view.surfaceKey}-search-help"><span class="t-micro ink-3" id="social-${view.surfaceKey}-search-help">Unique usernames only · 3–16 characters</span></label><button class="btn-dark social-search-submit" type="submit"><span class="t-label f11">FIND</span></button></div><div class="social-search-results" data-social-search-results id="social-${view.surfaceKey}-search-results">${view.searchResults}</div></form></div>`;
+        return `<div class="social-search-band panel noise"><form class="social-search" data-social-search-form id="social-${view.surfaceKey}-search-form"><div class="social-search-row"><label class="social-search-label" for="social-${view.surfaceKey}-search-input"><span class="t-micro g400">FIND A PLAYER</span><input class="field" id="social-${view.surfaceKey}-search-input" data-social-search-input name="username" autocomplete="off" placeholder="SEARCH USERNAME…" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" value="${esc(view.searchValue)}" aria-describedby="social-${view.surfaceKey}-search-help"><span class="t-micro ink-3" id="social-${view.surfaceKey}-search-help">Unique usernames only · 3–16 characters</span></label><button class="btn-dark social-search-submit" type="submit"><span class="t-label f11">FIND</span></button></div><div class="social-search-results" data-social-search-results id="social-${view.surfaceKey}-search-results">${searchResultsHTML(view.searchResults)}</div></form></div>`;
     }
     function socialTabsMarkup(view) {
-        return view.tabs.map(([id, label]) => `<button class="social-tab${state.socialTab === id ? " is-active" : ""}" type="button" aria-pressed="${state.socialTab === id}" data-social-tab="${id}"><span class="t-label f11">${label}</span><span class="social-tab-count">${tabCount(id, view.social, view.count)}</span></button>`).join("");
+        return view.tabs.map(({ id, label, count, active }) => `<button class="social-tab${active ? " is-active" : ""}" type="button" aria-pressed="${active}" data-social-tab="${id}"><span class="t-label f11">${label}</span><span class="social-tab-count">${count}</span></button>`).join("");
     }
     function socialNetworkMarkup(view) {
-        return `<div class="social-network-grid"><aside class="social-network-rail panel noise"><div class="social-rail-head"><span class="t-micro g400">NETWORK</span><span class="t-micro ink-3">${view.rail.networkLabel}</span></div><nav class="social-rail-nav" aria-label="Social views">${socialTabsMarkup(view)}</nav></aside><section class="social-feed panel noise" tabindex="0" aria-labelledby="social-${view.surfaceKey}-feed-title"><div class="social-feed-head"><div><span class="t-micro g400">ACTIVE FEED</span><h3 class="t-section g100" id="social-${view.surfaceKey}-feed-title">${view.activeLabel}</h3></div><span class="t-micro ink-3">${view.rail.feedSource}</span></div><div class="social-surface-body thin-scroll">${view.body}</div></section><aside class="social-context panel noise" aria-labelledby="social-${view.surfaceKey}-context-title"><div class="social-context-head"><div><span class="t-micro g400">TABLE CONTEXT</span><h3 class="t-section g100" id="social-${view.surfaceKey}-context-title">People nearby</h3></div><span class="t-micro ink-3">${view.rail.phaseLabel}</span></div><div class="social-context-stats"><div><span class="t-micro ink-3">ROOM</span><strong class="t-label f11 g100">${view.info.roomValue}</strong></div><div><span class="t-micro ink-3">SEATED</span><strong class="t-label f11 green">${view.info.seatedValue}</strong></div></div><div class="social-context-roster">${socialRoomRosterHTML()}</div><div class="social-context-foot"><span class="t-micro g400">PRIVACY</span><span class="t-body ink-2">Only public identity and relationship actions are shown here. Cash, loans, and hidden match details stay private.</span></div></aside></div>`;
+        return `<div class="social-network-grid"><aside class="social-network-rail panel noise"><div class="social-rail-head"><span class="t-micro g400">NETWORK</span><span class="t-micro ink-3">${view.networkLabel}</span></div><nav class="social-rail-nav" aria-label="Social views">${socialTabsMarkup(view)}</nav></aside><section class="social-feed panel noise" tabindex="0" aria-labelledby="social-${view.surfaceKey}-feed-title"><div class="social-feed-head"><div><span class="t-micro g400">ACTIVE FEED</span><h3 class="t-section g100" id="social-${view.surfaceKey}-feed-title">${view.activeLabel}</h3></div><span class="t-micro ink-3">${view.feedSource}</span></div><div class="social-surface-body thin-scroll">${bodyHTML(view.body)}</div></section><aside class="social-context panel noise" aria-labelledby="social-${view.surfaceKey}-context-title"><div class="social-context-head"><div><span class="t-micro g400">TABLE CONTEXT</span><h3 class="t-section g100" id="social-${view.surfaceKey}-context-title">People nearby</h3></div><span class="t-micro ink-3">${view.phaseLabel}</span></div><div class="social-context-stats"><div><span class="t-micro ink-3">ROOM</span><strong class="t-label f11 g100">${esc(view.roomValue)}</strong></div><div><span class="t-micro ink-3">SEATED</span><strong class="t-label f11 green">${view.seatedValue}</strong></div></div><div class="social-context-roster">${rosterHTML(view.roster)}</div><div class="social-context-foot"><span class="t-micro g400">PRIVACY</span><span class="t-body ink-2">Only public identity and relationship actions are shown here. Cash, loans, and hidden match details stay private.</span></div></aside></div>`;
     }
     function socialHeroMarkup(view) {
+        const shellClass = view.returnBar ? "social-page-shell is-modal" : "social-page-shell is-page";
+        const closeBtn = view.returnBar ? tableReturnBarHTML(view.returnBar.closeId, view.returnBar.label) : "";
         const guestClass = view.signedIn ? "" : " is-guest";
         const guestContentState = view.signedIn ? "" : ' aria-hidden="true"';
         const gate = view.signedIn ? "" : socialGuestGateHTML(view.surfaceKey);
-        return `<div class="${view.hero.shellClass}">${view.hero.closeBtn}<section class="social-hero panel noise"><div class="social-hero-mark"><img src="/assets/social-network.svg" alt="" width="32" height="32"></div><div class="social-hero-copy"><span class="t-micro g400">PARLOR SOCIAL · PLAYER INDEX</span><h2 class="t-section g100" id="social-${view.surfaceKey}-title">People who keep the table moving</h2><p class="t-body ink-2" id="social-${view.surfaceKey}-description">Find people by their unique username, then manage friends and room invites without leaving the parlor.</p></div><div class="social-hero-stats"><div><span class="t-micro ink-3">FRIENDS</span><strong class="t-label f20 g100">${view.hero.friendsCount}</strong></div><div><span class="t-micro ink-3">PENDING</span><strong class="t-label f20 g300">${view.pending}</strong></div><div><span class="t-micro ink-3">INBOX</span><strong class="t-label f20 green">${view.hero.inboxCount}</strong></div></div></section>${view.syncStatus}<div class="social-guest-shell${guestClass}"><div class="social-guest-content" data-social-guest-content${guestContentState}>${socialSearchMarkup(view)}${socialNetworkMarkup(view)}</div>${gate}</div></div>`;
+        return `<div class="${shellClass}">${closeBtn}<section class="social-hero panel noise"><div class="social-hero-mark"><img src="/assets/social-network.svg" alt="" width="32" height="32"></div><div class="social-hero-copy"><span class="t-micro g400">PARLOR SOCIAL · PLAYER INDEX</span><h2 class="t-section g100" id="social-${view.surfaceKey}-title">People who keep the table moving</h2><p class="t-body ink-2" id="social-${view.surfaceKey}-description">Find people by their unique username, then manage friends and room invites without leaving the parlor.</p></div><div class="social-hero-stats"><div><span class="t-micro ink-3">FRIENDS</span><strong class="t-label f20 g100">${view.friendsCount}</strong></div><div><span class="t-micro ink-3">PENDING</span><strong class="t-label f20 g300">${view.pendingCount}</strong></div><div><span class="t-micro ink-3">INBOX</span><strong class="t-label f20 green">${view.inboxCount}</strong></div></div></section>${syncStatusHTML(view.sync)}<div class="social-guest-shell${guestClass}"><div class="social-guest-content" data-social-guest-content${guestContentState}>${socialSearchMarkup(view)}${socialNetworkMarkup(view)}</div>${gate}</div></div>`;
     }
     function focusedSocialPlayerId(card, active) {
         if (!active || !card.contains?.(active))
@@ -200,29 +251,21 @@ export function createSocialView({ state, getDocument, escape: esc, surfaceCard,
             focusSocialReplacement(card, controls.find(button => matchesSocialRequestControl(button, focus)));
         }
     }
-    const mountedFriendsFeeds = new WeakMap();
+    const htmlRow = (player, action) => socialPlayerRowHTML(player, action);
+    const reactRow = (player, action) => player ? { ...socialFriendRowView(player), action } : null;
     function renderSocialSurface(target = "#social-card") {
         const card = surfaceCard(target, "#social-card");
         if (!card)
             return;
         const focus = captureSocialFocus(card);
-        const view = socialSurfaceView(card);
-        // The legacy shell replaces its descendants on each refresh. Release its
-        // optional leaf first, then mount before the existing focus restoration.
-        const previousFeed = mountedFriendsFeeds.get(card);
-        if (previousFeed) {
-            renderFriends(previousFeed, null);
-            mountedFriendsFeeds.delete(card);
-        }
-        card.innerHTML = socialHeroMarkup(view);
-        if (view.friendsFeed) {
-            const feed = card.querySelector(".social-surface-body");
-            if (feed && renderFriends(feed, view.friendsFeed))
-                mountedFriendsFeeds.set(card, feed);
+        const signedIn = Boolean(state.account?.account);
+        // A renderer commits synchronously, so inert and focus apply to its nodes.
+        if (!hasSurfaceRenderer() || !renderSurface(card, socialSurfaceView(card, reactRow))) {
+            card.innerHTML = socialHeroMarkup(socialSurfaceView(card, htmlRow));
         }
         const guestContent = card.querySelector("[data-social-guest-content]");
         if (guestContent)
-            guestContent.inert = !view.signedIn;
+            guestContent.inert = !signedIn;
         restoreSocialFocus(card, focus);
     }
     return { renderSocialSurface, socialSnapshotHasRows };
