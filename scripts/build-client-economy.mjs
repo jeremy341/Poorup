@@ -18,7 +18,7 @@ names.push('clientShortcutPrefs', 'clientAnnouncer', 'clientCloseButton');
 names.push('clientRequestController');
 names.push('clientParlorPatrolFlag', 'playerRailMarks');
 names.push('clientAdminAiProvider', 'clientSocialSurfaces');
-names.push('clientTileInteraction');
+names.push('clientTileInteraction', 'clientRailActivity', 'clientRailDeals');
 const diceMathNames = ['dice/motion', 'dice/die-geometry'];
 const dicePreviewNames = ['dice/renderer', 'dice/legacy-preview', 'dice/entry'];
 const shared = JSON.parse(fs.readFileSync(path.join(root, 'client-entry/tsconfig.shared.json'), 'utf8'));

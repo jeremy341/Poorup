@@ -128,8 +128,7 @@ export function createGlobalEventController(env) {
             return formatMoney(value);
         return String(value);
     }
-    function directionSprite(value) {
-        const direction = effectDirection(value);
+    function directionSprite(direction) {
         if (!direction)
             return "";
         const icon = direction === "up" ? "trendUp" : "trendDown";
@@ -142,19 +141,35 @@ export function createGlobalEventController(env) {
             return "up";
         return Number(value) < 1 ? "down" : "";
     }
-    function globalEventEffectHTML([key, value]) {
-        const dir = directionSprite(value);
-        return `<span class="global-event-effect t-micro">${dir}${esc(effectLabel(key))} · ${esc(effectShownValue(key, value))}</span>`;
+    // One list of effect and ballot rows for the HTML and React banners.
+    function effectViews(event) {
+        return Object.entries(event.effects || {}).map(([key, value]) => ({
+            key, label: effectLabel(key), value: effectShownValue(key, value), direction: effectDirection(value),
+        }));
     }
-    function globalEventCompactEffectHTML([key, value]) {
-        const dir = directionSprite(value);
-        return `<span class="global-event-compact-chip t-micro">${dir}${esc(effectLabel(key))} ${esc(effectShownValue(key, value))}</span>`;
+    function choiceViews(event) {
+        if (!Array.isArray(event.choices))
+            return [];
+        return event.choices.map((choice) => ({
+            id: String(choice.id), label: String(choice.label), title: String(choice.description || "Cast your vote"),
+        }));
+    }
+    function ballotLocked(event) {
+        return voterHasVoted(event) || Boolean(state.globalEventVotePending);
+    }
+    function globalEventEffectHTML({ label, value, direction }) {
+        const dir = directionSprite(direction);
+        return `<span class="global-event-effect t-micro">${dir}${esc(label)} · ${esc(value)}</span>`;
+    }
+    function globalEventCompactEffectHTML({ label, value, direction }) {
+        const dir = directionSprite(direction);
+        return `<span class="global-event-compact-chip t-micro">${dir}${esc(label)} ${esc(value)}</span>`;
     }
     function renderGlobalEventEffects(event) {
         const effectEl = $("#global-event-effects");
         if (!effectEl)
             return;
-        effectEl.innerHTML = Object.entries(event.effects || {}).map(globalEventEffectHTML).join("");
+        effectEl.innerHTML = effectViews(event).map(globalEventEffectHTML).join("");
     }
     function renderCompactRow(event) {
         const compactTitle = $("#global-event-compact-title");
@@ -165,7 +180,7 @@ export function createGlobalEventController(env) {
             compactRounds.textContent = globalEventRoundsText(event);
         const compactEffects = $("#global-event-compact-effects");
         if (compactEffects) {
-            compactEffects.innerHTML = Object.entries(event.effects || {}).slice(0, 3).map(globalEventCompactEffectHTML).join("");
+            compactEffects.innerHTML = effectViews(event).slice(0, 3).map(globalEventCompactEffectHTML).join("");
         }
         const compactVote = $("#global-event-compact-vote");
         if (compactVote) {
@@ -255,10 +270,9 @@ export function createGlobalEventController(env) {
             return false;
         return Boolean(event.votes?.[voterId]);
     }
-    function globalEventChoiceHTML(choice, voted) {
-        const disabled = voted || state.globalEventVotePending ? "disabled" : "";
-        const title = choice.description || "Cast your vote";
-        return `<button class="global-event-choice" type="button" data-global-choice="${esc(choice.id)}" ${disabled} title="${esc(title)}">${esc(choice.label)}</button>`;
+    function globalEventChoiceHTML(choice, locked) {
+        const disabled = locked ? "disabled" : "";
+        return `<button class="global-event-choice" type="button" data-global-choice="${esc(choice.id)}" ${disabled} title="${esc(choice.title)}">${esc(choice.label)}</button>`;
     }
     function choiceFocusKey(active) {
         const choice = active?.closest?.("[data-global-choice]");
@@ -284,8 +298,8 @@ export function createGlobalEventController(env) {
             choices.innerHTML = "";
             return;
         }
-        const voted = voterHasVoted(event);
-        choices.innerHTML = event.choices.map((choice) => globalEventChoiceHTML(choice, voted)).join("");
+        const locked = ballotLocked(event);
+        choices.innerHTML = choiceViews(event).map((choice) => globalEventChoiceHTML(choice, locked)).join("");
         restoreChoiceFocus(choices, focusKey);
     }
     function updateCompactState(banner) {
@@ -353,16 +367,12 @@ export function createGlobalEventController(env) {
         banner.style.setProperty("--event-accent", globalEventAccent(event.category));
         env.renderEventBanner(banner, {
             compact: isCompact, voting: event.phase === "voting",
-            locked: voterHasVoted(event) || Boolean(state.globalEventVotePending),
+            locked: ballotLocked(event),
             categoryIcon: categorySpriteName(event.category), kicker: globalEventKicker(event),
             title: String(event.title || "GLOBAL EVENT"), compactTitle: String(event.title || "EVENT"),
             summary: String(event.summary || "The table is under a global effect."), rounds: globalEventRoundsText(event),
-            effects: Object.entries(event.effects || {}).map(([key, value]) => ({
-                key, label: effectLabel(key), value: effectShownValue(key, value), direction: effectDirection(value),
-            })),
-            choices: Array.isArray(event.choices) ? event.choices.map(c => ({
-                id: String(c.id), label: String(c.label), title: String(c.description || "Cast your vote"),
-            })) : [],
+            effects: effectViews(event),
+            choices: choiceViews(event),
             sprite: spriteHTML,
         });
     }

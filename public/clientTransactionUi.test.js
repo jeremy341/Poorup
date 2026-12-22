@@ -18,7 +18,8 @@ const surfaces = read("clientSurfaces.js");
 const auction = read("clientAuctionUi.js");
 const trade = FINANCING_MODULES.map(read).join("\n") + read("clientTradeModal.js");
 const deal = read("clientDealUi.js");
-const rail = read("clientRailRender.js");
+// The Deals projection and the HTML that prints it live in two modules.
+const rail = read("clientRailRender.js") + read("clientRailDeals.js");
 const styles = siteCss();
 const hud = read("clientHudRender.js");
 const logDrawer = read("clientLogDrawer.js");

@@ -46,28 +46,22 @@ test('legacy fallback keeps names, IDs, avatar and requested action semantics', 
   assert.equal(socialPlayerRowHTML(null), '');
 });
 
-function mountFriendsFixture() {
-  let feed, guestContent, html;
+function mountSurfaceFixture() {
+  let guestContent, html;
   const calls = [];
   const card = {
     id: 'social-page-content',
     contains() { return false; },
     querySelector(selector) {
-      if (selector === '.social-surface-body') return feed;
-      if (selector === '[data-social-guest-content]') return guestContent;
-      return null;
+      return selector === '[data-social-guest-content]' ? guestContent : null;
     },
-    set innerHTML(markup) {
-      if (feed) feed.isConnected = false;
-      feed = { isConnected: true };
-      guestContent = {};
-      html = markup;
-    },
+    set innerHTML(markup) { html = markup; },
   };
   document.querySelector = selector => selector === '#social-page-content' ? card : null;
-  installClientRenderers({ socialFriends(node, model) {
-    assert.equal(node.isConnected, true);
-    calls.push({ node, model });
+  installClientRenderers({ socialSurface(node, model) {
+    assert.strictEqual(node, card);
+    guestContent = {};
+    calls.push(model);
   } });
   return {
     render: () => renderSocialSurface('#social-page-content'),
@@ -77,42 +71,32 @@ function mountFriendsFixture() {
   };
 }
 
-function assertUnmountsLeaf(call, mounted) {
-  assert.strictEqual(call.node, mounted.node);
-  assert.equal(call.model, null);
-}
-
-test('only signed-in Friends mounts a leaf; replacement releases it while connected', () => {
-  const view = mountFriendsFixture();
+test('a renderer gets the whole surface as display data and no private fields', () => {
+  const view = mountSurfaceFixture();
   const { calls } = view;
   state.account = { account: { id: 'synthetic-owner' } };
   state.phase = 'home';
   state.social = { friends: [friend], requests: [{ id: 'request-3', from: { id: 'public-3', displayName: 'REQUESTER' } }] };
   state.socialTab = 'friends';
   view.render();
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].model, { emptyMessage: null, rows: [socialFriendRowView(friend)] });
+  assert.deepEqual(calls[0].body, { kind: 'friends', emptyMessage: null, rows: [{ ...socialFriendRowView(friend), action: 'VIEW' }] });
+  assert.doesNotMatch(JSON.stringify(calls[0]), /1410|private fake|sessionToken/);
   assert.equal(view.guestContent.inert, false);
-  assert.doesNotMatch(view.html, /NIGHT &amp; CO/);
 
   state.social.friends = [];
   view.render();
-  assert.equal(calls.length, 3);
-  assertUnmountsLeaf(calls[1], calls[0]);
-  assert.notEqual(calls[2].node, calls[0].node);
-  assert.match(calls[2].model.emptyMessage, /^NO FRIENDS YET\./);
+  assert.match(calls[1].body.emptyMessage, /^NO FRIENDS YET\./);
+  assert.notEqual(calls[1].revision, calls[0].revision);
 
   state.socialTab = 'requests';
   view.render();
-  assert.equal(calls.length, 4);
-  assertUnmountsLeaf(calls[3], calls[2]);
-  assert.match(view.html, /data-social-request="accept" data-friendship-id="request-3"/);
+  assert.equal(calls[2].body.incoming[0].id, 'request-3');
 
   state.account = null;
   state.socialTab = 'friends';
   view.render();
-  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[3].body, { kind: 'signin' });
   assert.equal(view.guestContent.inert, true);
-  assert.match(view.html, /YOU DO NOT HAVE AN ACCOUNT/);
-  assert.doesNotMatch(view.html, /public-3|REQUESTER/);
+  assert.equal(view.html, undefined);
+  assert.doesNotMatch(JSON.stringify(calls[3]), /public-3|REQUESTER/);
 });

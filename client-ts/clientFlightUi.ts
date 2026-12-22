@@ -2,16 +2,16 @@
 // steppers. The server prices every flight, so it only renders the options it receives
 // (state.flights) and sends fly-to-airport and set-airport-fees.
 import { esc } from "./clientDom.js";
-import { renderClientSlot } from "./clientRenderer.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
 import { state as roomState } from "./clientState.js";
 import { closeSurface, openSurface, setSurfaceReturnFocus } from "./clientSurfaces.js";
 import { emitWithTimeout } from "./clientRequestController.js";
 import { closeButtonHTML } from "./clientCloseButton.js";
 
+import type { AirportFeeKind as FeeKind, AirportFeeRow, AirportFeesModel } from "../client-v2/src/AirportFees";
 import type { FlightDeskModel, FlightOption } from "../client-v2/src/FlightDesk";
 import type { EmitWithTimeout } from "./economyUiTypes.js";
 
-type FeeKind = "departure" | "arrival";
 type FareBasis = FeeKind | "default";
 interface QuotedFlight {
   readonly tileIndex: number;
@@ -259,50 +259,84 @@ function clampFee(value: number) {
   return Math.max(0, Math.min(flights().maxFee, value));
 }
 
-function stepperHTML(kind: FeeKind, label: string, value: number) {
+function stepperHTML({ kind, label, value, canLower, canRaise }: AirportFeeRow) {
   return `<div class="fee-row"><span class="t-label f12 g100">${label}</span>
       <div class="fee-stepper" role="group" aria-label="${label} fee">
-        <button class="btn-dark fee-step" type="button" data-airport-fee="${kind}" data-delta="${-FEE_STEP}" aria-label="Lower ${label.toLowerCase()} fee" ${value <= 0 ? "disabled" : ""}><span class="t-label f13">−</span></button>
-        <output class="t-label f14 g100 fee-value" aria-live="polite">${money(value)}</output>
-        <button class="btn-dark fee-step" type="button" data-airport-fee="${kind}" data-delta="${FEE_STEP}" aria-label="Raise ${label.toLowerCase()} fee" ${value >= flights().maxFee ? "disabled" : ""}><span class="t-label f13">+</span></button>
+        <button class="btn-dark fee-step" type="button" data-airport-fee="${kind}" data-delta="${-FEE_STEP}" aria-label="Lower ${label.toLowerCase()} fee" ${canLower ? "" : "disabled"}><span class="t-label f13">−</span></button>
+        <output class="t-label f14 g100 fee-value" aria-live="polite">${value}</output>
+        <button class="btn-dark fee-step" type="button" data-airport-fee="${kind}" data-delta="${FEE_STEP}" aria-label="Raise ${label.toLowerCase()} fee" ${canRaise ? "" : "disabled"}><span class="t-label f13">+</span></button>
       </div>
     </div>`;
 }
 
-/** The deed manager block: steppers for the owner, a one-line read-out for everyone else. */
 function airportFee(entry: FlightTile | null, kind: FeeKind) {
   const value = entry?.[`${kind}Fee`];
   return typeof value === "number" && Number.isInteger(value) ? value : flights().defaultFare;
 }
 
-export function airportFeesHTML(tile: { readonly i: number; readonly kind: string } | null, mine: boolean) {
-  if (!tile || !airportFeesApply(tile)) return "";
+function feeRow(entry: FlightTile | null, kind: FeeKind, label: string): AirportFeeRow {
+  const value = airportFee(entry, kind);
+  return { kind, label, value: money(value), canLower: !(value <= 0), canRaise: !(value >= flights().maxFee) };
+}
+
+function stepAirportFee(tileIndex: number, kind: FeeKind, delta: number) {
+  const current = airportFee(serverTile(tileIndex), kind);
+  const next = clampFee(current + delta);
+  if (next === current) return;
+  const payload: AirportFeeChange = kind === "departure" ? { tileIndex, departure: next } : { tileIndex, arrival: next };
+  host.emitServer("set-airport-fees", payload, response => {
+    if (response?.success === false) host.notice?.(response.error || "Fees could not be saved.");
+    host.renderAll();
+  });
+}
+
+interface FeeTile { readonly i: number; readonly kind: string }
+
+/** One view of the fee block for both renderers: steppers for the owner, a read-out for everyone else. */
+export function airportFeesModel(tile: FeeTile | null, mine: boolean): AirportFeesModel | null {
+  if (!tile || !airportFeesApply(tile)) return null;
   const entry = serverTile(tile.i);
-  const departure = airportFee(entry, "departure");
-  const arrival = airportFee(entry, "arrival");
   if (!mine) {
-    return `<div class="fee-block"><span class="t-micro g400">FLIGHT FEES</span><p class="t-label f12 g100">DEPARTURE ${money(departure)} · ARRIVAL ${money(arrival)}</p><p class="t-micro ink-3">STANDARD FARE ${money(flights().defaultFare)} · Arrival fee first, then departure or standard fare. You never pay yourself.</p></div>`;
+    return { editable: false, departure: money(airportFee(entry, "departure")), arrival: money(airportFee(entry, "arrival")),
+      standard: money(flights().defaultFare) };
+  }
+  return {
+    editable: true, step: FEE_STEP,
+    rows: [feeRow(entry, "departure", "DEPARTURE"), feeRow(entry, "arrival", "ARRIVAL")],
+    onStep: (kind, delta) => stepAirportFee(tile.i, kind, delta),
+  };
+}
+
+/** The deed manager and tile popup block. With React installed this is only the host element; mountAirportFees fills it. */
+export function airportFeesHTML(tile: FeeTile | null, mine: boolean) {
+  const model = airportFeesModel(tile, mine);
+  if (!model) return "";
+  if (hasClientRenderer("airportFees")) return `<div class="fee-block"></div>`;
+  if (!model.editable) {
+    return `<div class="fee-block"><span class="t-micro g400">FLIGHT FEES</span><p class="t-label f12 g100">DEPARTURE ${model.departure} · ARRIVAL ${model.arrival}</p><p class="t-micro ink-3">STANDARD FARE ${model.standard} · Arrival fee first, then departure or standard fare. You never pay yourself.</p></div>`;
   }
   return `<div class="fee-block"><span class="t-micro g400">FLIGHT FEES</span>
-      ${stepperHTML("departure", "DEPARTURE", departure)}
-      ${stepperHTML("arrival", "ARRIVAL", arrival)}
+      ${model.rows.map(stepperHTML).join("\n      ")}
       <p class="t-micro ink-3">Departure applies when the destination has no eligible owner. You never pay yourself.</p>
     </div>`;
 }
 
-export function bindAirportFees(root: HTMLElement, tile: { readonly i: number }) {
+function bindAirportFees(root: HTMLElement, tile: FeeTile) {
   root.querySelectorAll<HTMLButtonElement>("[data-airport-fee]").forEach(button => button.addEventListener("click", () => {
     const kind = button.dataset.airportFee;
     if (kind !== "departure" && kind !== "arrival") return;
-    const current = airportFee(serverTile(tile.i), kind);
-    const next = clampFee(current + Number(button.dataset.delta));
-    if (next === current) return;
-    const payload: AirportFeeChange = kind === "departure" ? { tileIndex: tile.i, departure: next } : { tileIndex: tile.i, arrival: next };
-    host.emitServer("set-airport-fees", payload, response => {
-      if (response?.success === false) host.notice?.(response.error || "Fees could not be saved.");
-      host.renderAll();
-    });
+    stepAirportFee(tile.i, kind, Number(button.dataset.delta));
   }));
+}
+
+/** Call once the card markup from airportFeesHTML is in the document. */
+export function mountAirportFees(root: HTMLElement, tile: FeeTile, mine: boolean) {
+  if (!hasClientRenderer("airportFees")) {
+    if (mine) bindAirportFees(root, tile);
+    return;
+  }
+  const model = airportFeesModel(tile, mine);
+  if (model) renderClientSlot("airportFees", root.querySelector(".fee-block"), model);
 }
 
 export function bindFlightUi() {
