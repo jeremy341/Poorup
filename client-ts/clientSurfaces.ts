@@ -5,6 +5,8 @@ import { esc, REDUCED_MOTION } from "./clientDom.js";
 import { hydrateSprites as hydrateSharedSprites } from "./clientSprites.js";
 import { state as roomState } from "./clientState.js";
 import { snoozeAuctionSurface } from "./clientStateSync.js";
+import { hasClientRenderer, renderClientSlot } from "./clientRenderer.js";
+import type { ConfirmDialogModel } from "../client-v2/src/ConfirmDialog";
 
 import type {
   CloseSurfaceOptions, ConfirmSurfaceOptions, OpenSurfaceOptions, SurfaceHooks, SurfaceState,
@@ -385,6 +387,35 @@ export function focusSurface(selector: string, focusSelector?: string | null) {
   requestAnimationFrame(() => focusPreferred(surface, focusSelector));
 }
 
+type ConfirmView = Omit<ConfirmDialogModel, "revision">;
+let confirmRevision = 0;
+
+function paintConfirmCard(card: HTMLElement, view: ConfirmView) {
+  if (hasClientRenderer("confirmDialog")) {
+    // The markup rewrite also drops any request status note left on the card.
+    card.querySelector(":scope > .action-status")?.remove();
+    renderClientSlot("confirmDialog", card, { ...view, revision: ++confirmRevision });
+    return;
+  }
+  card.innerHTML = `
+    <div class="confirm-body">
+      <div class="confirm-head">
+        <div>
+          <div class="t-micro red">CONFIRM ACTION</div>
+          <h2 class="t-section g100" id="confirm-title">${esc(view.title)}</h2>
+        </div>
+        ${view.mark ? '<span data-sprite="diamond" data-size="3" aria-hidden="true"></span>' : ""}
+      </div>
+      <p class="t-body ink-2 confirm-message" id="confirm-description">${esc(view.message)}</p>
+      <div class="confirm-actions">
+        <button class="btn-dark" type="button" id="confirm-cancel"><span class="t-label f11">CANCEL</span></button>
+        ${view.neutral
+          ? `<button class="btn-dark" type="button" id="confirm-accept"><span class="t-label f11">${esc(view.confirmLabel)}</span></button>`
+          : `<button class="cta-red" type="button" id="confirm-accept"><span class="cta-text cta-text-sm">${esc(view.confirmLabel)}</span></button>`}
+      </div>
+    </div>`;
+}
+
 /**
  * Poorup-styled confirmation surface. Keep destructive actions inside the
  * shared dialog controller so they inherit focus trapping, Escape handling,
@@ -394,23 +425,10 @@ export function openConfirmModal({ title = "Confirm action", message = "", confi
   const card = $("#confirm-card");
   if (!card) return;
   pendingConfirmation = typeof onConfirm === "function" ? onConfirm : null;
-  card.innerHTML = `
-    <div class="confirm-body">
-      <div class="confirm-head">
-        <div>
-          <div class="t-micro red">CONFIRM ACTION</div>
-          <h2 class="t-section g100" id="confirm-title">${esc(title)}</h2>
-        </div>
-        ${mark ? '<span data-sprite="diamond" data-size="3" aria-hidden="true"></span>' : ""}
-      </div>
-      <p class="t-body ink-2 confirm-message" id="confirm-description">${esc(message)}</p>
-      <div class="confirm-actions">
-        <button class="btn-dark" type="button" id="confirm-cancel"><span class="t-label f11">CANCEL</span></button>
-        ${confirmTone === "neutral"
-          ? `<button class="btn-dark" type="button" id="confirm-accept"><span class="t-label f11">${esc(confirmLabel)}</span></button>`
-          : `<button class="cta-red" type="button" id="confirm-accept"><span class="cta-text cta-text-sm">${esc(confirmLabel)}</span></button>`}
-      </div>
-    </div>`;
+  paintConfirmCard(card, {
+    title: String(title), message: String(message), confirmLabel: String(confirmLabel),
+    neutral: confirmTone === "neutral", mark: Boolean(mark),
+  });
   hydrateSprites(card);
   openSurface("#confirm-modal", "#confirm-cancel");
   const scrim = $("#confirm-scrim");

@@ -13,6 +13,10 @@ import type { ClientRenderers } from './contracts';
 import { RoomsDirectory } from './RoomsDirectory';
 import { LobbySettings } from './LobbySettings';
 import { SetupGrid } from './SetupGrid';
+import { SetupActiveDesign } from './SetupActiveDesign';
+import { ConfirmDialog } from './ConfirmDialog';
+import { TradeDealDetail } from './TradeDealDetail';
+import { ThemeMusicPanel } from './ThemeMusicPanel';
 import { PlayerRail } from './PlayerRail';
 import { RulesPage } from './RulesPage';
 import { RankingsPage } from './RankingsPage';
@@ -101,6 +105,10 @@ export const clientRenderers: ClientRenderers = {
   roomsDirectory: (node, model) => render(node, <RoomsDirectory {...model} />),
   lobbySettings: (node, model) => render(node, <LobbySettings {...model} />),
   setupGrid: (node, model) => render(node, <SetupGrid {...model} />),
+  setupActiveDesign: (node, model) => render(node, <SetupActiveDesign {...model} />),
+  confirmDialog: (node, model) => render(node, <ConfirmDialog {...model} />),
+  tradeDealDetail: (node, model) => render(node, <TradeDealDetail {...model} />),
+  themeMusic: (node, model) => render(node, <ThemeMusicPanel {...model} />),
   players: (node, model) => render(node, <PlayerRail {...model} />),
   rulesBook: (node, model) => render(node, <RulesPage {...model} />),
   rankingsPage: (node, model) => render(node, <RankingsPage {...model} />),

@@ -1,5 +1,5 @@
 // Original and React desktop Rankings preserve the same viewer-filtered
-// snapshot and public row model. The modal retains the stock markup path.
+// snapshot and public row model, for the page and the in-game modal.
 import { rankingsPageSlice, rankingDescription, rankingValueLabel } from "./rankingModel.js";
 export function createRankingsView(host, model) {
     const { state, escape: esc, avatarFaceView, avatarHTML, hasClientRenderer, renderClientSlot, mountResponsiveRankingControls, surfaceCard, tableReturnBarHTML } = host;
@@ -172,10 +172,11 @@ export function createRankingsView(host, model) {
     // The native controller remains the only consumer of snapshots, viewer
     // identity, session changes and search ACKs. Pass the renderer only the
     // viewer's already-filtered page of public rows, and the rendered self label.
-    function rankingsPageModel(window, self) {
+    function rankingsPageModel(window, self, pageSurface) {
         const { metric, scope } = state.leaderboard;
         return {
             revision: ++pageRevision,
+            table: pageSurface ? null : { room: String(state.roomCode || "") },
             self: { rank: self.selfRank, tone: rankingSelfTone(self.selfRow), stat: rankingSelfStat(self.selfRow) },
             syncLabel: generatedLabel(),
             scope: { id: scope, label: scopeLabel(), choices: SCOPE_CHOICES.map(([id, label]) => ({ id, label })) },
@@ -198,11 +199,15 @@ export function createRankingsView(host, model) {
         const currentPage = rankingsPageSlice(currentRows, state.leaderboard.page);
         state.leaderboard.page = currentPage.page;
         const self = rankingSelfBits(currentRows);
-        if (pageSurface && hasClientRenderer("rankingsPage")) {
-            renderClientSlot("rankingsPage", card, rankingsPageModel(currentPage, self));
+        if (hasClientRenderer("rankingsPage")) {
+            // Request status notes are appended to the card itself. Rewriting the
+            // markup drops them; React only replaces its own nodes.
+            card.querySelector(":scope > .action-status")?.remove();
+            renderClientSlot("rankingsPage", card, rankingsPageModel(currentPage, self, pageSurface));
             // There is no placeholder to fill in React. This only preserves the
-            // standard responsive observer and avoids two owners of the search form.
-            mountResponsiveRankingControls(card, { pageSurface });
+            // page's responsive observer and avoids two owners of the search form.
+            if (pageSurface)
+                mountResponsiveRankingControls(card, { pageSurface });
             if (pickerFocused)
                 card.querySelector("[data-ranking-metric]")?.focus({ preventScroll: true });
             return;

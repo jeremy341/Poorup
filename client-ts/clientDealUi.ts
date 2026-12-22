@@ -11,6 +11,7 @@ import { TILES } from "./clientBoardData.js";
 import { closeSurface, openSurface } from "./clientSurfaces.js";
 
 import type { ContractAction, PlayerContractOfferModel } from "../client-v2/src/PlayerContractOffer";
+import type { TradeDealView, TradeDealDetailModel } from "../client-v2/src/TradeDealDetail";
 import type { ClientEmit, EmitIntent } from "./economyUiTypes.js";
 
 type TermValue = number | string | null;
@@ -151,7 +152,7 @@ const TRADE_PRESENTATIONS: Readonly<Record<TradeViewRole, TradePresentation>> = 
   },
 };
 
-function tradeDetailHTML(trade: TradeDeal) {
+function tradeDetailView(trade: TradeDeal): TradeDealView {
   const self = localServerId();
   const participant = Boolean(self && (self === trade.fromPlayerId || self === trade.toPlayerId));
   const mine = trade.toPlayerId === self;
@@ -160,10 +161,33 @@ function tradeDetailHTML(trade: TradeDeal) {
   const limitReason = Number(trade.counterDepth || 0) >= 2 ? "This offer has reached the negotiation limit." : "";
   const role: TradeViewRole = !participant ? "spectator" : mine ? "recipient" : limitReason ? "limitedProposer" : "proposer";
   const presentation = TRADE_PRESENTATIONS[role];
-  const actions = presentation.actions.map(({ action, label, primary, disabledAtLimit }) =>
-    dealActionButton(action, label, primary, disabledAtLimit ? limitReason : "")
-  ).join("");
-  return `<div class="deal-detail-body"><div class="deal-detail-head"><div class="deal-detail-title-wrap"><img class="deal-detail-mark" src="/assets/negotiation.svg" alt="" aria-hidden="true"/><div><span class="t-micro g400">TRADE · ${presentation.caption}</span><h2 class="t-section g100" id="deal-detail-title">${esc(sender)} ⇄ ${esc(receiver)}</h2></div></div>${closeButtonHTML({ id: "deal-detail-close", label: "Close deal details" })}</div><div class="deal-detail-grid"><div><span class="t-micro ink-3">SENDER GIVES</span><strong class="t-label f12 g100">$${Number(trade.giveCash || 0).toLocaleString()}</strong><span class="t-micro ink-3">${esc(deedNames(trade.givePropertyIndexes))}</span></div><div><span class="t-micro ink-3">RECEIVER GIVES</span><strong class="t-label f12 green">$${Number(trade.requestCash || 0).toLocaleString()}</strong><span class="t-micro ink-3">${esc(deedNames(trade.requestPropertyIndexes))}</span></div></div><p class="t-body ink-2 deal-detail-copy"><span id="deal-unavailable-reason">${esc(limitReason)}</span> Assets move only when accepted.</p><div class="deal-detail-actions">${actions}</div></div>`;
+  return {
+    kicker: `TRADE · ${presentation.caption}`,
+    title: `${sender} ⇄ ${receiver}`,
+    giveCash: `$${Number(trade.giveCash || 0).toLocaleString()}`,
+    giveDeeds: deedNames(trade.givePropertyIndexes),
+    requestCash: `$${Number(trade.requestCash || 0).toLocaleString()}`,
+    requestDeeds: deedNames(trade.requestPropertyIndexes),
+    limitReason,
+    actions: presentation.actions.map(({ action: key, label, primary, disabledAtLimit }) =>
+      action(key, label, primary, disabledAtLimit ? limitReason : "")),
+  };
+}
+
+function tradeDetailHTML(trade: TradeDeal) {
+  const view = tradeDetailView(trade);
+  const actions = view.actions.map(a => dealActionButton(a.action, a.label, a.primary, a.reason)).join("");
+  return `<div class="deal-detail-body"><div class="deal-detail-head"><div class="deal-detail-title-wrap"><img class="deal-detail-mark" src="/assets/negotiation.svg" alt="" aria-hidden="true"/><div><span class="t-micro g400">${view.kicker}</span><h2 class="t-section g100" id="deal-detail-title">${esc(view.title)}</h2></div></div>${closeButtonHTML({ id: "deal-detail-close", label: "Close deal details" })}</div><div class="deal-detail-grid"><div><span class="t-micro ink-3">SENDER GIVES</span><strong class="t-label f12 g100">${view.giveCash}</strong><span class="t-micro ink-3">${esc(view.giveDeeds)}</span></div><div><span class="t-micro ink-3">RECEIVER GIVES</span><strong class="t-label f12 green">${view.requestCash}</strong><span class="t-micro ink-3">${esc(view.requestDeeds)}</span></div></div><p class="t-body ink-2 deal-detail-copy"><span id="deal-unavailable-reason">${esc(view.limitReason)}</span> Assets move only when accepted.</p><div class="deal-detail-actions">${actions}</div></div>`;
+}
+
+let tradeDetailRevision = 0;
+
+function renderReactTradeDetail(card: HTMLElement, deal: TradeDeal) {
+  const model: TradeDealDetailModel = { ...tradeDetailView(deal), revision: ++tradeDetailRevision, onClose: closeDealDetails,
+    onAction: (selected, button) => handleDealAction(selected, "trade", deal, button) };
+  // The markup rewrite also drops any request status note left on the card.
+  card.querySelector(":scope > .action-status")?.remove();
+  renderClientSlot("tradeDealDetail", card, model);
 }
 
 function commonContractTerms(contract: ContractDeal) {
@@ -407,7 +431,10 @@ function renderDealDetails() {
       renderClientSlot("playerContractOffer", card, model);
       return true;
     }
-    renderClientSlot("playerContractOffer", card, null); // the legacy trade view reuses this card
+  }
+  if (found.kind === "trade" && hasClientRenderer("tradeDealDetail")) {
+    renderReactTradeDetail(card, found.deal);
+    return true;
   }
   card.innerHTML = found.kind === "trade" ? tradeDetailHTML(found.deal) : contractDetailHTML(found.deal);
   $("#deal-detail-close")?.addEventListener("click", closeDealDetails);
