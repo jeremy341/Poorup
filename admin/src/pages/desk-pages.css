@@ -86,10 +86,86 @@
   gap: var(--desk-space-3);
 }
 
+/* Release: the live counts read first, the standing details second; actions are grouped by what they do. */
+.release-headline dd { font-size: var(--desk-text-section-title); line-height: var(--desk-leading-section-title); }
+.release-details {
+  padding-top: var(--desk-space-3);
+  border-top: 1px solid var(--desk-border);
+}
 .release-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--desk-space-3);
+  margin-top: var(--desk-space-4);
+}
+.release-action-group {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--desk-space-2);
+  padding: var(--desk-space-3);
+  border-radius: var(--desk-radius-control);
+  box-shadow: inset 0 0 0 1px var(--desk-border-strong);
+}
+.release-action-group .button-row { margin-top: auto; }
+.release-action-title { margin: 0; font-weight: var(--desk-weight-semibold); }
+.release-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.release-history li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--desk-space-2);
-  margin-top: var(--desk-space-3);
+  padding: var(--desk-space-2) 0;
+  border-bottom: 1px solid var(--desk-border);
 }
+.release-history li:last-child { border-bottom: 0; }
+.release-history-what { font-weight: var(--desk-weight-semibold); }
+.release-history-when { flex-basis: 100%; color: var(--desk-text-muted); font-size: var(--desk-text-caption); }
+
+/* A titled group of fields inside a form. */
+.form-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.form-group > legend {
+  margin-bottom: var(--desk-space-2);
+  padding: 0;
+  color: var(--desk-text);
+  font-weight: var(--desk-weight-semibold);
+}
+
+/* Audit filters sit in one row above the table. */
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--desk-space-3);
+}
+.audit-filters .field { width: min(100%, 14rem); }
+
+/* NotFound: every desk page, grouped as in the sidebar. */
+.notfound-nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--desk-space-4);
+}
+.notfound-nav ul { list-style: none; margin: var(--desk-space-2) 0 0; padding: 0; }
+.notfound-link {
+  display: flex;
+  align-items: center;
+  gap: var(--desk-space-2);
+  min-height: var(--desk-nav-row-height);
+  padding: 0 var(--desk-space-2);
+  border-radius: var(--desk-radius-control);
+  color: var(--desk-text);
+  text-decoration: none;
+}
+.notfound-link:hover { background: var(--desk-bg-hover); }

@@ -27,16 +27,11 @@ interface ChartFigureProps {
 }
 
 // A chart with its alternatives. The region is focusable, and its aria-label is the same summary the text shows.
-// The canvas inside is role="img" with the same label, and the data table under it is the authoritative version.
+// The chart inside is role="img" with the same label, and the data table under it is the authoritative version.
 export function ChartFigure({ summary, coverage, legend, table, children, footnote, extra }: ChartFigureProps) {
   const tableId = useId();
   return (
     <div className="chart-figure">
-      {/* Focusable on purpose: keyboard users reach the labelled summary and then the data table below. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-      <div className="chart-region" role="group" aria-label={summary} tabIndex={0}>
-        {children}
-      </div>
       <ul className="chart-legend" aria-label="Legend">
         {legend.map(item => (
           <li key={item.label} className="chart-legend-item">
@@ -46,6 +41,11 @@ export function ChartFigure({ summary, coverage, legend, table, children, footno
           </li>
         ))}
       </ul>
+      {/* Focusable on purpose: keyboard users reach the labelled summary and then the data table below. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+      <div className="chart-region" role="group" aria-label={summary} tabIndex={0}>
+        {children}
+      </div>
       <p className="chart-summary">{summary}</p>
       {coverage ? <p className="chart-coverage">{coverage}</p> : null}
       {footnote ? <p className="chart-footnote">{footnote}</p> : null}

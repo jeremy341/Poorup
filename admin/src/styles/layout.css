@@ -29,6 +29,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--desk-space-4);
+  padding-bottom: var(--desk-space-4);
+  border-bottom: 1px solid var(--desk-border-strong);
 }
 .page-heading {
   min-width: 0;
@@ -45,11 +47,17 @@
   letter-spacing: -0.022em;
 }
 .page-description {
-  max-width: 65ch;
+  max-width: 72ch;
   color: var(--desk-text-muted);
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--desk-text-body);
+  line-height: var(--desk-leading-body);
   text-wrap: pretty;
+}
+.page-heading > .eyebrow {
+  color: var(--desk-accent-text);
+  font-size: var(--desk-text-caption);
+  line-height: var(--desk-leading-caption);
+  font-weight: var(--desk-weight-semibold);
 }
 .page-meta {
   display: flex;
@@ -76,27 +84,25 @@
 }
 .section-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-direction: column;
+  gap: 2px;
 }
 .section-title {
   margin: 0;
   color: var(--desk-text);
-  font-size: var(--desk-text-card-title);
-  line-height: var(--desk-leading-card-title);
+  font-size: var(--desk-text-section-title);
+  line-height: var(--desk-leading-section-title);
   font-weight: var(--desk-weight-semibold);
+  letter-spacing: -0.012em;
 }
 .section-description {
-  max-width: 72ch;
+  max-width: 80ch;
   margin: 0;
   color: var(--desk-text-muted);
   font-size: var(--desk-text-callout);
   line-height: var(--desk-leading-callout);
-  text-wrap: balance;
+  text-wrap: pretty;
 }
-.section-head .section-description { margin-left: auto; text-align: right; }
 
 /* Grids: 16px between cards; the dashboard split is 1.618 : 1 with a 20px gutter. */
 .tile-grid,
@@ -153,43 +159,106 @@
 }
 .release-message { grid-column: 1 / -1; }
 
-/* Facts and readiness lists: hairline rows, label left, value right. */
-.desk-facts {
+/* Layout primitives (components/ui/Layout.tsx). Columns follow the page width. */
+.layout-grid {
+  --grid-min: 18rem;
   display: grid;
-  gap: 0;
-  margin: 0;
-  max-width: 560px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--desk-space-4);
+  min-width: 0;
 }
-.desk-facts > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--desk-border);
+.layout-grid > * { min-width: 0; }
+.layout-grid--start { align-items: start; }
+.layout-grid--auto { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--grid-min)), 1fr)); }
+@container (min-width: 800px) {
+  .layout-grid--two,
+  .layout-grid--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .layout-grid--three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.desk-facts > div:last-child { border-bottom: 0; }
-.desk-facts dt { color: var(--desk-text-muted); }
-.desk-facts dd { margin: 0; overflow-wrap: anywhere; }
-
-.readiness-list {
-  margin: 0;
+@container (min-width: 960px) {
+  .layout-grid--main-aside { grid-template-columns: minmax(0, 1.8fr) minmax(18rem, 1fr); }
+}
+@container (min-width: 1200px) {
+  .layout-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .layout-grid--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.layout-stack {
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: var(--desk-space-4);
 }
-.readiness-list > div {
+
+/* Facts: each term sits over its value, in as many columns as fit, so a wide card is never one stretched
+   list. A narrow card falls back to one column. `--rows` keeps a single label / value list. */
+.desk-facts {
   display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
-  gap: 4px 12px;
-  padding: 10px 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--desk-space-4) var(--desk-space-6);
+  margin: 0;
+}
+.desk-facts > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.desk-facts dt {
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-caption);
+  line-height: var(--desk-leading-caption);
+}
+.desk-facts dd {
+  margin: 0;
+  max-width: 100%;
+  font-weight: var(--desk-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.desk-fact-detail {
+  display: block;
+  color: var(--desk-text-muted);
+  font-size: var(--desk-text-caption);
+  font-weight: var(--desk-weight-regular);
+}
+.desk-facts--rows { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.desk-facts--rows > div {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--desk-space-3);
+  padding: var(--desk-space-2) 0;
   border-bottom: 1px solid var(--desk-border);
 }
-.readiness-list > div:last-child { border-bottom: 0; }
-.readiness-list dt { color: var(--desk-text); font-weight: var(--desk-weight-medium); }
+.desk-facts--rows > div:last-child { border-bottom: 0; }
+.desk-facts--rows dd { text-align: right; }
+
+/* Readiness checks: one tile per check. */
+.readiness-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--desk-space-3);
+}
+.readiness-list > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--desk-space-2);
+  padding: var(--desk-space-3);
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--desk-border);
+}
+.readiness-list dt { color: var(--desk-text); font-weight: var(--desk-weight-semibold); }
 .readiness-list dd { margin: 0; }
 .readiness-list .detail {
-  grid-column: 2;
   color: var(--desk-text-muted);
-  font-size: var(--desk-text-callout);
+  font-size: var(--desk-text-caption);
+  line-height: var(--desk-leading-caption);
+  overflow-wrap: anywhere;
 }
 
 .verdict-row {
@@ -244,11 +313,9 @@
   .two-column { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (max-width: 720px) {
-  .section-head .section-description {
-    margin-left: 0;
-    text-align: left;
-  }
-  .readiness-list > div { grid-template-columns: minmax(0, 1fr); }
-  .readiness-list .detail { grid-column: 1; }
+/* Short windows (a phone in landscape): tighter page rhythm so content starts near the top. Lives here, after
+   the base rules it overrides. */
+@media (max-height: 480px) {
+  .page-stack { gap: var(--desk-space-3); }
+  .page-header { padding-bottom: var(--desk-space-2); }
 }

@@ -1,8 +1,9 @@
 /* Admin Desk design tokens: the only place colour, radius, space, shadow, focus, motion and type
    sizes are defined. Components and pages read these variables and never a hex value.
 
-   Colour values are Orchard's dashboard palette (its neutral, accent and status scales, light and dark),
-   taken as values only. Two faint-text values are adjusted to pass WCAG AA; see the comments on them.
+   Palette: a plain grey neutral with a blue accent (docs/admin-orchard-spec.md section 2.1), so that red
+   only ever means danger or broken. Surfaces step up in lightness: app frame, card, raised (menus, dialogs).
+   Sunken is for wells inside a card (table heads, code, disclosure bodies).
 
    Themes: light is the default. Dark applies under :root[data-theme='dark'], which lib/theme.ts and
    public/theme-init.js set, and under the system preference while no data-theme is set yet
@@ -29,11 +30,7 @@
   --radius-desk-sheet: var(--desk-radius-sheet);
 }
 
-/* Chart colours. Values are Hack Club Orchard's own (neutral and accent scales, docs palette), read as data.
-   Each chart role names the nearest passing value where Orchard's exact value fails WCAG AA for that role:
-   - Orchard neutral-8 (--desk-neutral-8) is the series and baseline tone; it passes the 3:1 non-text bar,
-     but fails 4.5:1 as label text, so label text uses the muted tone (--desk-text-muted) instead.
-   Light and dark values are checked in tokens.test.ts and by the chart unit tests. */
+/* Chart colours, read by components/charts at render. Label text uses the muted tone to pass 4.5:1. */
 :root {
   --chart-background: var(--desk-bg-surface);
   --chart-foreground: var(--desk-text);
@@ -55,9 +52,12 @@
   --desk-weight-medium: 550;
   --desk-weight-semibold: 650;
 
-  /* Type scale: size and line height in px. Hierarchy comes from weight and muted tone, not size. */
-  --desk-text-page-title: 32px;
-  --desk-leading-page-title: 38px;
+  /* Type scale: page title 30, section title 18, card title 15, body 14, metric numeral 28, label 12.
+     Each level differs in size or tone from its neighbours. */
+  --desk-text-page-title: 30px;
+  --desk-leading-page-title: 36px;
+  --desk-text-section-title: 18px;
+  --desk-leading-section-title: 24px;
   --desk-text-card-title: 15px;
   --desk-leading-card-title: 20px;
   --desk-text-body: 14px;
@@ -68,8 +68,8 @@
   --desk-leading-caption: 16px;
   --desk-text-micro: 11px;
   --desk-leading-micro: 14px;
-  --desk-text-metric: 20px;
-  --desk-leading-metric: 26px;
+  --desk-text-metric: 28px;
+  --desk-leading-metric: 34px;
 
   /* Spacing on a 4px grid. Named by the multiple of 4px. */
   --desk-space-1: 4px;
@@ -90,15 +90,15 @@
   --desk-radius-pill: 999px;
 
   /* Component sizes. */
-  --desk-control-height: 30px;
-  --desk-control-height-small: 26px;
+  --desk-control-height: 32px;
+  --desk-control-height-small: 28px;
   --desk-row-height: 44px;
   --desk-row-height-dense: 36px;
   --desk-nav-row-height: 36px;
-  --desk-topbar-height: 56px;
-  --desk-sidebar-width: 16rem;
-  --desk-rail-width: 3.25rem;
-  --desk-page-width: 84rem;
+  --desk-topbar-height: 52px;
+  --desk-sidebar-width: 15.5rem;
+  --desk-rail-width: 3.5rem;
+  --desk-page-width: 100rem;
 
   /* Stacking order. */
   --desk-z-base: 0;
@@ -120,114 +120,113 @@
   --desk-focus-offset-inset: -2px;
 }
 
-/* Light theme: Orchard's dashboard palette, light values. */
+
 :root {
   color-scheme: light;
 
-  --desk-bg-app: #f7eeee;             /* neutral-app */
-  --desk-bg-surface: #fffafa;         /* neutral-surface */
-  --desk-bg-raised: #fffbfb;          /* neutral-raised */
-  --desk-bg-sunken: #f7eded;          /* neutral-1 */
-  --desk-bg-hover: #f2e6e6;           /* neutral-2 */
-  --desk-bg-active: #eddfdf;          /* neutral-3 */
-  --desk-chrome: #fffafa;             /* neutral-chrome */
-  --desk-chrome-mix: 84%;             /* neutral-chrome-mix: sidebar tint over the frame */
-  --desk-nav-active: #fffafa;         /* the active nav row is the surface */
-  --desk-border: #eddedd;             /* neutral-border */
-  --desk-border-strong: #d8cbcb;      /* neutral-5 */
-  --desk-control-edge: #877c7c;       /* neutral-8: input edge, 3.90:1 on the surface */
-  --desk-ring: color-mix(in oklab, var(--desk-text) 10%, transparent);
+  --desk-bg-app: #f3f3f5;
+  --desk-bg-surface: #ffffff;
+  --desk-bg-raised: #ffffff;
+  --desk-bg-sunken: #f5f5f7;
+  --desk-bg-hover: #ededf0;
+  --desk-bg-active: #e4e4e8;
+  --desk-chrome: #ffffff;
+  --desk-chrome-mix: 100%;
+  --desk-nav-active: var(--desk-accent-soft);
+  --desk-border: #e2e2e6;
+  --desk-border-strong: #cfcfd5;
+  --desk-control-edge: #85858d;
+  --desk-ring: color-mix(in oklab, var(--desk-text) 11%, transparent);
   --desk-scrim: rgb(0 0 0 / 28%);
 
-  --desk-text: #221e1e;               /* neutral-10 */
-  --desk-text-muted: #594f50;         /* neutral-9 */
-  /* neutral-8 (#877c7c) is 3.51:1 on the sunken ground; adjusted to #756a6b, the nearest value at 4.5:1. */
-  --desk-text-faint: #756a6b;
-  --desk-neutral-8: #877c7c;
+  --desk-text: #1c1c1f;
+  --desk-text-muted: #505056;
 
-  --desk-accent: #df3047;             /* accent-7: focus ring and the primary button only */
-  --desk-accent-hover: #c42b3e;       /* accent-8 */
-  --desk-accent-solid: #df3047;       /* accent-solid: filled primary buttons */
-  --desk-accent-solid-hover: #cf193a; /* accent-solid-hover */
-  --desk-accent-text: #ad2c3a;        /* accent-9: links and the active icon */
-  --desk-accent-soft: #f8eded;        /* accent-2 */
-  --desk-on-accent: #ffffff;          /* accent-contrast */
+  --desk-text-faint: #69696f;
+  --desk-neutral-8: #808088;
+
+  --desk-accent: #4c6fc4;
+  --desk-accent-hover: #4262b2;
+  --desk-accent-solid: #4c6fc4;
+  --desk-accent-solid-hover: #4262b2;
+  --desk-accent-text: #3556ad;
+  --desk-accent-soft: #ecf0fa;
+  --desk-on-accent: #ffffff;
   --desk-focus: var(--desk-accent);
 
-  --desk-success-text: #237542;       /* green-9 */
-  --desk-success-bg: #def8e3;         /* green-2 */
-  --desk-success-border: #93f4af;     /* green-4 */
-  --desk-warning-text: #815b1e;       /* amber-9 */
-  --desk-warning-bg: #f8efe2;         /* amber-2 */
-  --desk-warning-border: #f4d6ad;     /* amber-4 */
-  --desk-error-text: #b1282b;         /* red-9 */
-  --desk-error-bg: #f8edec;           /* red-2 */
-  --desk-error-border: #f4d1ce;       /* red-4 */
-  --desk-info-text: #1f63b1;          /* blue-9 */
-  --desk-info-bg: #ebf1f8;            /* blue-2 */
-  --desk-info-border: #cbddf3;        /* blue-4 */
-  --desk-neutral-text: #594f50;       /* neutral-9 */
-  --desk-neutral-bg: #f7eded;         /* neutral-1 */
-  --desk-neutral-border: #e6d8d8;     /* neutral-4 */
+  --desk-success-text: #237542;
+  --desk-success-bg: #e3f8e8;
+  --desk-success-border: #a9ecbd;
+  --desk-warning-text: #815b1e;
+  --desk-warning-bg: #faf0e1;
+  --desk-warning-border: #f0d3a8;
+  --desk-error-text: #b1282b;
+  --desk-error-bg: #fbeced;
+  --desk-error-border: #f4d1ce;
+  --desk-info-text: #1f63b1;
+  --desk-info-bg: #e9f1fb;
+  --desk-info-border: #c7dbf4;
+  --desk-neutral-text: #505056;
+  --desk-neutral-bg: #eeeef1;
+  --desk-neutral-border: #dddde2;
 
-  --desk-shadow-card: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 4%);
+  --desk-shadow-card: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(16 18 24 / 5%), 0 4px 16px -6px rgb(16 18 24 / 10%);
   --desk-shadow-pill: 0 1px 3px color-mix(in oklab, var(--desk-text) 8%, transparent);
   --desk-shadow-floating: 0 0 0 1px var(--desk-ring), 0 4px 12px rgb(0 0 0 / 6%), 0 12px 32px rgb(0 0 0 / 8%);
   --desk-shadow-overlay: 0 0 0 1px var(--desk-ring), 0 12px 24px rgb(0 0 0 / 10%), 0 32px 64px rgb(0 0 0 / 14%);
   --desk-shadow-sidebar: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 5%), 0 16px 40px -16px rgb(0 0 0 / 20%);
 }
 
-/* Dark theme for the system preference, used until the script sets data-theme. An explicit light choice wins.
-   Values: Orchard's dark dashboard palette (the dark block of its neutral, accent and status scales). */
+/* Dark theme for the system preference, used until the script sets data-theme. An explicit light choice wins. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
 
-    --desk-bg-app: #180c0d;           /* neutral-app: near black, warm */
-    --desk-bg-surface: #1c1111;       /* neutral-surface */
-    --desk-bg-raised: #241919;        /* neutral-raised */
-    --desk-bg-sunken: #231819;        /* neutral-1 */
-    --desk-bg-hover: #2a1d1e;         /* neutral-2 */
-    --desk-bg-active: #322425;        /* neutral-3 */
-    --desk-chrome: #241919;           /* neutral-chrome */
-    --desk-chrome-mix: 86%;           /* neutral-chrome-mix */
-    --desk-nav-active: #322425;       /* the active nav row is neutral-3 */
-    --desk-border: #2f2222;           /* neutral-border */
-    --desk-border-strong: #37292a;    /* neutral-4 */
-    --desk-control-edge: #8f8081;     /* neutral-7: input edge, 3:1 on the surface */
+    --desk-bg-app: #0b0c0e;
+    --desk-bg-surface: #17181b;
+    --desk-bg-raised: #222327;
+    --desk-bg-sunken: #1e1f23;
+    --desk-bg-hover: #282a2f;
+    --desk-bg-active: #313339;
+    --desk-chrome: #131416;
+    --desk-chrome-mix: 100%;
+    --desk-nav-active: var(--desk-accent-soft);
+    --desk-border: #2a2c31;
+    --desk-border-strong: #3a3c43;
+    --desk-control-edge: #74757d;
     --desk-scrim: rgb(0 0 0 / 50%);
 
-    --desk-text: #f2ecec;             /* neutral-10 */
-    --desk-text-muted: #a19594;       /* neutral-9 */
-    /* neutral-8 (#837475) is 3.84:1 on the raised ground; adjusted to #8e8080, the nearest value at 4.5:1. */
-    --desk-text-faint: #8e8080;
-  --desk-neutral-8: #837475;
+    --desk-text: #ededf0;
+    --desk-text-muted: #a3a3ab;
 
-    --desk-accent: #eb4b58;           /* accent-7 */
-    --desk-accent-hover: #ec7477;     /* accent-8 */
-    --desk-accent-solid: #da394a;     /* accent-solid */
-    --desk-accent-solid-hover: #ca273d; /* accent-solid-hover */
-    --desk-accent-text: #e8acab;      /* accent-9 */
-    --desk-accent-soft: #321a1a;      /* accent-2 */
-    /* White on accent-solid is 4.50:1. Orchard's dark accent-contrast (#1b1414) is 4.03:1 there, so white is kept. */
+    --desk-text-faint: #8e8e96;
+  --desk-neutral-8: #7a7a82;
+
+    --desk-accent: #7b9ae4;
+    --desk-accent-hover: #93ade9;
+    --desk-accent-solid: #4c6fc4;
+    --desk-accent-solid-hover: #4262b2;
+    --desk-accent-text: #a9c0f5;
+    --desk-accent-soft: #1a2340;
+
     --desk-on-accent: #ffffff;
     --desk-focus: var(--desk-accent);
 
-    --desk-success-text: #74d791;     /* green-9 */
-    --desk-success-bg: #18251b;       /* green-2 */
-    --desk-success-border: #253f2c;   /* green-4 */
-    --desk-warning-text: #e7b36a;     /* amber-9 */
-    --desk-warning-bg: #282016;       /* amber-2 */
-    --desk-warning-border: #433522;   /* amber-4 */
-    --desk-error-text: #eaaca6;       /* red-9 */
-    --desk-error-bg: #331917;         /* red-2 */
-    --desk-error-border: #582724;     /* red-4 */
-    --desk-info-text: #a1c0e9;        /* blue-9 */
-    --desk-info-bg: #162232;          /* blue-2 */
-    --desk-info-border: #223956;      /* blue-4 */
-    --desk-neutral-text: #a19594;     /* neutral-9 */
-    --desk-neutral-bg: #231819;       /* neutral-1 */
-    --desk-neutral-border: #37292a;   /* neutral-4 */
+    --desk-success-text: #74d791;
+    --desk-success-bg: #16271c;
+    --desk-success-border: #27452f;
+    --desk-warning-text: #e7b36a;
+    --desk-warning-bg: #2a2115;
+    --desk-warning-border: #4a3921;
+    --desk-error-text: #f0a9a4;
+    --desk-error-bg: #361a1a;
+    --desk-error-border: #5c2825;
+    --desk-info-text: #a1c0e9;
+    --desk-info-bg: #162334;
+    --desk-info-border: #24395a;
+    --desk-neutral-text: #a3a3ab;
+    --desk-neutral-bg: #232428;
+    --desk-neutral-border: #35373d;
 
     --desk-shadow-card: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 30%);
     --desk-shadow-pill: inset 0 0 0 0.5px var(--desk-border);
@@ -237,53 +236,53 @@
   }
 }
 
-/* Dark theme chosen in the theme switcher (data-theme is set on the element by lib/theme.ts). Same values as above. */
+
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --desk-bg-app: #180c0d;
-  --desk-bg-surface: #1c1111;
-  --desk-bg-raised: #241919;
-  --desk-bg-sunken: #231819;
-  --desk-bg-hover: #2a1d1e;
-  --desk-bg-active: #322425;
-  --desk-chrome: #241919;
-  --desk-chrome-mix: 86%;
-  --desk-nav-active: #322425;
-  --desk-border: #2f2222;
-  --desk-border-strong: #37292a;
-  --desk-control-edge: #8f8081;
+  --desk-bg-app: #0b0c0e;
+  --desk-bg-surface: #17181b;
+  --desk-bg-raised: #222327;
+  --desk-bg-sunken: #1e1f23;
+  --desk-bg-hover: #282a2f;
+  --desk-bg-active: #313339;
+  --desk-chrome: #131416;
+  --desk-chrome-mix: 100%;
+  --desk-nav-active: var(--desk-accent-soft);
+  --desk-border: #2a2c31;
+  --desk-border-strong: #3a3c43;
+  --desk-control-edge: #74757d;
   --desk-scrim: rgb(0 0 0 / 50%);
 
-  --desk-text: #f2ecec;
-  --desk-text-muted: #a19594;
-  --desk-text-faint: #8e8080;
-  --desk-neutral-8: #837475;
+  --desk-text: #ededf0;
+  --desk-text-muted: #a3a3ab;
+  --desk-text-faint: #8e8e96;
+  --desk-neutral-8: #7a7a82;
 
-  --desk-accent: #eb4b58;
-  --desk-accent-hover: #ec7477;
-  --desk-accent-solid: #da394a;
-  --desk-accent-solid-hover: #ca273d;
-  --desk-accent-text: #e8acab;
-  --desk-accent-soft: #321a1a;
+  --desk-accent: #7b9ae4;
+  --desk-accent-hover: #93ade9;
+  --desk-accent-solid: #4c6fc4;
+  --desk-accent-solid-hover: #4262b2;
+  --desk-accent-text: #a9c0f5;
+  --desk-accent-soft: #1a2340;
   --desk-on-accent: #ffffff;
   --desk-focus: var(--desk-accent);
 
   --desk-success-text: #74d791;
-  --desk-success-bg: #18251b;
-  --desk-success-border: #253f2c;
+  --desk-success-bg: #16271c;
+  --desk-success-border: #27452f;
   --desk-warning-text: #e7b36a;
-  --desk-warning-bg: #282016;
-  --desk-warning-border: #433522;
-  --desk-error-text: #eaaca6;
-  --desk-error-bg: #331917;
-  --desk-error-border: #582724;
+  --desk-warning-bg: #2a2115;
+  --desk-warning-border: #4a3921;
+  --desk-error-text: #f0a9a4;
+  --desk-error-bg: #361a1a;
+  --desk-error-border: #5c2825;
   --desk-info-text: #a1c0e9;
-  --desk-info-bg: #162232;
-  --desk-info-border: #223956;
-  --desk-neutral-text: #a19594;
-  --desk-neutral-bg: #231819;
-  --desk-neutral-border: #37292a;
+  --desk-info-bg: #162334;
+  --desk-info-border: #24395a;
+  --desk-neutral-text: #a3a3ab;
+  --desk-neutral-bg: #232428;
+  --desk-neutral-border: #35373d;
 
   --desk-shadow-card: 0 0 0 1px var(--desk-ring), 0 1px 2px rgb(0 0 0 / 30%);
   --desk-shadow-pill: inset 0 0 0 0.5px var(--desk-border);

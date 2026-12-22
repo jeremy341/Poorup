@@ -24,7 +24,8 @@ export default function BotUsageChart({ rows }: BotUsageChartProps) {
         rows: model.table.map(row => [row.provider, row.mode, row.attempted, row.fallbacks, row.rate]),
       }}
     >
-      <ChartCanvas
+      {rows.length === 0 ? <p className="chart-blank">No bot decisions recorded in this window</p> : <ChartCanvas
+        horizontal
         ariaLabel={model.summary}
         axis={model.labels}
         series={[
@@ -35,7 +36,7 @@ export default function BotUsageChart({ rows }: BotUsageChartProps) {
         footers={model.footers}
         unit="decisions"
         height={200}
-      />
+      />}
     </ChartFigure>
   );
 }

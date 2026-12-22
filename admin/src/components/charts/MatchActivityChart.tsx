@@ -1,6 +1,6 @@
 import type { RangeKey } from '../../lib/types';
 import type { WindowSlot } from '../../lib/buckets';
-import { activityModel } from './chart-data';
+import { activityModel, WINDOW_BUCKETS } from './chart-data';
 import ChartCanvas from './ChartCanvas';
 import { ChartFigure } from './ChartFigure';
 
@@ -21,15 +21,16 @@ export default function MatchActivityChart({ range, slots }: MatchActivityChartP
       ]}
       table={{ caption: 'Matches started per bucket (UTC)', headers: ['Bucket (UTC)', 'Matches started'], rows: model.table.map(row => [row.bucket, row.value]) }}
     >
-      <ChartCanvas
+      {model.coverage.reported === 0 ? <p className="chart-blank">Nothing recorded in this window</p> : <ChartCanvas
+        axisTitle={`Matches per ${WINDOW_BUCKETS[range].unit} (UTC)`}
         ariaLabel={model.summary}
         axis={model.axis}
         series={[{ label: 'Matches started', data: model.values, tone: 'primary' }]}
         titles={model.titles}
         footers={model.footers}
         unit="matches"
-        height={200}
-      />
+        height={220}
+      />}
     </ChartFigure>
   );
 }

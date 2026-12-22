@@ -142,7 +142,7 @@ describe('Field and form controls', () => {
   });
 
   it('uses the select and textarea control classes', () => {
-    render(<><Select aria-label="Mode"><option>Fast</option></Select><Textarea aria-label="Message" /></>);
+    render(<><Select aria-label="Mode" options={[{ value: 'fast', label: 'Fast' }]} /><Textarea aria-label="Message" /></>);
     expect(screen.getByRole('combobox', { name: 'Mode' })).toHaveClass('select');
     expect(screen.getByRole('textbox', { name: 'Message' })).toHaveClass('textarea');
   });

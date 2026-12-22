@@ -61,7 +61,7 @@
 .brand-mark { flex: none; width: 24px; height: 24px; display: block; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
 .brand-name {
-  font-size: var(--desk-text-body);
+  font-size: var(--desk-text-card-title);
   font-weight: var(--desk-weight-semibold);
   white-space: nowrap;
 }
@@ -121,11 +121,27 @@
 .nav-link:active { transform: scale(0.98); }
 .nav-link--active,
 .nav-link[aria-current='page'] {
+  position: relative;
   background: var(--desk-nav-active);
-  box-shadow: var(--desk-shadow-pill);
+  font-weight: var(--desk-weight-semibold);
+}
+.nav-link--active:hover,
+.nav-link[aria-current='page']:hover { background: var(--desk-nav-active); }
+.nav-link--active::before,
+.nav-link[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: var(--desk-radius-pill);
+  background: var(--desk-accent);
 }
 .nav-link--active .nav-link-icon,
-.nav-link[aria-current='page'] .nav-link-icon { color: var(--desk-text); }
+.nav-link[aria-current='page'] .nav-link-icon { color: var(--desk-accent-text); }
+
+.nav-link-icon { color: var(--desk-text); }
 
 .nav-link-icon {
   flex: none;
@@ -153,7 +169,7 @@
 .app-shell--collapsed .nav-link { justify-content: center; padding: 0; }
 .app-shell--collapsed .nav-link-icon { color: var(--desk-text-muted); }
 .app-shell--collapsed .nav-link--active .nav-link-icon,
-.app-shell--collapsed .nav-link[aria-current='page'] .nav-link-icon { color: var(--desk-text); }
+.app-shell--collapsed .nav-link[aria-current='page'] .nav-link-icon { color: var(--desk-accent-text); }
 
 /* Workspace: top bar and the scrolling content region ------------------------ */
 .workspace {
@@ -172,6 +188,7 @@
   justify-content: flex-end;
   gap: 16px;
   padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--desk-border);
 }
 .topbar-tools {
   display: flex;
@@ -200,7 +217,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--desk-space-8) var(--desk-space-8) var(--desk-space-16);
+  padding: var(--desk-space-6) var(--desk-space-8) var(--desk-space-16);
 }
 .content:focus { outline: none; }
 
@@ -210,8 +227,8 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--desk-radius-pill);
-  background: var(--desk-bg-sunken);
+  border-radius: var(--desk-radius-control);
+  background: var(--desk-bg-hover);
 }
 .theme-option {
   width: 28px;
@@ -219,7 +236,7 @@
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: var(--desk-radius-pill);
+  border-radius: 8px;
   background: transparent;
   color: var(--desk-text-muted);
 }
@@ -263,16 +280,7 @@
   .sidebar-nav,
   .sidebar-foot { display: none; }
   .mobile-nav { display: block; min-width: 0; }
-  .mobile-nav select {
-    min-height: 36px;
-    max-width: 100%;
-    padding: 4px 8px;
-    border: 0;
-    border-radius: var(--desk-radius-control);
-    background: var(--desk-bg-surface);
-    color: var(--desk-text);
-    box-shadow: inset 0 0 0 1px var(--desk-control-edge);
-  }
+  .mobile-nav .select { min-height: 36px; min-width: 11rem; }
   .topbar { height: auto; min-height: 48px; padding: 6px 8px; gap: 6px; }
   .topbar-tools { flex-wrap: nowrap; gap: 6px; }
   .topbar-tools > .freshness { min-width: 0; overflow: hidden; }
@@ -297,14 +305,13 @@
    the page content starts near the top. Added for the Release page; the tools stay one row at every width. */
 @media (max-height: 480px) {
   .sidebar { padding: 4px 8px; }
-  .mobile-nav select { min-height: 30px; }
+  .mobile-nav .select { min-height: 30px; height: 30px; }
   .topbar { min-height: 40px; padding: 4px 8px; }
   .theme-option,
   .icon-button,
   .topbar .button { min-width: 30px; min-height: 30px; height: 30px; }
   .content { padding: var(--desk-space-3) var(--desk-space-4) var(--desk-space-8); }
   .page-heading > .eyebrow { display: none; }
-  .page-stack { gap: var(--desk-space-3); }
 }
 
 /* Landscape phones (height 480px or less, width 720px or less): the tools row moves onto the sidebar row, so the

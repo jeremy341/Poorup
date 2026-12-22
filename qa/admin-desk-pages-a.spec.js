@@ -93,7 +93,7 @@ async function mockApis(page, target, state) {
   });
   await page.route('**/admin/analytics/balance*', route => {
     const tab = new URL(route.request().url()).searchParams.get('tab');
-    if (tab !== target) return route.fulfill({ json: healthyBalance });
+    if (tab !== target) return route.fulfill({ json: tab === 'bots' && target === 'bots' ? balanceFor(tab, state === 'healthy' || state === 'degraded' ? 'healthy' : state) : healthyBalance });
     return scenarioAnswer(route, state, () => balanceFor(tab, state));
   });
   await page.route(/\/admin\/ops\//, route => mockOpsRead(route, target, state));

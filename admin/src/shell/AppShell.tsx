@@ -9,6 +9,8 @@ import type { ThemePreference } from '../lib/theme';
 import { FreshnessStamp } from '../components/ui/FreshnessStamp';
 import { cn } from '../components/ui/cn';
 import { RouteBoundary } from '../components/ui/RouteBoundary';
+import { Select } from '../components/ui/Select';
+import { Tooltip } from '../components/ui/Tooltip';
 
 interface ShellStatus {
   iso: string | null;
@@ -39,6 +41,7 @@ const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: Lucide
   { value: 'system', label: 'System', icon: Monitor },
 ];
 
+const DESTINATION_OPTIONS = NAV_SECTIONS.flatMap(section => section.items.map(item => ({ value: item.to, label: item.label, group: section.label })));
 const KNOWN_DESTINATIONS = new Set(NAV_SECTIONS.flatMap(section => section.items.map(item => item.to)));
 
 function sameStatus(previous: ShellStatus, next: ShellStatus): boolean {
@@ -123,18 +126,10 @@ function Sidebar({ currentSection, collapsed, toggleSidebar, onNavigate }: {
           <SidebarSection key={section.label} section={section} currentSection={currentSection} />
         ))}
       </nav>
-      <label className="mobile-nav">
-        <span className="sr-only">Desk section</span>
-        <select value={KNOWN_DESTINATIONS.has(currentSection) ? currentSection : ''}
-          onChange={event => onNavigate(event.target.value)}>
-          <option value="" disabled>Choose a section</option>
-          {NAV_SECTIONS.map(section => (
-            <optgroup key={section.label} label={section.label}>
-              {section.items.map(item => <option key={item.to} value={item.to}>{item.label}</option>)}
-            </optgroup>
-          ))}
-        </select>
-      </label>
+      <div className="mobile-nav">
+        <Select aria-label="Desk section" placeholder="Choose a section" options={DESTINATION_OPTIONS}
+          value={KNOWN_DESTINATIONS.has(currentSection) ? currentSection : ''} onValueChange={onNavigate} />
+      </div>
       <div className="sidebar-foot">
         {/* Kept visible at every width: at narrow widths and when collapsed only the icon shows, and aria-label keeps its name. */}
         <a className="nav-link nav-link--muted" href="/admin/legacy" aria-label="Legacy console" title="Legacy console">
@@ -150,17 +145,17 @@ function ThemeSwitch({ preference, setPreference }: { preference: ThemePreferenc
   return (
     <div className="theme-switch" role="group" aria-label="Color theme">
       {THEME_OPTIONS.map(option => (
-        <button
-          key={option.value}
-          type="button"
-          className={cn('theme-option', preference === option.value && 'theme-option--active')}
-          aria-pressed={preference === option.value}
-          onClick={() => setPreference(option.value)}
-          title={`${option.label} theme`}
-        >
-          <option.icon size={15} aria-hidden="true" />
-          <span className="sr-only">{option.label}</span>
-        </button>
+        <Tooltip key={option.value} content={`${option.label} theme`}>
+          <button
+            type="button"
+            className={cn('theme-option', preference === option.value && 'theme-option--active')}
+            aria-pressed={preference === option.value}
+            onClick={() => setPreference(option.value)}
+          >
+            <option.icon size={15} aria-hidden="true" />
+            <span className="sr-only">{option.label}</span>
+          </button>
+        </Tooltip>
       ))}
     </div>
   );

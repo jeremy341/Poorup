@@ -68,6 +68,7 @@ export interface RoomRow {
   ageSeconds: number;
   idleSeconds: number;
   stalled: boolean;
+  firstSeenAt?: string;
 }
 
 export interface OpsRooms {
@@ -107,6 +108,33 @@ export interface OpsAudit {
   };
 }
 
+// One row of the `rulesets` analytics tab: a ruleset preset on a board.
+export interface RulesetRow {
+  rulesetPreset?: string;
+  boardVariant?: string;
+  started?: number;
+  completed?: number;
+  completionRate?: RateMeasure;
+  medianDuration?: RateMeasure;
+}
+
+// One row of the `events` analytics tab: a global event.
+export interface EventRow {
+  eventId?: string;
+  eligibility?: RateMeasure;
+  warningToActive?: RateMeasure;
+  turnout?: RateMeasure;
+  medianDuration?: RateMeasure;
+  recoveryRate?: RateMeasure;
+}
+
+export interface RateMeasure {
+  value?: number | null;
+  numerator?: number;
+  denominator?: number;
+  suppressed?: boolean;
+}
+
 export interface Kpi {
   id: string;
   label: string;
@@ -142,6 +170,9 @@ export interface AnalyticsBalance {
     pendingWrites?: number;
     suppressionCount?: number;
     generatedAt?: string;
+    rejectedEvents?: number;
+    schemaVersion?: number;
+    eventCoverage?: number | null;
   };
   suppression?: { minimumCohort?: number; suppressedPanels?: number };
   filters?: { range?: string; tab?: string };
@@ -161,6 +192,22 @@ export interface BotsReport {
   provider: { state: string; activeLabel: string | null; capPerBot: number | null };
   sinceStart?: { fallbacks: number | null };
   providers: { provider: string; botMode: string; matches: number; decisions: number; fallbacks: number | null; fallbackRate: number | null }[];
+  generatedAt?: string;
+  ai?: { providerState: string; durability?: { pendingWrites: number | null; oldestAt: string | null } };
+}
+
+// One engine row of /admin/analytics/balance?tab=bots (breakdowns[0].rows).
+export interface BotOutcomeRow {
+  botMode: string;
+  provider: string;
+  matches: number;
+  completed?: number;
+  wins?: number;
+  winShare?: { value: number | null; numerator?: number; denominator?: number };
+  completionRate?: { value: number | null; numerator?: number; denominator?: number };
+  medianPlacement?: { value: number | null; denominator?: number };
+  actionAdoption?: Record<string, number>;
+  auctionDecisions?: number;
 }
 
 export interface FunnelWindow {

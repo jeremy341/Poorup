@@ -1,5 +1,5 @@
 import { cloneElement, isValidElement, useId } from 'react';
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
 import { cn } from './cn';
 
 // Controls for forms. The edge is a 1px ring in a colour with 3:1 contrast (WCAG 1.4.11), not a border.
@@ -12,9 +12,7 @@ export function Input({ className, invalid = false, ...rest }: InputHTMLAttribut
   return <input className={cn('input', className)} aria-invalid={invalid || undefined} {...rest} />;
 }
 
-export function Select({ className, invalid = false, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & ControlProps) {
-  return <select className={cn('select', className)} aria-invalid={invalid || undefined} {...rest} />;
-}
+export { Select, type SelectOption, type SelectProps } from './Select';
 
 export function Textarea({ className, invalid = false, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & ControlProps) {
   return <textarea className={cn('textarea', className)} aria-invalid={invalid || undefined} {...rest} />;

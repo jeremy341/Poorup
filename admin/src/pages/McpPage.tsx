@@ -1,15 +1,17 @@
 import { useState, type FormEvent } from 'react';
-import { Copy, KeyRound, Plug } from 'lucide-react';
+import { Copy, KeyRound, Plug, SquareTerminal } from 'lucide-react';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { DataTable, type Column } from '../components/ui/DataTable';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Grid } from '../components/ui/Layout';
 import { Field, Input, Select } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Panel } from '../components/ui/Panel';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { api, toApiFailure } from '../lib/api';
-import { formatUtc } from '../lib/format';
+import { formatRelative, formatUtc } from '../lib/format';
 import type { McpCredential, McpCredentialScope } from '../lib/types';
 import { useAdminResource } from '../lib/useAdminResource';
 import { useShellStatus } from '../shell/AppShell';
@@ -18,7 +20,23 @@ import './mcp.css';
 
 const CLIENTS = ['Codex', 'Claude Code', 'T3 Code'] as const;
 type Client = typeof CLIENTS[number];
+const EXPIRY_OPTIONS = ['7', '30', '90'].map(days => ({ value: days, label: `${days} days` }));
 const SCOPE_LABEL: Record<McpCredentialScope, string> = { read: 'Read only', operate: 'Operate' };
+const SCOPE_HINT: Record<McpCredentialScope, string> = {
+  read: 'Can read desk data. Cannot change anything.',
+  operate: 'Can read desk data and change the live service.',
+};
+
+function ExpiryCell({ expiresAt }: { expiresAt: string }) {
+  const [now] = useState(() => Date.now());
+  const expired = Date.parse(expiresAt) <= now;
+  return (
+    <span className="mcp-expiry">
+      <StatusBadge state={expired ? 'bad' : 'ok'} label={expired ? 'Expired' : `Expires ${formatRelative(expiresAt)}`} />
+      <span className="cell-detail mcp-date">{formatUtc(expiresAt)}</span>
+    </span>
+  );
+}
 
 function clientConfig(client: Client, endpoint: string): { location: string; snippet: string } {
   if (client === 'Codex') {
@@ -65,7 +83,7 @@ function ConnectionsPanel() {
   const endpoint = new URL('/mcp', window.location.origin).href;
   const { location, snippet } = clientConfig(client, endpoint);
   return (
-    <Panel title="Connect a client" description="Use the same server URL for all three clients.">
+    <Panel title="Connect a client" icon={SquareTerminal} description="Use the same server URL for all three clients.">
       <div className="mcp-stack">
         <Field id="mcp-endpoint" label="MCP server URL">
           <Input id="mcp-endpoint" value={endpoint} readOnly />
@@ -106,24 +124,18 @@ function CredentialForm({ busy, disabled, create }: {
         <Input id="mcp-name" name="name" required maxLength={80} placeholder="e.g. Codex on desktop" disabled={disabled} />
       </Field>
       <div className="mcp-fields">
-        <Field id="mcp-access" label="Access">
-          <Select id="mcp-access" value={scope} onChange={event => setScope(event.target.value === 'operate' ? 'operate' : 'read')} disabled={disabled}>
-            <option value="read">Read only</option>
-            <option value="operate">Operate</option>
-          </Select>
+        <Field id="mcp-access" label="Access" hint={SCOPE_HINT[scope]}>
+          <Select id="mcp-access" value={scope} onValueChange={next => setScope(next === 'operate' ? 'operate' : 'read')} disabled={disabled}
+            options={[{ value: 'read', label: SCOPE_LABEL.read }, { value: 'operate', label: SCOPE_LABEL.operate }]} />
         </Field>
         <Field id="mcp-expiration" label="Expires after">
-          <Select id="mcp-expiration" name="expiration" defaultValue="30" disabled={disabled}>
-            <option value="7">7 days</option>
-            <option value="30">30 days</option>
-            <option value="90">90 days</option>
-          </Select>
+          <Select id="mcp-expiration" name="expiration" defaultValue="30" disabled={disabled} options={EXPIRY_OPTIONS} />
         </Field>
       </div>
       {scope === 'operate' && <Alert compact tone="warning" title="Can change live service">
         This credential can change release mode, toggle lockout, and test or activate saved providers.
       </Alert>}
-      <div><Button type="submit" disabled={disabled}><KeyRound size={15} aria-hidden="true" /> {busy ? 'Creating…' : 'Create credential'}</Button></div>
+      <div><Button variant="primary" type="submit" disabled={disabled}><KeyRound size={15} aria-hidden="true" /> {busy ? 'Creating…' : 'Create credential'}</Button></div>
     </form>
   );
 }
@@ -171,9 +183,10 @@ export function McpPage() {
   }
 
   const columns: Column<McpCredential>[] = [
-    { key: 'name', header: 'Name', render: row => row.name },
-    { key: 'scope', header: 'Access', render: row => <StatusBadge state={row.scope === 'operate' ? 'warn' : 'unknown'} label={SCOPE_LABEL[row.scope]} /> },
-    { key: 'expires', header: 'Expires', render: row => formatUtc(row.expiresAt), sortValue: row => row.expiresAt },
+    { key: 'name', header: 'Name', render: row => <span className="cell-primary">{row.name}</span>, sortValue: row => row.name },
+    { key: 'scope', header: 'Access', render: row => <StatusBadge state={row.scope === 'operate' ? 'warn' : 'unknown'} label={SCOPE_LABEL[row.scope]} />, sortValue: row => row.scope },
+    { key: 'created', header: 'Created', render: row => <span className="mcp-date">{formatUtc(row.createdAt)}</span>, sortValue: row => row.createdAt },
+    { key: 'expires', header: 'Expiry', render: row => <ExpiryCell expiresAt={row.expiresAt} />, sortValue: row => row.expiresAt },
     { key: 'actions', header: 'Actions', align: 'right', render: row => (
       <Button variant="ghost" size="small" type="button" aria-label={`Revoke ${row.name}`} disabled={busy !== null} onClick={() => setTarget(row)}>Revoke</Button>
     ) },
@@ -184,33 +197,34 @@ export function McpPage() {
       <PageHeader title="MCP connections" description="Connect Codex, Claude Code, or T3 Code to Admin Desk." />
       {isDenied(result) ? <DeniedGate refresh={refresh} /> : (
         <>
-          <div className="mcp-layout">
-            <Panel title="Create a credential" description="Give each client an expiring token you can revoke on its own.">
+          <PanelNotice result={result} refresh={refresh} />
+          {message && <Alert tone={message.tone} title={message.text} role={message.tone === 'error' ? 'alert' : 'status'} />}
+          {issued && (
+            <Alert tone="success" title="Credential created" role="status">
               <div className="mcp-stack">
-                <PanelNotice result={result} refresh={refresh} />
-                {message && <Alert tone={message.tone} title={message.text} role={message.tone === 'error' ? 'alert' : 'status'} />}
-                {issued && (
-                  <Alert tone="success" title="Credential created" role="status">
-                    <div className="mcp-stack">
-                      <p>Copy this token now. It is shown only once.</p>
-                      <Input value={issued.token} aria-label="New credential token" readOnly autoComplete="off" spellCheck={false} />
-                      <div className="mcp-actions">
-                        <CopyButton value={issued.token} label="Copy token" />
-                        <Button variant="ghost" size="small" type="button" onClick={() => setIssued(null)}>Hide token</Button>
-                      </div>
-                    </div>
-                  </Alert>
-                )}
-                <CredentialForm busy={busy === 'create'} disabled={!result.data || busy !== null || issued !== null} create={input => void create(input)} />
+                <p>Copy this token now. It is shown only once.</p>
+                <Input value={issued.token} aria-label="New credential token" readOnly autoComplete="off" spellCheck={false} />
+                <div className="mcp-actions">
+                  <CopyButton value={issued.token} label="Copy token" />
+                  <Button variant="ghost" size="small" type="button" onClick={() => setIssued(null)}>Hide token</Button>
+                </div>
               </div>
+            </Alert>
+          )}
+          <Panel title="Your credentials" icon={KeyRound} busy={refreshing} flush={Boolean(result.data?.tokens.length)}
+            description="Each client gets its own expiring token, revocable on its own.">
+            {result.data ? (result.data.tokens.length === 0 ? (
+              <EmptyState icon={Plug} title="No credentials yet" description="Create one below, then paste the client configuration into your coding agent." />
+            ) : (
+              <DataTable caption="Your MCP credentials" columns={columns} rows={result.data.tokens} rowKey={row => row.id} />
+            )) : result.status === 'loading' ? <SkeletonBlock rows={2} /> : <p className="subsection-note">Credentials could not be loaded.</p>}
+          </Panel>
+          <Grid layout="two" align="start">
+            <Panel title="Create a credential" icon={KeyRound}>
+              <CredentialForm busy={busy === 'create'} disabled={!result.data || busy !== null || issued !== null} create={input => void create(input)} />
             </Panel>
             <ConnectionsPanel />
-          </div>
-          <Panel title="Your credentials" busy={refreshing}>
-            {result.data ? <DataTable caption="Your MCP credentials" columns={columns} rows={result.data.tokens} rowKey={row => row.id}
-              emptyState={<p><Plug size={15} aria-hidden="true" /> No credentials yet.</p>} />
-              : result.status === 'loading' ? <SkeletonBlock rows={2} /> : null}
-          </Panel>
+          </Grid>
           <ConfirmDialog open={target !== null} title="Revoke credential?" description={`${target?.name ?? 'This credential'} will lose access immediately.`}
             confirmLabel="Revoke" destructive busy={busy === 'revoke'} onConfirm={() => void revoke()} onCancel={() => setTarget(null)} />
         </>

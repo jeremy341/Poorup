@@ -62,12 +62,12 @@ for (const scheme of ['light', 'dark']) {
       await expect(page.getByRole('heading', { name: /needs? attention/ })).toHaveCount(0);
       await expect.poll(() => page.locator('.brand-mark').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
       await expect(page.getByTestId('stat-tile').filter({ hasText: 'Open connections' })).toContainText('24');
-      await expect(page.getByTestId('stat-tile').filter({ hasText: 'Room reconnects' })).toContainText('7');
+      await expect(page.getByRole('region', { name: 'Since server start' })).toContainText('7');
       await expect(page.getByTestId('freshness')).toContainText('Updated');
-      const chart = page.locator('canvas[role="img"]').first();
+      const chart = page.locator('.chart-canvas[role="img"]').first();
       await expect(chart).toBeVisible();
       await expect(chart).toHaveAttribute('aria-label', /matches started/);
-      await expect.poll(() => chart.evaluate(canvas => canvas.width)).toBeGreaterThan(0);
+      await expect(chart.locator('svg rect').first()).toBeAttached();
       await expectNoDocumentOverflow(page, true);
       await captureScreenshot(page, testInfo, { group: 'admin-desk', surfaceId: `healthy-${scheme}`, label: `Healthy overview · ${scheme}` });
     });
@@ -122,9 +122,10 @@ for (const scheme of ['light', 'dark']) {
       await mockApis(page, { status: emptyStatus, balance: emptyBalance });
       await page.goto('/admin/overview');
       await expect(page.getByText('Nothing to measure yet')).toBeVisible();
-      await expect(page.getByTestId('stat-tile')).toHaveCount(9);
+      await expect(page.getByTestId('stat-tile')).toHaveCount(5);
       await expect(page.locator('[data-testid="stat-tile"][data-state="zero"]')).toHaveCount(0);
-      await expect(page.locator('[data-testid="stat-tile"][data-state="unobserved"]')).toHaveCount(9);
+      await expect(page.locator('[data-testid="stat-tile"][data-state="unobserved"]')).toHaveCount(5);
+      await expect(page.getByRole('region', { name: 'Since server start' }).getByText('Not recorded')).toHaveCount(4);
       await expect(page.getByText('Open connections')).toBeVisible();
       await captureScreenshot(page, testInfo, { group: 'admin-desk', surfaceId: `empty-${scheme}`, label: `Empty server · ${scheme}` });
     });
@@ -144,7 +145,8 @@ test.describe('shell contracts', () => {
     await expectNoDocumentOverflow(page, true);
     const pane = page.locator('.content');
     await expect.poll(() => pane.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-    await page.getByRole('combobox', { name: 'Desk section' }).selectOption('/release');
+    await page.getByRole('combobox', { name: 'Desk section' }).click();
+    await page.getByRole('option', { name: 'Release', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Release controls' })).toBeVisible();
     await expectNoDocumentOverflow(page, true);
     await expect.poll(() => pane.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
@@ -163,7 +165,7 @@ test.describe('shell contracts', () => {
     await mockApis(page);
     const response = await page.goto('/admin/overview');
     expect(await response.headerValue('content-security-policy')).toContain('script-src');
-    const chart = page.locator('canvas[role="img"]').first();
+    const chart = page.locator('.chart-canvas[role="img"]').first();
     await expect(chart).toBeVisible();
     await expect(chart).toHaveAttribute('aria-label', /matches started/);
     await chart.scrollIntoViewIfNeeded();
@@ -239,7 +241,7 @@ test.describe('shell contracts', () => {
     await expect(result).toContainText('Persistence unconfirmed');
     await expect(result).toContainText('Audit recorded');
     await page.getByRole('link', { name: 'View release audit' }).click();
-    await expect(page.getByLabel('Filter by area')).toHaveValue('release');
+    await expect(page.getByRole('combobox', { name: 'Filter by area' })).toHaveText('Release');
     await expect(page.getByText('admin-1234abcd')).toBeVisible();
     await expect(page.getByText('admin-99aa55bb')).toHaveCount(0);
   });
