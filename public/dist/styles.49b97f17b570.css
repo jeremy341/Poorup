@@ -3438,7 +3438,7 @@ button[id$="-close"],
     min-height: 100%;
   }
   .title-screen-join { min-height: 60px; }
-  #quick-play-btn { min-height: 44px; }
+  #join-code-btn { min-height: 44px; }
 
   #view-game { height: 100vh; overflow: hidden; }
   .game-main {
@@ -6808,6 +6808,7 @@ a.rules-index-link { text-decoration: none; }
 #view-home .home-entry-desk .title-screen-play { min-height: 84px; }
 #view-home .home-entry-desk .title-screen-play .cta-text { font-size: 20px; }
 #view-home .home-entry-desk .title-screen-secondary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#view-home .home-entry-desk .title-screen-secondary .title-screen-computer { grid-column: 1 / -1; border-color: transparent; text-decoration: underline; text-underline-offset: 4px; }
 #view-home .chair-name[hidden] { display: none; }
 #view-home .home-alias-error:empty { display: none; }
 #view-home .title-screen-kicker { display: none; }

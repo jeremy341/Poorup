@@ -25,7 +25,7 @@ test('in-game player card stays compact at desktop and iPad sizes', async ({ pag
 
   await guest.goto('/');
   await guest.locator('#home-alias').fill('UXGUEST');
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill(roomCode);
   await guest.locator('#join-nickname').fill('UXGUEST');
   await guest.locator('#join-room-submit').click();

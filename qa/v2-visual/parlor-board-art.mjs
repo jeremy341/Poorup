@@ -24,7 +24,7 @@ async function enterRoom(host, peer, code, variant) {
   await peer.goto(server.url + '/?client=react');
   await expect(peer.locator('html')).toHaveAttribute('data-poorup-client', 'react');
   await peer.locator('#home-alias').fill('MORGAN');
-  await peer.locator('#play-now-btn').click();
+  await peer.locator('#join-code-btn').click();
   await peer.locator('#room-join').fill(code);
   await peer.locator('#join-nickname').fill('MORGAN');
   await peer.locator('#join-room-submit').click();

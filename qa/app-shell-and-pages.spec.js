@@ -227,7 +227,7 @@ test.describe('Poorup ruleset and social surfaces', () => {
 
     await guest.goto('/');
     await guest.locator('#home-alias').fill('BETA');
-    await guest.locator('#play-now-btn').click();
+    await guest.locator('#join-code-btn').click();
     await guest.locator('#room-join').fill(metroCode);
     await guest.locator('#join-nickname').fill('BETA');
     await guest.locator('#join-room-submit').click();
@@ -470,7 +470,7 @@ test.describe('Landscape iPad desk contract', () => {
 
     await guest.goto('/');
     await guest.locator('#home-alias').fill('BETA');
-    await guest.locator('#play-now-btn').click();
+    await guest.locator('#join-code-btn').click();
     await guest.locator('#room-join').fill(code);
     await guest.locator('#join-nickname').fill('BETA');
     await guest.locator('#join-room-submit').click();

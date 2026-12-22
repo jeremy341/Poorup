@@ -8,16 +8,16 @@ function trackSentFrames(page) {
 }
 const sentEvent = (sent, name) => sent.some(frame => frame.includes(`"${name}"`));
 
-test.describe('Play Now and Quick Play', () => {
-  test('Play Now opens Join Room and never joins, creates or queues anything', async ({ page }) => {
+test.describe('Play Now and Join with code', () => {
+  test('Join with code opens Join Room and never joins, creates or queues anything', async ({ page }) => {
     const sent = trackSentFrames(page);
     await page.goto('/');
     await page.locator('#home-alias').fill('PLAYNOW');
     await expect(page.locator('#open-join-btn')).toHaveCount(0);
     await expect(page.locator('#play-now-btn')).toHaveText(/Play Now/);
-    await expect(page.locator('#quick-play-btn')).toHaveText('Quick Play');
+    await expect(page.locator('#join-code-btn')).toHaveText('Join with code');
     sent.length = 0;
-    await page.locator('#play-now-btn').click();
+    await page.locator('#join-code-btn').click();
     await expect(page.locator('#rooms-modal')).toBeVisible();
     await expect(page.locator('#rooms-panel-join')).toBeVisible();
     await expect(page.locator('#room-join')).toBeFocused();
@@ -28,21 +28,19 @@ test.describe('Play Now and Quick Play', () => {
     await expect(page.locator('#view-home')).toBeVisible();
   });
 
-  test('About Play Now opens the same Join Room modal without joining', async ({ page }) => {
-    const sent = trackSentFrames(page);
+  test('About Play Now starts a table like the home button', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#home-alias').fill('ABOUTGUEST');
+    await page.locator('#home-alias').press('Tab');
     await page.goto('/about');
     await page.locator('#about-page-content [data-play-now]').click();
-    await expect(page.locator('#view-home')).toBeVisible();
-    await expect(page.locator('#rooms-modal')).toBeVisible();
-    await expect(page.locator('#rooms-panel-join')).toBeVisible();
-    await page.waitForTimeout(300);
-    for (const event of ['create-room', 'join-room']) expect(sentEvent(sent, event), event).toBe(false);
+    await expect(page.locator('#view-game')).toBeVisible();
   });
 
-  test('Quick Play is the automatic path: it hosts a public table when none is open', async ({ page }) => {
+  test('Play Now is the automatic path: it hosts a public table when none is open', async ({ page }) => {
     await page.goto('/');
     await page.locator('#home-alias').fill('QUICKGUEST');
-    await page.locator('#quick-play-btn').click();
+    await page.locator('#play-now-btn').click();
     await page.waitForFunction(() => [...document.querySelectorAll('#setup-wrap, #lobby-start-btn')].some(el => el.getClientRects().length > 0));
     await expect(page.locator('#view-game')).toBeVisible();
   });
@@ -54,8 +52,8 @@ test.describe('Play Now and Quick Play', () => {
     for (const key of ['b', 'c', 'j', 'p', 'l', 'r', 'Space']) await page.keyboard.press(key);
     await expect(page.locator('#rooms-modal')).toBeHidden();
     await expect(page.locator('#view-home')).toBeVisible();
-    // Native activation still works: Tab to Play Now and press Enter.
-    await page.locator('#play-now-btn').focus();
+    // Native activation still works: Tab to Join with code and press Enter.
+    await page.locator('#join-code-btn').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#rooms-modal')).toBeVisible();
   });
@@ -76,7 +74,7 @@ test.describe('Lobby readiness', () => {
     const guest = await context.newPage();
     await guest.goto('/');
     await guest.locator('#home-alias').fill('RDYGUEST');
-    await guest.locator('#play-now-btn').click();
+    await guest.locator('#join-code-btn').click();
     await guest.locator('#room-join').fill(code);
     await guest.locator('#join-nickname').fill('RDYGUEST');
     await guest.locator('#join-room-submit').click();

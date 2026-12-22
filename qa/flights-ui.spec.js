@@ -20,7 +20,7 @@ async function createGameWithFlights(page, context, code) {
 
   await guest.goto('/');
   await guest.locator('#home-alias').fill('FLYGUEST');
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('FLYGUEST');
   await guest.locator('#join-room-submit').click();

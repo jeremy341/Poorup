@@ -139,7 +139,7 @@ async function createRound(page, browser, boardVariant) {
   await page.locator('#setup-start-btn').click();
   await page.locator('[data-setting="boardVariant"]').selectOption(boardVariant);
   await openApp(guest, new URL('/', page.url()).href);
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('LAYOUT GUEST');
   await guest.locator('#join-room-submit').click();

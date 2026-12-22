@@ -102,7 +102,7 @@ async function eventFixture(page, mode, width) {
 
 async function join(page, name, code) {
   await page.locator('#home-alias').fill(name);
-  await page.locator('#play-now-btn').click();
+  await page.locator('#join-code-btn').click();
   await page.locator('#room-join').fill(code);
   await page.locator('#join-nickname').fill(name);
   await page.locator('#join-room-submit').click();

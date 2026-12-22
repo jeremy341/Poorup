@@ -15,7 +15,7 @@ for (const renderer of ['legacy', 'react']) {
       await host.locator('#room-create-btn').click();
       await host.locator('#setup-start-btn').click();
       await openApp(guest, new URL(`/?client=${renderer}`, host.url()).href);
-      await guest.locator('#play-now-btn').click();
+      await guest.locator('#join-code-btn').click();
       await guest.locator('#room-join').fill(code);
       await guest.locator('#join-nickname').fill('FOCUS GUEST');
       await guest.locator('#join-room-submit').click();

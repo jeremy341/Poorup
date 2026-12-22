@@ -36,7 +36,7 @@ async function enterRoom(seat, hostRenderer, board) {
   await expect(auction).toHaveAttribute('aria-pressed', 'false');
 
   const guest = await seat(hostRenderer === 'react' ? 'legacy' : 'react', 'MORGAN');
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill('RENTQA');
   await guest.locator('#join-nickname').fill('MORGAN');
   await guest.locator('#join-room-submit').click();

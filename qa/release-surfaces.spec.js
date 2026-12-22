@@ -90,7 +90,7 @@ test.describe('release surface evidence', () => {
 
     await guest.goto('/');
     await guest.locator('#home-alias').fill('RELEASEGUEST');
-    await guest.locator('#play-now-btn').click();
+    await guest.locator('#join-code-btn').click();
     await guest.locator('#room-join').fill(roomCode);
     await guest.locator('#join-nickname').fill('RELEASEGUEST');
     await guest.locator('#join-room-submit').click();
