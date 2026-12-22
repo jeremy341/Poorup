@@ -22,7 +22,8 @@ const deeds = source("./clientDeedsRender.js");
 const detail = source("./clientDeedDetailUi.js");
 const modals = source("./clientGameModalsUi.js");
 const sync = source("../client-v2/src/gameplay/stateSync.ts");
-const rail = source("./clientRailRender.js");
+// The Deals projection and the HTML that prints it live in two modules.
+const rail = source("./clientRailRender.js") + source("./clientRailDeals.js");
 const styles = siteCss();
 const deedStyles = styles;
 const dealUi = source("./clientDealUi.js");

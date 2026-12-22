@@ -34,6 +34,10 @@ export function setHtml(el: Element | null | undefined, html: unknown) {
   return true;
 }
 
+export function hasInPlaceMutation(el: Element | null | undefined) {
+  return Boolean(el?.querySelector(IN_PLACE_MUTATION_SELECTOR));
+}
+
 // Assigning textContent always replaces the text node and invalidates layout, even with the same text.
 // Renders that repeat the same label every pass use this to write only when the text really changed.
 export function setText(el: Node | null | undefined, text: unknown) {

@@ -69,7 +69,7 @@ check("unavailableOfferShowsServerReason", () => {
   configureBankLoanUi({ getOffer: () => ({ available: false, reason }) });
   assert.match(rail, /data-bank-offer-reason/);
   assert.equal(bankLoanConfirmationHTML({ available: false, reason }), "");
-  assert.ok(rail.includes("esc(offer.reason)"));
+  assert.ok(rail.includes("esc(action.reason)"));
 });
 
 check("cancelRestoresFocusToRailTrigger", () => {

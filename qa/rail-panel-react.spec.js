@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { openApp } from './support/open-app.mjs';
 
-// The React Activity and spectator panels must publish the same DOM, focus and
+// The React Deals, Activity and spectator panels must publish the same DOM, focus and
 // keyboard behaviour as the legacy HTML rail, from the same room state.
 test.beforeEach(({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1440x900', 'Renderer contract, not a layout check');
@@ -69,6 +69,96 @@ test('Activity and spectator panels match the legacy markup', async ({ page, con
   }
 });
 
+const DEALS_FIXTURES = [
+  { name: 'needs you, empty table', filter: 'needs-you' },
+  { name: 'needs you, trading off', filter: 'needs-you', table: true, trading: false },
+  { name: 'needs you, full', filter: 'needs-you', table: true, offer: 'hybrid', trade: 'incoming', debts: true, loan: 'offer' },
+  { name: 'needs you, not playing, finance off', filter: 'needs-you', table: true, phase: 'lobby', finance: false, loan: 'refused' },
+  { name: 'active, every position', filter: 'active', table: true, debts: true, loan: 'active' },
+  { name: 'active, empty, defaulted', filter: 'active', table: true, loan: 'defaulted', open: true },
+  { name: 'outgoing, both', filter: 'outgoing', table: true, pending: true, trade: 'outgoing' },
+  { name: 'outgoing, empty', filter: 'outgoing', table: true },
+];
+
+// Runs in the page: put one Deals situation into the room state and paint it.
+async function seedDeals(value) {
+  const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
+  const me = { id: 'p1', serverId: 's1', name: 'LOCAL', textColor: '#e8d3ab', color: '#cfa75f', cash: 1234 };
+  const them = { id: 'p2', serverId: 's2', name: '<b>"THEM" & CO</b>', textColor: '#7bd88f', color: '#35a653', cash: 90 };
+  const pair = (from, to) => ({ fromPlayerId: from.serverId, fromPlayerName: from.name, toPlayerId: to.serverId, toPlayerName: to.name });
+  const contract = { id: 'c-offer', kind: value.offer || 'loan', amount: 380, premiumRate: 10, durationRounds: 4, conversionShare: 15, propertyIndex: 5 };
+  Object.assign(state, { phase: value.phase || 'playing', turnIndex: 0, tab: 'deals', dealsFilter: value.filter, financeBankOpen: Boolean(value.open) });
+  Object.assign(state.settings, { trading: value.trading !== false, playerFinance: value.finance !== false, bankLoans: Boolean(value.loan) });
+  state.players = value.table ? [me, them] : [me];
+  state.owners = { 1: 'p1', 3: 'p2', 5: 'p2' };
+  state.playerContractOffer = value.offer ? { ...contract, ...pair(them, me) } : null;
+  state.playerContracts = {
+    pending: value.pending ? { ...contract, ...pair(me, them) } : null,
+    active: value.debts ? [
+      { id: 'c-due', kind: 'loan', status: 'due', remaining: 275, dueRound: 7, cureRound: 8, ...pair(them, me) },
+      { id: 'c-lent', kind: 'hybrid', status: 'active', remaining: 90, dueRound: 9, conversionShare: 20, ...pair(me, them) },
+      { id: 'c-rent', kind: 'equity', status: 'active', equityShare: 15, expiresRound: 12, rentShareVersion: 1, ...pair(me, them) },
+      { id: 'c-private', kind: 'loan', status: 'active', fromPlayerName: 'A', toPlayerName: 'B' },
+    ] : [],
+  };
+  state.serverTiles = value.debts ? [{ index: 3, equityShares: [{ holderId: 's1', share: 15, contractId: 'c-rent', rentShareVersion: 1 }, { holderId: 'p1', share: 5 }] }] : [];
+  state.offers = value.trade === 'incoming' ? [{ id: 't-in', from: 's2', to: 's1', fromPlayerName: them.name, wantDeeds: [1], wantCash: 125 }] : [];
+  state.pendingTrade = value.trade === 'outgoing' ? { id: 't-out', fromPlayerId: 's1', toPlayerId: 's2', toPlayerName: them.name, giveCash: 55, givePropertyIndexes: [1] } : null;
+  me.bankLoan = value.loan === 'active' || value.loan === 'defaulted' ? { status: value.loan, remaining: 240, dueRound: 8, cureRound: 9, collateralName: 'ACC AIRPORT' } : null;
+  me.bankLoanOffer = value.loan === 'offer' ? { available: true, principal: 300, premium: 150, totalDue: 450, dueRound: 10, severity: 'predatory' }
+    : value.loan === 'refused' ? { available: false, reason: 'Cash is too high.' } : null;
+  renderRightRail();
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  // Whitespace between the legacy template's flex children is not rendered.
+  const describe = (node) => node.nodeType === 3 ? node.textContent : [
+    node.tagName,
+    Object.fromEntries([...node.attributes].map(a => [a.name, a.name === 'style' ? node.style.cssText : a.value]).sort()),
+    ...[...node.childNodes].filter(child => child.nodeType !== 3 || child.textContent.trim()).map(describe),
+  ];
+  const body = document.querySelector('#right-rail-body');
+  const mount = body.querySelector(':scope > #react-rail-panel');
+  return { react: Boolean(mount), dom: [...(mount || body).childNodes].map(describe) };
+}
+
+test('Deals panel matches the legacy markup', async ({ page, context }) => {
+  const legacy = await context.newPage();
+  await openApp(page, '/?client=react');
+  await openApp(legacy, '/?client=legacy');
+  for (const fixture of DEALS_FIXTURES) {
+    const react = await page.evaluate(seedDeals, fixture);
+    const html = await legacy.evaluate(seedDeals, fixture);
+    expect(react.react, fixture.name).toBe(true);
+    expect(html.react, fixture.name).toBe(false);
+    expect(react.dom, fixture.name).toEqual(html.dom);
+  }
+});
+
+for (const renderer of ['react', 'legacy']) {
+  test(`${renderer}: Deals keeps typed amounts until the panel changes or an action was pending`, async ({ page }) => {
+    await openApp(page, `/?client=${renderer}`);
+    await page.evaluate(seedDeals, { filter: 'active', table: true, debts: true, loan: 'active', open: true });
+    const values = await page.evaluate(async () => {
+      const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
+      const amount = () => document.querySelector('[data-bank-repay-amount]');
+      const seen = [];
+      const paint = () => { renderRightRail(); seen.push(amount().value); };
+      amount().value = '12';
+      paint();
+      state.players[0].bankLoan = { ...state.players[0].bankLoan, remaining: 200 };
+      paint();
+      amount().value = '13';
+      const button = document.querySelector('[data-bank-action]');
+      button.disabled = true;
+      button.dataset.pending = 'true';
+      button.querySelector('.cta-text').textContent = 'PROCESSING…';
+      paint();
+      seen.push(document.querySelector('[data-bank-action]').textContent);
+      return seen;
+    });
+    expect(values).toEqual(['12', '200', '200', 'REPAY']);
+  });
+}
+
 test('switching rail surfaces leaves a single owner of the rail body', async ({ page }) => {
   await openApp(page, '/?client=react');
   const owners = await page.evaluate(async () => {
@@ -83,7 +173,7 @@ test('switching rail surfaces leaves a single owner of the rail body', async ({ 
     });
   });
   expect(owners).toEqual([
-    ['react-holdings'], ['react-rail-panel'], ['deals-panel'], ['react-rail-panel'],
+    ['react-holdings'], ['react-rail-panel'], ['react-rail-panel'], ['react-rail-panel'],
     ['react-rail-panel'], ['react-rail-panel'], ['react-holdings'],
   ]);
 });
