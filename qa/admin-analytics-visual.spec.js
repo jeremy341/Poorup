@@ -184,6 +184,13 @@ test.describe('admin analytics visual evidence at native desktop', () => {
   test('captures every surface and the major data states for native inspection', async ({ page }, testInfo) => {
     test.skip(!process.env.POORUP_VISUAL_CAPTURE_DIR && testInfo.project.name !== 'desktop-1920x1080', 'Evidence is captured only at 1920x1080 outside the visual capture matrix.');
     const artifactRoot = path.resolve(process.env.POORUP_VISUAL_CAPTURE_DIR ? 'qa-artifacts/admin-analytics-1920' : path.join(testInfo.outputDir, 'admin-analytics-1920'));
+    const merged = { ...FIXTURE, breakdowns: [{ ...SPECIALIZED_MODELS.matches, ...SPECIALIZED_MODELS.economy }] };
+    for (const tab of ['status', 'matches', 'economy', 'rooms', 'bots', 'release']) {
+      await openFixture(page, merged, 200, tab, 'degraded');
+      if (['status', 'matches'].includes(tab)) await expect.poll(() => page.locator(`#analytics-panel-${tab} .analytics-chart-engine svg`).count()).toBeGreaterThan(0);
+      if (tab === 'economy') await expect(page.locator('#analytics-panel-economy .economy-adoption-row')).toHaveCount(2);
+      await captureScreenshot(page, testInfo, { group: 'admin', surfaceId: `admin-${tab}`, label: `Admin ${tab}`, fallbackPath: path.join(artifactRoot, `${tab}-verified.png`) });
+    }
     await openFixture(page, { ...FIXTURE, dataQuality: { fresh: false, stale: true } });
     await captureScreenshot(page, testInfo, { group: 'admin', surfaceId: 'admin-state-stale', label: 'Admin stale state', fallbackPath: path.join(artifactRoot, 'state-stale.png') });
     await openFixture(page, { ...FIXTURE, overview: { kpis: [] }, series: [], breakdowns: [], metrics: {} });

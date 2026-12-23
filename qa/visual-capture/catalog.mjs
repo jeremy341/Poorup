@@ -63,7 +63,7 @@ export const captureCatalog = Object.freeze([
   {
     group: 'admin',
     file: 'admin-analytics-visual.spec.js',
-    testTitle: 'captures every tab and major data state for native inspection',
+    testTitle: 'captures every surface and the major data states for native inspection',
     surfaceIds: adminSurfaceIds,
   },
   {
