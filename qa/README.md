@@ -25,7 +25,7 @@ POORUP_QA_BASE_URL=http://127.0.0.1:8125 npx playwright test -c qa/playwright.co
 `POORUP_QA_RETRIES` overrides the retry count (the config default is 1 in CI and 0 locally; the CI browser shards set it to 0). Every
 spec runs once per project; a project is a viewport profile defined in
 `qa/visual-capture/viewports.mjs` (desktop 1440x900 up to 4K, and landscape iPad
-sizes). CI runs the `desktop-1920x1080` and `ipad-1194x834` projects in four
+sizes). CI runs the `desktop-1920x1080` and `ipad-1194x834` projects in six
 shards. Specs that only make sense at some sizes call `test.skip` on the project
 name.
 
@@ -56,7 +56,8 @@ name.
   so renaming either breaks the capture plan; its `*.test.mjs` files run in
   `npm test`.
 - `load/`: the opt-in Socket.IO capacity harness; see [load/README.md](load/README.md).
-- `test-timings.json`: per-suite durations used to balance CI shards. Refresh
+- `test-timings.json`: per-suite durations; CI and the runner start the slowest
+  suites first, and `--shard` uses them to balance. Refresh
   with `npm run timings:refresh`.
 - `playwright.config.js`: projects, retries and the auto-started server.
 
