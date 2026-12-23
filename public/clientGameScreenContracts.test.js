@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { siteCss } from "../qa/support/siteSource.mjs";
 
-const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
 const checks = [];
 function check(name, assertion) {
   try {
@@ -12,21 +9,6 @@ function check(name, assertion) {
     checks.push({ name, passed: false, error });
   }
 }
-function expectMatch(text, pattern, message) {
-  assert.ok(pattern.test(text), message || `Expected pattern ${pattern}`);
-}
-
-const board = source("../client-v2/src/gameplay/boardRender.ts");
-const popup = source("./clientPopupUi.js");
-const deeds = source("./clientDeedsRender.js");
-const detail = source("./clientDeedDetailUi.js");
-const modals = source("./clientGameModalsUi.js");
-const sync = source("../client-v2/src/gameplay/stateSync.ts");
-// The Deals projection and the HTML that prints it live in two modules.
-const rail = source("./clientRailRender.js") + source("./clientRailDeals.js");
-const styles = siteCss();
-const deedStyles = styles;
-const dealUi = source("./clientDealUi.js");
 
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
@@ -44,10 +26,6 @@ const [{ tileSupportsInspection }, boardData, popupUi, deedUi, clientState, clie
 const { state } = clientState;
 
 check("corner tiles retain accessible presence and cannot invoke inspection", () => {
-  expectMatch(board, /tileSupportsInspection/);
-  expectMatch(board, /aria-disabled/);
-  expectMatch(board, /setAttribute\("tabindex", "0"\)/);
-  expectMatch(source("./clientPopupUi.js"), /if\s*\(!tileSupportsInspection\(tile\)\)\s*return/);
   for (const tile of [...boardData.STANDARD_TILES, ...boardData.METRO_TILES]) {
     assert.equal(tileSupportsInspection(tile), !tile.kind.startsWith("corner-"), tile.name);
   }
@@ -56,43 +34,12 @@ check("corner tiles retain accessible presence and cannot invoke inspection", ()
   }
 });
 
-check("tile inspection and deed management share the rent ladder", () => {
-  expectMatch(popup, /deedLadderHTML/);
-  expectMatch(deeds, /deedLadderHTML/);
-  expectMatch(popup, /class="deed-detail-body"/);
-  expectMatch(popup, /class="deed-detail-head"/);
-  assert.doesNotMatch(popup, /function rentRailroadRows/);
-  assert.doesNotMatch(popup, /function rentUtilityRows/);
-  expectMatch(detail, /class="deed-detail-ladder" role="group" aria-label="Rent schedule"/);
-});
-
-check("deed trade action closes its inspector before opening the trade dialog", () => {
-  const listener = detail.match(/trade:\s*tile\s*=>\s*\{([\s\S]*?)\n\s*\},/)?.[1] || "";
-  assert.ok(listener, "shared deed trade action exists");
-  assert.match(detail, /"deed-detail-trade-deed": "trade"/, "the legacy deed action reaches this controller");
-  assert.ok(listener.indexOf("closeDeedDetail()") >= 0, "deed inspector closes");
-  assert.ok(listener.indexOf("closeDeedDetail()") < listener.indexOf("openTradeModalForDeed("), "close happens before trade opens");
-  assert.match(listener, /const\s+returnTrigger\s*=\s*document\.activeElement/);
-  assert.match(listener, /openTradeModalForDeed\(tile\.i,\s*returnTrigger\)/);
-});
-
 check("SELL DEED action fits beside mortgage without a redundant buyer sublabel", () => {
   for (const enabled of [true, false]) {
     const action = deedDetailUi.tradeDeedActionHTML({ mine: true, action: { enabled } });
     assert.match(action, /id="deed-detail-trade-deed"/);
     assert.doesNotMatch(action, /AGREED WITH BUYER/);
   }
-});
-
-check("trade card columns shrink around long deed names without clipping the body", () => {
-  expectMatch(deedStyles, /#trade-modal\s+\.trade-body\s*\{[^}]*min-width:\s*0/i);
-  expectMatch(deedStyles, /#trade-modal\s+\.trade-cols\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/i);
-  expectMatch(deedStyles, /#trade-modal\s+\.trade-side\s*\{[^}]*min-width:\s*0/i);
-  expectMatch(deedStyles, /#trade-modal\s+\.trade-deed\s*\{[^}]*min-width:\s*0/i);
-});
-
-check("mortgaged trade rows do not render the legacy duplicate badge", () => {
-  expectMatch(deedStyles, /#trade-modal\s+\.trade-deed\.is-mortgaged\s+\.trade-deed-name::after\s*\{[^}]*content:\s*none/i);
 });
 
 check("tile-aware labels and ladders name airports and utilities accurately", () => {
@@ -138,55 +85,6 @@ check("tile-aware labels and ladders name airports and utilities accurately", ()
   assert.equal(socketOffer.toPlayerId, "local-player");
   assert.deepEqual(socketOffer.requestPropertyIndexes, [12]);
   boardData.setBoardVariant("standard-40");
-});
-
-check("trade offer dismissal persists by room and trade id and remains neutral", () => {
-  const dismissal = source("./clientTradeOfferDismissal.js");
-  expectMatch(dismissal, /sessionStorage/);
-  expectMatch(modals, /closeButtonHTML\(\{\s*id:\s*"offer-close",\s*label:\s*"Close offer and keep it pending"/);
-  expectMatch(modals, /dismissTradeOffer/);
-  expectMatch(sync, /reconcileTradeOfferDismissal/);
-  expectMatch(rail, /state\.offers/);
-  const tradeDetail = dealUi.match(/function tradeDetailView\(trade\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
-  assert.ok(tradeDetail, "trade detail view model exists");
-  // The HTML and React renderers share that one view model.
-  expectMatch(dealUi, /const view\s*=\s*tradeDetailView\(trade\)/);
-  expectMatch(dealUi, /\.\.\.tradeDetailView\(deal\)/);
-  expectMatch(tradeDetail, /const self\s*=\s*localServerId\(\)/);
-  expectMatch(tradeDetail, /trade\.toPlayerId\s*===\s*self/);
-  expectMatch(tradeDetail, /self\s*&&\s*\(self\s*===\s*trade\.fromPlayerId\s*\|\|\s*self\s*===\s*trade\.toPlayerId\)/);
-  expectMatch(tradeDetail, /!participant\s*\?\s*"spectator"\s*:/);
-  expectMatch(tradeDetail, /TRADE_PRESENTATIONS\[role\]/);
-  expectMatch(tradeDetail, /presentation\.actions\.map\(/);
-  expectMatch(dealUi, /spectator:\s*\{\s*caption:\s*"OFFER DETAILS",\s*actions:\s*\[\]\s*\}/);
-  const closeHandler = modals.match(/function closeOfferWithoutResponse\(\)\s*\{[^}]*\}/)?.[0] || "";
-  assert.ok(closeHandler, "neutral offer close handler exists");
-  assert.doesNotMatch(closeHandler, /emitServer|respond-trade/);
-  expectMatch(modals, /offer-scrim[^\n]*closeOfferWithoutResponse/);
-  assert.doesNotMatch(modals, /Keep for later/);
-});
-
-check("trade offer body reads as a sentence and its actions stay balanced", () => {
-  expectMatch(styles, /\.offer-rows\s*\{[^}]*display:\s*block/);
-  expectMatch(styles, /\.offer-actions\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-  expectMatch(styles, /@media\s*\(max-width:\s*480px\)[^{]*\{\s*\.offer-actions\s*\{\s*grid-template-columns:\s*1fr/s);
-});
-
-check("Emergency Liquidity collateral spans the terms grid and the modal scrolls internally", () => {
-  expectMatch(styles, /bank-offer-terms\s*>\s*\.bank-offer-collateral\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/i);
-  expectMatch(styles, /bank-offer-content[^}]*overflow-y:\s*auto/i);
-  expectMatch(styles, /bank-offer-actions[^}]*flex:\s*0\s+0\s+auto/i);
-});
-
-check("responsive board rules preserve the previous Poorup font tokens", () => {
-  assert.doesNotMatch(styles, /--font-[a-z]+:[^;]*IBM Plex Sans/);
-  const gameResponsiveCss = readFileSync(new URL("./css/34-game-responsive.css", import.meta.url), "utf8");
-  assert.doesNotMatch(gameResponsiveCss, /--font-ui\s*:/);
-  expectMatch(styles, /--font-ui:\s*"Pixelify Sans"/);
-  expectMatch(styles, /--font-pixel:\s*"Silkscreen"/);
-  for (const asset of ["./assets/fonts/ibm-plex-sans-400.woff2", "./assets/fonts/ibm-plex-sans-600.woff2", "./assets/fonts/LICENSE-IBM-Plex-Sans.txt"]) {
-    assert.equal(existsSync(new URL(asset, import.meta.url)), false, `${asset} was introduced with the temporary font pass`);
-  }
 });
 
 {

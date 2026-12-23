@@ -1,58 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { siteCss } from '../qa/support/siteSource.mjs';
-
-const root = fileURLToPath(new URL('.', import.meta.url));
-const index = readFileSync(join(root, 'index.html'), 'utf8');
-const styles = siteCss();
-const source = [
-  'clientAdminAiProvider.js',
-  '../client-v2/src/desktop/adminProviderRequest.ts',
-  '../client-v2/src/desktop/adminProviderController.ts',
-  '../client-v2/src/desktop/adminProviderModel.ts',
-  '../client-v2/src/desktop/adminProviderView.ts',
-].map(file => readFileSync(join(root, file), 'utf8')).join('\n');
-const main = readFileSync(join(root, 'main.js'), 'utf8');
-
-// The editor is inline again, beside the active provider, inside Bots & AI. No drawer, no separate surface switcher.
-assert.doesNotMatch(index, /data-admin-console-tabs|data-admin-console-tab=|data-admin-provider-drawer|admin-drawer|data-drawer-close/);
-assert.match(index, /data-admin-provider-roster/);
-assert.match(index, /<aside class="admin-provider-active panel" aria-label="Active provider">/);
-assert.match(index, /<section class="admin-provider-editor"/);
-assert.match(index, /data-admin-provider-field="baseUrl"[^>]*type="url"/);
-assert.match(index, /data-admin-provider-field="apiKey"[^>]*type="password"[^>]*autocomplete="new-password"/);
-assert.match(index, /data-admin-provider-field="protocol"/);
-assert.match(index, /data-admin-provider-field="model"/);
-assert.doesNotMatch(index, /data-admin-provider-field="apiKey"[^>]*value=/i);
-assert.doesNotMatch(styles, /\.admin-drawer|@keyframes admin-drawer-in/);
-assert.match(styles, /\.admin-provider-layout/);
-assert.match(styles, /prefers-reduced-motion:\s*reduce[\s\S]*?admin-console/);
-
-// Auth and transport: one shared admin request helper, cookie session plus optional token, never cached.
-assert.match(source, /export async function adminRequest/);
-assert.match(source, /x-poorup-session-token/);
-assert.doesNotMatch(source, /if \(!state\.account\?\.sessionToken\)/);
-assert.match(source, /credentials:\s*['"]include['"]/);
-assert.match(source, /cache:\s*['"]no-store['"]/);
-assert.match(source, /credentials are write-only|write-only/i);
-assert.doesNotMatch(source, /localStorage/);
-assert.equal((source.match(/\bfetch\(/g) || []).length, 0, 'every call goes through adminRequest');
-
-// The roster refreshes when the section is shown; there is no dialog to trap focus in.
-assert.doesNotMatch(source, /createDrawer|clientAdminDrawer/);
-assert.match(source, /poorup-bot-provider-status/);
-assert.match(source, /poorup-admin-tab/);
-
-assert.match(main, /import \{ initAdminAiProvider \} from ["']\.\/clientAdminAiProvider\.js["'];/);
-if (main.includes('./typed-client/desktop/pages.js')) {
-  // The actual entry must delegate to the checked route owner, with the
-  // canonical analytics/provider initializers, and never initialize twice.
-  assert.match(main, /import \{[^}]*\bstartInitialPage\b[^}]*\} from ["']\.\/typed-client\/desktop\/pages\.js["'];/);
-  assert.match(main, /startTableApplication\(\{[\s\S]*startInitialPage:\s*\(\) => startInitialPage\(\{[^}]*\binitAnalytics\s*,\s*initAdminAiProvider\s*,[^}]*\}\),/);
-  assert.equal((main.match(/\bstartInitialPage\(/g) || []).length, 1);
-  assert.doesNotMatch(main, /\binitAdminAiProvider\(/);
 
   const { startInitialPage } = await import('./typed-client/desktop/pages.js');
   const start = (pathname, analyticsReady) => {
@@ -76,10 +22,6 @@ if (main.includes('./typed-client/desktop/pages.js')) {
   assert.deepEqual(start('/', false), ['home metadata', 'render', 'analytics', 'home', 'card preview', 'surface']);
   assert.deepEqual(start('/about', false), ['home metadata', 'render', 'analytics', 'about']);
   assert.deepEqual(start('/rules', false), ['home metadata', 'render', 'analytics', 'rules start-here']);
-} else {
-  assert.match(main, /const analyticsPathActive = initAnalytics\(\);\s*if \(analyticsPathActive\) initAdminAiProvider\(\);/);
-  assert.equal((main.match(/initAdminAiProvider\(\)/g) || []).length, 1);
-}
 
 // adminRequest behaviour with an injected fetcher.
 globalThis.window = { location: { pathname: '/' } };

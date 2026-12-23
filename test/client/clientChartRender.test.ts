@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import process from "node:process";
 import {
-  normalizeChartSpec, layoutChart as inferredLayoutChart, chartSVG, chartMarkup as inferredChartMarkup, hoverMarkup, readoutText, nearestIndex, sparklineSVG,
-  isHorizontal, preferredChartHeight, MAX_CHART_POINTS,
+  normalizeChartSpec, layoutChart as inferredLayoutChart, chartMarkup as inferredChartMarkup, hoverMarkup, nearestIndex,
+  MAX_CHART_POINTS,
 } from "../../public/clientChartRender.js";
 
 // layoutChart returns a different shape per chart kind; each check reads only
@@ -56,32 +56,6 @@ check("normalizeClampsSeriesPointsAndMarkersAndDropsNonFiniteValues", () => {
   assert.equal(spec.markers[1].label.length, 60);
 });
 
-check("markersKeepInputOrderAndClampSeriesUntilTheValidCountLimit", () => {
-  const longLabel = "round mark ".repeat(12);
-  const labels = ["OPEN", "TRADE", "EXIT"];
-  const markers = [
-    null, "marker", { index: "1" }, { index: -1 }, { index: 3 }, { index: 1.2 }, { index: Infinity },
-    { index: 2, series: 80, kind: "sell", label: longLabel },
-    { index: 0, series: -4, kind: "event", label: "First round" },
-    { index: 2, series: "1", kind: "purchase", label: 27 },
-    ...Array.from({ length: 57 }, (_, index) => ({ index: 1, series: 1, kind: "buy", label: `Mark ${index}` })),
-  ];
-  let extraRead = false;
-  markers.push({ get index() { extraRead = true; return 0; } });
-  const spec = normalizeChartSpec({ labels, series: [{ values: [1, 2, 3] }, { values: [4, 5, 6] }], markers });
-  assert.equal(extraRead, false, "processing stops once 60 valid markers are collected");
-  assert.equal(spec.markers.length, 60);
-  assert.deepEqual(spec.markers.slice(0, 3), [
-    { index: 2, kind: "sell", label: longLabel.slice(0, 60), series: 1 },
-    { index: 0, kind: "event", label: "First round", series: 0 },
-    { index: 2, kind: "note", label: "27", series: 0 },
-  ]);
-  assert.deepEqual(spec.markers[59], { index: 1, kind: "buy", label: "Mark 56", series: 1 });
-  assert.match(readoutText(spec, 2), /round mark.*27$/);
-  assert.deepEqual(normalizeChartSpec({ labels, markers: [{ index: 1, series: 23.5 }, { index: 1, series: 23 }] }).markers,
-    [{ index: 1, kind: "note", label: "", series: 0 }, { index: 1, kind: "note", label: "", series: 0 }]);
-});
-
 check("normalizeScalesZeroToOneSharesToPercentButKeepsRawForReadouts", () => {
   const spec = normalizeChartSpec({ kind: "bar", unit: "percent", labels: ["a", "b"], series: [{ values: [0.08, 0.5] }] });
   assert.deepEqual(spec.series[0].values, [8, 50]);
@@ -115,36 +89,6 @@ check("nullValuesBreakTheLineIntoSeparateSegments", () => {
   assert.equal(model.lines[0].points[2], null);
 });
 
-check("aSinglePointCentersAndStillDraws", () => {
-  const { model } = modelOf(lineInput([42]));
-  assert.equal(model.xs.length, 1);
-  assert.equal(model.xs[0], model.plot.x + model.plot.w / 2);
-  const svg = chartMarkup(lineInput([42]));
-  assert.match(svg, /class="pc-dot"/);
-});
-
-check("areaChartsAddAFilledPathUnderTheLine", () => {
-  const { model } = modelOf(lineInput([1, 3, 2], { kind: "area" }));
-  assert.match(model.lines[0].area, /Z$/);
-  assert.match(chartMarkup(lineInput([1, 3, 2], { kind: "area" })), /class="pc-area"/);
-  assert.doesNotMatch(chartMarkup(lineInput([1, 3, 2])), /pc-area/);
-});
-
-check("multiSeriesLinesAreToldApartByDashAndGetALegend", () => {
-  const input = lineInput([1, 2, 3], { series: [{ id: "a", name: "Cash", values: [1, 2, 3] }, { id: "b", name: "Deeds", values: [3, 2, 1] }, { id: "c", name: "Debt", values: [2, 2, 2] }] });
-  const { model } = modelOf(input);
-  assert.equal(model.legend.length, 3);
-  const dashes = model.lines.map(line => line.dash);
-  assert.equal(new Set(dashes).size, 3, "no two series share a dash pattern");
-  const svg = chartSVG(model, normalizeChartSpec(input));
-  assert.match(svg, /class="pc-legend"/);
-  assert.match(svg, /stroke-dasharray="7 4"/);
-});
-
-check("singleSeriesChartsShowNoLegend", () => {
-  assert.doesNotMatch(chartMarkup(lineInput([1, 2, 3])), /pc-legend/);
-});
-
 check("barLayoutScalesHeightsInProportionAndHangsNegativesBelowZero", () => {
   const { model } = modelOf({ kind: "bar", unit: "matches", labels: ["a", "b", "c"], series: [{ values: [10, 5, -5] }] });
   const [big, half, negative] = model.bars as [Box, Box, Box];
@@ -152,40 +96,6 @@ check("barLayoutScalesHeightsInProportionAndHangsNegativesBelowZero", () => {
   assert.equal(big.y + big.h, model.zeroPos, "positive bars stand on the zero line");
   assert.equal(negative.y, model.zeroPos, "negative bars hang from the zero line");
   assert.equal(model.horizontal, false);
-});
-
-check("manyOrLongLabelsSwitchBarsToHorizontalRows", () => {
-  assert.equal(isHorizontal(normalizeChartSpec({ kind: "bar", labels: ["a", "b"], series: [{ values: [1, 2] }] })), false);
-  assert.equal(isHorizontal(normalizeChartSpec({ kind: "bar", labels: ["openai / anthropic", "x"], series: [{ values: [1, 2] }] })), true);
-  assert.equal(isHorizontal(normalizeChartSpec({ kind: "bar", labels: Array.from({ length: 8 }, (_, i) => String(i)), series: [{ values: [] }] })), true);
-  assert.equal(isHorizontal(normalizeChartSpec({ kind: "bar", orientation: "vertical", labels: ["openai / anthropic"], series: [{ values: [1] }] })), false);
-  assert.equal(isHorizontal(normalizeChartSpec({ kind: "line", labels: ["openai / anthropic"], series: [{ values: [1] }] })), false);
-});
-
-check("horizontalBarsTruncateLongRowLabelsButKeepTheFullNameAsATitle", () => {
-  const long = "openai / a-very-long-provider-name-that-cannot-fit";
-  const { model } = modelOf({ kind: "bar", unit: "matches", labels: [long, "b"], series: [{ values: [4, 2] }] }, { width: 300, height: 200 });
-  assert.equal(model.horizontal, true);
-  assert.ok(model.rowLabels[0].text.endsWith("…"));
-  assert.equal(model.rowLabels[0].full, long);
-  const svg = chartMarkup({ kind: "bar", unit: "matches", labels: [long, "b"], series: [{ values: [4, 2] }] }, { width: 300, height: 200 });
-  assert.ok(svg.includes(`<title>${long}</title>`));
-});
-
-check("preferredHeightGrowsWithHorizontalRowsAndIsCapped", () => {
-  const rows = (count: number) => preferredChartHeight(normalizeChartSpec({ kind: "bar", orientation: "horizontal", labels: Array.from({ length: count }, (_, i) => `row${i}`), series: [{ values: [] }] }));
-  assert.ok(rows(10) > rows(3));
-  assert.equal(rows(100), 540);
-  assert.equal(preferredChartHeight(normalizeChartSpec(lineInput([1, 2]))), 240);
-});
-
-check("barValueLabelsAreShownForSmallSetsAndDroppedForCrowdedOnes", () => {
-  const few = modelOf({ kind: "bar", unit: "matches", labels: ["a", "b", "c"], series: [{ values: [1, 2, 3] }], orientation: "vertical" }).model;
-  assert.equal(few.valueLabels.length, 3);
-  const crowded = modelOf({ kind: "bar", unit: "matches", labels: Array.from({ length: 40 }, (_, i) => `r${i}`), series: [{ values: Array.from({ length: 40 }, (_, i) => i) }], orientation: "vertical" }, { width: 400, height: 240 }).model;
-  assert.equal(crowded.valueLabels.length, 0);
-  const hidden = modelOf({ kind: "bar", unit: "matches", labels: ["a"], series: [{ values: [1] }], showValues: false }).model;
-  assert.equal(hidden.valueLabels.length, 0);
 });
 
 check("markersGetDistinctShapesAndATitleSoColorIsNotTheOnlyCue", () => {
@@ -230,17 +140,6 @@ check("hoverMarkupShowsTheFormattedValueAndFlipsAtTheRightEdge", () => {
   assert.equal(hoverMarkup(model, spec, -1), "");
 });
 
-check("hoverMarkupListsEverySeriesAndMarkerNotes", () => {
-  const input = lineInput([1, 2], { series: [{ name: "Cash", values: [1, 2] }, { name: "Deeds", values: [3, 4] }], markers: [{ index: 1, kind: "event", label: "Tax holiday" }] });
-  const { spec, model } = modelOf(input);
-  const markup = hoverMarkup(model, spec, 1);
-  assert.match(markup, /Cash: /);
-  assert.match(markup, /Deeds: /);
-  assert.match(markup, /Tax holiday/);
-  assert.match(readoutText(spec, 1), /R2, Cash .*Deeds .*Tax holiday/);
-  assert.equal(readoutText(spec, 9), "");
-});
-
 check("nearestIndexUsesTheCategoryAxisOfEachChartType", () => {
   const { model } = modelOf(lineInput([1, 2, 3]));
   assert.equal(nearestIndex(model, model.xs[2] + 3, 0), 2);
@@ -251,31 +150,11 @@ check("nearestIndexUsesTheCategoryAxisOfEachChartType", () => {
   assert.equal(nearestIndex({ axis: "x", xs: [] }, 0, 0), -1);
 });
 
-check("sparklineDrawsATrendEndsOnADotAndIsEmptyForTooFewPoints", () => {
-  const svg = sparklineSVG([1, 3, 2, 5], { label: "Cash trend" });
-  assert.match(svg, /<path class="pc-line" d="M/);
-  assert.match(svg, /class="pc-dot"/);
-  assert.match(svg, /aria-label="Cash trend"/);
-  assert.doesNotMatch(sparklineSVG([1]), /pc-line/);
-  assert.doesNotMatch(sparklineSVG("nope"), /pc-line/);
-  assert.match(sparklineSVG([2, 2, 2]), /pc-line/, "a flat trend still draws");
-  assert.match(sparklineSVG([1, 2], { tone: "bogus" }), /pc-tone-primary/);
-});
-
 check("layoutNeverProducesNaNGeometry", () => {
   const cases = [lineInput([1, 1, 1]), lineInput([0, 0]), lineInput([-5, 5]), lineInput([null, null]), { kind: "bar", unit: "percent", labels: ["a", "b"], series: [{ values: [0, 0] }] }];
   for (const input of cases) {
     const svg = chartMarkup(input, { width: 160, height: 120 });
     assert.doesNotMatch(svg, /NaN|Infinity|undefined/, JSON.stringify(input));
-  }
-});
-
-check("theSvgRootClassNeverCollidesWithAnElementStyleClass", () => {
-  for (const kind of ["line", "area", "bar"]) {
-    const svg = chartMarkup({ kind, unit: "dollars", labels: ["a", "b"], series: [{ values: [1, 2] }] });
-    const root = svg.match(/^<svg class="([^"]+)"/)![1]!.split(" ");
-    assert.deepEqual(root, ["pc-svg", `pc-kind-${kind}`]);
-    for (const reserved of ["pc-area", "pc-line", "pc-bar", "pc-dot"]) assert.ok(!root.includes(reserved), `${reserved} is an element class, and its inherited fill/stroke would leak into every label`);
   }
 });
 

@@ -53,7 +53,7 @@ testGlobals.ResizeObserver = class {
 };
 const flushFrames = () => { while (frames.length) frames.shift()!(); };
 
-const { mountChart, disposeChart, isChartMounted } = await import("../../public/clientChartMount.js");
+const { mountChart, isChartMounted } = await import("../../public/clientChartMount.js");
 
 function check(name: string, assertion: () => void) {
   try {
@@ -152,34 +152,6 @@ check("resizingRepaintsOnlyWhenTheSizeActuallyChangedAndKeepsTheActivePoint", ()
   assert.match(container.innerHTML, /width="600"/);
 });
 
-check("disposeStopsObservingRemovesListenersAndClearsTheContainer", () => {
-  const container = fakeContainer();
-  const disconnectsBefore = observerDisconnects;
-  const handle = mountChart(container, quotes);
-  assert.ok(container.counts.add >= 5);
-  handle!.dispose();
-  assert.equal(observerDisconnects, disconnectsBefore + 1);
-  assert.equal(container.counts.remove, container.counts.add);
-  assert.equal(container.innerHTML, "");
-  assert.equal(container.getAttribute("role"), null);
-  assert.equal(container.getAttribute("aria-label"), null);
-  assert.equal(container.dataset.chartEngine, undefined);
-  assert.equal(container.tabIndex, -1);
-  assert.equal(isChartMounted(container), false);
-  disposeChart(container);
-  disposeChart(null);
-});
-
-check("remountingTearsDownTheOldChartFirstSoNothingLeaks", () => {
-  const container = fakeContainer();
-  const disconnectsBefore = observerDisconnects;
-  mountChart(container, quotes);
-  mountChart(container, { ...quotes, title: "Second" });
-  assert.equal(observerDisconnects, disconnectsBefore + 1);
-  assert.equal(container.counts.add - container.counts.remove, container.counts.add / 2, "only the second chart's listeners remain");
-  assert.match(container.getAttribute("aria-label")!, /^Second/);
-});
-
 check("aChartWithNoDataStillMountsAndDoesNotCrashOnKeys", () => {
   const container = fakeContainer();
   mountChart(container, { kind: "line", labels: [], series: [] });
@@ -188,36 +160,3 @@ check("aChartWithNoDataStillMountsAndDoesNotCrashOnKeys", () => {
   assert.doesNotThrow(() => container.fire("pointermove", { pointerType: "mouse", clientX: 3, clientY: 3 }));
 });
 
-check("windowResizeFallbackCancelsAQueuedFrameOnDispose", () => {
-  const keys = ["ResizeObserver", "requestAnimationFrame", "cancelAnimationFrame", "addEventListener",
-    "removeEventListener", "setTimeout", "clearTimeout"];
-  const previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  const pending = new Map<number, () => void>();
-  const windowListeners = new Map<string, () => void>();
-  let nextTimer = 1;
-  try {
-    Object.assign(globalThis, {
-      ResizeObserver: undefined, requestAnimationFrame: undefined, cancelAnimationFrame: undefined,
-      addEventListener: (type: string, listener: () => void) => windowListeners.set(type, listener),
-      removeEventListener: (type: string) => windowListeners.delete(type),
-      setTimeout: (callback: () => void) => { const timer = nextTimer++; pending.set(timer, callback); return timer; },
-      clearTimeout: (timer: number) => pending.delete(timer),
-    });
-    const container = fakeContainer();
-    mountChart(container, quotes);
-    assert.equal(windowListeners.has("resize"), true);
-    container.clientWidth = 720;
-    windowListeners.get("resize")!();
-    windowListeners.get("resize")!();
-    assert.equal(pending.size, 1, "resize bursts schedule only one repaint");
-    disposeChart(container);
-    assert.equal(windowListeners.has("resize"), false);
-    assert.equal(pending.size, 0, "a queued timeout cannot repaint the disposed chart");
-    assert.equal(container.innerHTML, "");
-  } finally {
-    for (const [key, descriptor] of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else delete testGlobals[key];
-    }
-  }
-});

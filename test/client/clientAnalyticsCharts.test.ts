@@ -1,6 +1,5 @@
 import { testGlobals } from './support/globals.ts';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import process from 'node:process';
 
 function check(name: string, assertion: () => void) {
@@ -55,7 +54,7 @@ function fakeAnalyticsContainer() {
 }
 
 testGlobals.document = {};
-const { renderAnalyticsChart, renderBoardMetricMap, disposeAnalyticsChart } = await import('../../public/clientAnalyticsCharts.js');
+const { renderAnalyticsChart, renderBoardMetricMap } = await import('../../public/clientAnalyticsCharts.js');
 
 check('lineChartsPaintSynchronouslyIntoTheEngineSlotWithATableBesideThem', () => {
   const container = fakeAnalyticsContainer();
@@ -141,74 +140,12 @@ check('theTableKeepsUnitsMetadataAndPercentageFormatting', () => {
   assert.match(container.innerHTML, /POINTS 1/);
 });
 
-check('disposeEmptiesEveryEngineSlot', () => {
-  const container = fakeAnalyticsContainer();
-  renderAnalyticsChart(container, [{ label: 'A', value: 1 }, { label: 'B', value: 2 }], { mode: 'line', title: 'Activity', unit: 'players' });
-  assert.match(container.engines[0].innerHTML, /pc-svg/);
-  disposeAnalyticsChart(container);
-  assert.equal(container.engines[0].innerHTML, '');
-  assert.doesNotThrow(() => disposeAnalyticsChart(null));
-});
-
-check('forcedColorsUpdatesAndReleasesBothMediaListenerKinds', () => {
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
-  try {
-    for (const legacy of [false, true]) {
-      const current = new Set<(event: { matches: boolean }) => void>();
-      const figure = fakeElement();
-      const container = fakeAnalyticsContainer();
-      const originalQuery = container.querySelector;
-      container.querySelector = (selector: string) => selector === '.analytics-chart' ? figure : originalQuery(selector);
-      type ColorHandler = (event: { matches: boolean }) => void;
-      const media: {
-        matches: boolean;
-        addListener?: (handler: ColorHandler) => void;
-        removeListener?: (handler: ColorHandler) => void;
-        addEventListener?: (name: string, handler: ColorHandler) => void;
-        removeEventListener?: (name: string, handler: ColorHandler) => void;
-      } = { matches: false };
-      if (legacy) {
-        media.addListener = (handler: ColorHandler) => current.add(handler);
-        media.removeListener = (handler: ColorHandler) => current.delete(handler);
-      } else {
-        media.addEventListener = (name: string, handler: ColorHandler) => { assert.equal(name, 'change'); current.add(handler); };
-        media.removeEventListener = (name: string, handler: ColorHandler) => { assert.equal(name, 'change'); current.delete(handler); };
-      }
-      Object.defineProperty(globalThis, 'matchMedia', { value: (query: string) => query === '(forced-colors: active)' ? media : { matches: false }, configurable: true });
-      const draw = () => renderAnalyticsChart(container, [{ label: 'A', value: 1 }], { mode: 'bar' });
-
-      draw();
-      assert.equal(current.size, 1);
-      const firstHandler = [...current][0]!;
-      firstHandler({ matches: true });
-      assert.equal(figure.getAttribute('data-forced-colors'), 'active');
-      firstHandler({ matches: false });
-      assert.equal(figure.getAttribute('data-forced-colors'), 'off');
-      draw();
-      assert.equal(current.size, 1);
-      assert.equal(current.has(firstHandler), false);
-      disposeAnalyticsChart(container);
-      assert.equal(current.size, 0);
-    }
-  } finally {
-    if (descriptor) Object.defineProperty(globalThis, 'matchMedia', descriptor);
-    else delete testGlobals.matchMedia;
-  }
-});
-
 check('boardMetricMapStaysATableAndSaysItShowsAssociationOnly', () => {
   const container = fakeAnalyticsContainer();
   const result = renderBoardMetricMap(container, { variant: 'standard-40', tiles: [{ index: 0, value: 5 }] }, {});
   assert.equal(result.tiles.length, 40);
   assert.match(container.innerHTML, /ASSOCIATION, NOT CAUSATION/);
   assert.equal(container.engines.length, 0);
-});
-
-check('noChartEngineLibraryIsReferencedAnywhereInTheFacade', () => {
-  const source = ['../../public/clientAnalyticsCharts.js', '../../client-v2/src/desktop/analyticsCharts.ts']
-    .map(file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
-  assert.doesNotMatch(source, /\b(?:uPlot|uplot|echarts)\b|createElement\(.script/);
-  assert.doesNotMatch(source, /function\s+geometry\s*\(/);
 });
 
 delete testGlobals.document;

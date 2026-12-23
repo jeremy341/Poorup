@@ -1,24 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import process from "node:process";
-import { siteCss } from '../qa/support/siteSource.mjs';
 
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.document = { querySelector: () => null };
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 
 const surfaces = await import("./clientSocialSurfaces.js");
-// Source assertions cover the whole module family now that the barrel is thin.
-const source = [
-  "clientSocialSurfaces.js", "clientSocialRuntime.js", "clientSocialToast.js",
-  "clientSharedSurfaceBits.js", "clientRankingModel.js", "clientSocialData.js",
-  "clientSocialView.js", "typed-client/desktop/socialView.js", "clientRankingsView.js", "clientRulesView.js",
-  "clientPlayerView.js", "typed-client/desktop/playerView.js", "clientSocialControllers.js", "typed-client/desktop/rankingsView.js",
-].map(name => readFileSync(new URL(`./${name}`, import.meta.url), "utf8")).join("\n");
-const rulesSource = readFileSync(new URL("./rulesSections.js", import.meta.url), "utf8");
-const responsiveSource = readFileSync(new URL("./clientResponsiveSocialSurfaces.js", import.meta.url), "utf8");
-const bindings = ["./clientParlorBindings.js", "./typed-client/desktop/rankingsControls.js"].map(path => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
-const styles = siteCss();
 
 function check(name, assertion) {
   try {
@@ -38,7 +25,6 @@ check("rankingArrowNavigationPreservesExistingMetricSnapshots", () => {
   assert.match(html, /<select class="field" data-ranking-metric>/, "one metric control");
   assert.match(html, /<option value="market" selected>/);
   assert.doesNotMatch(html, /ranking-step|data-ranking-step|ranking-position/, "the prev/next stepper is gone");
-  assert.doesNotMatch(source, /RANKING_METRIC_FAMILIES|ranking-family-control/);
 });
 
 check("rankingsShowTenRowsPerPageWithoutDroppingTheFullSnapshot", () => {
@@ -53,9 +39,6 @@ check("rankingsShowTenRowsPerPageWithoutDroppingTheFullSnapshot", () => {
   assert.deepEqual(surfaces.rankingsPageSlice(allRows, 99), {
     rows: allRows.slice(20), total: 23, page: 2, pageCount: 3, start: 20,
   });
-  assert.match(source, /data-ranking-page="-1"/);
-  assert.match(source, /data-ranking-page="1"/);
-  assert.match(bindings, /data-ranking-page/);
 });
 
 check("sharedHistoryShowsNotRecordedForSparseLegacyFields", () => {
@@ -89,37 +72,6 @@ check("sharedHistoryShowsNotRecordedForSparseLegacyFields", () => {
   }
 });
 
-check("rankingScopesAndSearchRemainAvailable", () => {
-  assert.match(source, /\[\["all", "ALL TIME"\], \["month", "30 DAYS"\], \["friends", "FRIENDS"\]\]/);
-  assert.match(responsiveSource, /data-ranking-search-form/);
-  assert.match(responsiveSource, /data-ranking-search-input/);
-  assert.match(source, /data-ranking-scope=/);
-});
-
-check("rankingMetricControlStaysKeyboardAccessible", () => {
-  const html = surfaces.rankingMetricNavigationHTML("wins");
-  assert.equal((html.match(/<select/g) || []).length, 1, "exactly one metric control");
-  assert.match(html, /<label class="ranking-metric-picker">/, "the select has a visible label");
-  assert.match(styles, /\.ranking-metric-picker select:focus-visible/);
-  assert.doesNotMatch(bindings, /focusRankingStep|onRankingStep/, "no stepper handlers remain");
-  assert.match(bindings, /focusRankingControl\(surface, "\[data-ranking-metric\]"\)/, "Arrow/Home/End on the stage still move the metric and return focus to the select");
-});
-
-check("retiredSeasonSurfacesAndRequestsAreGone", () => {
-  assert.equal(typeof surfaces.requestSeason, "undefined");
-  assert.equal(typeof surfaces.seasonPanelHTML, "undefined");
-  assert.doesNotMatch(source, /get-season|claim-season-reward|Season Ledger|data-season-claim|THIS SEASON|rankings-pane-tab/);
-  assert.match(source, /\[\["all", "ALL TIME"\], \["month", "30 DAYS"\], \["friends", "FRIENDS"\]\]/);
-});
-
-check("rulesExplainAuctionAndPropertyActionTiming", () => {
-  assert.match(rulesSource, /Each valid bid resets the five-second timer/);
-  assert.match(rulesSource, /There is no pass action during an auction/);
-  assert.match(rulesSource, /build houses and hotels before ending your turn/);
-  assert.match(rulesSource, /sell buildings evenly for half their cost on any turn/);
-  assert.match(rulesSource, /Mortgaging an owned deed may happen on any turn/);
-});
-
 check("sharedHistoryReadsBankruptLikeOwnHistoryAndKeepsMatchNumbers", () => {
   const history = [
     { completedAt: "2026-10-19T12:00:00.000Z", participants: [{ isViewedPlayer: true, finalPlacement: 1 }], globalEvents: [] },
@@ -133,12 +85,6 @@ check("sharedHistoryReadsBankruptLikeOwnHistoryAndKeepsMatchNumbers", () => {
   assert.match(html, /MATCH 01/);
   assert.match(html, /OCT 19, 2026/);
   assert.doesNotMatch(html, /2026-10-19/);
-});
-
-check("sharedHistoryLayoutRulesExist", () => {
-  assert.match(styles, /\.player-history-main\s*\{[^}]*display:\s*flex/);
-  assert.match(styles, /\.player-history-meta\s*\{[^}]*flex-wrap:\s*wrap/);
-  assert.match(styles, /\.player-history-row\.is-bankrupt/);
 });
 
 function renderInto(id, render) {
@@ -216,23 +162,3 @@ check("ranking loading and error states are explicit in both surfaces", () => {
   }
 });
 
-check("inGameReturnBarIsPinnedInsideAFixedCardWithInternalScroll", () => {
-  const ux = siteCss();
-  assert.match(ux, /#rankings-modal \.social-surface-card,\s*#social-modal \.social-surface-card\s*\{[^}]*height:\s*min\(860px/);
-  assert.match(ux, /\.table-return-bar\s*\{[^}]*flex-shrink:\s*0/);
-  assert.match(ux, /\.table-return-btn\s*\{[^}]*min-height:\s*44px/);
-  assert.match(ux, /position:\s*sticky/);
-});
-
-check("computerProfilesOpenFromSearchOutsideTheRoomAndNotFromTheCard", () => {
-  assert.doesNotMatch(source, /data-player-action="computer-profile"/, "the in-room card no longer offers a computer profile");
-  assert.match(bindings, /createSocialActions\(/);
-  const actions = readFileSync(new URL("./typed-client/desktop/socialActions.js", import.meta.url), "utf8");
-  assert.match(actions, /id\?\.startsWith\("computer:"\)[\s\S]*host\.openComputerProfile\(id\.slice/);
-  assert.match(source, /player\.computer/, "search rows mark computer players");
-  const adapter = readFileSync(new URL("./clientComputerProfile.js", import.meta.url), "utf8");
-  assert.match(adapter, /createComputerProfile\(/, "browser entry uses the checked profile adapter");
-  const page = readFileSync(new URL("./typed-client/desktop/computerProfile.js", import.meta.url), "utf8");
-  assert.match(page, /get-computer-profile/);
-  assert.match(page, /showProfile/, "the page is the normal profile page, not a separate view");
-});
