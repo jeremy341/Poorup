@@ -1,6 +1,6 @@
 // Pure input shaping for the room lifecycle handlers in server.js. Nothing here touches sockets, stores or timers: each function maps
 // plain payload and account values into the normalized shapes the handlers pass on. Wire-visible behavior (check order, error strings,
-// ack shapes) is pinned by server/rooms.test.js, and the shapes by server/roomSetup.test.js.
+// ack shapes) is pinned by server/rooms.test.js.
 import { sanitizeParticipant } from '../participantFields.js';
 import { cleanDisplayText, cleanPlayerName, isReservedName, sliceCodePoints } from '../nicknamePolicy.js';
 const CREATION_RULE_KEYS = ['boardVariant', 'marketComplexity', 'rulesProfile', 'playerFinance'];

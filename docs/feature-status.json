@@ -33,7 +33,7 @@
       "id": "contracts",
       "status": "active",
       "ownerSurface": "server contract and loan rules",
-      "evidence": ["server/contractLogic.js", "server/contracts-market.test.js", "server/contracts-market.test.js"]
+      "evidence": ["server/contractLogic.js", "server/contracts-market.test.js"]
     },
     {
       "id": "sponsorships",
@@ -87,7 +87,7 @@
       "id": "backups",
       "status": "complete",
       "ownerSurface": "checksummed JSON backup and restore",
-      "evidence": ["server/backupStore.js", "server/backupStore.test.js", "server/backupStore.test.js"]
+      "evidence": ["server/backupStore.js", "server/backupStore.test.js"]
     },
     {
       "id": "analytics-console",
