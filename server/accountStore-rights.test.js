@@ -1,8 +1,11 @@
+import './cheapScrypt.testSupport.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AccountStore } from './accountStore.js';
+import crypto from 'node:crypto';
+import { resolveAccount } from './socketHandlerSupport.js';
 
 const filePath = path.join(os.tmpdir(), `poorup-account-rights-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
 const store = new AccountStore(filePath);
@@ -102,3 +105,56 @@ try {
   }
 }
 console.log('account rights store: 10 passed, 0 failed');
+
+// From accountStore-privacy-patch.test.js.
+{
+// A partial privacy patch merges into the stored settings. It must not
+// reset the keys it leaves out to their defaults (which can loosen privacy).
+
+const filePath = path.join(os.tmpdir(), `poorup-account-privacy-${crypto.randomUUID()}.json`);
+try {
+  const store = new AccountStore(filePath);
+  const { sessionToken, account } = store.register({ username: 'privacypatch', displayName: 'Privacy', password: 'long-enough-password' });
+  const strict = { history: 'private', achievements: 'private', friendRequests: 'nobody', roomInvites: 'nobody' };
+  assert.equal(store.updateProfile(sessionToken, { privacy: strict }).success, true);
+  assert.deepEqual(store.getAccountById(account.id).privacy, strict);
+
+  assert.equal(store.updateProfile(sessionToken, { privacy: { history: 'public' } }).success, true);
+  assert.deepEqual(store.getAccountById(account.id).privacy, { ...strict, history: 'public' }, 'only the patched key changes');
+
+  assert.equal(store.updateProfile(sessionToken, { privacy: { roomInvites: 'friends', friendRequests: 'bogus' } }).success, true);
+  const after = store.getAccountById(account.id).privacy;
+  assert.equal(after.roomInvites, 'friends');
+  assert.equal(after.history, 'public', 'untouched keys survive a second partial patch');
+  assert.equal(after.achievements, 'private');
+  assert.equal(after.friendRequests, 'everyone', 'an invalid value still falls back to the default');
+  console.log('account store privacy patch: passed');
+} finally {
+  fs.rmSync(filePath, { force: true });
+}
+}
+
+// From account-sessions.test.js.
+{
+const dir = os.tmpdir();
+const store = new AccountStore(path.join(dir, 'poorup-session-audit-' + crypto.randomUUID() + '.json'));
+const registered = store.register({ username: 'sessionaudit', displayName: 'Session Audit', password: 'long-enough-password' });
+assert.equal(registered.success, true);
+const socket = { data: { accountId: registered.account.id, sessionTokenHash: store.sessionTokenHashFor(registered.sessionToken) } };
+assert.equal(resolveAccount(store, socket, {})?.id, registered.account.id);
+store.logout(registered.sessionToken);
+assert.equal(resolveAccount(store, socket, {}), null);
+assert.equal(socket.data.accountId, null);
+assert.equal(socket.data.sessionTokenHash, null);
+
+const loggedIn = store.login({ username: 'sessionaudit', password: 'long-enough-password' });
+assert.equal(loggedIn.success, true);
+const hash = store.sessionTokenHashFor(loggedIn.sessionToken);
+assert.equal(store.accountForSessionHash(hash, loggedIn.account.id)?.id, loggedIn.account.id);
+store.sessionIssuedAt.set(hash, Date.now() - 91 * 24 * 3600 * 1000);
+assert.equal(store.accountForSessionHash(hash, loggedIn.account.id), null, 'a stale hash session is rejected');
+assert.equal(store.sessionHashes.has(hash), false, 'the stale hash is deleted');
+assert.equal(store.sessionIssuedAt.has(hash), false, 'the stale issuance stamp is deleted');
+
+console.log('account sessions: 1 passed, 0 failed');
+}

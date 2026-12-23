@@ -1,5 +1,6 @@
 // Social socket guards: the shared rate buckets, live-socket re-validation, leaderboard cost and privacy, and the
 // deactivation / history-privacy gates on the public handlers.
+import './cheapScrypt.testSupport.js';
 import assert from 'node:assert/strict';
 import { createSocialApi } from './socketSocialApi.js';
 import { registerSocialSocketHandlers } from './serverSocketSocial.js';
