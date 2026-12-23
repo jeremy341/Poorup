@@ -1,12 +1,11 @@
 import { createAccountTransactions } from './accountTransactions.js';
 // Account store: the persisted account registry, sessions, and the public
 // entry points used by the server. Helpers live in the account* modules beside it.
-import { PENDING_PATROL_ACHIEVEMENT_LIMIT, USERNAME_RE, clampInt, equityLikeContract, loanLikeContract, nonNegative, num } from './accountShared.js';
+import { USERNAME_RE, equityLikeContract, loanLikeContract, nonNegative, num } from './accountShared.js';
 import { applyProfilePatch, cloneJson, loadableAccount, normalizeColor, normalizeDisplayName, normalizeLoadedAccount, normalizeUsername, profileAccountId, publicAccount, publicAchievements, publicPlayerStats, sanitizeAvatarGrid, sanitizePrivacy, sanitizeStats } from './accountRecords.js';
 import { LoginFailureTracker } from './loginFailures.js';
 import { CURRENT_SCRYPT, createSessionToken, hasCredentialShape, hashPassword, hashPasswordForAccount, needsPasswordUpgrade, hashSessionToken, revokeLiveSessions, revokePersistedSessionHashes, validPasswordShape, writeNewPassword } from './accountSecurity.js';
 import { accountAlreadyRecordedMatch, accountHoldsMatch, anonymizeAccountInMatchRecord, applyMatchResult, buildMatchRecord, countContracts, findParticipant, leaderboardRow, realizedMarketPnl, replaceOwnMatchRecord, windowRecords } from './accountMatches.js';
-import { applyPatrolSettlement, normalizedSettlementId, patrolEarnsJournal, patrolReplayResult, projectedPatrolAceRuns, sanitizePendingPatrolAchievementSettlements } from './accountPatrol.js';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -28,15 +27,9 @@ const PASSWORD_FAILURE_LIMIT = 10;
 const PASSWORD_FAILURE_WINDOW_MS = 15 * 60_000;
 const ACCOUNT_LOCKED_ERROR = 'Too many failed sign-in attempts. Try again later.';
 // One resolver per leaderboard metric. Adding a rank type is one row here. Unknown metrics fall back to wins.
-// Keep the server feature flag aligned with the client. New Patrol scores use verified fields; prior records remain available separately.
-// Patrol is resting while it is being fixed: its socket handlers answer with PARLOR_PATROL_OFF_MESSAGE,
-// the ranking metric is omitted, and already-saved scores remain intact for when the flag returns.
-export const PARLOR_PATROL_ENABLED = false;
-export const PARLOR_PATROL_OFF_MESSAGE = 'Parlor Patrol is resting for now. Your saved scores are safe.';
 const RANKED_LEADERBOARD_METRICS = Object.freeze([
     'wins', 'rate', 'games', 'achievements', 'mythical', 'bankruptcies', 'events',
-    'auctions', 'rent', 'casino', 'market', 'playerloans', 'equity', 'loans',
-    ...(PARLOR_PATROL_ENABLED ? ['patrol'] : [])
+    'auctions', 'rent', 'casino', 'market', 'playerloans', 'equity', 'loans'
 ]);
 function quarantineStamp() {
     return `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID().slice(0, 8)}`;
@@ -639,41 +632,6 @@ export class AccountStore {
             return true;
         });
     }
-    recordPatrolResult(accountId, { score = 0, misses = 0, settlementId = null, cleanRun = false } = {}) {
-        if (!PARLOR_PATROL_ENABLED)
-            return { success: false, error: PARLOR_PATROL_OFF_MESSAGE };
-        const account = this.getAccountById(accountId);
-        if (!account)
-            return { success: false, error: 'Account not found.' };
-        const safeScore = clampInt(score, Number.MAX_SAFE_INTEGER);
-        const safeMisses = clampInt(misses, 999);
-        const safeSettlementId = normalizedSettlementId(settlementId);
-        const pendingSettlements = sanitizePendingPatrolAchievementSettlements(account.pendingPatrolAchievementSettlements);
-        const prior = safeSettlementId && pendingSettlements.find(entry => entry.id === safeSettlementId);
-        if (prior)
-            return patrolReplayResult(account, prior, safeMisses, safeSettlementId);
-        const needsJournal = Boolean(safeSettlementId) && patrolEarnsJournal(safeScore, cleanRun, projectedPatrolAceRuns(account, safeScore));
-        if (needsJournal && pendingSettlements.length >= PENDING_PATROL_ACHIEVEMENT_LIMIT) {
-            return { success: false, retryable: true, error: 'Patrol achievement recovery is busy. Please retry this finish.' };
-        }
-        return commitMutation(this, () => applyPatrolSettlement(account, { safeScore, safeMisses, safeSettlementId, cleanRun }));
-    }
-    getPendingPatrolAchievementSettlements(accountId) {
-        return sanitizePendingPatrolAchievementSettlements(this.getAccountById(accountId)?.pendingPatrolAchievementSettlements);
-    }
-    completePatrolAchievementSettlement(accountId, settlementId) {
-        const account = this.getAccountById(accountId);
-        const id = normalizedSettlementId(settlementId);
-        if (!account || !id)
-            return { success: false, completed: false };
-        const pending = sanitizePendingPatrolAchievementSettlements(account.pendingPatrolAchievementSettlements);
-        if (!pending.some(entry => entry.id === id))
-            return { success: true, completed: false };
-        return commitMutation(this, () => {
-            account.pendingPatrolAchievementSettlements = pending.filter(entry => entry.id !== id);
-            return { success: true, completed: true };
-        });
-    }
     getPublicAccountById(accountId) {
         const account = this.getAccountById(accountId);
         return account ? publicAccount(account, false) : null;
@@ -772,13 +730,7 @@ export class AccountStore {
     getWindowStats(account, since = null) {
         if (!since)
             return { ...(account.stats || {}) };
-        const stats = {
-            ...sanitizeStats({}),
-            patrolBest: num(account.stats?.patrolBest),
-            patrolAceRuns: num(account.stats?.patrolAceRuns),
-            patrolVerifiedBest: num(account.stats?.patrolVerifiedBest),
-            patrolVerifiedAceRuns: num(account.stats?.patrolVerifiedAceRuns)
-        };
+        const stats = sanitizeStats({});
         windowRecords(account, since).forEach((record) => {
             const participant = findParticipant(record, account.id);
             if (!participant)
@@ -790,8 +742,6 @@ export class AccountStore {
         return stats;
     }
     getLeaderboard(metric = 'wins', options = {}) {
-        if (metric === 'patrol' && !PARLOR_PATROL_ENABLED)
-            return [];
         const accounts = [...this.accounts.values()].filter(account => account.accountDeactivated !== true)
             .filter(account => !Array.isArray(options.accountIds) || options.accountIds.includes(account.id));
         const rows = accounts.map(account => leaderboardRow(this, account, metric, options)).filter((row) => Boolean(row));

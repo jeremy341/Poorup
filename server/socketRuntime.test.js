@@ -43,7 +43,7 @@ const runtime = createRuntime({
   achievementStore: {},
   telemetryStore: null,
   botAdvisor: {},
-  social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+  social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
   maintenance: {},
   metrics: { setMetric() {} },
   authoritativeStore: {},
@@ -116,7 +116,7 @@ async function verifyBotMovementGate(botBrain) {
     roomManager: manager,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: { async chooseAction({ candidates }) { return { actionId: candidates[0]?.id, provider: botBrain === 'ai' ? 'ai' : 'deterministic' }; } },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     now: () => currentTime,
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
@@ -172,7 +172,7 @@ console.log('socket runtime bot movement sequencing: No-AI and AI turns wait for
     roomManager: timedManager,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: {},
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     now: () => currentTime,
     setTimeout(callback, delay) {
@@ -222,7 +222,7 @@ console.log('socket runtime bot movement sequencing: No-AI and AI turns wait for
     roomManager: timedManager,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: {},
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     now: () => currentTime,
     setTimeout(callback, delay) { const timer = { callback, delay }; timers.push(timer); return timer; },
@@ -253,7 +253,7 @@ console.log('socket runtime bot movement sequencing: No-AI and AI turns wait for
     roomManager: manager,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: { supportsChoicePhases: false },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     setTimeout(callback, delay) {
       const timer = { callback, delay, cleared: false };
@@ -321,7 +321,7 @@ console.log('socket runtime bot movement sequencing: No-AI and AI turns wait for
         return { actionId: 'auction:bid', parameters: { amount: bid.amount }, provider: 'ai', fallback: false };
       }
     },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; },
@@ -371,7 +371,7 @@ console.log('socket runtime bot movement sequencing: No-AI and AI turns wait for
         return { actionId: bid.id, parameters: { amount: bid.amount }, provider: 'ai', fallback: false };
       }
     },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     now: () => currentTime,
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
@@ -449,7 +449,7 @@ console.log('socket runtime auction deadline checks: 3 passed, 0 failed');
       sockets: { sockets: new Map() }
     },
     roomManager: manager, accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
-    botAdvisor: {}, social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    botAdvisor: {}, social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {}, now: () => currentTime,
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; }, setInterval() { return { unref() {} }; }, clearInterval() {}
@@ -489,7 +489,7 @@ console.log('socket runtime auction deadline checks: 3 passed, 0 failed');
       sockets: { sockets }
     },
     roomManager: manager, accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
-    botAdvisor: {}, social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    botAdvisor: {}, social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {}, now: () => currentTime,
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; }, setInterval() { return { unref() {} }; }, clearInterval() {}
@@ -555,7 +555,7 @@ async function botDecisionCounters(botBrain, advisorAnswer) {
     roomManager: manager,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: { async chooseAction({ candidates }) { return { actionId: candidates[0]?.id, ...advisorAnswer }; } },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: registry, authoritativeStore: {}, pubsubAdapter: {},
     now: () => currentTime,
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
@@ -598,7 +598,7 @@ function reconnectFixture() {
     roomManager: manager,
     accountStore: { recordGameResults() {} }, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: { record() {} },
     botAdvisor: {},
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {}, metrics: registry, authoritativeStore: {}, pubsubAdapter: {},
     now: () => clock,
     setTimeout(callback, delay) { const timer = { callback, delay }; timers.push(timer); return timer; },
@@ -679,7 +679,7 @@ function bareRuntime(manager, extra = {}) {
     roomManager: manager,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: {},
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     now: () => 1_000_000,
     setTimeout(callback, delay) { return { callback, delay }; },
@@ -790,7 +790,7 @@ function pendingDecisionFixture() {
         return new Promise(resolve => releases.push(() => resolve({ actionId: candidates[0]?.id, provider: 'ai' })));
       }
     },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false, fired: false }; timers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; },
@@ -1134,7 +1134,6 @@ function achievementSettlementFixture(overrides = {}) {
   const { room, runtime, telemetry, accountSyncs, seatSocket } = achievementSettlementFixture({
     social: {
       chatLastSent: new Map(),
-      patrolRuns: new Map(),
       socketsForAccount: (accountId) => (accountId === 'acct-guest' ? [seatSocket] : []),
       recordVerifiedAchievement(candidate) {
         attempted.push(candidate.achievementId);
@@ -1170,7 +1169,7 @@ function achievementSettlementFixture(overrides = {}) {
     io: { emit() {}, on() {}, in() { return { emit() {} }; }, to() { return { emit() {} }; }, sockets: { sockets: new Map() } },
     roomManager: manager,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null, botAdvisor: {},
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: registry, authoritativeStore: {}, pubsubAdapter: {},
     setTimeout() { return { unref() {} }; }, clearTimeout() {},
     setInterval() { return { unref() {} }; }, clearInterval() {},

@@ -1,12 +1,10 @@
-// The social socket domain: chat, friends and blocks, invites, notifications, player cards, search, match history and leaderboards. Parlor Patrol lives in serverSocketPatrol.js.
+// The social socket domain: chat, friends and blocks, invites, notifications, player cards, search, match history and leaderboards.
 // Ack payloads, error strings and emit order are a wire contract with the client. The branchy handlers (friend-request privacy,
 // player-card visibility, search, history, invites) are written as guard chains in the propertyApi.js style.
 import { listMatchRecordsForAccount } from './matchHistoryAdapter.js';
-import { PARLOR_PATROL_ENABLED } from './accountStore.js';
 import { reply } from '../socketHandlerSupport.js';
 import { authAttemptKey } from './serverSocketAccount.js';
 import { normalizeChatText, matchHistoryPrivacyError, summarizeMatchHistoryRecordForViewer } from '../roomSetup.js';
-import { registerPatrolSocketHandlers } from '../serverSocketPatrol.js';
 import { BOT_PERSONAS } from '../botPersonas.js';
 import { botPersonaStore } from '../botPersonaStore.js';
 
@@ -86,7 +84,6 @@ const LEADERBOARD_METRICS = Object.freeze([
   'wins', 'games', 'rate', 'achievements', 'mythical', 'bankruptcies',
   'events', 'auctions', 'rent', 'casino', 'market', 'playerloans',
   'equity', 'loans',
-  ...(PARLOR_PATROL_ENABLED ? ['patrol'] : []),
 ]);
 
 // Rankings walk every account's match history, so a computed board is reused for
@@ -416,8 +413,6 @@ function registerSocialSocketHandlers(listen: Listener, socket: Socket, runtime:
     if (result.success) emitSocialUpdate(account.id);
     reply(callback, result);
   });
-
-  registerPatrolSocketHandlers(on, socket, runtime, { restricted, accountDeletionPending: ACCOUNT_DELETION_PENDING });
 
   function lookupTarget(accountId: unknown, username: unknown): Target | null {
     if (accountId) {

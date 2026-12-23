@@ -32,12 +32,12 @@ test.describe("responsive and accessibility contracts", () => {
     expect(metrics.searchWidth).toBeGreaterThanOrEqual(300);
   });
 
-  test("mobile Home patrol readouts do not overlap the wordmark", async ({ page }) => {
+  test("mobile Home clock does not overlap the wordmark", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/");
     const metrics = await page.evaluate(() => {
       const title = document.querySelector("#view-home .wm-hero")?.getBoundingClientRect();
-      const readouts = [".home-local-time", ".home-patrol-score", ".home-patrol-hint"]
+      const readouts = [".home-local-time"]
         .map((selector) => document.querySelector(`#view-home ${selector}`)?.getBoundingClientRect())
         .filter((box) => box && box.width > 0 && box.height > 0);
       return { title, readouts, overlap: readouts.some((box) => {

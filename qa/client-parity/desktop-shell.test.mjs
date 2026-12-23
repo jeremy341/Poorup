@@ -93,24 +93,23 @@ test('view transitions retain lifecycle ordering and refuse unknown views', () =
   const emit = key => () => events.push(key);
   const route = createViewRouter({
     clearProfileSubject: emit('clear profile'), closeHeaderMenus: emit('close settings'),
-    isNightShiftActive: () => true, stopNightShift: emit('stop patrol'),
     closePanelMenu: options => events.push(options.restore ? 'wrong restore' : 'close panels'),
     paintView: view => events.push(view), syncGlobalNavigation: emit('highlight'),
     syncAboutNavigation: emit('history'), setViewMeta: emit('meta'),
     scrollToTop: emit('scroll'), syncSurfaceA11y: emit('a11y'),
-    startHomeClock: emit('start clock'), scheduleHomeHelicopter: emit('schedule helicopter'),
-    stopHomeClock: emit('stop clock'), stopHomeHelicopter: emit('stop helicopter'),
+    startHomeClock: emit('start clock'),
+    stopHomeClock: emit('stop clock'),
     syncHomeMusic: emit('music'), syncRoomPresenceUi: emit('presence'),
   });
   assert.equal(route('unknown'), false);
   assert.deepEqual(events, []);
   assert.equal(route('game'), true);
-  assert.deepEqual(events, ['clear profile', 'close settings', 'stop patrol', 'game', 'highlight', 'history', 'meta', 'scroll',
-    'a11y', 'stop clock', 'stop helicopter', 'music', 'presence']);
+  assert.deepEqual(events, ['clear profile', 'close settings', 'close panels', 'game', 'highlight', 'history', 'meta', 'scroll',
+    'a11y', 'stop clock', 'music', 'presence']);
   events.length = 0;
   assert.equal(route('home'), true);
   assert.deepEqual(events, ['clear profile', 'close settings', 'close panels', 'home', 'highlight', 'history', 'meta', 'scroll',
-    'a11y', 'start clock', 'schedule helicopter', 'music', 'presence']);
+    'a11y', 'start clock', 'music', 'presence']);
 });
 
 test('board header preserves public/private intent, connection status, and safe turn presentation', () => {

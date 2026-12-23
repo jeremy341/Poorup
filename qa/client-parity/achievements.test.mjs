@@ -17,23 +17,23 @@ test('the grid receives a viewer-safe whitelist, including after switching to a 
   state.account = { account: { id: 'PRIVATE-ACCOUNT-SENTINEL', username: 'PRIVATE-OWNER-SENTINEL' } };
   state.profileSubject = null;
   state.achievementDateFilter = state.achievementRarityFilter = state.achievementFilter = 'all';
-  state.unlockedAchievements = new Set(['first-deed', '41st-tile', 'patrol-rookie']);
+  state.unlockedAchievements = new Set(['first-deed', '41st-tile', 'rent-reaper']);
   state.achievementRecords = new Map([['41st-tile','2002-12-05T12:34:56.000Z']]);
   renderAchievements();
   const card = id => projection.cards.find(row => row.id === id);
   assert.deepEqual(Object.keys(projection).sort(), ['cards', 'emptyMessage']);
-  const allowed = ['id','rarity','rarityClass','title','short','provenance','iconHref','category','cardClass','accessibleName'].sort();
+  const allowed = ['id','rarity','rarityClass','title','short','iconHref','category','cardClass','accessibleName'].sort();
   assert.ok(projection.cards.every(row => JSON.stringify(Object.keys(row).sort()) === JSON.stringify(allowed)));
   assert.equal(card('41st-tile').title, 'THE 41ST TILE');
   assert.equal(card('null-player').title, 'SECRET ACHIEVEMENT');
-  assert.match(card('patrol-rookie').provenance, /LEGACY OR LOCAL/);
+  assert.match(card('rent-reaper').cardClass, /is-unlocked/);
   assert.doesNotMatch(JSON.stringify(projection), /PRIVATE-|2002-12-05|movement sequence|Your wallet was empty/);
 
   state.profileSubject = { name: 'PRIVATE-SUBJECT-SENTINEL', unlockedIds: new Set(['null-player']) };
   renderAchievements();
   assert.equal(card('41st-tile').title, 'SECRET ACHIEVEMENT');
   assert.equal(card('null-player').title, 'THE NULL PLAYER');
-  assert.equal(card('patrol-rookie'), undefined);
+  assert.doesNotMatch(card('rent-reaper').cardClass, /is-unlocked/);
   assert.doesNotMatch(JSON.stringify(projection), /PRIVATE-|2002-12-05|movement sequence|Step outside the board/);
   state.profileSubject = state.account = null;
   state.unlockedAchievements = new Set(); state.achievementRecords = new Map();

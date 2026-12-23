@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import { loadJson, writeJson } from './storeIO.js';
+import { isRetiredPatrolNotification } from './retiredPatrolData.js';
 import { cleanDisplayText, sliceCodePoints } from '../nicknamePolicy.js';
 
 type Data = Record<string, unknown>;
@@ -519,7 +520,7 @@ export class SocialStore {
       ? raw.notifications
       : {};
     Object.entries(notifications).forEach(([accountId, items]) => {
-      this.notifications.set(accountId, arrayOrEmpty(items).filter((item): item is Data => Boolean(item && typeof item === 'object')).slice(0, 100).map(cleanNotification));
+      this.notifications.set(accountId, arrayOrEmpty(items).filter((item): item is Data => Boolean(item && typeof item === 'object')).slice(0, 100).map(cleanNotification).filter(item => !isRetiredPatrolNotification(item)));
     });
   }
 

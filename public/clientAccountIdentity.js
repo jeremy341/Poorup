@@ -15,7 +15,6 @@ import { openSurface, closeSurface, focusSurface, setSurfaceReturnFocus, MODAL_E
 import { adoptAccountAppearance } from "./clientAccountAppearance.js";
 import { renderAccountPanel, applyProfileToHomeUI, renderProfileEditor, renderProfileLibrary } from "./clientProfileRender.js";
 import { closeButtonHTML } from "./clientCloseButton.js";
-import { announceSystemLine } from "./clientAnnouncer.js";
 function noop() { }
 let host = { emitServer: noop, say: noop, notice: noop, announceActionStatus: noop, syncAudioButtons: noop, syncHomeMusic: noop, reconcileSignedOutState: noop };
 let accountAuthGeneration = 0;
@@ -130,24 +129,6 @@ export function bootstrapAccountCookieSession() {
     return getAccountSessionCoordinator().bootstrapAccountCookieSession();
 }
 export { renderAchievements, openAchievementModal, closeAchievementModal, setAchievementFilter, setAchievementDateFilter, setAchievementRarityFilter, } from "./clientProfileAchievements.js";
-export function unlockAchievement(id) {
-    if (!ACHIEVEMENTS.some((achievement) => achievement.id === id))
-        return false;
-    // Signed-in accounts accept unlocks only from the server evaluator. Guest
-    // sessions may keep their temporary local collection.
-    if (state.account?.account)
-        return false;
-    if (state.unlockedAchievements.has(id))
-        return false;
-    state.unlockedAchievements.add(id);
-    state.achievementRecords.set(id, new Date().toISOString());
-    saveUnlockedAchievements();
-    renderAchievements();
-    const achievement = ACHIEVEMENTS.find((entry) => entry.id === id);
-    if (achievement)
-        announceSystemLine(`ACHIEVEMENT UNLOCKED: ${achievement.title}`);
-    return true;
-}
 function applyAccountAchievements(account) {
     (account.achievements || []).forEach((entry) => {
         if (!ACHIEVEMENTS.some((achievement) => achievement.id === entry.id))

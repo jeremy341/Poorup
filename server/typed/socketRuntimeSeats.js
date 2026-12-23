@@ -423,7 +423,6 @@ export function createSeatsDomain(ctx) {
     }
     function handleSocketDisconnect(socket) {
         social.chatLastSent.delete(socket.id);
-        forgetPatrolRuns(socket.id);
         // Every live seat bound to this socket enters grace, including one left in
         // a room the socket is not mapped to; it must not stay live forever.
         const seats = roomManager.liveSeatsOnSocket(socket.id);
@@ -439,12 +438,6 @@ export function createSeatsDomain(ctx) {
             ctx.emitRoomState(room);
         });
         console.log('Socket disconnected:', socket.id);
-    }
-    function forgetPatrolRuns(socketId) {
-        social.patrolRuns.forEach((run, token) => {
-            if (run.socketId === socketId && !run.settlementPending)
-                social.patrolRuns.delete(token);
-        });
     }
     Object.assign(ctx, {
         leaveAllGameRooms,

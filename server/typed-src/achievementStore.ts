@@ -1,6 +1,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { loadJson, writeJson } from './storeIO.js';
+import { isRetiredPatrolAchievement } from './retiredPatrolData.js';
 import type { MatchContract, MatchParticipant, MatchRecord } from './accountTypes.js';
 
 type Data = Record<string, unknown>;
@@ -276,6 +277,7 @@ export class AchievementStore {
       // A malformed entry is skipped, not fatal: the rest of the unlocks load.
       if (!entry || typeof entry !== 'object') return;
       const record = sanitize(entry);
+      if (isRetiredPatrolAchievement(record.achievementId)) return;
       if (isStoredAward(record)) this.records.set(this.key(record.accountId, record.achievementId), record);
     });
   }

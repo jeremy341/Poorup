@@ -33,12 +33,10 @@ test('history dates retain the browser-local day and en-US wording; money retain
   });
 });
 
-test('the existing ambient entry owns one Home clock interval and never schedules a disabled Patrol flight', async () => {
+test('the existing ambient entry owns one Home clock interval and starts no timeout', async () => {
   const intervals = new Map(), pendingTimeouts = [];
   const clock = { textContent: '--:--', dateTime: '' };
-  const score = { textContent: '000' };
-  const status = { textContent: 'STANDBY' };
-  const selectors = { '#home-local-time': clock, '#home-patrol-score': score, '#home-patrol-status': status };
+  const selectors = { '#home-local-time': clock };
   let sequence = 0;
   globalThis.document = { querySelector: selector => selectors[selector] || null };
   globalThis.localStorage = { getItem: () => null, setItem() {} };
@@ -66,11 +64,5 @@ test('the existing ambient entry owns one Home clock interval and never schedule
   assert.equal(intervals.size, 1);
   ambient.stopHomeClock();
   assert.equal(intervals.size, 0);
-  ambient.scheduleHomeHelicopter();
-  ambient.hitHomeHelicopter();
-  ambient.stopHomeHelicopter();
-  ambient.renderPatrolHud('unexpected');
-  assert.equal(score.textContent, '000');
-  assert.equal(status.textContent, 'STANDBY');
   assert.deepEqual(pendingTimeouts, []);
 });

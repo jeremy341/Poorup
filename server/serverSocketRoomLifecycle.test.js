@@ -34,7 +34,7 @@ function harness() {
     accountStore: { sessionTokenHashFor(token) { return token ? `hash:${token}` : null; }, sessionAccount() { return null; }, accountForSessionHash() { return null; } },
     socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: new DeterministicAdvisor(),
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; }, emitSocialUpdate() {} },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; }, emitSocialUpdate() {} },
     maintenance: {}, metrics: { setMetric() {}, incrementMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; },

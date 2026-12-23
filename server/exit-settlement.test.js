@@ -148,7 +148,7 @@ function liveTable(nicknames) {
     achievementStore: {},
     telemetryStore: { record() {} },
     botAdvisor: {},
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {},
     metrics: { setMetric() {} },
     authoritativeStore: {},

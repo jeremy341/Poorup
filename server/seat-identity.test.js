@@ -85,7 +85,6 @@ function harness() {
     botAdvisor: {},
     social: {
       chatLastSent: new Map(),
-      patrolRuns: new Map(),
       socketsForAccount() { return []; },
       accountForSocket(socket) { return socket?.account || null; },
       recordVerifiedAchievement() {},

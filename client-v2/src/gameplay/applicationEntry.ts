@@ -8,8 +8,8 @@ const PREPARE_SERVICES = [
   'socialSurfaces', 'aboutUi', 'bindAbout', 'dealUi', 'accountIdentity', 'accountRights',
   'railEvents', 'bankLoanUi', 'bindBankLoan', 'walletUi', 'flightUi', 'marketUi', 'casinoUi',
   'tradeUi', 'auctionUi', 'popup', 'profileRender', 'gameModals', 'sponsorshipUi', 'deedDetail',
-  'profileBindings', 'gameSave', 'roomsUi', 'lobbyUi', 'legacyRoomIngress', 'patrolSocket',
-  'nightShift', 'resumeConnectedPatrol', 'themeUi', 'maintenanceUi', 'themeVisibility', 'themePreference', 'music',
+  'profileBindings', 'gameSave', 'roomsUi', 'lobbyUi', 'legacyRoomIngress',
+  'themeUi', 'maintenanceUi', 'themeVisibility', 'themePreference', 'music',
 ] as const;
 
 type PrepareName = (typeof PREPARE_BASE)[number] | (typeof PREPARE_SERVICES)[number];
@@ -39,11 +39,6 @@ interface EntryBindings {
   bindAudioControls: Step;
   retireShortcutPreference: Step;
   retryAudioAfterGesture: Step;
-  syncPatrolAvailability: Step;
-  parlorPatrolEnabled: boolean;
-  hitHomeHelicopter: Step;
-  startNightShift: Step;
-  stopNightShift: Step;
   bindLobbyUi: Step;
   bindGameActions: Step;
   onChatFormSubmit(event: SubmitEvent): void;
@@ -101,13 +96,6 @@ function bindEntryControls(document: EntryDocument, window: EntryWindow, binding
   binding.retireShortcutPreference();
   window.addEventListener('pointerdown', binding.retryAudioAfterGesture, { passive: true });
   window.addEventListener('keydown', binding.retryAudioAfterGesture);
-  binding.syncPatrolAvailability();
-  if (binding.parlorPatrolEnabled) {
-    click('#home-helicopter', binding.hitHomeHelicopter);
-    click('#home-night-shift-start', binding.startNightShift);
-    click('#night-exit', binding.stopNightShift);
-  }
-
   // Direct table operations belong to the negotiated renderer and must be
   // installed after the setup surface, then before global keyboard navigation.
   binding.bindLobbyUi();

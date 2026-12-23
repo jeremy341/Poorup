@@ -169,8 +169,7 @@ function socialHarness({ viewer = null, accounts = [], friendships = {}, friends
       allowAnonymousAction: (identity, action) => { calls.anonymous.push([identity, action]); return budget-- > 0; },
       allowSocialAction: (id, action) => { calls.social.push([id, action]); return budget-- > 0; },
       chatBlockedInRoom: () => false, chatRateLimited: () => false,
-      emitSocialUpdate() {}, maxPlausiblePatrolScore: () => 0, notifyAccount() {},
-      patrolAchievementCandidates: () => [], patrolRunError: () => null, patrolRunPlausible: () => true, prunePatrolRuns() {}, patrolRuns: new Map(),
+      emitSocialUpdate() {}, notifyAccount() {},
       publicPlayerCard: (id, viewerId) => {
         const target = byId.get(id);
         if (target?.accountDeactivated === true && viewerId !== id) return { id: target.username, username: target.username, displayName: 'ACCOUNT DEACTIVATED', accountDeactivated: true };

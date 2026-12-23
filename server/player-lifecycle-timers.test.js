@@ -136,7 +136,7 @@ function makeFixture({ players = 3, currentIndex = 0, started = true, includeBot
     achievementStore: {},
     telemetryStore: { record() {} },
     botAdvisor: {},
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {},
     metrics: { setMetric() {} },
     authoritativeStore: {},

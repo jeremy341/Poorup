@@ -77,7 +77,6 @@ Consequences to know about:
 - Room invites, friend requests, blocks, notifications and vote-kick all derive
   the actor from the socket and check that the caller is the recipient, addressee
   or an eligible human.
-- Patrol runs belong to the account and socket that started them.
 - A client id goes only to its own seat.
 
 **Socket ingress**

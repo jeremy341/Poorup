@@ -1,25 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PARLOR_PATROL_ENABLED, syncParlorPatrolAvailability } from '../../public/clientParlorPatrolFlag.js';
 import { PLAYER_RAIL_MARKS } from '../../public/playerRailMarks.js';
 import { spriteHTML } from '../../public/clientSprites.js';
-import { PARLOR_PATROL_ENABLED as serverPatrolEnabled } from '../../server/accountStore.js';
-
-test('the same Patrol flag ships off on both sides and only hides marked elements', () => {
-  assert.equal(PARLOR_PATROL_ENABLED, false);
-  assert.equal(PARLOR_PATROL_ENABLED, serverPatrolEnabled);
-  const marked = [{ hidden: false }, { hidden: true }];
-  const other = { hidden: false };
-  const selectors = [];
-  const root = { querySelectorAll(selector) {
-    selectors.push(selector);
-    return selector === '[data-parlor-patrol]' ? marked : [other];
-  } };
-  assert.equal(syncParlorPatrolAvailability(root), undefined);
-  assert.deepEqual(selectors, ['[data-parlor-patrol]']);
-  assert.deepEqual(marked, [{ hidden: true }, { hidden: true }]);
-  assert.equal(other.hidden, false);
-});
 
 test('the shared rail arrow and crown keep their exact frozen cells and existing sprite markup', () => {
   assert.deepEqual(PLAYER_RAIL_MARKS, {

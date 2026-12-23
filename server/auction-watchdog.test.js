@@ -42,7 +42,7 @@ function harness({ now, bots = 1 } = {}) {
     now: clock,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: new DeterministicAdvisor(),
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     setTimeout(callback, delay) {
       const timer = { delay, cleared: false, fired: false };

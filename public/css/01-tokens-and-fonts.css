@@ -149,7 +149,6 @@
   --surface-card-highlight: #0b2020;
   --go-shadow-1: #b8863a;
   --go-shadow-2: #8a6321;
-  --night-shadow: #8a6321;
 
   --shadow-panel: 0 2px 8px rgb(0 0 0 / 45%);
   --shadow-inset: inset 0 1px 0 rgb(240 217 172 / 5%);
@@ -165,7 +164,7 @@
   --font-body: "DotGothic16", ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-numeric: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace; /* small numbers: readable */
   --font-numeric-display: "Silkscreen", "Courier New", monospace; /* big money and counters keep the pixel face */
-  --cursor-reticle: url("/assets/parlor-patrol/crosshair.svg") 16 16;
+  --cursor-reticle: url("/assets/crosshair.svg") 16 16;
 
   color-scheme: dark;
 }

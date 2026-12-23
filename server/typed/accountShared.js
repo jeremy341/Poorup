@@ -8,7 +8,6 @@ export const loanLikeContract = (contract) => contract?.kind === 'loan'
     || (contract?.kind === 'hybrid' && contract.status !== 'converted');
 export const equityLikeContract = (contract) => contract?.kind === 'equity' || (contract?.kind === 'hybrid' && contract?.status === 'converted');
 export const clampInt = (value, max) => Math.max(0, Math.min(max, Math.floor(Number(value) || 0)));
-export const PENDING_PATROL_ACHIEVEMENT_LIMIT = 100;
 export const nonNegative = (value) => Math.max(0, Number(value) || 0);
 export function clippedList(value, cap) {
     return Array.isArray(value) ? value.slice(0, cap) : [];

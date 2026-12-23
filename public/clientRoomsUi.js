@@ -10,7 +10,7 @@ import { renderConnectionStatus } from "./clientTopNavRender.js";
 import { applyProfileToHomeUI, renderAccountPanel, requireGuestAlias } from "./clientProfileRender.js";
 import { closeSurface, openSurface } from "./clientSurfaces.js";
 import { parlorNotice } from "./clientSocialSurfaces.js";
-import { renderHomeLocalTime, renderPatrolHud } from "./clientHomeAmbient.js";
+import { renderHomeLocalTime } from "./clientHomeAmbient.js";
 import { createRoomsUi } from "./typed-client/desktop/roomsUi.js";
 
 export const {
@@ -38,7 +38,6 @@ export const {
   openSurface,
   parlorNotice,
   renderHomeLocalTime,
-  renderPatrolHud,
   getClipboard: () => navigator.clipboard,
   getWindow: () => window,
 });

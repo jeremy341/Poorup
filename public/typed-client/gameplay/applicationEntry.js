@@ -5,8 +5,8 @@ const PREPARE_SERVICES = [
     'socialSurfaces', 'aboutUi', 'bindAbout', 'dealUi', 'accountIdentity', 'accountRights',
     'railEvents', 'bankLoanUi', 'bindBankLoan', 'walletUi', 'flightUi', 'marketUi', 'casinoUi',
     'tradeUi', 'auctionUi', 'popup', 'profileRender', 'gameModals', 'sponsorshipUi', 'deedDetail',
-    'profileBindings', 'gameSave', 'roomsUi', 'lobbyUi', 'legacyRoomIngress', 'patrolSocket',
-    'nightShift', 'resumeConnectedPatrol', 'themeUi', 'maintenanceUi', 'themeVisibility', 'themePreference', 'music',
+    'profileBindings', 'gameSave', 'roomsUi', 'lobbyUi', 'legacyRoomIngress',
+    'themeUi', 'maintenanceUi', 'themeVisibility', 'themePreference', 'music',
 ];
 function bindEntryControls(document, window, binding) {
     const click = (selector, action) => document.querySelector(selector)?.addEventListener('click', action);
@@ -35,12 +35,6 @@ function bindEntryControls(document, window, binding) {
     binding.retireShortcutPreference();
     window.addEventListener('pointerdown', binding.retryAudioAfterGesture, { passive: true });
     window.addEventListener('keydown', binding.retryAudioAfterGesture);
-    binding.syncPatrolAvailability();
-    if (binding.parlorPatrolEnabled) {
-        click('#home-helicopter', binding.hitHomeHelicopter);
-        click('#home-night-shift-start', binding.startNightShift);
-        click('#night-exit', binding.stopNightShift);
-    }
     // Direct table operations belong to the negotiated renderer and must be
     // installed after the setup surface, then before global keyboard navigation.
     binding.bindLobbyUi();

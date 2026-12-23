@@ -27,7 +27,7 @@ async function fixture(t) {
   const manager = new RoomManager();
   const runtime = createRuntime({
     io, roomManager: manager, accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {},
-    telemetryStore: null, botAdvisor: {}, social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    telemetryStore: null, botAdvisor: {}, social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {}
   });
   io.on('connection', socket => registerGameSocketHandlers(createSafeEmitter(socket), socket, runtime));
