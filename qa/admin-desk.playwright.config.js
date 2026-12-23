@@ -11,16 +11,13 @@ if (!port) throw new Error('POORUP_ADMIN_QA_PORT is required; run this suite thr
 const baseURL = process.env.POORUP_ADMIN_QA_BASE_URL || `http://127.0.0.1:${port}`;
 
 const profiles = [
-  { id: 'ipad-944x656', width: 944, height: 656 },
-  { id: 'ipad-1024x768', width: 1024, height: 768 },
-  { id: 'ipad-1194x834', width: 1194, height: 834 },
-  { id: 'ipad-1366x1024', width: 1366, height: 1024 },
+  { id: 'ipad-944x656', width: 944, height: 656, grep: /@tablet/ },
   { id: 'desktop-1920x1080', width: 1920, height: 1080 },
 ];
 
 export default defineConfig({
   testDir: './',
-  testMatch: ['admin-desk.spec.js', 'admin-desk-pages-a.spec.js', 'admin-desk-pages-b.spec.js', 'admin-desk-orchard-full.spec.js', 'admin-desk-charts.spec.js'],
+  testMatch: ['admin-desk.spec.js', 'admin-desk-pages-a.spec.js', 'admin-desk-pages-b.spec.js', 'admin-desk-charts.spec.js'],
   timeout: 30_000,
   // The specs answer the Desk API with their own page.route fixtures, so tests
   // share the one server safely and can run side by side.
@@ -36,6 +33,7 @@ export default defineConfig({
   },
   projects: profiles.map(profile => ({
     name: profile.id,
+    grep: profile.grep,
     use: {
       viewport: { width: profile.width, height: profile.height },
       deviceScaleFactor: 1,

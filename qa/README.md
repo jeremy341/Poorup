@@ -10,8 +10,8 @@ and run through Node's type stripping.)
 
 ```bash
 npx playwright install chromium     # first run only
-npm run test:browser                # all specs, every viewport project
-npx playwright test -c qa/playwright.config.js --project=desktop-1440x900 qa/theme.spec.js
+npm run test:browser                # all specs on the desktop and iPad projects
+npx playwright test -c qa/playwright.config.js --project=desktop-1920x1080 qa/theme.spec.js
 ```
 
 By default Playwright starts `node server/server.js` itself on port 8080 (and
@@ -19,15 +19,19 @@ reuses a server already there). To use a server you started on another port:
 
 ```bash
 PORT=8125 node server/server.js &
-POORUP_QA_BASE_URL=http://127.0.0.1:8125 npx playwright test -c qa/playwright.config.js --project=desktop-1440x900 --reporter=line
+POORUP_QA_BASE_URL=http://127.0.0.1:8125 npx playwright test -c qa/playwright.config.js --project=desktop-1920x1080 --reporter=line
 ```
 
-`POORUP_QA_RETRIES` overrides the retry count (the config default is 1 in CI and 0 locally; the CI browser shards set it to 0). Every
-spec runs once per project; a project is a viewport profile defined in
-`qa/visual-capture/viewports.mjs` (desktop 1440x900 up to 4K, and landscape iPad
-sizes). CI runs the `desktop-1920x1080` and `ipad-1194x834` projects in six
-shards. Specs that only make sense at some sizes call `test.skip` on the project
-name.
+`POORUP_QA_RETRIES` overrides the retry count (the config default is 1 in CI and
+0 locally; the CI browser shards set it to 0). CI runs both
+projects in three shards.
+
+There are two projects, both defined in `playwright.config.js`:
+`desktop-1920x1080` runs every test, and `ipad-1194x834` runs only tests tagged
+`@tablet` (both projects) or `@tablet-only`. Tag a test only when touch or width
+changes its layout. Do not add more viewport projects; a test that needs another
+size calls `page.setViewportSize`. The full viewport matrix in
+`visual-capture/viewports.mjs` is for `npm run capture:ui` only.
 
 ## What is in this folder
 
@@ -43,10 +47,11 @@ name.
   `rankings-and-deed-trade`. Finance and sponsorship: `finance-*`,
   `financing-deed-and-friend-actions`, `rent-share-rules`,
   `sponsored-purchase-presentation`. Accounts and profiles: `account-*`,
-  `profile-history`. Parlor Patrol: `patrol-*`. Themes and music: `theme`,
+  `profile-history`.  Themes and music: `theme`,
   `music-player`. Maintenance and the admin console: `admin-*`,
   `maintenance-lockout`. Layout and accessibility: `visual-contracts`,
-  `responsive-a11y-contracts`, `ipad-*`, `release-surfaces`.
+  `responsive-a11y-contracts`, `ipad-external-pages`. `release-surfaces` and
+  `ipad-pro-modals` only take screenshots and run through `capture:ui`.
 - `support/deed-harness.ts`: shared fixtures for the deed specs (a finished
   game room, a client wired to it, screenshot helpers).
 - `visual-capture/`: the viewport profiles, the surface catalog and the runner

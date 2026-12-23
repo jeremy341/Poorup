@@ -5,7 +5,7 @@ import { openApp } from './support/open-app.ts';
 // The React casino desk must publish the same DOM as the legacy HTML desk, and
 // a re-render must neither restart the reel nor send the bet again.
 test.beforeEach(({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop-1440x900', 'Renderer contract, not a layout check');
+  test.skip(testInfo.project.name !== 'desktop-1920x1080', 'Renderer contract, not a layout check');
   return page.setViewportSize({ width: 1920, height: 1080 });
 });
 

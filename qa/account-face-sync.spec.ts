@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 // A signed-in player's face lives on the server account, so it follows them to any
 // browser. Three separate browser contexts stand in for three machines.
 test('a signed-in player keeps their face across browsers', async ({ browser }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop-1440x900', 'One browser project proves the account flow.');
+  test.skip(testInfo.project.name !== 'desktop-1920x1080', 'One browser project proves the account flow.');
   const suffix = Math.floor(Math.random() * 90000 + 10000);
   const user = `face${suffix}`;
   const pass = `Pw-${Math.random().toString(36).slice(2, 10)}!9`;

@@ -15,7 +15,7 @@ async function createTable(page: Page, name: string) {
 }
 
 test('a saved design skips the appearance step on later tables', async ({ page, browser }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop-1440x900', 'one desktop pass covers the table entry flow');
+  test.skip(testInfo.project.name !== 'desktop-1920x1080', 'one desktop pass covers the table entry flow');
   await page.goto('/');
   await page.evaluate(() => { try { localStorage.clear(); } catch { /* storage unavailable */ } });
   await createTable(page, 'First table');

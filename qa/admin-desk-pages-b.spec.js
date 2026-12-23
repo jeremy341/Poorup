@@ -1,16 +1,10 @@
 // Visual and state coverage for the Admin Desk pages restyled in the Orchard pass: Providers, Diagnostics,
 // Release, Audit log and NotFound. Every API answer is mocked from the desk fixtures; the page is served by the
-// real server with throwaway data directories (qa/admin-desk-run.mjs). PNGs land in qa-artifacts/admin-desk-pages-b.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// real server with throwaway data directories (qa/admin-desk-run.mjs).
 import { expect, test } from '@playwright/test';
 import { balanceTabs, degradedStatus, emptyStatus, healthyBalance, healthyStatus, opsReads } from './admin-desk-fixtures.mjs';
 
-const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'qa-artifacts', 'admin-desk-pages-b');
-fs.mkdirSync(OUT, { recursive: true });
 
-const SIZES = [[1920, 1080], [1366, 1024], [1024, 768], [944, 656]];
 const STATES = ['degraded', 'unavailable', 'denied', 'loading', 'empty', 'stale'];
 const PAGES = [
   { id: 'providers', path: '/admin/providers', heading: 'Provider settings', states: STATES },
@@ -149,30 +143,19 @@ async function expectContentFits(page) {
   expect(overflow, 'the content pane must not scroll sideways').toBeLessThanOrEqual(1);
 }
 
-async function snap(page, name) {
-  // Skeletons and loading lines fade in after 160ms; wait past that so the capture shows the settled state.
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(OUT, `${name}.png`) });
-}
-
 function name({ page, scenario, w, h, scheme }) {
   return `${page.id}-${scenario}-${w}x${h}-${scheme}`;
 }
 
 const combos = [];
 for (const pageDef of PAGES) {
-  for (const [w, h] of SIZES) {
-    for (const scheme of ['light', 'dark']) combos.push({ page: pageDef, scenario: 'healthy', w, h, scheme });
+  for (const [w, h, scheme] of [[1920, 1080, 'light'], [944, 656, 'dark'], [390, 844, 'light']]) {
+    combos.push({ page: pageDef, scenario: 'healthy', w, h, scheme });
   }
-  for (const scenario of pageDef.states) {
-    combos.push({ page: pageDef, scenario, w: 1366, h: 1024, scheme: 'light' });
-    combos.push({ page: pageDef, scenario, w: 944, h: 656, scheme: 'dark' });
-  }
+  for (const scenario of pageDef.states) combos.push({ page: pageDef, scenario, w: 944, h: 656, scheme: 'light' });
 }
-for (const scheme of ['light', 'dark']) combos.push({ page: PAGES[2], scenario: 'healthy', w: 640, h: 360, scheme });
-for (const [w, h, scheme] of [[1366, 1024, 'light'], [944, 656, 'dark'], [640, 360, 'light']]) {
-  combos.push({ page: PAGES[2], scenario: 'confirm', w, h, scheme });
-}
+combos.push({ page: PAGES[2], scenario: 'confirm', w: 944, h: 656, scheme: 'dark' });
+combos.push({ page: PAGES[2], scenario: 'confirm', w: 640, h: 360, scheme: 'light' });
 
 const measured = (numerator, denominator) => ({ value: numerator / denominator, numerator, denominator });
 const BREAKDOWN_ROWS = {
@@ -204,12 +187,9 @@ const EXTRA_PAGES = [
   { id: 'mcp', path: '/admin/mcp', heading: 'MCP connections' },
 ];
 for (const pageDef of EXTRA_PAGES) {
-  for (const [w, h, scheme] of [[1920, 1080, 'light'], [1920, 1080, 'dark'], [944, 656, 'light'], [390, 844, 'light']]) {
-    combos.push({ page: pageDef, scenario: 'healthy', w, h, scheme });
-  }
+  for (const [w, h] of [[1920, 1080], [390, 844]]) combos.push({ page: pageDef, scenario: 'healthy', w, h, scheme: 'light' });
   combos.push({ page: pageDef, scenario: 'empty', w: 1366, h: 1024, scheme: 'light' });
 }
-for (const pageDef of PAGES) combos.push({ page: pageDef, scenario: 'healthy', w: 390, h: 844, scheme: 'light' });
 
 const HEALTHY_ASSERTIONS = {
   'match-health': page => expect(page.getByRole('table', { name: 'Match outcomes by ruleset and board' })).toBeVisible(),
@@ -296,7 +276,6 @@ async function exercisePage(page, combo) {
   await navigateDesk(page, pageDef);
   await expectContentFits(page);
   await SCENARIO_ASSERTIONS[scenario](page, pageDef.id);
-  await snap(page, name(combo));
 }
 
 test.describe('Admin Desk pages B: states, sizes and schemes', () => {

@@ -251,7 +251,7 @@ async function probeLegacyTokenReconnect() {
 }
 
 test("lost account acknowledgements release registration and account submit gates", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
+  test.skip(testInfo.project.name !== "desktop-1920x1080", DESKTOP_ONLY);
   await openReadyHome(page);
   await page.clock.install();
   await page.evaluate(async () => {
@@ -302,7 +302,7 @@ test("lost account acknowledgements release registration and account submit gate
 });
 
 test("late bootstrap and restore replies cannot restore signed-out account data", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
+  test.skip(testInfo.project.name !== "desktop-1920x1080", DESKTOP_ONLY);
   await openReadyHome(page);
   const accountA = accountRecord({ id: "browser-account-a", username: "privatea", displayName: "PRIVATEA" });
   await page.evaluate(seedLateReplyTab, accountA);
@@ -326,7 +326,7 @@ test("late bootstrap and restore replies cannot restore signed-out account data"
 });
 
 test("a non-null cross-tab account replacement clears the previous account state", async ({ browser }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
+  test.skip(testInfo.project.name !== "desktop-1920x1080", DESKTOP_ONLY);
   const context = await browser.newContext();
   const pageA = await context.newPage();
   const pageB = await context.newPage();
@@ -379,7 +379,7 @@ test("a non-null cross-tab account replacement clears the previous account state
 });
 
 test("another tab waits for a pending logout before exchanging its new session cookie", async ({ browser }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
+  test.skip(testInfo.project.name !== "desktop-1920x1080", DESKTOP_ONLY);
   const context = await browser.newContext();
   const pageA = await context.newPage();
   const pageB = await context.newPage();
@@ -422,7 +422,7 @@ test("another tab waits for a pending logout before exchanging its new session c
 });
 
 test("an auth transition still releases an interrupted account submit", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
+  test.skip(testInfo.project.name !== "desktop-1920x1080", DESKTOP_ONLY);
   await openReadyHome(page);
   await page.clock.install();
   await page.evaluate(async () => {
@@ -442,7 +442,7 @@ test("an auth transition still releases an interrupted account submit", async ({
 });
 
 test("direct logout drops a private profile draft and its edit target", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
+  test.skip(testInfo.project.name !== "desktop-1920x1080", DESKTOP_ONLY);
   await openReadyHome(page);
   const result = await page.evaluate(async () => {
     const [{ state }, identity] = await Promise.all([import("/clientState.js"), import("/clientAccountIdentity.js")]);
@@ -463,7 +463,7 @@ test("direct logout drops a private profile draft and its edit target", async ({
 });
 
 test("a stalled cookie-session fetch aborts and releases queued cookie work", async ({ browser }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-1440x900", "One desktop browser project proves the cookie queue.");
+  test.skip(testInfo.project.name !== "desktop-1920x1080", "One desktop browser project proves the cookie queue.");
   const accountA = accountRecord({ id: "timeout-account-a", username: "timeouta", displayName: "TIMEOUT A" });
   const accountB = accountRecord({ id: "timeout-account-b", username: "timeoutb", displayName: "TIMEOUT B", color: "#2255ee" });
   const context = await browser.newContext();
@@ -523,7 +523,7 @@ test("a stalled cookie-session fetch aborts and releases queued cookie work", as
 });
 
 test("a consumed legacy token does not invalidate the cookie session after socket reconnect", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-1440x900", DESKTOP_ONLY);
+  test.skip(testInfo.project.name !== "desktop-1920x1080", DESKTOP_ONLY);
   await openReadyHome(page);
   const outcome = await page.evaluate(probeLegacyTokenReconnect);
   expect(outcome.accountAfterReconnect).toBe(outcome.accountId);

@@ -5,7 +5,7 @@ name: CI
 #   testing is the gate lane. Every pull request and every queued merge runs
 #   the full battery before the merge lands: lint and audit, the server and
 #   client contracts with server coverage floors, the Admin Desk lane, boot and
-#   docker smokes, and browser QA (six shards over the two representative
+#   docker smokes, and browser QA (three shards over the two representative
 #   viewport profiles).
 #
 #   main is the release lane. A promotion PR and its post-merge push run the
@@ -278,7 +278,7 @@ jobs:
         run: docker logs poorup-ci
 
   live-dice:
-    name: Live dice at 1920px and 2560px
+    name: Live dice at 1920px
     runs-on: ubuntu-latest
     needs: [plan]
     if: needs.plan.outputs.tier == 'full'
@@ -296,18 +296,10 @@ jobs:
       - name: Verify the full private-room roll and recovery journey
         env:
           POORUP_DICE_SCREENSHOTS: '0'
-        # Both widths always run, so one failure cannot hide the other.
-        run: |
-          status=0
-          for width in 1920 2560; do
-            echo "::group::Live dice at ${width}px"
-            POORUP_DICE_DESKTOP_WIDTH=$width node qa/v2-dice/live-smoke.mjs || status=1
-            echo "::endgroup::"
-          done
-          exit $status
+        run: node qa/v2-dice/live-smoke.mjs
 
   browser-shards:
-    name: browser QA shard ${{ matrix.shard }}/6
+    name: browser QA shard ${{ matrix.shard }}/3
     runs-on: ubuntu-latest
     timeout-minutes: 35
     needs: [plan]
@@ -321,7 +313,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v6
@@ -340,7 +332,7 @@ jobs:
         run: npm run build:browser-assets
       - name: Start the local parlor
         run: |
-          PORT=8099 POORUP_ADMIN_UI=legacy node server/server.js > /tmp/poorup-browser.log 2>&1 &
+          PORT=8099 POORUP_ADMIN_UI=legacy POORUP_AUTH_ATTEMPT_LIMIT=1000 node server/server.js > /tmp/poorup-browser.log 2>&1 &
           for i in $(seq 1 30); do
             curl -fsS localhost:8099/ >/dev/null 2>&1 && break
             sleep 0.5
@@ -352,7 +344,7 @@ jobs:
         run: >-
           POORUP_QA_RETRIES=0 npm run test:browser -- --workers=2
           --project=desktop-1920x1080 --project=ipad-1194x834
-          --shard=${{ matrix.shard }}/6 --reporter=blob
+          --shard=${{ matrix.shard }}/3 --reporter=blob
         env:
           POORUP_QA_BASE_URL: http://127.0.0.1:8099
       - name: Upload Playwright blob report

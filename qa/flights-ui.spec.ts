@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '@playwright/test';
 
-const TARGET_PROJECTS = new Set(['desktop-1440x900', 'ipad-1194x834']);
+const TARGET_PROJECTS = new Set(['desktop-1920x1080', 'ipad-1194x834']);
 
 async function createGameWithFlights(page: Page, context: BrowserContext, code: string) {
   const guest = await context.newPage();
@@ -33,7 +33,7 @@ async function createGameWithFlights(page: Page, context: BrowserContext, code: 
   return guest;
 }
 
-test.describe('airport flights UI', () => {
+test.describe('airport flights UI', { tag: '@tablet' }, () => {
   test.beforeEach(({ page }, testInfo) => {
     void page;
     test.skip(!TARGET_PROJECTS.has(testInfo.project.name), 'Flight UI is checked on desktop and iPad landscape.');
