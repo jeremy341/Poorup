@@ -162,15 +162,14 @@ for (const form of FORMS) {
     const fromLegacy = settled(await submitJourney(legacy, form));
     expect(fromReact).toEqual(fromLegacy);
     expect(fromReact.sent.map(request => request.event)).toEqual([form.event, form.event, form.event]);
-    // Existing behaviour, kept on purpose: the controller looks the fields up
-    // without "#", so the typed password, phrase and email are sent empty.
+    // The typed values must reach the server.
     expect(fromReact.sent[0]!.payload).toEqual({
       sessionToken: 'qa-session',
-      currentPassword: '',
+      currentPassword: 'throwaway-pass',
       ...({
-        delete: { typedPhrase: '', requestId: 'delete-time' },
+        delete: { typedPhrase: 'DELETE ACCOUNT', requestId: 'delete-time' },
         cancel: { requestId: 'qa-request' },
-        recovery: { email: '' },
+        recovery: { email: 'qa@example.test' },
       })[form.name],
     });
   });

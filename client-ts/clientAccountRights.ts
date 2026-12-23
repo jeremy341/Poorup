@@ -312,8 +312,7 @@ function openRightsForm(kind: RightsFormKind, trigger: HTMLButtonElement) {
 }
 
 function fieldValue(id: string) {
-  // Keep the existing selector contract in this parity-only port.
-  return $<HTMLInputElement>(id)?.value || '';
+  return $<HTMLInputElement>(`#${id}`)?.value || '';
 }
 
 function requestFromServer<Event extends keyof RightsRequests>(eventName: Event, payload: RightsRequests[Event]): Promise<RightsAck> {
