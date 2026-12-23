@@ -14,7 +14,7 @@ test.describe('account rights surface', () => {
 // Real server, throwaway account: the data desk must send what was typed.
 for (const renderer of ['react', 'legacy']) {
   test(`${renderer}: deleting an account and cancelling the deletion work from the forms`, async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop-1440x900', 'One browser project proves the account flow.');
+    test.skip(testInfo.project.name !== 'desktop-1920x1080', 'One browser project proves the account flow.');
     const user = `rights${Math.floor(Math.random() * 900000 + 100000)}`;
     const pass = `Pw-${Math.random().toString(36).slice(2, 10)}!9`;
     await page.goto(`/?client=${renderer}`);

@@ -22,7 +22,7 @@ import { openApp } from './support/open-app.ts';
 // The React Deals, Activity and spectator panels must publish the same DOM, focus and
 // keyboard behaviour as the legacy HTML rail, from the same room state.
 test.beforeEach(({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop-1440x900', 'Renderer contract, not a layout check');
+  test.skip(testInfo.project.name !== 'desktop-1920x1080', 'Renderer contract, not a layout check');
   return page.setViewportSize({ width: 1920, height: 1080 });
 });
 

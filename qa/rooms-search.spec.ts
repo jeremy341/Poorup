@@ -1,13 +1,14 @@
 import { test, expect } from '@playwright/test';
 
 // The room browser can be searched by table name, ignoring case.
-test('the rooms list narrows as you search by table name', async ({ browser }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop-1440x900', 'One project proves the filter.');
+test('the rooms list narrows as you search by table name', async ({ browser, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-1920x1080', 'One project proves the filter.');
+  test.setTimeout(90_000); // two hosts and a viewer are three browser contexts
   const tag = Math.random().toString(36).slice(2, 6).toUpperCase();
   const alpha = `ALPHA ${tag}`;
   const beta = `BETA ${tag}`;
   const makeRoom = async (name: string, alias: string) => {
-    const page = await (await browser.newContext()).newPage();
+    const page = await (await browser.newContext({ baseURL })).newPage();
     await page.goto('/');
     await page.locator('#home-alias').fill(alias);
     await page.locator('#open-create-btn').click();
@@ -18,7 +19,7 @@ test('the rooms list narrows as you search by table name', async ({ browser }, t
   await makeRoom(alpha, 'HOSTONE');
   await makeRoom(beta, 'HOSTTWO');
 
-  const viewer = await (await browser.newContext()).newPage();
+  const viewer = await (await browser.newContext({ baseURL })).newPage();
   await viewer.goto('/');
   await viewer.locator('#join-code-btn').click();
   await viewer.locator('#rooms-tab-browse').click();

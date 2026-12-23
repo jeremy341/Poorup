@@ -54,7 +54,7 @@ test.describe("responsive and accessibility contracts", () => {
     expect(fontSize).toBeGreaterThanOrEqual(16);
   });
 
-  test("landscape iPad frequent controls meet 44px targets", async ({ page }, testInfo) => {
+  test("landscape iPad frequent controls meet 44px targets", { tag: "@tablet-only" }, async ({ page }, testInfo) => {
     test.skip(!testInfo.project.use.isMobile || !testInfo.project.use.hasTouch, "the 44px chrome contract applies to touch iPads");
     await page.goto("/");
     const menuToggle = page.locator("#home-nav-toggle");

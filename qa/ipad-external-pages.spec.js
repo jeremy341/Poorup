@@ -100,7 +100,7 @@ async function verifyShortViewportRoute(page, testInfo, viewport, route) {
   await captureIfRequested(page, testInfo, `${viewport.name}-${route.id}.png`);
 }
 
-test.describe('iPad external pages', () => {
+test.describe('iPad external pages', { tag: '@tablet-only' }, () => {
   test.beforeEach(async ({ page }, testInfo) => {
     test.skip(!ipadProject(testInfo), 'iPad responsive contract');
     expect(page.viewportSize()).not.toBeNull();

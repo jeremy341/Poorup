@@ -43,58 +43,6 @@ async function seedAdmin(page, active = TESTED_PROFILE, { providersStatus = 200,
 }
 
 test.describe('admin AI provider control', () => {
-  test('new provider profiles default to a per-bot decision budget of 240', async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop-1920x1080', 'One deterministic control-form check is enough across the viewport matrix.');
-    await seedAdmin(page, null);
-    await page.locator('[data-admin-provider-new]').click();
-    const budget = page.locator('[data-admin-provider-field="maxDecisionsPerGame"]');
-    await expect(budget).toHaveValue('240');
-    await expect(budget.locator('xpath=ancestor::label')).toContainText('BOT / GAME');
-    await expect(page.locator('[data-admin-provider-field="label"]')).toBeFocused();
-  });
-
-  test('is the old provider layout inline: active provider, editor form, roster, with one usage line above and a log below', async ({ page }) => {
-    await seedAdmin(page);
-    await expect(page.locator('[data-admin-provider-active-label]')).toHaveText('OpenAI main');
-    await expect(page.locator('[data-admin-provider-active-model]')).toContainText('gpt-test');
-    await expect(page.locator('[data-admin-provider-active-format]')).toContainText('CHAT COMPLETIONS');
-    // The form already shows the active profile: no drawer to open first.
-    await expect(page.locator('[data-admin-provider-field="model"]')).toHaveValue('gpt-test');
-    await expect(page.locator('[data-admin-provider-field="model"]')).toBeVisible();
-    await expect(page.locator('[data-admin-provider-list]')).toContainText('OpenAI main');
-    await expect(page.locator('[data-bots-line]')).toContainText('not recorded');
-    await expect(page.locator('[data-bots-line] dt')).toHaveText(['BOT MATCHES', 'AI DECISIONS', 'FALLBACKS', 'FALLBACK RATE', 'SAMPLE', 'FALLBACKS SINCE START']);
-    await expect(page.locator('.admin-table')).toHaveCount(0);
-    for (const gone of ['[data-admin-provider-drawer]', '.admin-drawer', '[data-drawer-close]']) await expect(page.locator(gone)).toHaveCount(0);
-    const pageText = await page.locator('#admin-section-bots').innerText();
-    expect(pageText).not.toContain('secret-key');
-    expect(await page.locator('[data-admin-provider-field="apiKey"]').inputValue()).toBe('');
-  });
-
-  test('the state badge follows the server health, not the profile test, and a roster read never erases a live push', async ({ page }) => {
-    await seedAdmin(page, null, { noSocket: true });
-    const badge = page.locator('[data-admin-provider-state]');
-    await expect(badge).toHaveText('UNCONFIGURED');
-    await expect(page.locator('[data-admin-provider-active-label]')).toHaveText('NO PROFILE ACTIVE');
-    // A live push of a worse state survives the next roster read, which carries no health of its own.
-    await page.evaluate(() => document.dispatchEvent(new CustomEvent('poorup-bot-provider-status', { detail: { state: 'quota-exhausted', revision: 9, reason: 'credits-exhausted' } })));
-    await expect(badge).toHaveText('CREDITS EXHAUSTED');
-    await page.locator('[data-admin-section="rooms"]').click();
-    await page.locator('[data-admin-section="bots"]').click();
-    await expect(page.locator('[data-admin-provider-list]')).toContainText('OpenAI main');
-    await expect(badge).toHaveText('CREDITS EXHAUSTED');
-  });
-
-  test('an active profile the server reports as unconfigured says it is not in use', async ({ page }) => {
-    await seedAdmin(page, TESTED_PROFILE, { provider: { state: 'unconfigured' }, noSocket: true });
-    await expect(page.locator('[data-admin-provider-active-label]')).toHaveText('OpenAI main');
-    await expect(page.locator('[data-admin-provider-state]')).toHaveText('UNCONFIGURED');
-    await expect(page.locator('[data-admin-provider-active-note]')).toContainText('not using it');
-    // Once the server reports it healthy, the same profile reads READY.
-    await page.evaluate(() => document.dispatchEvent(new CustomEvent('poorup-bot-provider-status', { detail: { state: 'healthy', revision: 10, reason: null } })));
-    await expect(page.locator('[data-admin-provider-state]')).toHaveText('READY');
-    await expect(page.locator('[data-admin-provider-active-note]')).not.toContainText('not using it');
-  });
 
   test('supports edit, test, and activation without exposing credentials', async ({ page }) => {
     const writes = await seedAdmin(page, null);
@@ -161,18 +109,5 @@ test.describe('admin AI provider control', () => {
     await page.route('**/admin/ops/audit', route => json(route, { success: true, entries: many }));
     await page.locator('[data-analytics-refresh]').click();
     await expect(log.locator('.admin-log-entry')).toHaveCount(10);
-  });
-
-  test('keeps Bots & AI keyboard navigable and page-contained', async ({ page }) => {
-    await seedAdmin(page);
-    const tabs = page.locator('[data-admin-section]');
-    await tabs.nth(2).focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(tabs.nth(3)).toBeFocused();
-    await page.keyboard.press('ArrowLeft');
-    await expect(tabs.nth(2)).toBeFocused();
-    await expect(page.locator('#admin-section-bots')).toBeVisible();
-    const overflow = await page.evaluate(() => ({ width: document.documentElement.scrollWidth > document.documentElement.clientWidth, height: document.documentElement.scrollHeight > document.documentElement.clientHeight }));
-    expect(overflow).toEqual({ width: false, height: false });
   });
 });

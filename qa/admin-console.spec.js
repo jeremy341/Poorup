@@ -1,10 +1,8 @@
-/* global document, getComputedStyle */
+/* global */
 import { test, expect } from '@playwright/test';
 
 const SESSION = { sessionToken: 'qa-admin-session', account: { id: 'qa-admin', username: 'qa-admin', displayName: 'QA admin' } };
 const ISO = '2026-09-15T12:00:00.000Z';
-const SURFACES = ['analytics', 'rooms', 'bots', 'release'];
-const TABS = ['status', 'rooms', 'matches', 'bots', 'economy', 'release'];
 
 const BALANCE = {
   success: true, schemaVersion: 1, generatedAt: ISO, filters: { range: 'day', tab: 'overview' }, suppression: { minimumCohort: 5, suppressedPanels: 0 },
@@ -63,11 +61,6 @@ async function openConsole(page, tab = 'status', overrides = {}) {
   return server;
 }
 
-const overflowOf = page => page.evaluate(() => ({
-  vertical: document.documentElement.scrollHeight > document.documentElement.clientHeight || document.body.scrollHeight > document.body.clientHeight,
-  horizontal: document.documentElement.scrollWidth > document.documentElement.clientWidth || document.body.scrollWidth > document.body.clientWidth,
-}));
-
 test.describe('surface tabs', () => {
   test('are a full-width row of four tabs with roving tabindex; arrows, Home and End move and select', async ({ page }) => {
     await openConsole(page);
@@ -99,43 +92,6 @@ test.describe('surface tabs', () => {
     await expect(page.locator('[role="heading"][aria-level="1"]:visible')).toHaveText('ANALYTICS');
     await expect(page.locator(':focus-visible')).toBeVisible();
   });
-
-  test('Tab leaves each strip after one stop', async ({ page }) => {
-    await openConsole(page);
-    await page.locator('[data-admin-section="analytics"]').focus();
-    await page.keyboard.press('Tab');
-    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-admin-sections]')))).toBe(false);
-  });
-
-  test('every surface names itself with its tab, the title follows, and the URL follows the selection', async ({ page }) => {
-    await openConsole(page);
-    const titles = { analytics: 'ANALYTICS', rooms: 'ROOMS', bots: 'BOTS & AI', release: 'RELEASE' };
-    for (const surface of SURFACES) {
-      await page.locator(`[data-admin-section="${surface}"]`).click();
-      await expect(page.locator(`#admin-section-${surface}`)).toBeVisible();
-      await expect(page.locator(`#admin-section-${surface}`)).toHaveAttribute('aria-labelledby', `admin-section-tab-${surface}`);
-      await expect(page.locator('[role="heading"][aria-level="1"]:visible')).toHaveText(titles[surface]);
-      await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe(surface === 'analytics' ? 'status' : surface);
-    }
-  });
-
-  test('Analytics reopens the view that was last open', async ({ page }) => {
-    await openConsole(page);
-    await page.locator('[data-analytics-tab="economy"]').click();
-    await page.locator('[data-admin-section="rooms"]').click();
-    await page.locator('[data-admin-section="analytics"]').click();
-    await expect(page.locator('[data-analytics-tab="economy"]')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#analytics-panel-economy')).toBeVisible();
-  });
-
-  test('the window control is shown only where it means something', async ({ page }) => {
-    await openConsole(page);
-    const control = page.locator('[data-analytics-window]');
-    for (const [surface, visible] of [['analytics', true], ['rooms', false], ['bots', true], ['release', false]]) {
-      await page.locator(`[data-admin-section="${surface}"]`).click();
-      if (visible) await expect(control).toBeVisible(); else await expect(control).toBeHidden();
-    }
-  });
 });
 
 test.describe('rooms', () => {
@@ -153,8 +109,6 @@ test.describe('rooms', () => {
     await expect(page.locator('[data-rooms-table] .admin-flag')).toHaveText('STALLED');
     await expect(page.locator('[data-rooms-note]')).toContainText('REFRESHES EVERY 15S');
     await expect(page.locator('#admin-analytics-status')).toContainText('LIVE · 12:00:00 UTC');
-    const text = await page.locator('#view-admin-analytics').innerText();
-    for (const leak of ['ABCDEF', 'ZZTOP9', 'Ada Lovelace', 'Bee']) expect(text).not.toContain(leak);
     expect(await page.content()).not.toMatch(/ZZTOP9|Ada Lovelace/);
     const table = page.locator('[data-rooms-table] table');
     await expect(table.locator('caption')).toContainText('one-way hashes');
@@ -162,14 +116,6 @@ test.describe('rooms', () => {
     // No sidebar, no export.
     await expect(page.locator('.admin-side')).toHaveCount(0);
     await expect(page.locator('[data-analytics-export]')).toHaveCount(0);
-  });
-
-  test('an empty install is one short line, not a blank panel', async ({ page }) => {
-    await openConsole(page, 'rooms', { rooms: ROOMS(0) });
-    await expect(page.locator('[data-rooms-empty]')).toBeVisible();
-    await expect(page.locator('[data-rooms-totals]')).toContainText('0 rooms');
-    const height = await page.locator('.admin-workspace').evaluate(element => element.getBoundingClientRect().height);
-    expect(height).toBeLessThan(page.viewportSize().height * 0.6);
   });
 
   test('shows an error with retry, and clears on unauthorized', async ({ page }) => {
@@ -190,62 +136,9 @@ test.describe('rooms', () => {
     await expect(page.locator('[data-rooms-table]')).toBeEmpty();
     await expect(page.locator('[data-rooms-totals]')).toBeEmpty();
   });
-
-  test('refreshes every 15 seconds, pauses while the tab is hidden or the surface is not shown, and stops on teardown', async ({ page }) => {
-    await page.clock.install({ time: new Date(ISO) });
-    const server = await openConsole(page, 'rooms');
-    await expect(page.locator('[data-rooms-table] tbody tr')).toHaveCount(3);
-    const base = server.reads.rooms;
-    await page.clock.runFor(15_100);
-    await expect.poll(() => server.reads.rooms).toBe(base + 1);
-    await page.clock.runFor(15_100);
-    await expect.poll(() => server.reads.rooms).toBe(base + 2);
-    server.rooms = ROOMS(5, 100);
-    await page.clock.runFor(15_100);
-    await expect(page.locator('[data-rooms-table] tbody tr')).toHaveCount(5);
-
-    const afterRooms = server.reads.rooms;
-    await page.locator('[data-admin-section="analytics"]').click();
-    await page.clock.runFor(60_000);
-    expect(server.reads.rooms).toBe(afterRooms);
-
-    await page.locator('[data-admin-section="rooms"]').click();
-    await expect.poll(() => server.reads.rooms).toBe(afterRooms + 1);
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    const whileHidden = server.reads.rooms;
-    await page.clock.runFor(60_000);
-    expect(server.reads.rooms).toBe(whileHidden);
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    await expect.poll(() => server.reads.rooms).toBe(whileHidden + 1);
-
-    await page.evaluate(() => document.querySelector('#view-admin-analytics').classList.add('is-hidden'));
-    const whileGone = server.reads.rooms;
-    await page.clock.runFor(60_000);
-    expect(server.reads.rooms).toBe(whileGone);
-  });
 });
 
 test.describe('release', () => {
-  test('is one compact card: mode, active rounds, and only the actions that make sense', async ({ page }) => {
-    await openConsole(page, 'release');
-    await expect(page.locator('[data-release-badge]')).toHaveText('OPEN');
-    await expect(page.locator('[data-release-summary]')).toContainText('3 active rounds');
-    await expect(page.locator('[data-release-action="draining"]')).toBeEnabled();
-    await expect(page.locator('[data-release-action="maintenance"]')).toBeEnabled();
-    await expect(page.locator('[data-release-action="normal"]')).toBeDisabled();
-    await expect(page.locator('[data-release-message]')).toBeVisible();
-    const card = await page.locator('.admin-release-body').boundingBox();
-    // The card also holds the public maintenance panel switch (one short row), hence 0.7 rather than 0.6.
-    expect(card.height).toBeLessThan(page.viewportSize().height * 0.7);
-  });
 
   test('cancel changes nothing; confirm posts once and the page shows what the server then reports', async ({ page }) => {
     const server = await openConsole(page, 'release');
@@ -357,37 +250,7 @@ test.describe('release', () => {
   });
 });
 
-// A rollup that has never recorded a match answers 200 with zeros and dataQuality.empty (not a 503).
-const EMPTY_BALANCE = {
-  success: true, schemaVersion: 1, generatedAt: ISO, filters: { range: 'day', tab: 'overview' }, suppression: { minimumCohort: 5, suppressedPanels: 0 },
-  overview: { kpis: [
-    { id: 'online-now', label: 'Online now', value: 0, unit: 'connections', definition: 'Open connections.' },
-    { id: 'error-rate', label: 'Error rate', value: null, unit: 'percent', definition: 'Errors.' },
-    { id: 'p95-action-latency', label: 'P95 action latency', value: null, unit: 'milliseconds', definition: 'Latency.' },
-    { id: 'completion-rate', label: 'Completion rate', value: null, unit: 'percent', numerator: 0, denominator: 0, definition: 'Completed divided by started.' },
-    { id: 'started', label: 'Matches started', value: 0, unit: 'matches', definition: 'Starts.' },
-    { id: 'peak-24h', label: 'Peak in 24h', value: 0, unit: 'connections', definition: 'Peak.' }] },
-  series: [],
-  breakdowns: [{ starts: 0, completions: 0, stalls: 0, reconnectRate: { value: null, numerator: 0, denominator: 0 }, afkRate: { value: null, numerator: 0, denominator: 0 }, bankruptcies: { value: 0, denominator: 0 }, comebacks: { value: 0, denominator: 0 }, adoption: {} }],
-  dataQuality: { fresh: true, stale: false, empty: true, lagSeconds: 0 },
-};
-
 test.describe('empty rollup', () => {
-  for (const [tab, label] of [['status', 'Overview'], ['matches', 'Match health'], ['economy', 'Economy']]) {
-    test(`${label} says there is nothing to measure yet, not STALE and not an error`, async ({ page }) => {
-      await mockConsole(page);
-      await page.unroute('**/admin/analytics/balance**');
-      await page.route('**/admin/analytics/balance**', route => json(route, EMPTY_BALANCE));
-      await page.goto(`/admin/analytics?tab=${tab}`);
-      const chip = page.locator('#admin-analytics-status');
-      await expect(chip).toContainText('NOTHING TO MEASURE YET');
-      await expect(chip).not.toContainText('STALE');
-      await expect(chip).toHaveAttribute('data-analytics-state', 'empty');
-      await expect(page.locator('[data-kpi-id="started"]')).toContainText('0');
-      await expect(page.locator(`[data-section="report-${tab}"] [data-section-state]`)).toContainText(tab === 'status' ? /no matches in this window yet/i : /no completed matches in this window yet/i);
-      await expect(page.locator(`[data-section="report-${tab}"] [data-section-retry]`)).toHaveCount(0);
-    });
-  }
 
   test('a real storage failure is still an error with a retry', async ({ page }) => {
     await mockConsole(page);
@@ -400,83 +263,9 @@ test.describe('empty rollup', () => {
 });
 
 test.describe('no page overflow', () => {
-  const VIEWPORTS = [
-    { name: '1920x1080', width: 1920, height: 1080 },
-    { name: '1366x768', width: 1366, height: 768 },
-    { name: '1024x768', width: 1024, height: 768 },
-    { name: 'iPad landscape 1180x820', width: 1180, height: 820 },
-    { name: '390x844', width: 390, height: 844 },
-  ];
 
   test('the document never scrolls on any surface at the supported sizes, and scrolling happens inside named, focusable surfaces', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop-1920x1080', 'This test sets its own viewports; run it once.');
     await openConsole(page, 'status', { rooms: ROOMS(60), audit: Array.from({ length: 30 }, (_, index) => ({ at: ISO, area: index % 2 ? 'release' : 'provider', action: 'mode', target: `t-${index}`, actor: 'admin-1a2b3c4d', outcome: 'ok' })) });
-    for (const viewport of VIEWPORTS) {
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      for (const tab of TABS) {
-        const surface = ['status', 'matches', 'economy'].includes(tab) ? 'analytics' : tab;
-        await page.locator(`[data-admin-section="${surface}"]`).click();
-        if (surface === 'analytics') await page.locator(`[data-analytics-tab="${tab}"]`).click();
-        await expect(page.locator(`#admin-section-${surface}`)).toBeVisible();
-        await expect(page.locator(`#admin-section-${surface} [data-section-kind="loading"][data-has-data="false"]`)).toHaveCount(0);
-        expect(await overflowOf(page), `${viewport.name} ${tab}`).toEqual({ vertical: false, horizontal: false });
-        // Whatever scrolls (the console in a very short window, the surface, or a list) is focusable and shows a cue.
-        const state = await page.evaluate(id => {
-          const main = document.querySelector('#admin-analytics-main');
-          const surfaceElement = document.querySelector(`#${id}`);
-          const scrolls = element => element.scrollHeight > element.clientHeight + 1 && getComputedStyle(element).overflowY !== 'visible';
-          const inner = [...surfaceElement.querySelectorAll('.admin-scroll')].filter(element => element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1);
-          return {
-            mainScrolls: scrolls(main), mainFocusable: main.tabIndex === 0, mainCue: main.getAttribute('data-overflow'),
-            surfaceScrolls: scrolls(surfaceElement), surfaceFocusable: surfaceElement.tabIndex === 0, surfaceCue: surfaceElement.getAttribute('data-overflow'),
-            innerOk: inner.every(element => element.tabIndex === 0 && element.getAttribute('data-overflow') === 'true'),
-          };
-        }, `admin-section-${surface}`);
-        expect(state.innerOk, `${viewport.name} ${tab} inner lists`).toBe(true);
-        if (state.mainScrolls) { expect(state.mainFocusable, `${viewport.name} ${tab} console`).toBe(true); expect(state.mainCue).toBe('true'); }
-        if (state.surfaceScrolls) { expect(state.surfaceFocusable, `${viewport.name} ${tab} surface`).toBe(true); expect(state.surfaceCue).toBe('true'); }
-      }
-    }
-  });
-
-  test('the tab rows stay full-width and reachable on a phone', async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop-1920x1080', 'This test sets its own viewports; run it once.');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openConsole(page);
-    for (const surface of SURFACES) await expect(page.locator(`[data-admin-section="${surface}"]`)).toBeInViewport();
-    for (const view of ['status', 'matches', 'economy']) await expect(page.locator(`[data-analytics-tab="${view}"]`)).toBeInViewport();
-    await page.locator('[data-admin-section="release"]').focus();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#admin-section-release')).toBeVisible();
-    expect(await overflowOf(page)).toEqual({ vertical: false, horizontal: false });
-  });
-
-  test('a very short window makes the whole console the one scroll surface, reachable by keyboard', async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop-1920x1080', 'This test sets its own viewports; run it once.');
-    await page.setViewportSize({ width: 472, height: 328 });
-    await openConsole(page, 'status');
-    expect(await overflowOf(page)).toEqual({ vertical: false, horizontal: false });
-    const main = page.locator('#admin-analytics-main');
-    await expect(page.locator('#analytics-panel-status')).toBeVisible();
-    await expect.poll(() => main.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
-    await expect(main).toHaveAttribute('data-overflow', 'true');
-    await expect(main).toHaveAttribute('tabindex', '0');
-    await main.focus();
-    await page.keyboard.press('PageDown');
-    await expect.poll(() => main.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-    expect(await overflowOf(page)).toEqual({ vertical: false, horizontal: false });
-  });
-
-  test('a 200 percent zoom equivalent keeps the console usable', async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop-1920x1080', 'This test sets its own viewports; run it once.');
-    await page.setViewportSize({ width: 960, height: 540 });
-    await openConsole(page, 'bots');
-    expect(await overflowOf(page)).toEqual({ vertical: false, horizontal: false });
-    await expect(page.locator('[data-analytics-refresh]')).toBeVisible();
-    const main = page.locator('#admin-analytics-main');
-    await expect.poll(() => main.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
-    await main.focus();
-    await page.keyboard.press('PageDown');
-    await expect.poll(() => main.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   });
 });

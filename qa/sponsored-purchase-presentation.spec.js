@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 
-const targetProjects = new Set(['ipad-1024x768', 'ipad-1194x834', 'desktop-1440x900']);
+const targetProjects = new Set(['ipad-1024x768', 'ipad-1194x834', 'desktop-1920x1080']);
 
 test('funding request names its room-wide audience and preserves equity terms', async ({ page }, testInfo) => {
   test.skip(!process.env.POORUP_VISUAL_CAPTURE_DIR && !targetProjects.has(testInfo.project.name), 'Sponsorship presentation targets desktop and landscape iPad.');

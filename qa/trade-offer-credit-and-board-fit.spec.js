@@ -157,7 +157,7 @@ async function createRound(page, browser, boardVariant) {
 }
 
 for (const boardVariant of ['standard-40', 'metro-52']) {
-  test(`${boardVariant} fills the center without overlapping turn controls`, async ({ page, browser }, testInfo) => {
+  test(`${boardVariant} fills the center without overlapping turn controls`, { tag: '@tablet' }, async ({ page, browser }, testInfo) => {
     const guestContext = await createRound(page, browser, boardVariant);
     try {
       await expect(page.locator('#board-grid .tile')).toHaveCount(boardVariant === 'metro-52' ? 52 : 40);
