@@ -225,6 +225,92 @@ export interface AreaColumnPoint {
   y0: number;
 }
 
+interface AreaBounds {
+  bottom: number;
+  span: number;
+}
+
+/** Lowest baseline of the area and its overall height (at least 1 px). */
+function areaBounds(points: readonly AreaColumnPoint[]): AreaBounds {
+  let top = Number.POSITIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (const p of points) {
+    top = Math.min(top, p.y);
+    bottom = Math.max(bottom, p.y0);
+  }
+  return { bottom, span: Math.max(1, bottom - top) };
+}
+
+/** Index of the segment holding `cx`, walking forward from the previous one. */
+function seekSegment(
+  points: readonly AreaColumnPoint[],
+  { from, cx }: { from: number; cx: number }
+): number {
+  let seg = from;
+  while (seg < points.length - 2 && (points[seg + 1]?.x ?? 0) < cx) {
+    seg++;
+  }
+  return seg;
+}
+
+interface ColumnEdges {
+  curveY: number;
+  baseY: number;
+}
+
+/** Curve and baseline under a column centre, or `null` outside the segment. */
+function columnEdges(
+  [a, b]: [AreaColumnPoint | undefined, AreaColumnPoint | undefined],
+  { cx, cell }: { cx: number; cell: number }
+): ColumnEdges | null {
+  if (!(a && b)) {
+    return null;
+  }
+  if (cx < a.x - cell || cx > b.x + cell) {
+    return null;
+  }
+  const t =
+    b.x === a.x ? 0 : Math.min(1, Math.max(0, (cx - a.x) / (b.x - a.x)));
+  return {
+    curveY: a.y + (b.y - a.y) * t,
+    baseY: a.y0 + (b.y0 - a.y0) * t,
+  };
+}
+
+interface ColumnStyle {
+  cell: number;
+  size: number;
+  gamma: number;
+  matrix: DitherMatrixSize;
+  relative: number;
+  bounds: AreaBounds;
+}
+
+/** Path data for the inked cells of one column. */
+function columnPath(
+  col: number,
+  { curveY, baseY }: ColumnEdges,
+  { cell, size, gamma, matrix, relative, bounds }: ColumnStyle
+): string {
+  const depth = Math.max(1, baseY - curveY);
+  // Rows anchored to the plot bottom so the grid never shimmers.
+  const rowStart = Math.floor(curveY / cell) - 1;
+  const rowEnd = Math.ceil(baseY / cell);
+  let d = "";
+  for (let row = rowStart; row <= rowEnd; row++) {
+    const cy = row * cell + cell / 2;
+    const height = Math.max(0, baseY - cy);
+    const byHeight = (bounds.bottom - cy) / bounds.span;
+    const byCurve = Math.min(1, height / depth);
+    const raw = byHeight + (byCurve - byHeight) * relative;
+    const density = shapeDensity(raw, gamma);
+    if (density > 0 && density > ditherThreshold({ col, row }, matrix)) {
+      d += cellPath({ x: col * cell, y: row * cell, size });
+    }
+  }
+  return d;
+}
+
 /**
  * Dither cells for an area: dense under the curve, thinning toward the
  * baseline. `relative` mixes two densities — 0 follows absolute height in the
@@ -253,46 +339,23 @@ export function areaDitherPath(
   if (points.length < 2 || width <= 0 || cell <= 0) {
     return "";
   }
-  const size = Math.max(0.5, cell - gap);
-  let top = Number.POSITIVE_INFINITY;
-  let bottom = Number.NEGATIVE_INFINITY;
-  for (const p of points) {
-    top = Math.min(top, p.y);
-    bottom = Math.max(bottom, p.y0);
-  }
-  const span = Math.max(1, bottom - top);
+  const style: ColumnStyle = {
+    cell,
+    size: Math.max(0.5, cell - gap),
+    gamma,
+    matrix,
+    relative,
+    bounds: areaBounds(points),
+  };
   const parts: string[] = [];
   let seg = 0;
   const cols = Math.ceil(width / cell);
   for (let col = 0; col < cols; col++) {
-    const x0 = col * cell;
-    const cx = x0 + cell / 2;
-    while (seg < points.length - 2 && (points[seg + 1]?.x ?? 0) < cx) {
-      seg++;
-    }
-    const a = points[seg];
-    const b = points[seg + 1];
-    if (!(a && b) || cx < a.x - cell || cx > b.x + cell) {
-      continue;
-    }
-    const t =
-      b.x === a.x ? 0 : Math.min(1, Math.max(0, (cx - a.x) / (b.x - a.x)));
-    const curveY = a.y + (b.y - a.y) * t;
-    const baseY = a.y0 + (b.y0 - a.y0) * t;
-    const depth = Math.max(1, baseY - curveY);
-    // Rows anchored to the plot bottom so the grid never shimmers.
-    const rowStart = Math.floor(curveY / cell) - 1;
-    const rowEnd = Math.ceil(baseY / cell);
-    for (let row = rowStart; row <= rowEnd; row++) {
-      const cy = row * cell + cell / 2;
-      const height = Math.max(0, baseY - cy);
-      const byHeight = (bottom - cy) / span;
-      const byCurve = Math.min(1, height / depth);
-      const raw = byHeight + (byCurve - byHeight) * relative;
-      const density = shapeDensity(raw, gamma);
-      if (density > 0 && density > ditherThreshold({ col, row }, matrix)) {
-        parts.push(cellPath({ x: x0, y: row * cell, size }));
-      }
+    const cx = col * cell + cell / 2;
+    seg = seekSegment(points, { from: seg, cx });
+    const edges = columnEdges([points[seg], points[seg + 1]], { cx, cell });
+    if (edges) {
+      parts.push(columnPath(col, edges, style));
     }
   }
   return parts.join("");

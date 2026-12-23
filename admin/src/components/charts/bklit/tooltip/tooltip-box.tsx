@@ -164,7 +164,7 @@ function readPxRadius(element: HTMLElement): number | null {
  * Radius `r` (px) as per-axis percentages of the drawn (scaled) size, so the
  * corners stay round while the box is scaled — Motion's own correction.
  */
-function correctedRadius(r: number, width: number, height: number): string {
+function correctedRadius({ r, width, height }: { r: number; width: number; height: number }): string {
   const x = width === 0 ? 0 : (r / width) * 100;
   const y = height === 0 ? 0 : (r / height) * 100;
   return `${x}% / ${y}%`;
@@ -240,18 +240,18 @@ function drawPanelTween(
   })`;
   content.style.transform = `scale(${1 / clipScaleX}, ${1 / clipScaleY})`;
   if (radii.panel !== null) {
-    panel.style.borderRadius = correctedRadius(
-      radii.panel,
-      drawn.panelWidth,
-      drawn.panelHeight
-    );
+    panel.style.borderRadius = correctedRadius({
+      r: radii.panel,
+      width: drawn.panelWidth,
+      height: drawn.panelHeight,
+    });
   }
   if (radii.clip !== null) {
-    clip.style.borderRadius = correctedRadius(
-      radii.clip,
-      drawn.clipWidth,
-      drawn.clipHeight
-    );
+    clip.style.borderRadius = correctedRadius({
+      r: radii.clip,
+      width: drawn.clipWidth,
+      height: drawn.clipHeight,
+    });
   }
 }
 
@@ -485,8 +485,7 @@ export function TooltipPanel({
 /** Spring to `value`, or jump there (no animation) when `snap`. */
 function moveTo(
   spring: MotionValue<number>,
-  value: number,
-  snap: boolean
+  { value, snap }: { value: number; snap: boolean }
 ): void {
   if (snap) {
     spring.jump(value);
@@ -702,10 +701,10 @@ function usePlacementEffect({
       const snap = reducedMotion || !hasPositionedRef.current;
       hasPositionedRef.current = true;
       if (leftOverride === undefined) {
-        moveTo(animatedLeft, target.left, snap);
+        moveTo(animatedLeft, { value: target.left, snap });
       }
       if (topOverride === undefined) {
-        moveTo(animatedTop, target.top, snap);
+        moveTo(animatedTop, { value: target.top, snap });
       }
     };
     placeRef.current = place;

@@ -45,11 +45,15 @@ function layoutWidth(element: HTMLElement): number {
 }
 
 /** Retarget a spring, or snap it when motion should be instant. */
-function driveSpring(
-  value: MotionValue<number>,
-  target: number,
-  instant: boolean
-) {
+function driveSpring({
+  value,
+  target,
+  instant,
+}: {
+  value: MotionValue<number>;
+  target: number;
+  instant: boolean;
+}) {
   if (instant) {
     value.jump(target);
   } else {
@@ -77,8 +81,7 @@ function toSegments(values: readonly string[]): TickerSegment[] {
 /** Index of the segment containing label `index` (0 when out of range). */
 function segmentIndexAt(
   segments: readonly TickerSegment[],
-  index: number,
-  total: number
+  { index, total }: { index: number; total: number }
 ) {
   if (index < 0 || index >= total) {
     return 0;
@@ -98,13 +101,19 @@ function segmentIndexAt(
  * pill hugs the current label instead of the longest one (e.g. when switching
  * between Persian and Latin labels).
  */
-function useActiveItemWidth(
-  stackRef: RefObject<HTMLElement | null>,
-  items: readonly unknown[],
-  activeIndex: number,
-  width: MotionValue<number>,
-  reduceMotion: boolean
-) {
+function useActiveItemWidth({
+  stackRef,
+  items,
+  activeIndex,
+  width,
+  reduceMotion,
+}: {
+  stackRef: RefObject<HTMLElement | null>;
+  items: readonly unknown[];
+  activeIndex: number;
+  width: MotionValue<number>;
+  reduceMotion: boolean;
+}) {
   const widthsRef = useRef<number[]>([]);
   const activeIndexRef = useRef(activeIndex);
   const fontsPendingRef = useRef(false);
@@ -138,7 +147,7 @@ function useActiveItemWidth(
         return;
       }
       // First measure snaps so the pill never grows in from zero.
-      driveSpring(width, next, snap || reduceMotion);
+      driveSpring({ value: width, target: next, instant: snap || reduceMotion });
     };
 
     measure(widthsRef.current.length === 0);
@@ -160,7 +169,7 @@ function useActiveItemWidth(
   useLayoutEffect(() => {
     const target = widthsRef.current[activeIndex];
     if (target !== undefined) {
-      driveSpring(width, target, reduceMotion);
+      driveSpring({ value: width, target, instant: reduceMotion });
     }
   }, [activeIndex, width, reduceMotion]);
 }
@@ -282,12 +291,17 @@ const FRAME_MS = 1000 / 60;
  * `set` from the commit — so it plays the same curve. Reduced motion jumps,
  * written to the element straight away so it paints this frame too.
  */
-function useLabelWidth(
-  labelRef: RefObject<HTMLElement | null>,
-  boxRef: RefObject<HTMLElement | null>,
-  width: MotionValue<number>,
-  reduceMotion: boolean
-) {
+function useLabelWidth({
+  labelRef,
+  boxRef,
+  width,
+  reduceMotion,
+}: {
+  labelRef: RefObject<HTMLElement | null>;
+  boxRef: RefObject<HTMLElement | null>;
+  width: MotionValue<number>;
+  reduceMotion: boolean;
+}) {
   useLayoutEffect(() => {
     const labelEl = labelRef.current;
     if (!labelEl) {
@@ -365,7 +379,7 @@ const DateTickerCompact = memo(function DateTickerCompact({
   const labelRef = useRef<HTMLSpanElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const width = useMotionValue(0);
-  useLabelWidth(labelRef, boxRef, width, reduceMotion);
+  useLabelWidth({ labelRef, boxRef, width, reduceMotion });
 
   return (
     <DateTickerSurface className={className} style={style} variant={variant}>
@@ -411,13 +425,11 @@ function useTickerSegments(labels: string[], currentIndex: number) {
 
   const currentMonthIndex = segmentIndexAt(
     monthSegments,
-    currentIndex,
-    parsedLabels.length
+    { index: currentIndex, total: parsedLabels.length }
   );
   const currentDayIndex = segmentIndexAt(
     daySegments,
-    currentIndex,
-    parsedLabels.length
+    { index: currentIndex, total: parsedLabels.length }
   );
 
   return { monthSegments, daySegments, currentMonthIndex, currentDayIndex };
@@ -478,28 +490,28 @@ const DateTickerInner = memo(function DateTickerInner({
   const dayStackRef = useRef<HTMLDivElement>(null);
   const monthWidth = useSpring(0, TICKER_SPRING);
   const dayWidth = useSpring(0, TICKER_SPRING);
-  useActiveItemWidth(
-    monthStackRef,
-    monthSegments,
-    currentMonthIndex,
-    monthWidth,
-    reduceMotion
-  );
-  useActiveItemWidth(
-    dayStackRef,
-    daySegments,
-    currentDayIndex,
-    dayWidth,
-    reduceMotion
-  );
+  useActiveItemWidth({
+    stackRef: monthStackRef,
+    items: monthSegments,
+    activeIndex: currentMonthIndex,
+    width: monthWidth,
+    reduceMotion,
+  });
+  useActiveItemWidth({
+    stackRef: dayStackRef,
+    items: daySegments,
+    activeIndex: currentDayIndex,
+    width: dayWidth,
+    reduceMotion,
+  });
 
   // Scroll the stacks to the active day / month before paint.
   useLayoutEffect(() => {
-    driveSpring(dayY, -currentDayIndex * TICKER_ITEM_HEIGHT, reduceMotion);
+    driveSpring({ value: dayY, target: -currentDayIndex * TICKER_ITEM_HEIGHT, instant: reduceMotion });
   }, [currentDayIndex, dayY, reduceMotion]);
 
   useLayoutEffect(() => {
-    driveSpring(monthY, -currentMonthIndex * TICKER_ITEM_HEIGHT, reduceMotion);
+    driveSpring({ value: monthY, target: -currentMonthIndex * TICKER_ITEM_HEIGHT, instant: reduceMotion });
   }, [currentMonthIndex, monthY, reduceMotion]);
 
   return (
