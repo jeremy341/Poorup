@@ -263,8 +263,7 @@ function openRightsForm(kind, trigger) {
     form?.addEventListener('submit', (event) => submitRightsForm(event, kind, form));
 }
 function fieldValue(id) {
-    // Keep the existing selector contract in this parity-only port.
-    return $(id)?.value || '';
+    return $(`#${id}`)?.value || '';
 }
 function requestFromServer(eventName, payload) {
     return new Promise(resolve => host.emitServer?.(eventName, payload, resolve));
