@@ -15,7 +15,7 @@
       "id": "boards",
       "status": "active",
       "ownerSurface": "board registry and board renderer",
-      "evidence": ["server/boardRegistry.js", "server/boardRegistry.test.js", "public/clientBoardData.js"]
+      "evidence": ["server/boardRegistry.js", "server/metro-rent-tiers.test.js", "public/clientBoardData.js"]
     },
     {
       "id": "themes",
@@ -27,13 +27,13 @@
       "id": "bots",
       "status": "active",
       "ownerSurface": "server bot decision modules",
-      "evidence": ["server/botLogic.js", "server/bot-brain.test.js", "server/bot-simulation.test.js", "server/botTableBrain.js", "server/botTableMind.js", "server/botTradeValuation.js", "server/botDevelopmentForecast.js"]
+      "evidence": ["server/botLogic.js", "server/botLogic.test.js", "server/bot-simulation.test.js", "server/botTableBrain.js", "server/botTableMind.js", "server/botTradeValuation.js", "server/botDevelopmentForecast.js"]
     },
     {
       "id": "contracts",
       "status": "active",
       "ownerSurface": "server contract and loan rules",
-      "evidence": ["server/contractLogic.js", "server/contracts-market.test.js", "server/hybrid-contract-achievements.test.js"]
+      "evidence": ["server/contractLogic.js", "server/contracts-market.test.js", "server/contracts-market.test.js"]
     },
     {
       "id": "sponsorships",
@@ -75,7 +75,7 @@
       "id": "balance-campaign",
       "status": "active",
       "ownerSurface": "deterministic bot balance metrics",
-      "evidence": ["server/balanceMetrics.js", "server/balanceMetrics.test.js", "server/bot-simulation.test.js"]
+      "evidence": ["server/balanceMetrics.js", "server/bot-simulation.test.js"]
     },
     {
       "id": "maintenance",
@@ -87,25 +87,25 @@
       "id": "backups",
       "status": "complete",
       "ownerSurface": "checksummed JSON backup and restore",
-      "evidence": ["server/backupStore.js", "server/backupStore.test.js", "server/backup-restore-integrity.test.js"]
+      "evidence": ["server/backupStore.js", "server/backupStore.test.js", "server/backupStore.test.js"]
     },
     {
       "id": "analytics-console",
       "status": "deferred",
       "ownerSurface": "protected aggregate analytics and policy owner",
-      "evidence": ["server/analyticsApi.js", "server/analytics-route-security.test.js", "public/clientAnalytics.js"]
+      "evidence": ["server/analyticsApi.js", "server/analyticsApi.test.js", "public/clientAnalytics.js"]
     },
     {
       "id": "account-controls",
       "status": "planned",
       "ownerSurface": "account privacy, deletion, export, and session policy",
-      "evidence": ["server/accountStore.js", "server/account-sessions.test.js", "server/accountDeletion.test.js"]
+      "evidence": ["server/accountStore.js", "server/accountStore-rights.test.js", "server/accountDeletion.test.js"]
     },
     {
       "id": "link-previews",
       "status": "planned",
       "ownerSurface": "metadata, canonical origin, and approved preview artwork",
-      "evidence": ["server/metadata.js", "server/metadata.test.js", "public/clientDocumentMeta.js"]
+      "evidence": ["server/metadata.js", "public/clientDocumentMeta.js"]
     },
     {
       "id": "wallet-items",

@@ -13,6 +13,12 @@ function freshStore() {
   counter += 1;
   return new SocialStore(path.join(tempDir, `social-${counter}.json`));
 }
+// Fills a store up to a cap without rewriting its file for every record.
+function fill(store, run) {
+  store.persist = () => {};
+  try { run(); } finally { delete store.persist; }
+  store.persist();
+}
 function failPersist(store, run) {
   const original = store.persist;
   store.persist = () => { throw new Error('Atomic store write failed for social.json.'); };
@@ -36,7 +42,7 @@ function failPersist(store, run) {
 // A per-account block cap rejects; it never drops.
 {
   const store = freshStore();
-  for (let i = 0; i < 500; i += 1) assert.equal(store.blockPlayer('a', `t-${i}`).success, true);
+  fill(store, () => { for (let i = 0; i < 500; i += 1) assert.equal(store.blockPlayer('a', `t-${i}`).success, true); });
   const over = store.blockPlayer('a', 't-extra');
   assert.equal(over.success, false);
   assert.equal(store.areBlocked('a', 't-extra'), false);
@@ -48,7 +54,7 @@ function failPersist(store, run) {
 // A per-reporter open-report cap.
 {
   const store = freshStore();
-  for (let i = 0; i < 50; i += 1) assert.equal(store.reportPlayer('r', `t-${i}`, 'spam').success, true);
+  fill(store, () => { for (let i = 0; i < 50; i += 1) assert.equal(store.reportPlayer('r', `t-${i}`, 'spam').success, true); });
   assert.equal(store.reportPlayer('r', 't-extra', 'spam').success, false);
   assert.equal(store.reportPlayer('r', 't-0', 'spam').success, true, 'repeating an open report is still accepted');
   assert.equal(store.reportPlayer('q', 't-extra', 'spam').success, true, 'another reporter is unaffected');
@@ -57,7 +63,7 @@ function failPersist(store, run) {
 // A per-account friendship cap.
 {
   const store = freshStore();
-  for (let i = 0; i < 1_000; i += 1) assert.equal(store.requestFriend('a', `t-${i}`).success, true);
+  fill(store, () => { for (let i = 0; i < 1_000; i += 1) assert.equal(store.requestFriend('a', `t-${i}`).success, true); });
   assert.equal(store.requestFriend('a', 't-extra').success, false);
   assert.equal(store.requestFriend('b', 't-extra').success, true);
   assert.equal(store.friendships.length, 1_001);
@@ -332,7 +338,7 @@ function failPersist(store, run) {
 // recipient's outgoing budget.
 {
   const store = freshStore();
-  for (let i = 0; i < 100; i += 1) assert.equal(store.requestFriend(`sender-${i}`, 'popular').success, true);
+  fill(store, () => { for (let i = 0; i < 100; i += 1) assert.equal(store.requestFriend(`sender-${i}`, 'popular').success, true); });
   const over = store.requestFriend('one-more', 'popular');
   assert.equal(over.success, false, 'the pending-inbound cap refuses a new request');
   assert.match(over.error, /too many pending/i);

@@ -1,6 +1,7 @@
 // Characterization suite for AccountStore.recordGameResults: pins placement order, matchRecord clipping and clamping, and exact
 // per-account stat deltas for a fixture covering every source (clamps, string numbers, NaN, missing accounts, casino, market and contract summaries).
 // Goldens come from the pre-refactor implementation; the reducer table must keep them byte-identical.
+import './cheapScrypt.testSupport.js';
 import assert from 'assert';
 import fs from 'fs';
 import os from 'os';
@@ -161,6 +162,8 @@ check('null players do not crash placement', () => {
 });
 
 check('old match replays stay idempotent after the visible history window rolls over', () => {
+  // Only the in-memory ledger matters here; rewriting accounts.json 600 times does not.
+  store.persist = () => {};
   for (let index = 0; index < 60; index += 1) {
     store.recordGameResults(fixturePlayers(), 'p1', { ...fixtureMeta(), gameId: `match-window-${index}` });
   }
@@ -184,6 +187,7 @@ check('recorded match ids are capped and the newest replay is still refused', ()
   assert.ok(alice.recordedMatchIds.includes('ledger-599'), 'the newest match stays in the ledger');
   store.recordGameResults([{ id: 'p1', accountId: alice.id, cash: 100, bankrupt: false, properties: [] }], 'p1', { gameId: 'ledger-599' });
   assert.equal(alice.stats.gamesPlayed - before, 600, 'a replay of a recent match does not count twice');
+  delete store.persist;
 });
 
 const failed = results.filter(r => !r).length;
