@@ -1,6 +1,10 @@
 import type { CardFaceModel, VoluntaryExitModel } from './CardDialogs';
 import type { FinancePanelModel } from './FinancingPanel';
 import type { PlayerContractOfferModel } from './PlayerContractOffer';
+import type { ConfirmDialogModel } from './ConfirmDialog';
+import type { TradeDealDetailModel } from './TradeDealDetail';
+import type { ThemeMusicPanelModel } from './ThemeMusicPanel';
+import type { SetupActiveDesignModel } from './desktop/lobbySetup.js';
 import type { SponsorshipModel } from './Sponsorship';
 import type { BankLoanOfferModel } from './BankLoanOffer';
 import type { AirportFeesModel } from './AirportFees';
@@ -135,6 +139,10 @@ export type SlotViews = {
   roomsDirectory: RoomsDirectoryModel;
   lobbySettings: LobbySettingsModel;
   setupGrid: SetupGridModel;
+  setupActiveDesign: SetupActiveDesignModel;
+  confirmDialog: ConfirmDialogModel;
+  tradeDealDetail: TradeDealDetailModel;
+  themeMusic: ThemeMusicPanelModel;
   players: PlayerRailModel;
   rulesBook: RulesPageModel;
   rankingsPage: RankingsPageModel;

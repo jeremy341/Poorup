@@ -1,4 +1,4 @@
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 
 /* global document, window, Event, KeyboardEvent, PointerEvent */

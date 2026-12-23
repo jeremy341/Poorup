@@ -1,6 +1,6 @@
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from "@playwright/test";
-import { clickPageNav } from './page-nav-test-helper.js';
+import { clickPageNav } from './page-nav-test-helper.ts';
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 

@@ -147,8 +147,11 @@ check("trade offer dismissal persists by room and trade id and remains neutral",
   expectMatch(modals, /dismissTradeOffer/);
   expectMatch(sync, /reconcileTradeOfferDismissal/);
   expectMatch(rail, /state\.offers/);
-  const tradeDetail = dealUi.match(/function tradeDetailHTML\(trade\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
-  assert.ok(tradeDetail, "trade detail renderer exists");
+  const tradeDetail = dealUi.match(/function tradeDetailView\(trade\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
+  assert.ok(tradeDetail, "trade detail view model exists");
+  // The HTML and React renderers share that one view model.
+  expectMatch(dealUi, /const view\s*=\s*tradeDetailView\(trade\)/);
+  expectMatch(dealUi, /\.\.\.tradeDetailView\(deal\)/);
   expectMatch(tradeDetail, /const self\s*=\s*localServerId\(\)/);
   expectMatch(tradeDetail, /trade\.toPlayerId\s*===\s*self/);
   expectMatch(tradeDetail, /self\s*&&\s*\(self\s*===\s*trade\.fromPlayerId\s*\|\|\s*self\s*===\s*trade\.toPlayerId\)/);

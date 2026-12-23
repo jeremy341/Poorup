@@ -1,5 +1,5 @@
 /* global document, window */
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 
 test.describe('protected analytics console shell', () => {

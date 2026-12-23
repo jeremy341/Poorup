@@ -1,6 +1,6 @@
 /* global process */
 import { test, expect } from '@playwright/test';
-import { clickPageNav } from './page-nav-test-helper.js';
+import { clickPageNav } from './page-nav-test-helper.ts';
 import path from 'node:path';
 import { visualRoomCode } from './visual-capture/fixtures.mjs';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';

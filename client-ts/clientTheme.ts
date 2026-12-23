@@ -11,6 +11,7 @@ import { renderClientSlot } from "./clientRenderer.js";
 import type { MusicPlayer } from "./clientMusicTypes.js";
 import type { Theme, ThemeId, ThemeTransitionOptions } from "./clientThemeTypes.js";
 import type { ThemeChoice, ThemeChoicesModel } from "../client-v2/src/ThemeChoices";
+import type { ThemeMusicPanelModel, ThemeMusicView, ThemeTrackView } from "../client-v2/src/ThemeMusicPanel";
 
 interface ThemeHooks {
   applyTheme(themeId: ThemeId, options: ThemeTransitionOptions): void;
@@ -116,34 +117,36 @@ function choiceMarkup(choice: ThemeChoice) {
   </label>`;
 }
 
-interface TrackChoice {
-  readonly id: string;
-  readonly selected: boolean;
-  readonly isMain: boolean;
-}
-
-function trackMarkup({ id, selected, isMain }: TrackChoice) {
-  const track = musicCatalog.tracks[id];
-  if (!track) return "";
+function trackMarkup({ id, title, artist, selected, isMain }: ThemeTrackView) {
   const descriptionId = `theme-track-description-${id}`;
   const kind = isMain ? "AUTO THEME" : "SECONDARY";
-  return `<label class="theme-track-choice" data-theme-track-choice data-theme-track-id="${esc(id)}"><input type="radio" name="poorup-theme-track" value="${esc(id)}" aria-checked="${selected}" aria-describedby="${descriptionId}" ${selected ? "checked" : ""}><span class="theme-track-mark" aria-hidden="true">${selected ? "●" : "○"}</span><span class="theme-track-copy"><span class="t-label f12 g100">${esc(track.title)}</span><span class="t-micro ink-3" id="${descriptionId}">${esc(track.artist)} · ${kind}</span></span><span class="t-micro theme-track-state">${selected ? "ACTIVE" : "READY"}</span></label>`;
+  return `<label class="theme-track-choice" data-theme-track-choice data-theme-track-id="${esc(id)}"><input type="radio" name="poorup-theme-track" value="${esc(id)}" aria-checked="${selected}" aria-describedby="${descriptionId}" ${selected ? "checked" : ""}><span class="theme-track-mark" aria-hidden="true">${selected ? "●" : "○"}</span><span class="theme-track-copy"><span class="t-label f12 g100">${esc(title)}</span><span class="t-micro ink-3" id="${descriptionId}">${esc(artist)} · ${kind}</span></span><span class="t-micro theme-track-state">${selected ? "ACTIVE" : "READY"}</span></label>`;
 }
 
-function musicPanelMarkup(playlist: ThemePlaylist) {
+function musicPanelView(playlist: ThemePlaylist): ThemeMusicView {
   const { theme } = playlist;
   const selectedId = selectedTrackId(playlist);
-  const custom = selectedId !== playlist.mainTrackId;
-  const rows = playlist.approvedTracks.map(id => trackMarkup({
-    id, selected: id === selectedId, isMain: id === playlist.mainTrackId,
-  })).join("");
-  const choicesMarkup = rows || `<p class="t-body ink-2 theme-track-empty">No approved soundtrack is available for ${esc(theme.shortName)} yet.</p>`;
-  return `<div class="theme-music-head"><div><span class="t-micro g400">PARLOR MUSIC</span><h3 class="t-section g100" id="theme-music-title">${esc(theme.shortName)} soundtrack</h3></div><span class="t-micro theme-music-mode" data-music-mode>${custom ? "CUSTOM" : "AUTO THEME"}</span></div><p class="t-micro ink-3 theme-music-copy">Choose the approved track that follows this world. The global music control remains canonical.</p><div class="theme-track-list" role="radiogroup" aria-label="${esc(theme.name)} soundtrack choices">${choicesMarkup}</div>`;
+  const tracks = playlist.approvedTracks.flatMap((id): ThemeTrackView[] => {
+    const track = musicCatalog.tracks[id];
+    return track ? [{ id, title: track.title, artist: track.artist, selected: id === selectedId, isMain: id === playlist.mainTrackId }] : [];
+  });
+  return { shortName: theme.shortName, name: theme.name, custom: selectedId !== playlist.mainTrackId, tracks };
 }
+
+function musicPanelMarkup({ shortName, name, custom, tracks }: ThemeMusicView) {
+  const rows = tracks.map(trackMarkup).join("");
+  const choicesMarkup = rows || `<p class="t-body ink-2 theme-track-empty">No approved soundtrack is available for ${esc(shortName)} yet.</p>`;
+  return `<div class="theme-music-head"><div><span class="t-micro g400">PARLOR MUSIC</span><h3 class="t-section g100" id="theme-music-title">${esc(shortName)} soundtrack</h3></div><span class="t-micro theme-music-mode" data-music-mode>${custom ? "CUSTOM" : "AUTO THEME"}</span></div><p class="t-micro ink-3 theme-music-copy">Choose the approved track that follows this world. The global music control remains canonical.</p><div class="theme-track-list" role="radiogroup" aria-label="${esc(name)} soundtrack choices">${choicesMarkup}</div>`;
+}
+
+let musicPanelRevision = 0;
 
 function renderMusicPanel() {
   const panel = query("#theme-music-panel");
-  if (panel) panel.innerHTML = musicPanelMarkup(playlistFor(currentTheme()));
+  if (!panel) return;
+  const view = musicPanelView(playlistFor(currentTheme()));
+  const model: ThemeMusicPanelModel = { ...view, revision: ++musicPanelRevision };
+  if (!renderClientSlot("themeMusic", panel, model)) panel.innerHTML = musicPanelMarkup(view);
 }
 
 function renderPreferences() {

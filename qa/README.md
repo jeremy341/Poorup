@@ -2,7 +2,9 @@
 
 Playwright specs that drive the real client against a real server, plus the
 screenshot-capture and load tools. (Unit and wire tests are not here: they sit
-beside the code as `server/*.test.js` and `public/*.test.js`.)
+beside the code as `server/*.test.js` and `public/*.test.js`; client suites converted
+to TypeScript live in `test/client/`, are type-checked by `npm run typecheck:tests`
+and run through Node's type stripping.)
 
 ## Run the browser specs
 
@@ -29,7 +31,9 @@ name.
 
 ## What is in this folder
 
-- `*.spec.js`: the specs, one file per surface or concern. Pages and header:
+- `*.spec.ts` / `*.spec.js`: the specs, one file per surface or concern (being
+  moved to TypeScript; `npm run typecheck:qa` checks the converted ones, and
+  `types/` holds their view of the app under test). Pages and header:
   `app-shell-and-pages`, `shared-header`, `about`, `metadata`. Lobby and rooms:
   `rooms-search`, `rooms-results-announcement`, `appearance-skip`. Board, HUD and
   modals: `turn-ui`, `in-game-ux`, `board-stage-and-market-desk`,
@@ -43,7 +47,7 @@ name.
   `music-player`. Maintenance and the admin console: `admin-*`,
   `maintenance-lockout`. Layout and accessibility: `visual-contracts`,
   `responsive-a11y-contracts`, `ipad-*`, `release-surfaces`.
-- `support/deed-harness.mjs`: shared fixtures for the deed specs (a finished
+- `support/deed-harness.ts`: shared fixtures for the deed specs (a finished
   game room, a client wired to it, screenshot helpers).
 - `visual-capture/`: the viewport profiles, the surface catalog and the runner
   behind `npm run capture:ui` (screenshots of named surfaces into

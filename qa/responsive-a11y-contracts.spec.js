@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { clickPageNav } from './page-nav-test-helper.js';
+import { clickPageNav } from './page-nav-test-helper.ts';
 
 test.describe("responsive and accessibility contracts", () => {
   test("modal close controls keep a 40px hit height", async ({ page }) => {
