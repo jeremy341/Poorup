@@ -1,5 +1,6 @@
 // Seat exit, final ranking and board capacity: a voluntary leave settles the bank loan on the dead seat,
 // a disconnected ghost seat cannot take 1st place, and a board-variant downgrade may not start an over-capacity table.
+import './cheapScrypt.testSupport.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

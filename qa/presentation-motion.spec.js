@@ -287,8 +287,8 @@ test('reduced motion reconciles the pawn immediately without unlocking the serve
   }
 });
 
-test('13-inch landscape HUD keeps both jail release actions visible and reachable', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'ipad-1366x1024', 'The 13-inch landscape control check uses its matching iPad profile.');
+test('13-inch landscape HUD keeps both jail release actions visible and reachable', { tag: '@tablet-only' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 1024 });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await installRenderedFixture(page, pageErrors);

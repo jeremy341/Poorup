@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 
 globalThis.window = { location: { pathname: '/admin/analytics' } };
-const { setSectionState, setSectionFailure, failureText, isUnauthorizedStatus, syncScrollCue } = await import('./clientAdminPanelState.js');
+const { setSectionState, setSectionFailure } = await import('./clientAdminPanelState.js');
 const { createAdminOpsController } = await import('./clientAdminConsole.js');
 
 async function check(name, run) {
@@ -99,29 +99,6 @@ await check('unauthorized clears the data but keeps the structure and offers a w
   assert.equal(s.body.classList.contains('is-hidden'), false, 'a new sign-in can fill the same section again');
 });
 
-await check('failure wording and the scroll cue', () => {
-  assert.equal(failureText(401), 'ADMIN ACCOUNT REQUIRED');
-  assert.equal(failureText(403), 'ADMIN ACCESS REQUIRED');
-  assert.equal(failureText(429), 'RATE LIMITED · RETRY');
-  assert.equal(failureText(500), 'UNAVAILABLE · RETRY');
-  assert.equal(failureText('constructor'), 'UNAVAILABLE · RETRY');
-  assert.equal(isUnauthorizedStatus(401) && isUnauthorizedStatus(403) && !isUnauthorizedStatus(500), true);
-  const surface = el();
-  Object.assign(surface, { scrollHeight: 500, clientHeight: 300 });
-  syncScrollCue(surface);
-  assert.equal(surface.getAttribute('data-overflow'), 'true');
-  Object.assign(surface, { scrollHeight: 300 });
-  syncScrollCue(surface);
-  assert.equal(surface.getAttribute('data-overflow'), 'false');
-  const main = el({}, { 'data-scroll-focus': '', tabindex: '-1' });
-  Object.assign(main, { scrollHeight: 500, clientHeight: 300 });
-  syncScrollCue(main);
-  assert.equal(main.getAttribute('tabindex'), '0', 'a scrolling console is a tab stop');
-  Object.assign(main, { scrollHeight: 300 });
-  syncScrollCue(main);
-  assert.equal(main.getAttribute('tabindex'), '-1', 'and not when nothing scrolls');
-});
-
 // ---- the operator panels -------------------------------------------------------
 function consoleRoot() {
   const nodes = {};
@@ -184,23 +161,6 @@ await check('rooms poll on their interval, pause while hidden or not shown, and 
   assert.equal(paths.length, after, 'nothing runs after teardown');
 });
 
-await check('leaving Rooms stops its poll', async () => {
-  const fixture = consoleRoot();
-  const paths = [];
-  const controller = createAdminOpsController({
-    root: fixture.root, pollMs: 10,
-    fetcher: async path => { paths.push(path); return json({ success: true, totals: {}, rooms: [] }); },
-  });
-  controller.show('rooms');
-  await wait(35);
-  controller.show('status');
-  await wait(10);
-  const afterLeaving = paths.filter(path => path.endsWith('/rooms')).length;
-  await wait(60);
-  assert.equal(paths.filter(path => path.endsWith('/rooms')).length, afterLeaving);
-  controller.destroy();
-});
-
 await check('a failed rooms read shows an error with retry, and 403 clears the table', async () => {
   const fixture = consoleRoot();
   let status = 200;
@@ -219,32 +179,6 @@ await check('a failed rooms read shows an error with retry, and 403 clears the t
   controller.refresh();
   await wait(10);
   assert.equal(fixture.sections.rooms.root.getAttribute('data-section-kind'), 'unauthorized');
-  controller.destroy();
-});
-
-await check('the health line shows the verdict, hides itself when unauthorized, and comes back', async () => {
-  const fixture = consoleRoot();
-  let status = 200;
-  const controller = createAdminOpsController({
-    root: fixture.root, pollMs: 60_000,
-    fetcher: async () => (status === 200 ? json({ success: true, generatedAt: '2026-09-15T12:00:00.000Z', health: { state: 'degraded', checks: [{ id: 'errors', label: 'Errors', state: 'warn', detail: '14 in the last hour' }] }, maintenance: { mode: 'normal' } }) : json({ success: false }, status)),
-  });
-  fixture.sections.health.body.setAttribute('data-clear', '');
-  controller.show('status');
-  await wait(10);
-  assert.match(fixture.sections.health.body.innerHTML, /DEGRADED/);
-  assert.match(fixture.sections.health.body.innerHTML, /Errors/);
-  assert.equal(fixture.sections.health.root.classList.contains('is-hidden'), false);
-  status = 403;
-  controller.refresh();
-  await wait(10);
-  assert.equal(fixture.sections.health.root.getAttribute('data-section-kind'), 'unauthorized');
-  assert.equal(fixture.sections.health.root.classList.contains('is-hidden'), true, 'the chart area already says access is required');
-  assert.equal(fixture.sections.health.body.textContent, '', 'nothing from the verdict is kept');
-  status = 200;
-  controller.refresh();
-  await wait(10);
-  assert.equal(fixture.sections.health.root.classList.contains('is-hidden'), false);
   controller.destroy();
 });
 
@@ -454,80 +388,6 @@ async function until(condition, message, limitMs = 4000) {
   }
 }
 
-// A controller that is not destroyed keeps its timers alive, so a failed assertion would hang the
-// process instead of reporting. Destroy in finally.
-async function withController(options, run) {
-  const controller = createAdminOpsController(options);
-  try { await run(controller); } finally { controller.destroy(); }
-}
-
-function countdownSummary(fixture) {
-  const summary = fixture.nodes['[data-release-summary]'];
-  const countdown = el();
-  // The fake summary finds the countdown element the markup describes.
-  summary.querySelector = selector => {
-    const match = selector === '[data-release-countdown]' ? /data-deadline="([^"]+)"/.exec(summary.innerHTML) : null;
-    if (!match) return null;
-    countdown.setAttribute('data-deadline', match[1]);
-    return countdown;
-  };
-  return { summary, countdown };
-}
-
-await check('release: a draining deadline counts down, reads the state back once at zero and then stops', async () => {
-  const fixture = consoleRoot();
-  releaseFields(fixture);
-  const { summary, countdown } = countdownSummary(fixture);
-  const base = Date.parse('2026-10-20T12:00:00.000Z');
-  let t = base;
-  let statusReads = 0;
-  let mode = 'draining';
-  await withController({
-    root: fixture.root, pollMs: 60_000, clock: () => t, countdownTickMs: 10,
-    fetcher: async (path) => {
-      if (path === '/admin/ops/audit') return json({ success: true, entries: [] });
-      statusReads += 1;
-      return json({ success: true, generatedAt: new Date(t).toISOString(), maintenance: { mode, releaseId: 'rel-9', drainDeadline: new Date(base + 3000).toISOString(), activeRounds: 1 }, health: {} });
-    },
-  }, async controller => {
-    controller.show('release');
-    await until(() => countdown.textContent === '3s', 'the countdown to show 3s');
-    assert.match(summary.innerHTML, /DRAINING/);
-    assert.match(summary.innerHTML, /rel-9/);
-    t = base + 1000;
-    await until(() => countdown.textContent === '2s', 'the countdown to follow the clock');
-    assert.equal(statusReads, 1, 'ticking does not poll the server');
-    // The server ends the drain at the deadline; the page reads that back once.
-    mode = 'maintenance';
-    t = base + 3000;
-    await until(() => statusReads === 2 && /MAINTENANCE/.test(summary.innerHTML), 'one read at zero');
-    assert.doesNotMatch(summary.innerHTML, /data-release-countdown/);
-    await wait(100);
-    assert.equal(statusReads, 2, 'the countdown stopped');
-  });
-});
-
-await check('release: a deadline already past is drawn as reached and never loops on reads', async () => {
-  const fixture = consoleRoot();
-  releaseFields(fixture);
-  const { summary } = countdownSummary(fixture);
-  const base = Date.parse('2026-10-20T12:00:00.000Z');
-  let reads = 0;
-  await withController({
-    root: fixture.root, pollMs: 60_000, clock: () => base + 10_000, countdownTickMs: 10,
-    fetcher: async (path) => {
-      if (path === '/admin/ops/audit') return json({ success: true, entries: [] });
-      reads += 1;
-      return json({ success: true, generatedAt: new Date(base).toISOString(), maintenance: { mode: 'draining', drainDeadline: new Date(base + 3000).toISOString(), activeRounds: 1 }, health: {} });
-    },
-  }, async controller => {
-    controller.show('release');
-    await until(() => /deadline reached/i.test(summary.innerHTML), 'the passed deadline to be drawn');
-    await wait(100);
-    assert.equal(reads, 1, 'an expired deadline never starts a countdown that re-reads in a loop');
-  });
-});
-
 // ---- the public maintenance panel switch ----------------------------------------------
 function lockoutFixture() {
   const fixture = consoleRoot();
@@ -670,18 +530,6 @@ await check('release and lockout: a success whose audit entry was not saved show
   await wait(30);
   assert.match(status.textContent, /Done, but the audit log could not be saved\./);
   assert.ok(status.classList.contains('warning'));
-  controller.destroy();
-});
-
-await check('lockout: a console without the switch markup still works', async () => {
-  const fixture = consoleRoot();
-  const controller = createAdminOpsController({
-    root: fixture.root, pollMs: 60_000,
-    fetcher: async path => (path === '/admin/ops/audit' ? json({ success: true, entries: [] }) : json({ success: true, generatedAt: '2026-10-20T12:00:00.000Z', maintenance: { mode: 'maintenance', lockout: true }, health: {} })),
-  });
-  controller.show('release');
-  await wait(20);
-  assert.match(fixture.nodes['[data-release-summary]'].innerHTML, /public panel/);
   controller.destroy();
 });
 

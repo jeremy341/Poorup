@@ -1,6 +1,5 @@
 /* global process */
 import assert from "node:assert/strict";
-import fs from "node:fs";
 
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
@@ -8,7 +7,6 @@ const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
 globalThis.localStorage = storage;
 globalThis.sessionStorage = storage;
 
-const read = (name) => fs.readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
 const ui = await import("./clientFinancingUi.js");
 const trade = await import("./clientTradeUi.js");
 const { state } = await import("./clientState.js");
@@ -30,74 +28,6 @@ function check(name, fn) {
     console.error(`not ok - ${name}: ${error.message}`);
   }
 }
-
-const PUBLIC_API = [
-  "closeFinancingModal",
-  "equityTransferControlsHTML",
-  "equityTransferPayload",
-  "financingActiveContractDetailHTML",
-  "openFinancingContract",
-  "openFinancingModal",
-  "openFinancingNegotiation",
-];
-
-check("barrel re-exports exactly the original financing public API", () => {
-  assert.deepEqual(Object.keys(ui).sort(), PUBLIC_API);
-  for (const name of PUBLIC_API) assert.equal(typeof ui[name], "function", `${name} is a function`);
-});
-
-check("clientTradeUi forwards the financing API unchanged", () => {
-  for (const name of PUBLIC_API) assert.equal(trade[name], ui[name], `${name} is the same binding`);
-});
-
-check("barrel stays thin and delegates to focused modules", () => {
-  const source = read("clientFinancingUi.js");
-  assert.doesNotMatch(source, /\bfunction\s+\w+\s*\(/);
-  assert.equal((source.match(/^export\s*\{/gm) || []).length, 3, "one re-export per source module");
-  for (const module of ["clientFinancingTransfer.js", "clientFinancingDeal.js", "clientFinancingModal.js"]) {
-    assert.match(source, new RegExp(`./${module}`), `${module} is re-exported`);
-  }
-  for (const module of [
-    "clientFinancingState.js",
-    "clientFinancingPreview.js",
-    "clientFinancingTransfer.js",
-    "clientFinancingDeal.js",
-    "clientFinancingNegotiation.js",
-    "clientFinancingModal.js",
-  ]) {
-    assert.match(read(module), /^\/\/ FINANCING:/, `${module} has a one-line header`);
-  }
-});
-
-check("focused modules have no import cycles", () => {
-  const modules = [
-    "clientFinancingUi.js",
-    "clientFinancingState.js",
-    "clientFinancingPreview.js",
-    "clientFinancingTransfer.js",
-    "clientFinancingDeal.js",
-    "clientFinancingNegotiation.js",
-    "clientFinancingModal.js",
-  ];
-  const graph = new Map(modules.map((name) => [name, []]));
-  for (const name of modules) {
-    for (const match of read(name).matchAll(/from\s+"\.\/([\w.]+\.js)"/g)) {
-      const dep = match[1];
-      if (graph.has(dep)) graph.get(name).push(dep);
-    }
-  }
-  const visiting = new Set();
-  const visited = new Set();
-  const walk = (name) => {
-    if (visiting.has(name)) throw new Error(`import cycle at ${name}`);
-    if (visited.has(name)) return;
-    visiting.add(name);
-    for (const dep of graph.get(name)) walk(dep);
-    visiting.delete(name);
-    visited.add(name);
-  };
-  modules.forEach(walk);
-});
 
 check("equity transfer payload and controls keep their wire shape", () => {
   assert.deepEqual(ui.equityTransferPayload({

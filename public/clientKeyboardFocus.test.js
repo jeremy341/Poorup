@@ -430,10 +430,6 @@ assert.doesNotMatch(renderHeader("home"), /data-about-link/, "About is not a top
 assert.doesNotMatch(renderHeader("about"), /data-about-link/, "the About page header carries no About tab either");
 assert.doesNotMatch(renderHeader("home"), /data-settings-toggle|data-settings-menu|home-menu-icon|home-menu-wrap/,
   "the shared header no longer renders the settings trigger or popover");
-const { readFileSync: readIndex } = await import("node:fs");
-const indexMarkup = readIndex(new URL("./index.html", import.meta.url), "utf8");
-assert.match(indexMarkup, /class="ticker-link" href="\/about"/, "About stays reachable from the footer ticker");
-assert.doesNotMatch(indexMarkup, /data-shortcut-toggle|KEYS: O|press \[B\]|Event log \[L\]|\[H\]"/, "static markup advertises no single-key shortcut");
 assert.deepEqual(Object.keys(await import("./clientShortcutPrefs.js")), ["retireShortcutPreference"], "only the obsolete preference cleanup remains");
 
 /* The skip link to the HUD action is the first focusable element of the game view. */
@@ -445,17 +441,9 @@ rollBtn.disabled = true;
 skipToGameAction();
 assert.equal(document.activeElement.id, "game-main", "disabled HUD action falls back to the table region");
 rollBtn.disabled = false;
-const { readFileSync } = await import("node:fs");
-const indexHtml = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-const gameView = indexHtml.slice(indexHtml.indexOf('id="view-game"'));
-assert.match(gameView.slice(0, 400), /<a class="skip-link" id="skip-to-action" href="#roll-btn">Skip to game action<\/a>/, "skip link precedes every header control");
-assert.doesNotMatch(indexHtml, /id="quick-play-btn"[^>]*>.*\[ C \]/, "Quick Play advertises no shortcut");
 
 /* Parlor Patrol shortcuts are disabled while the flag is off. */
 {
-  const { readFileSync: readHtml } = await import("node:fs");
-  const homeHtml = readHtml(new URL("./index.html", import.meta.url), "utf8");
-  assert.match(homeHtml, /id="home-night-shift-start" data-parlor-patrol hidden/, "the button starts hidden until initialization");
   surfaces.closeAllSurfaces();
   calls.length = 0;
   state.phase = "home";

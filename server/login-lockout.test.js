@@ -1,6 +1,7 @@
 // Sign-in lockout is counted per (username, source). One address cannot lock
 // the real owner out, unknown names get the same answers as known ones, and a
 // cap across all sources still bounds guessing from many addresses.
+import './cheapScrypt.testSupport.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

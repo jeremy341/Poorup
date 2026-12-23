@@ -76,7 +76,7 @@ async function prepare(page, context, code) {
   return guest;
 }
 
-test('ordinary close controls dismiss the same surfaces and preserve labelled actions', async ({ page, context }, testInfo) => {
+test('ordinary close controls dismiss the same surfaces and preserve labelled actions', { tag: '@tablet' }, async ({ page, context }, testInfo) => {
   test.skip(!profiles.has(testInfo.project.name), 'native desktop and landscape iPad coverage');
   test.setTimeout(180_000);
   const phase = process.env.POORUP_CLOSE_CAPTURE_PHASE || 'after';

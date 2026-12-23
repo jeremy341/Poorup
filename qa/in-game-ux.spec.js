@@ -7,7 +7,7 @@ import { captureScreenshot } from './visual-capture/screenshot.mjs';
 const targetProjects = new Set([
   'ipad-1024x768',
   'ipad-1194x834',
-  'desktop-1440x900',
+  'desktop-1920x1080',
 ]);
 
 async function createTwoPlayerGame(page, context, code) {

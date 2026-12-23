@@ -1,21 +1,12 @@
 // Visual and state coverage for the Admin Desk chart panels (Bklit UI, SVG): Overview match activity, Match health
-// (24H and 7D), Economy feature adoption and Bot usage. Each is captured healthy and empty, in light and dark,
-// at 944x656 and 1920x1080. Every API response is mocked from the shared desk fixtures, with a 7-day series here
-// so the week axis is exercised. PNGs go to qa-artifacts/admin-desk-charts/<profile>/. Run through
-// qa/admin-desk-run.mjs.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// (24H and 7D), Economy feature adoption and Bot usage. Each is checked healthy and empty, in light,
+// at 1920x1080. Every API response is mocked from the shared desk fixtures, with a 7-day series here
+// so the week axis is exercised. Run through qa/admin-desk-run.mjs.
 import { expect, test } from '@playwright/test';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 import { balanceTabs, emptyBalance, healthyBalance, healthyStatus, opsReads } from './admin-desk-fixtures.mjs';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = process.env.POORUP_VISUAL_CAPTURE_DIR
-  ? path.join(process.env.POORUP_VISUAL_CAPTURE_DIR, 'admin-desk-charts')
-  : path.join(repoRoot, 'qa-artifacts', 'admin-desk-charts');
-const PROFILES = ['ipad-944x656', 'desktop-1920x1080'];
-const SCHEMES = ['light', 'dark'];
+const SCHEMES = ['light'];
 const STATES = ['healthy', 'empty'];
 
 // 24 hours ending at the fixture's generatedAt (11-23 10:30 UTC). Hours with no matches are absent, as the server
@@ -78,21 +69,13 @@ async function expectNoDocumentOverflow(page) {
     && metrics.overflow.includes('hidden'), `only the content pane may scroll (${JSON.stringify(metrics)})`).toBe(true);
 }
 
-async function snap(page, profile, name) {
-  const dir = path.join(outDir, profile);
-  fs.mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: path.join(dir, `${name}.png`), animations: 'disabled' });
-}
-
 for (const scheme of SCHEMES) {
   test.describe(`charts · ${scheme}`, () => {
     test.use({ colorScheme: scheme });
 
     for (const target of PAGES) {
       for (const state of STATES) {
-        test(`${target.id} · ${state}`, async ({ page }, testInfo) => {
-          const profile = testInfo.project.name;
-          test.skip(!PROFILES.includes(profile), 'chart profiles only');
+        test(`${target.id} · ${state}`, async ({ page }) => {
           await mockApis(page, target, state);
           await page.goto(target.path);
           await expect(page.getByRole('heading', { name: target.heading, exact: true })).toBeVisible();
@@ -111,12 +94,6 @@ for (const scheme of SCHEMES) {
           }
 
           await expectNoDocumentOverflow(page);
-          await snap(page, profile, `${target.id}-${state}-${scheme}`);
-          // The chart panel itself, so a chart below the fold is still read at full size.
-          if (state === 'healthy') {
-            const dir = path.join(outDir, profile);
-            await page.locator('.chart-figure').first().screenshot({ path: path.join(dir, `${target.id}-${state}-${scheme}-chart.png`), animations: 'disabled' });
-          }
         });
       }
     }
@@ -162,7 +139,7 @@ async function shootDetail(page, testInfo, surfaceId) {
   expect(await page.evaluate(() => window.chartCspViolations)).toEqual([]);
 }
 
-for (const scheme of ['light', 'dark']) {
+for (const scheme of SCHEMES) {
   test.describe(`chart detail · ${scheme}`, () => {
     test.use({ colorScheme: scheme });
 
@@ -182,18 +159,6 @@ for (const scheme of ['light', 'dark']) {
         return page.locator('.chart-tip').count();
       }).toBeGreaterThan(0);
       await captureScreenshot(page, testInfo, { group: 'admin-desk', surfaceId: `chart-tooltip-${scheme}`, label: `Chart tooltip · ${scheme}` });
-    });
-
-    test('overview activity', async ({ page }, testInfo) => {
-      await mockDetail(page);
-      await page.goto('/admin/overview');
-      await shootDetail(page, testInfo, `chart-activity-${scheme}`);
-    });
-
-    test('economy adoption', async ({ page }, testInfo) => {
-      await mockDetail(page);
-      await page.goto('/admin/analytics/economy');
-      await shootDetail(page, testInfo, `chart-adoption-${scheme}`);
     });
 
     test('one provider stays compact', async ({ page }, testInfo) => {

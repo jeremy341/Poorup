@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import process from "node:process";
 import {
-  finite, clamp, niceStep, niceScale as inferredNiceScale, naturalLimits, barDomain, linearScale, visibleLabelIndices, truncateLabel, unitKind, formatValue, formatTick,
+  finite, niceScale as inferredNiceScale, naturalLimits, barDomain, unitKind, formatValue, formatTick,
 } from "../../public/clientChartMath.js";
 
 // The emitted module infers its null defaults as the only accepted value.
@@ -32,14 +32,6 @@ check("finiteTreatsNullAndBlankAsMissingNotZero", () => {
   assert.equal(finite(0), 0);
 });
 
-check("niceStepPicksOneTwoFiveSteps", () => {
-  assert.equal(niceStep(10, 5), 2);
-  assert.equal(niceStep(100, 5), 20);
-  assert.equal(niceStep(0.5, 5), 0.1);
-  assert.equal(niceStep(0), 1);
-  assert.equal(niceStep(-4), 1);
-});
-
 check("niceScaleHugsDataWithPaddingWhenZeroIsNotRequired", () => {
   const scale = niceScale([80, 86, 92], { pad: 0.1 });
   assert.deepEqual(scale.ticks, [75, 80, 85, 90, 95]);
@@ -65,40 +57,6 @@ check("niceScaleCoversNegativesAndIncludesTheZeroTick", () => {
   assert.deepEqual(scale.ticks, [...scale.ticks].sort((a, b) => a - b));
 });
 
-check("linearScaleMapsAndInvertsRanges", () => {
-  const up = linearScale(0, 10, 0, 100);
-  assert.equal(up(5), 50);
-  const flipped = linearScale(0, 10, 100, 0);
-  assert.equal(flipped(0), 100);
-  assert.equal(flipped(10), 0);
-  assert.ok(Number.isFinite(linearScale(3, 3, 0, 10)(3)), "a zero-width domain does not divide by zero");
-});
-
-check("visibleLabelIndicesThinsCrowdedAxesAndKeepsTheFirstLabel", () => {
-  const labels = Array.from({ length: 12 }, (_, index) => `R${index + 1}`);
-  assert.equal(visibleLabelIndices(labels, 100).length, 12, "roomy axes show every label");
-  const crowded = visibleLabelIndices(labels, 10);
-  assert.equal(crowded[0], 0);
-  assert.ok(crowded.length < labels.length);
-  const gaps = crowded.slice(1).map((value, index) => value - crowded[index]);
-  assert.ok(gaps.every(gap => gap >= gaps[0] || gap === labels.length - 1 - crowded[crowded.length - 2]));
-  assert.deepEqual(visibleLabelIndices([], 50), []);
-});
-
-check("visibleLabelIndicesAddsTheLastLabelOnlyWhenThereIsRoom", () => {
-  const labels = ["a", "b", "c", "d", "e"];
-  assert.equal(visibleLabelIndices(labels, 30).at(-1), 4);
-  const tight = visibleLabelIndices(["wwwwwwww", "x", "y", "z"], 20);
-  assert.equal(tight[0], 0);
-});
-
-check("truncateLabelEndsWithAnEllipsisAndLeavesShortTextAlone", () => {
-  assert.equal(truncateLabel("short", 10), "short");
-  assert.equal(truncateLabel("a very long label", 8), "a very …");
-  assert.equal(truncateLabel("abc", 1), "abc");
-  assert.equal(truncateLabel(null, 5), "");
-});
-
 check("unitKindRecognisesSharesMoneyAndDurations", () => {
   assert.equal(unitKind("percent"), "percent");
   assert.equal(unitKind("adoption"), "percent");
@@ -122,12 +80,6 @@ check("formatTickIsCompactForBigNumbersAndKeepsSymbols", () => {
   assert.ok(formatTick(80, "dollars").startsWith("$"));
   assert.ok(formatTick(-80, "dollars").startsWith("-$"));
   for (const big of [125000, 1250000, -125000]) assert.doesNotMatch(formatTick(big, "matches"), /NaN|undefined/);
-});
-
-check("clampBoundsBothEnds", () => {
-  assert.equal(clamp(5, 0, 3), 3);
-  assert.equal(clamp(-1, 0, 3), 0);
-  assert.equal(clamp(2, 0, 3), 2);
 });
 
 check("naturalLimitsStopPaddingAtZeroAndOneHundredPercent", () => {

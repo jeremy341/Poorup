@@ -100,21 +100,33 @@ function runSuiteParallel(suite, shard, slot) {
   });
 }
 
+// Longest recorded suite first, so a slow one never starts last and holds the
+// whole run open on its own. Suites without a record keep manifest order.
+function longestFirst(selected) {
+  const timings = loadTimings(TIMINGS_BASELINE_PATH) || {};
+  return [...selected].sort((a, b) => (timings[b] || 0) - (timings[a] || 0));
+}
+
 async function runSelected(selected, shard, parallelism) {
   if (parallelism <= 1 || selected.length < 2) return selected.map(suite => runSuite(suite, shard));
-  const results = new Array(selected.length);
+  const queue = longestFirst(selected);
+  const results = new Array(queue.length);
+  // A slot, and so its PORT, is reused only after the suite holding it exits.
+  const freeSlots = Array.from({ length: parallelism }, (_v, slot) => slot);
   let cursor = 0;
   let done = 0;
   await new Promise((allDone) => {
     function launch() {
-      while (cursor < selected.length && cursor - done < parallelism) {
+      while (cursor < queue.length && freeSlots.length) {
         const index = cursor;
+        const slot = freeSlots.shift();
         cursor += 1;
-        runSuiteParallel(selected[index], shard, index % parallelism).then((result) => {
+        runSuiteParallel(queue[index], shard, slot).then((result) => {
           results[index] = result;
+          freeSlots.push(slot);
           done += 1;
           launch();
-          if (done === selected.length) allDone();
+          if (done === queue.length) allDone();
         });
       }
     }

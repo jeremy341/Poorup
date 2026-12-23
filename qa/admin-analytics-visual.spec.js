@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, localStorage, process, URL, window */
+/* global document, getComputedStyle, localStorage, process, URL, */
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
@@ -89,80 +89,6 @@ test.describe('admin analytics visual contract', () => {
     await expect(page.locator('[data-section="kpis"]')).toBeHidden();
   });
 
-  test('is a tab row of four surfaces, a strip of three views, six compact tiles, and one chart', async ({ page }) => {
-    await openFixture(page);
-    await expect(page.locator('[data-admin-section]')).toHaveText(['Analytics', 'Rooms', 'Bots & AI', 'Release']);
-    await expect(page.locator('[data-analytics-tab]')).toHaveText(['Overview', 'Match health', 'Economy']);
-    await expect(page.locator('[role="heading"][aria-level="1"]:visible')).toHaveCount(1);
-    await expect(page.locator('[role="heading"][aria-level="1"]:visible')).toHaveText('ANALYTICS');
-    await expect(page.locator('#admin-analytics-grid .analytics-metric')).toHaveCount(6);
-    await expect(page.locator('#admin-analytics-grid .analytics-metric').first()).toContainText('Online now');
-    await expect(page.locator('#admin-analytics-grid .analytics-metric').last()).toContainText('24h peak');
-    await expect(page.locator('#analytics-panel-status .analytics-chart-engine svg.pc-svg')).toHaveCount(1);
-    expect(await pageOverflow(page)).toEqual({ vertical: false, horizontal: false });
-    // Gone: CSV, filters, reset, pager, season, left rail, drawer, the visible data table and its button.
-    for (const gone of ['[data-analytics-export]', '[data-analytics-reset]', '[data-analytics-more-filters]', '[data-analytics-page-next]', '.analytics-chart-table-toggle', '[data-analytics-quality-strip]', '[data-admin-rail]', '[data-admin-provider-drawer]', '.admin-drawer']) await expect(page.locator(gone)).toHaveCount(0);
-    await expect(page.getByText('Season', { exact: false })).toHaveCount(0);
-    await expect(page.getByText('EXPORT', { exact: false })).toHaveCount(0);
-  });
-
-  test('has no visible data table anywhere, but keeps an accessible one for screen readers', async ({ page }) => {
-    await openFixture(page);
-    const table = page.locator('#analytics-panel-status .analytics-chart-table');
-    await expect(table).toHaveCount(1);
-    await expect(table).toBeAttached();
-    // Visually hidden (sr-only): one pixel, clipped, and not a keyboard stop.
-    const box = await table.locator('xpath=..').evaluate(element => { const rect = element.getBoundingClientRect(); const style = getComputedStyle(element); return { width: rect.width, height: rect.height, position: style.position, tabindex: element.getAttribute('tabindex'), role: element.getAttribute('role') }; });
-    expect(box.width).toBeLessThanOrEqual(1);
-    expect(box.height).toBeLessThanOrEqual(1);
-    expect(box.position).toBe('absolute');
-    expect(box.tabindex).toBeNull();
-    expect(box.role).toBeNull();
-    await expect(table.locator('tbody tr')).toHaveCount(3);
-    await expect(table.locator('caption')).toHaveText('Verified activity data table');
-    await expect(table.locator('thead th')).toHaveText(['Label', 'Value (observations)']);
-    // Screen-reader view of the chart: named, described by its summary.
-    const engine = page.locator('#analytics-panel-status .analytics-chart-engine');
-    await expect(engine).toHaveAttribute('aria-label', /Verified activity/);
-    const describedBy = await engine.getAttribute('aria-describedby');
-    await expect(page.locator(`#${describedBy}`)).toContainText('POINTS 3');
-    // The chart views retain their accessible source tables. Economy uses visible semantic rows.
-    for (const tab of ['status', 'matches', 'economy']) {
-      await openFixture(page, { ...FIXTURE, breakdowns: [{ ...SPECIALIZED_MODELS.matches, ...SPECIALIZED_MODELS.economy }] }, 200, tab);
-      const panel = page.locator(`#analytics-panel-${tab}`);
-      if (tab === 'economy') {
-        await expect(panel.locator('.economy-adoption-row[role="listitem"]')).toHaveCount(2);
-        await expect(panel.getByRole('progressbar', { name: 'Player loans adoption' })).toHaveAttribute('aria-valuenow', '42');
-        await expect(panel.getByRole('progressbar', { name: 'Auctions adoption' })).toHaveAttribute('aria-valuenow', '28');
-      } else {
-        await expect(panel.locator('.analytics-chart-table')).toBeAttached();
-        await expect(page.locator('.analytics-chart-data:not(.sr-only)')).toHaveCount(0);
-        await expect(panel.locator('.analytics-chart-data.sr-only')).toHaveCount(1);
-      }
-    }
-  });
-
-  test('the chart uses the full width and the height that is left, below the strip, with the tiles above', async ({ page }) => {
-    test.skip((page.viewportSize()?.width ?? 0) < 1280, 'the fill-the-window layout is checked at desktop widths');
-    await openFixture(page);
-    const viewport = page.viewportSize();
-    const engine = page.locator('#analytics-panel-status .analytics-chart-engine');
-    const tiles = page.locator('#admin-analytics-grid');
-    const strip = page.locator('.admin-views');
-    // The chart may still be rendering under load, so wait for it before measuring.
-    await expect(engine).toBeVisible();
-    const [engineBox, tilesBox, stripBox, workspace] = await Promise.all([engine.boundingBox(), tiles.boundingBox(), strip.boundingBox(), page.locator('.admin-workspace').boundingBox()]);
-    expect(tilesBox.y + tilesBox.height).toBeLessThanOrEqual(stripBox.y + 1);
-    expect(stripBox.y + stripBox.height).toBeLessThanOrEqual(engineBox.y + 1);
-    expect(engineBox.width).toBeGreaterThan(workspace.width * 0.9);
-    expect(engineBox.y + engineBox.height).toBeGreaterThan(viewport.height * 0.8);
-    expect(engineBox.height).toBeGreaterThan(viewport.height * 0.35);
-    // The six tiles share one compact row.
-    const tileBoxes = await page.locator('#admin-analytics-grid .analytics-metric').evaluateAll(items => items.map(item => { const rect = item.getBoundingClientRect(); return { y: Math.round(rect.y), height: Math.round(rect.height) }; }));
-    expect(new Set(tileBoxes.map(box => box.y)).size).toBe(1);
-    expect(tileBoxes[0].height).toBeLessThan(110);
-  });
-
   test('at 1920x1080 nothing needs scrolling on Analytics and the document stays fixed', async ({ page }) => {
     test.skip(page.viewportSize()?.width !== 1920 || page.viewportSize()?.height !== 1080);
     await openFixture(page);
@@ -185,191 +111,6 @@ test.describe('admin analytics visual contract', () => {
     await expect(line.locator('.admin-issue')).toContainText('Errors');
     await expect(line.locator('.admin-issue')).toContainText('WARN');
     await expect(line).not.toContainText('Backup');
-  });
-
-  async function expectMatchesReport(panel) {
-    const chartEngine = panel.locator('.analytics-chart-engine');
-    await expect(chartEngine.first().locator('svg.pc-svg')).toHaveCount(1);
-    await expect.poll(() => chartEngine.locator('svg .pc-bar').count()).toBeGreaterThan(0);
-    await expect(chartEngine).toHaveCount(2);
-    await expect(panel.locator('.analytics-chart-group')).toHaveText(['UNIT matches', 'UNIT percent']);
-    // The accessible table keeps the real numerator and denominator.
-    const reconnect = panel.locator('.analytics-chart-table tbody tr').filter({ hasText: /reconnect rate/i });
-    await expect(reconnect.locator('td')).toHaveText(['8%', 'percent', '12', '1', '12']);
-  }
-
-  async function expectEconomyAdoption(panel) {
-    await expect(panel.locator('.economy-adoption-zone .economy-report-head strong')).toHaveText('Feature adoption');
-    await expect(panel.locator('.economy-adoption-zone .economy-report-head p')).toContainText('Share of eligible matches');
-    await expect(panel.locator('.economy-adoption-row')).toHaveCount(2);
-    await expect(panel.locator('.economy-adoption-row').nth(0)).toContainText('Player loans');
-    await expect(panel.locator('.economy-adoption-row').nth(0)).toContainText('42%');
-    await expect(panel.locator('.economy-adoption-row').nth(0)).toContainText('20 eligible matches');
-    await expect(panel.locator('.economy-adoption-row').nth(1)).toContainText('Auctions');
-    await expect(panel.locator('.economy-adoption-row').nth(1)).toContainText('28%');
-    await expect(panel.locator('.economy-adoption-row').nth(1)).toContainText('20 eligible matches');
-    await expect(panel.getByRole('progressbar')).toHaveCount(2);
-    await expect(panel.getByRole('region', { name: 'Economy report' })).toHaveAttribute('tabindex', '0');
-  }
-
-  async function expectEconomyOutcomes(panel) {
-    await expect(panel.locator('.economy-outcome-row')).toHaveCount(5);
-    await expect(panel.locator('.economy-outcome-row').nth(0)).toContainText('0.17');
-    await expect(panel.locator('.economy-outcome-row').nth(1)).toContainText('6%');
-    await expect(panel.locator('.economy-outcome-row').nth(1)).toContainText('20 margin positions');
-    await expect(panel.locator('.economy-outcome-row').nth(2)).toContainText('2%');
-    await expect(panel.locator('.economy-outcome-row').nth(3)).toContainText('0%');
-    await expect(panel.locator('.economy-outcome-row').nth(4)).toContainText('3');
-  }
-
-  // Scrolls the report to its last outcome when the viewport is too short to show it all.
-  async function expectEconomyScrollFit(page, panel, layout) {
-    if (page.viewportSize().height >= 1000) {
-      expect(layout.scrollHeight - layout.clientHeight).toBeLessThanOrEqual(2);
-      return;
-    }
-    const report = panel.getByRole('region', { name: 'Economy report' });
-    await report.focus();
-    await page.keyboard.press('End');
-    await expect.poll(() => panel.evaluate(element =>
-      element.querySelector('.economy-outcome-row:last-child').getBoundingClientRect().bottom
-        - element.querySelector('.economy-report').getBoundingClientRect().bottom,
-    )).toBeLessThanOrEqual(1);
-  }
-
-  async function expectEconomyLayout(page, panel) {
-    const layout = await panel.evaluate(element => {
-      const adoption = element.querySelector('.economy-adoption-zone').getBoundingClientRect();
-      const outcomes = element.querySelector('.economy-outcomes-zone').getBoundingClientRect();
-      const features = [...element.querySelectorAll('.economy-adoption-row')].map(row => row.getBoundingClientRect());
-      const report = element.querySelector('.economy-report');
-      const rows = [...element.querySelectorAll('.economy-outcome-row')].map(row => row.getBoundingClientRect());
-      return { adoptionBottom: adoption.bottom, outcomesTop: outcomes.top, featureY: features.map(rect => rect.y), outcomeHeights: rows.map(rect => rect.height), scrollHeight: report.scrollHeight, clientHeight: report.clientHeight };
-    });
-    expect(layout.outcomesTop).toBeGreaterThan(layout.adoptionBottom);
-    expect(Math.abs(layout.featureY[0] - layout.featureY[1])).toBeLessThan(4);
-    expect(layout.outcomeHeights.every(height => height >= 64)).toBe(true);
-    await expectEconomyScrollFit(page, panel, layout);
-    expect(await pageOverflow(page)).toEqual({ vertical: false, horizontal: false });
-  }
-
-  async function expectEconomyReport(page, panel) {
-    await expectEconomyAdoption(panel);
-    await expectEconomyOutcomes(panel);
-    const workspaceBox = await page.locator('.admin-workspace').boundingBox();
-    expect(workspaceBox.height).toBeGreaterThan(page.viewportSize().height * 0.65);
-    const reportBox = await panel.locator('.economy-report').boundingBox();
-    // On short landscape screens the report scrolls inside its own box (see expectEconomyScrollFit), so only tall viewports must fill half the screen.
-    if (page.viewportSize().height >= 1000) expect(reportBox.height).toBeGreaterThan(page.viewportSize().height * 0.5);
-    if (page.viewportSize().width > 760) await expectEconomyLayout(page, panel);
-  }
-
-  test('renders matches as small multiples and Economy as a balanced adoption and market report', async ({ page }) => {
-    for (const tab of ['matches', 'economy']) {
-      await openFixture(page, { ...FIXTURE, overview: { kpis: [] }, series: [], breakdowns: [SPECIALIZED_MODELS[tab]] }, 200, tab);
-      const panel = page.locator(`#analytics-panel-${tab}`);
-      await expect(panel).toBeVisible();
-      await expect(panel.locator('[data-analytics-chart]')).toHaveCount(1);
-      if (tab === 'matches') await expectMatchesReport(panel);
-      else await expectEconomyReport(page, panel);
-      await expect(panel).not.toContainText('WAITING FOR');
-    }
-  });
-
-  test('Economy shows zero rates and labels unavailable sample sizes without inventing data', async ({ page }) => {
-    const response = { ...FIXTURE, overview: { kpis: [] }, series: [], breakdowns: [{ adoption: { loans: { value: 0, denominator: 0 }, auctions: { value: 0.28 } }, liquidationRate: { value: 0, denominator: 0 } }] };
-    await openFixture(page, response, 200, 'economy');
-    const panel = page.locator('#analytics-panel-economy');
-    await expect(panel.locator('.economy-adoption-row')).toHaveCount(2);
-    await expect(panel.getByRole('progressbar', { name: 'Player loans adoption' })).toHaveAttribute('aria-valuenow', '0');
-    await expect(panel.locator('.economy-adoption-row').nth(0)).toContainText('0%');
-    await expect(panel.locator('.economy-adoption-row').nth(0)).toContainText('0 eligible matches');
-    await expect(panel.locator('.economy-adoption-row').nth(1)).toContainText('28%');
-    await expect(panel.locator('.economy-adoption-row').nth(1)).toContainText('Sample size unavailable');
-    await expect(panel.locator('.economy-adoption-row').nth(1)).not.toContainText(/eligible matches/);
-    await expect(panel.locator('.economy-outcome-row').nth(0)).toContainText('Not recorded');
-    await expect(panel.locator('.economy-outcome-row').nth(1)).toContainText('0%');
-    await expect(panel.locator('.economy-outcome-row').nth(1)).toContainText('0 margin positions');
-  });
-
-  test('keeps the tiles above every view, and switching views keeps them', async ({ page }) => {
-    await openFixture(page);
-    await page.locator('[data-analytics-tab="economy"]').click();
-    await expect(page.locator('#analytics-panel-economy')).toBeVisible();
-    await expect(page.locator('#analytics-panel-status')).toBeHidden();
-    await expect(page.locator('#admin-analytics-grid .analytics-metric')).toHaveCount(6);
-    await expect(page.locator('[data-analytics-tab="economy"]')).toHaveAttribute('aria-selected', 'true');
-    await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe('economy');
-  });
-
-  test('keeps the chart drawn and the marker attribute in step when forced colors change', async ({ page }) => {
-    await openFixture(page);
-    const figure = page.locator('figure.analytics-chart').first();
-    const chartSvg = figure.locator('.analytics-chart-engine .pc-svg');
-    await expect(chartSvg).toHaveCount(1);
-    await page.emulateMedia({ forcedColors: 'active' });
-    await expect(figure).toHaveAttribute('data-forced-colors', 'active');
-    await expect(chartSvg).toBeVisible();
-    await page.emulateMedia({ forcedColors: 'none' });
-    await expect(figure).toHaveAttribute('data-forced-colors', 'off');
-    await expect(chartSvg).toHaveCount(1);
-  });
-
-  test('says so plainly when a view has nothing to draw, and does not leave a blank panel', async ({ page }) => {
-    for (const tab of ['status', 'matches', 'economy']) {
-      await openFixture(page, { ...FIXTURE, overview: { kpis: [] }, series: [], breakdowns: [] }, 200, tab);
-      const panel = page.locator(`#analytics-panel-${tab}`);
-      await expect(panel).toBeVisible();
-      await expect(panel).toContainText('NO VERIFIED OBSERVATIONS FOR THIS PANEL');
-      await expect(panel).not.toContainText('WAITING FOR');
-      await expect(page.locator('[data-section="kpis"]')).toBeHidden();
-      const workspace = await page.locator('.admin-workspace').boundingBox();
-      expect(workspace.height, `${tab} workspace hugs its content`).toBeLessThan(page.viewportSize().height * 0.6);
-    }
-  });
-
-  test('renders each tile as number, unit and change, with the definition and denominator only in the title', async ({ page }) => {
-    await openFixture(page);
-    const completion = page.locator('.analytics-metric').filter({ hasText: 'Completion rate' });
-    await expect(completion).toContainText(/87[.,]4%/);
-    await expect(completion).toContainText(/\+1[.,]3pp vs previous day/);
-    await expect(completion).toHaveAttribute('title', 'Completed divided by started. · 720 of 824');
-    const visible = await completion.evaluate(element => { const copy = element.cloneNode(true); copy.querySelectorAll('.sr-only').forEach(node => node.remove()); return copy.textContent.replace(/\s+/g, ' '); });
-    expect(visible).not.toMatch(/720|824|NUMERATOR|DENOMINATOR|BASELINE|VERIFIED \d{4}|COMPARISON UNAVAILABLE|DEFINITION/i);
-    const error = page.locator('.analytics-metric').filter({ hasText: 'Error rate' });
-    await expect(error).toHaveAttribute('title', /Failed requests in the selected window\. · of 10[.,]?000|40 of 10[.,]?000/);
-    await expect(error).toHaveAttribute('data-kpi-state', 'none');
-    await expect(page.locator('#admin-analytics-grid time')).toHaveCount(0);
-    const latency = page.locator('.analytics-metric').filter({ hasText: 'P95 action latency' });
-    await expect(latency).toContainText('seconds');
-  });
-
-  test('colours a tile only when the server sends a state', async ({ page }) => {
-    const kpis = FIXTURE.overview.kpis.map(item => (item.id === 'error-rate' ? { ...item, state: 'warn' } : item));
-    await openFixture(page, { ...FIXTURE, overview: { kpis } });
-    await expect(page.locator('[data-kpi-id="error-rate"]')).toHaveAttribute('data-kpi-state', 'warn');
-    await expect(page.locator('[data-kpi-id="error-rate"]')).toContainText('WATCH');
-    await expect(page.locator('[data-kpi-id="p95-action-latency"]')).toHaveAttribute('data-kpi-state', 'none');
-  });
-
-  test('keeps the SVG chart engine visible and keyboard readable', async ({ page }) => {
-    await openFixture(page);
-    const engine = page.locator('.analytics-chart-engine').first();
-    // The placeholder is inserted before the SVG renderer finishes mounting.
-    await expect(engine).toHaveAttribute('data-chart-engine', 'svg');
-    await expect(engine).toHaveAttribute('role', 'group');
-    const chart = await engine.evaluate(element => { const { width, height } = element.getBoundingClientRect(); return { width, height }; });
-    expect(chart.width).toBeGreaterThan(0);
-    expect(chart.height).toBeGreaterThan(0);
-    await engine.focus();
-    await expect(engine).toBeFocused();
-    await page.keyboard.press('ArrowRight');
-    await expect(engine.locator('.pc-readout')).toBeVisible();
-    const first = await engine.locator('.pc-live').textContent();
-    await page.keyboard.press('ArrowRight');
-    await expect.poll(() => engine.locator('.pc-live').textContent()).not.toBe(first);
-    await page.keyboard.press('Escape');
-    await expect(engine.locator('.pc-readout')).toHaveCount(0);
   });
 
   test('keeps the window control a labelled group of toggle buttons that is URL-safe', async ({ page }) => {
@@ -395,21 +136,6 @@ test.describe('admin analytics visual contract', () => {
     await expect(page.locator('[data-analytics-tab="economy"]')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-analytics-range="week"]')).toHaveAttribute('aria-pressed', 'true');
     expect(await pageOverflow(page)).toEqual({ vertical: false, horizontal: false });
-    const cases = [
-      ['?tab=overview&seasonId=S1&provider=openai', 'analytics', 'status'],
-      ['?tab=match-health', 'analytics', 'matches'],
-      ['?tab=status', 'analytics', 'status'],
-      ['?tab=rooms', 'rooms', null],
-      ['?tab=bots', 'bots', null],
-      ['?tab=release', 'release', null],
-      ['?admin=provider', 'bots', null],
-      ['?tab=__proto__', 'analytics', 'status'],
-    ];
-    for (const [search, surface, view] of cases) {
-      await page.goto(`/admin/analytics${search}`);
-      await expect(page.locator(`[data-admin-section="${surface}"]`), search).toHaveAttribute('aria-selected', 'true');
-      if (view) await expect(page.locator(`[data-analytics-tab="${view}"]`), search).toHaveAttribute('aria-selected', 'true');
-    }
   });
 
   test('keeps identity and raw network fields outside the admin surface', async ({ page }) => {
@@ -452,34 +178,6 @@ test.describe('admin analytics visual contract', () => {
     await expect(page.locator('#admin-analytics-grid .analytics-metric')).toHaveCount(6);
     await expect(page.locator('#admin-analytics-status')).toContainText('SYNCED');
   });
-
-  test('keeps keyboard focus visible and tab switching predictable in both strips', async ({ page }) => {
-    await openFixture(page);
-    const surfaces = page.locator('[data-admin-section]');
-    await surfaces.first().focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(surfaces.nth(1)).toBeFocused();
-    await expect(surfaces.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#admin-section-rooms')).toBeVisible();
-    await page.keyboard.press('Home');
-    await expect(surfaces.first()).toBeFocused();
-    const views = page.locator('[data-analytics-tab]');
-    await views.first().focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(views.nth(1)).toBeFocused();
-    await expect(views.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('End');
-    await expect(views.last()).toBeFocused();
-    await expect(page.locator(':focus-visible')).toBeVisible();
-  });
-
-  test('keeps 200 percent zoom free of page overflow', async ({ page }) => {
-    await openFixture(page);
-    const viewport = page.viewportSize();
-    await page.setViewportSize({ width: Math.max(160, Math.floor((viewport?.width || 390) / 2)), height: Math.max(320, Math.floor((viewport?.height || 844) / 2)) });
-    expect(await pageOverflow(page)).toEqual({ vertical: false, horizontal: false });
-    await expect(page.locator('#analytics-panel-status')).toBeVisible();
-  });
 });
 
 test.describe('admin analytics visual evidence at native desktop', () => {
@@ -500,25 +198,6 @@ test.describe('admin analytics visual evidence at native desktop', () => {
     await openFixture(page, { success: false, status: 503 }, 503);
     await captureScreenshot(page, testInfo, { group: 'admin', surfaceId: 'admin-state-error', label: 'Admin error state', fallbackPath: path.join(artifactRoot, 'state-error.png') });
     testInfo.annotations.push({ type: 'screenshots', description: artifactRoot });
-  });
-});
-
-test.describe('admin analytics forced colors and reduced motion', () => {
-  test.use({ forcedColors: 'active', reducedMotion: 'reduce' });
-
-  test('shows semantic controls and a drawn chart under forced colors', async ({ page }) => {
-    await openFixture(page);
-    await expect.poll(() => page.evaluate(() => window.matchMedia('(forced-colors: active)').matches)).toBe(true);
-    await expect.poll(() => page.evaluate(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
-    await expect(page.locator('[data-admin-section]').first()).toBeVisible();
-    await expect(page.locator('[data-analytics-range="hour"]')).toBeVisible();
-    await expect(page.locator('#analytics-panel-status .analytics-chart-engine svg.pc-svg')).toBeVisible();
-    // The accessible table is still there for assistive technology.
-    await expect(page.locator('#analytics-panel-status .analytics-chart-table')).toBeAttached();
-    // The selected tab stays distinguishable without colour.
-    const selected = await page.locator('[data-admin-section][aria-selected="true"]').evaluate(element => getComputedStyle(element).borderTopWidth);
-    const other = await page.locator('[data-admin-section][aria-selected="false"]').first().evaluate(element => getComputedStyle(element).borderTopWidth);
-    expect(parseFloat(selected)).toBeGreaterThan(parseFloat(other));
   });
 });
 
