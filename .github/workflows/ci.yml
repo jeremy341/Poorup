@@ -332,7 +332,7 @@ jobs:
         run: npm run build:browser-assets
       - name: Start the local parlor
         run: |
-          PORT=8099 POORUP_ADMIN_UI=legacy POORUP_AUTH_ATTEMPT_LIMIT=1000 node server/server.js > /tmp/poorup-browser.log 2>&1 &
+          PORT=8099 POORUP_ADMIN_UI=legacy POORUP_AUTH_ATTEMPT_LIMIT=1000 POORUP_SOCKET_MAX_PER_PEER=1000 node server/server.js > /tmp/poorup-browser.log 2>&1 &
           for i in $(seq 1 30); do
             curl -fsS localhost:8099/ >/dev/null 2>&1 && break
             sleep 0.5

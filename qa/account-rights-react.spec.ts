@@ -75,9 +75,11 @@ async function describe(page: Page, selector: string) {
     const walk = (node: Node): unknown => node.nodeType === 3 ? node.textContent : [
       (node as Element).tagName,
       Object.fromEntries([...(node as Element).attributes].map(a => [a.name, a.value]).filter(([name]) => name !== 'data-client-renderer').sort()),
-      ...[...node.childNodes].map(walk),
+      ...[...node.childNodes].filter(child => !(child instanceof HTMLElement && child.matches('p.action-status[hidden]:empty'))).map(walk),
     ];
-    return [...root.childNodes].map(walk);
+    // An action may leave an empty, hidden status note behind, depending on timing. Nobody sees or hears it.
+    const emptyStatus = (node: Node) => node instanceof HTMLElement && node.matches('p.action-status[hidden]:empty');
+    return [...root.childNodes].filter(node => !emptyStatus(node)).map(walk);
   });
 }
 
