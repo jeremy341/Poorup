@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { cn } from './cn';
@@ -46,16 +46,84 @@ function step(options: ReadonlyArray<SelectOption>, from: number, delta: number)
   return index;
 }
 
+type Move = (options: ReadonlyArray<SelectOption>, from: number) => number;
+
+const MOVES: Readonly<Record<string, Move>> = {
+  ArrowDown: (options, from) => step(options, from, 1),
+  ArrowUp: (options, from) => step(options, from, -1),
+  PageDown: (options, from) => step(options, from, PAGE_STEP),
+  PageUp: (options, from) => step(options, from, -PAGE_STEP),
+  Home: options => step(options, -1, 1),
+  End: options => step(options, options.length, -1),
+};
+
 function moveTarget(key: string, options: ReadonlyArray<SelectOption>, from: number): number | null {
-  switch (key) {
-    case 'ArrowDown': return step(options, from, 1);
-    case 'ArrowUp': return step(options, from, -1);
-    case 'PageDown': return step(options, from, PAGE_STEP);
-    case 'PageUp': return step(options, from, -PAGE_STEP);
-    case 'Home': return step(options, -1, 1);
-    case 'End': return step(options, options.length, -1);
-    default: return null;
-  }
+  return MOVES[key]?.(options, from) ?? null;
+}
+
+// A space only counts as typing once a search is under way.
+function isTypedKey(event: KeyboardEvent, searching: () => boolean): boolean {
+  const chord = event.ctrlKey || event.metaKey || event.altKey;
+  if (chord || event.key.length !== 1) return false;
+  return event.key !== ' ' || searching();
+}
+
+// A form reset restores the default, as it would for a native control.
+function useFormReset(control: RefObject<HTMLButtonElement | null>, setValue: (value: string) => void, defaultValue: string | undefined): void {
+  useEffect(() => {
+    const form = control.current?.closest('form');
+    if (!form) return undefined;
+    const reset = (): void => setValue(defaultValue ?? '');
+    form.addEventListener('reset', reset);
+    return () => form.removeEventListener('reset', reset);
+  }, [control, setValue, defaultValue]);
+}
+
+interface ListState {
+  options: ReadonlyArray<SelectOption>;
+  listId: string;
+  current: string;
+  active: number;
+  setActive: (index: number) => void;
+  choose: (index: number) => void;
+}
+
+function SelectRow({ index, list }: { index: number; list: ListState }) {
+  const { options, listId, current, active, setActive, choose } = list;
+  const option = options[index]!;
+  return (
+    <div role="presentation">
+      {option.group && option.group !== options[index - 1]?.group ? <div className="listbox-group" role="presentation">{option.group}</div> : null}
+      {/* Keyboard selection is handled on the combobox, which keeps focus. */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
+      <div
+        role="option"
+        tabIndex={-1}
+        id={`${listId}-${index}`}
+        className="listbox-option"
+        aria-selected={option.value === current}
+        aria-disabled={option.disabled || undefined}
+        data-active={index === active}
+        onMouseMove={() => { if (!option.disabled && index !== active) setActive(index); }}
+        onClick={() => choose(index)}
+      >
+        <span>{option.label}</span>
+        <Check className="listbox-check" size={15} aria-hidden="true" />
+      </div>
+    </div>
+  );
+}
+
+function SelectPopup({ popupRef, label, list }: { popupRef: RefObject<HTMLDivElement | null>; label: string | undefined; list: ListState }) {
+  return createPortal(
+    // The press is cancelled so focus stays on the trigger while an option is picked.
+    <div ref={popupRef} className="popover" role="presentation" onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}>
+      <div className="listbox" role="listbox" id={list.listId} aria-label={label}>
+        {list.options.map((option, index) => <SelectRow key={option.value} index={index} list={list} />)}
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 export function Select({
@@ -79,14 +147,7 @@ export function Select({
     if (open) popup.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [open, active, popup]);
 
-  // A form reset restores the default, as it would for a native control.
-  useEffect(() => {
-    const form = trigger.current?.closest('form');
-    if (!form) return undefined;
-    const reset = (): void => setInner(defaultValue ?? '');
-    form.addEventListener('reset', reset);
-    return () => form.removeEventListener('reset', reset);
-  }, [defaultValue]);
+  useFormReset(trigger, setInner, defaultValue);
 
   function show(at = selectedIndex): void {
     setListLabel(ariaLabel ?? trigger.current?.labels?.[0]?.textContent ?? undefined);
@@ -131,8 +192,7 @@ export function Select({
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void {
     const { key } = event;
-    const typed = key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && (key !== ' ' || typeahead.active());
-    if (typed) {
+    if (isTypedKey(event, typeahead.active)) {
       event.preventDefault();
       search(key);
     } else if (open) {
@@ -168,35 +228,7 @@ export function Select({
         <ChevronDown className="select-chevron" size={15} aria-hidden="true" />
       </button>
       {name ? <input type="hidden" name={name} value={current} disabled={disabled} /> : null}
-      {open ? createPortal(
-        // The press is cancelled so focus stays on the trigger while an option is picked.
-        <div ref={popup} className="popover" role="presentation" onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}>
-          <div className="listbox" role="listbox" id={listId} aria-label={listLabel}>
-            {options.map((option, index) => (
-              <div key={option.value} role="presentation">
-                {option.group && option.group !== options[index - 1]?.group ? <div className="listbox-group" role="presentation">{option.group}</div> : null}
-                {/* Keyboard selection is handled on the combobox, which keeps focus. */}
-                {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
-                <div
-                  role="option"
-                  tabIndex={-1}
-                  id={`${listId}-${index}`}
-                  className="listbox-option"
-                  aria-selected={option.value === current}
-                  aria-disabled={option.disabled || undefined}
-                  data-active={index === active}
-                  onMouseMove={() => { if (!option.disabled && index !== active) setActive(index); }}
-                  onClick={() => choose(index)}
-                >
-                  <span>{option.label}</span>
-                  <Check className="listbox-check" size={15} aria-hidden="true" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>,
-        document.body,
-      ) : null}
+      {open ? <SelectPopup popupRef={popup} label={listLabel} list={{ options, listId, current, active, setActive, choose }} /> : null}
     </>
   );
 }

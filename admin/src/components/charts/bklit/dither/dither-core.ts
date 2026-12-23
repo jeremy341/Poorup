@@ -9,6 +9,37 @@
 
 export type DitherMatrixSize = 4 | 8;
 
+/** A cell of the dither grid, by index. */
+export interface GridCell {
+  col: number;
+  row: number;
+}
+
+/** A point in px. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** One inked cell in px: square unless `height` is given. */
+export interface CellSquare extends Point {
+  size: number;
+  height?: number;
+}
+
+/** Density at each end of a gradient, shaped by `gamma`. */
+export interface DensityRamp {
+  from: number;
+  to: number;
+  gamma?: number;
+}
+
+/** An arc from `start` covering `span`, both in radians. */
+export interface ArcSpan {
+  start: number;
+  span: number;
+}
+
 /** Classic recursive Bayer matrix, values normalised to (0, 1). */
 export function bayerMatrix(n: 2 | 4 | 8): number[][] {
   let m = [
@@ -44,10 +75,9 @@ const MATRICES: Record<DitherMatrixSize, number[][]> = {
   8: bayerMatrix(8),
 };
 
-/** Threshold for grid cell (`col`, `row`); negative indices wrap. */
+/** Threshold for a grid cell; negative indices wrap. */
 export function ditherThreshold(
-  col: number,
-  row: number,
+  { col, row }: GridCell,
   matrix: DitherMatrixSize = 8
 ): number {
   const m = MATRICES[matrix];
@@ -65,16 +95,14 @@ export function shapeDensity(t: number, gamma = 1): number {
 /** Interpolate density between `from` (t = 0) and `to` (t = 1). */
 export function rampDensity(
   t: number,
-  from: number,
-  to: number,
-  gamma = 1
+  { from, to, gamma = 1 }: DensityRamp
 ): number {
   const clamped = Math.min(1, Math.max(0, t));
   return shapeDensity(from + (to - from) * clamped, gamma);
 }
 
 /** One square cell as path data. */
-export function cellPath(x: number, y: number, size: number, height = size) {
+export function cellPath({ x, y, size, height = size }: CellSquare) {
   return `M${x} ${y}h${size}v${height}h${-size}z`;
 }
 
@@ -121,8 +149,8 @@ export function ditherFieldPath({
     for (let col = col0; col < col1; col++) {
       const px = col * cell;
       const d = density(px + cell / 2, py + cell / 2);
-      if (d > 0 && d > ditherThreshold(col, row, matrix)) {
-        parts.push(cellPath(px, py, size));
+      if (d > 0 && d > ditherThreshold({ col, row }, matrix)) {
+        parts.push(cellPath({ x: px, y: py, size }));
       }
     }
   }
@@ -132,13 +160,13 @@ export function ditherFieldPath({
 const TAU = Math.PI * 2;
 
 /** Angle in d3 convention: 0 = 12 o'clock, increasing clockwise, in [0, 2π). */
-export function d3Angle(x: number, y: number): number {
+export function d3Angle({ x, y }: Point): number {
   const a = Math.atan2(x, -y);
   return a < 0 ? a + TAU : a;
 }
 
-/** Position (0–1) of angle `a` along an arc that starts at `start` and spans `span`. */
-export function arcProgress(a: number, start: number, span: number): number {
+/** Position (0–1) of angle `a` along an arc. */
+export function arcProgress(a: number, { start, span }: ArcSpan): number {
   if (span <= 0) {
     return 0;
   }
@@ -262,8 +290,8 @@ export function areaDitherPath(
       const byCurve = Math.min(1, height / depth);
       const raw = byHeight + (byCurve - byHeight) * relative;
       const density = shapeDensity(raw, gamma);
-      if (density > 0 && density > ditherThreshold(col, row, matrix)) {
-        parts.push(cellPath(x0, row * cell, size));
+      if (density > 0 && density > ditherThreshold({ col, row }, matrix)) {
+        parts.push(cellPath({ x: x0, y: row * cell, size }));
       }
     }
   }
@@ -315,7 +343,7 @@ export function barDitherPath(
       if (dense === "bottom" || dense === "right") {
         along = length - along;
       }
-      return rampDensity(along / length, from, to, gamma);
+      return rampDensity(along / length, { from, to, gamma });
     },
   });
 }

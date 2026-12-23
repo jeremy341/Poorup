@@ -1,7 +1,7 @@
 /* eslint-disable */
 // Vendored from Bklit UI (https://bklit.com/r, MIT, see ./LICENSE). Changes from upstream are listed in ./README.md.
 // @ts-nocheck
-import { m, useSpring, useTransform } from "motion/react";
+import { m, type MotionValue, useSpring, useTransform } from "motion/react";
 import { useId } from "react";
 import { type SpringConfig, useChartConfig } from "../chart-config-context";
 import { chartCssVars } from "../chart-context";
@@ -104,22 +104,195 @@ function AnimatedRingDot({
   );
 }
 
-export function TooltipDot({
+function StaticRingDot({
   x,
   y,
-  visible,
+  halfExtent,
+  cornerRadiusFraction,
+  stroke,
+  strokeWidth,
+}: {
+  x: number;
+  y: number;
+  halfExtent: number;
+  cornerRadiusFraction: number;
+  stroke: string;
+  strokeWidth: number;
+}) {
+  const side = halfExtent * 2;
+  const rx = ringCornerRadius(halfExtent, cornerRadiusFraction);
+
+  return (
+    <rect
+      fill="transparent"
+      height={side}
+      rx={rx}
+      ry={rx}
+      stroke={stroke}
+      strokeWidth={strokeWidth}
+      width={side}
+      x={x - halfExtent}
+      y={y - halfExtent}
+    />
+  );
+}
+
+/** `ring` variant: transparent square / circle around the hovered mark. */
+function RingDot({
+  x,
+  y,
   color,
   size = 5,
-  strokeColor = chartCssVars.background,
   strokeWidth,
-  haloScale = DEFAULT_HALO_SCALE,
-  haloOpacity = DEFAULT_HALO_OPACITY,
-  haloBlur = 0,
-  variant = "dot",
   cornerRadiusFraction = 0.25,
   springConfig,
   animate = true,
 }: TooltipDotProps) {
+  const ringStrokeWidth = strokeWidth ?? 1.5;
+  if (animate) {
+    return (
+      <AnimatedRingDot
+        cornerRadiusFraction={cornerRadiusFraction}
+        fill="transparent"
+        halfExtent={size}
+        springConfig={springConfig}
+        stroke={color}
+        strokeWidth={ringStrokeWidth}
+        x={x}
+        y={y}
+      />
+    );
+  }
+
+  return (
+    <StaticRingDot
+      cornerRadiusFraction={cornerRadiusFraction}
+      halfExtent={size}
+      stroke={color}
+      strokeWidth={ringStrokeWidth}
+      x={x}
+      y={y}
+    />
+  );
+}
+
+/** Halo geometry and (optional) blur filter for the `dot` variant. */
+function resolveHalo({
+  size = 5,
+  haloScale = DEFAULT_HALO_SCALE,
+  haloOpacity = DEFAULT_HALO_OPACITY,
+  haloBlur = 0,
+  filterId,
+}: Pick<TooltipDotProps, "size" | "haloScale" | "haloOpacity" | "haloBlur"> & {
+  filterId: string;
+}) {
+  const radius = Math.max(0, size * haloScale);
+  const show = radius > size && haloOpacity > 0;
+  const blurred = show && haloBlur > 0;
+  return {
+    radius,
+    show,
+    opacity: haloOpacity,
+    blur: haloBlur,
+    blurred,
+    filter: blurred ? `url(#${filterId})` : undefined,
+  };
+}
+
+/**
+ * Filter region: 3× the halo's bounding box leaves room for the blur's falloff
+ * without cropping it into a square.
+ */
+function HaloFilterDefs({ id, blur }: { id: string; blur: number }) {
+  return (
+    <defs>
+      <filter height="300%" id={id} width="300%" x="-100%" y="-100%">
+        <feGaussianBlur stdDeviation={blur} />
+      </filter>
+    </defs>
+  );
+}
+
+function resolveOutline({
+  strokeColor = chartCssVars.background,
+  strokeWidth,
+}: Pick<TooltipDotProps, "strokeColor" | "strokeWidth">) {
+  const width = strokeWidth ?? 0;
+  return width > 0 ? { stroke: strokeColor, strokeWidth: width } : undefined;
+}
+
+interface FilledDotProps {
+  dot: TooltipDotProps;
+  filterId: string;
+  animatedX: MotionValue<number>;
+  animatedY: MotionValue<number>;
+}
+
+/** `dot` variant: filled core with a soft same-color halo. */
+function FilledDot({ dot, filterId, animatedX, animatedY }: FilledDotProps) {
+  const { x, y, color, size = 5, animate = true } = dot;
+  const outline = resolveOutline(dot);
+  const halo = resolveHalo({ ...dot, filterId });
+  const haloFilterDefs = halo.blurred ? (
+    <HaloFilterDefs blur={halo.blur} id={filterId} />
+  ) : null;
+
+  if (!animate) {
+    return (
+      <g>
+        {haloFilterDefs}
+        {halo.show && (
+          <circle
+            cx={x}
+            cy={y}
+            fill={color}
+            fillOpacity={halo.opacity}
+            filter={halo.filter}
+            r={halo.radius}
+          />
+        )}
+        <circle cx={x} cy={y} fill={color} r={size} {...outline} />
+      </g>
+    );
+  }
+
+  return (
+    <g>
+      {haloFilterDefs}
+      {halo.show && (
+        <m.circle
+          animate={{ r: halo.radius }}
+          cx={animatedX}
+          cy={animatedY}
+          fill={color}
+          fillOpacity={halo.opacity}
+          filter={halo.filter}
+          initial={{ r: size }}
+          transition={HALO_SPRING}
+        />
+      )}
+      <m.circle
+        animate={{ r: size }}
+        cx={animatedX}
+        cy={animatedY}
+        fill={color}
+        initial={{ r: size * 0.5 }}
+        transition={HALO_SPRING}
+        {...outline}
+      />
+    </g>
+  );
+}
+
+export function TooltipDot(props: TooltipDotProps) {
+  const {
+    x,
+    y,
+    visible,
+    variant = "dot",
+    springConfig,
+    animate = true,
+  } = props;
   const { tooltipSpring } = useChartConfig();
   const effectiveSpring = springConfig ?? tooltipSpring;
   const animatedX = useSpring(x, effectiveSpring);
@@ -138,103 +311,16 @@ export function TooltipDot({
   }
 
   if (isRing) {
-    const ringStrokeWidth = strokeWidth ?? 1.5;
-    if (animate) {
-      return (
-        <AnimatedRingDot
-          cornerRadiusFraction={cornerRadiusFraction}
-          fill="transparent"
-          halfExtent={size}
-          springConfig={springConfig}
-          stroke={color}
-          strokeWidth={ringStrokeWidth}
-          x={x}
-          y={y}
-        />
-      );
-    }
-
-    const side = size * 2;
-    const rx = ringCornerRadius(size, cornerRadiusFraction);
-
-    return (
-      <rect
-        fill="transparent"
-        height={side}
-        rx={rx}
-        ry={rx}
-        stroke={color}
-        strokeWidth={ringStrokeWidth}
-        width={side}
-        x={x - size}
-        y={y - size}
-      />
-    );
-  }
-
-  const outlineWidth = strokeWidth ?? 0;
-  const outline =
-    outlineWidth > 0
-      ? { stroke: strokeColor, strokeWidth: outlineWidth }
-      : undefined;
-  const haloRadius = Math.max(0, size * haloScale);
-  const showHalo = haloRadius > size && haloOpacity > 0;
-  const blurHalo = showHalo && haloBlur > 0;
-  const haloFilter = blurHalo ? `url(#${haloFilterId})` : undefined;
-  // Filter region: 3× the halo's bounding box leaves room for the blur's
-  // falloff without cropping it into a square.
-  const haloFilterDefs = blurHalo ? (
-    <defs>
-      <filter height="300%" id={haloFilterId} width="300%" x="-100%" y="-100%">
-        <feGaussianBlur stdDeviation={haloBlur} />
-      </filter>
-    </defs>
-  ) : null;
-
-  if (!animate) {
-    return (
-      <g>
-        {haloFilterDefs}
-        {showHalo && (
-          <circle
-            cx={x}
-            cy={y}
-            fill={color}
-            fillOpacity={haloOpacity}
-            filter={haloFilter}
-            r={haloRadius}
-          />
-        )}
-        <circle cx={x} cy={y} fill={color} r={size} {...outline} />
-      </g>
-    );
+    return <RingDot {...props} />;
   }
 
   return (
-    <g>
-      {haloFilterDefs}
-      {showHalo && (
-        <m.circle
-          animate={{ r: haloRadius }}
-          cx={animatedX}
-          cy={animatedY}
-          fill={color}
-          fillOpacity={haloOpacity}
-          filter={haloFilter}
-          initial={{ r: size }}
-          transition={HALO_SPRING}
-        />
-      )}
-      <m.circle
-        animate={{ r: size }}
-        cx={animatedX}
-        cy={animatedY}
-        fill={color}
-        initial={{ r: size * 0.5 }}
-        transition={HALO_SPRING}
-        {...outline}
-      />
-    </g>
+    <FilledDot
+      animatedX={animatedX}
+      animatedY={animatedY}
+      dot={props}
+      filterId={haloFilterId}
+    />
   );
 }
 

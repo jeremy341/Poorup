@@ -42,6 +42,11 @@ function formatCoordinate(value: number): string {
   return `${head}.${pad}${fraction}`;
 }
 
+/** Coordinate lists as d3 passes them to each path command. */
+type Point = [x: number, y: number];
+type QuadraticCurve = [x1: number, y1: number, x: number, y: number];
+type CubicCurve = [x1: number, y1: number, x2: number, y2: number, x: number, y: number];
+
 /**
  * Path context for d3 shape generators that emits the same `d` string as
  * d3-path with 3 digits (d3-shape's default), but faster. Curves only call
@@ -53,14 +58,12 @@ class FastPath {
   unsupported = false;
   private open = false;
 
-  moveTo(x: number, y: number) {
-    this.d += `M${formatCoordinate(+x)},${formatCoordinate(+y)}`;
-    this.open = true;
+  moveTo(...point: Point) {
+    this.append("M", point);
   }
 
-  lineTo(x: number, y: number) {
-    this.d += `L${formatCoordinate(+x)},${formatCoordinate(+y)}`;
-    this.open = true;
+  lineTo(...point: Point) {
+    this.append("L", point);
   }
 
   closePath() {
@@ -69,20 +72,20 @@ class FastPath {
     }
   }
 
-  quadraticCurveTo(x1: number, y1: number, x: number, y: number) {
-    this.d += `Q${formatCoordinate(+x1)},${formatCoordinate(+y1)},${formatCoordinate(+x)},${formatCoordinate(+y)}`;
-    this.open = true;
+  quadraticCurveTo(...curve: QuadraticCurve) {
+    this.append("Q", curve);
   }
 
-  bezierCurveTo(
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    x: number,
-    y: number
-  ) {
-    this.d += `C${formatCoordinate(+x1)},${formatCoordinate(+y1)},${formatCoordinate(+x2)},${formatCoordinate(+y2)},${formatCoordinate(+x)},${formatCoordinate(+y)}`;
+  bezierCurveTo(...curve: CubicCurve) {
+    this.append("C", curve);
+  }
+
+  private append(command: string, coordinates: number[]) {
+    let separator = command;
+    for (const coordinate of coordinates) {
+      this.d += separator + formatCoordinate(+coordinate);
+      separator = ",";
+    }
     this.open = true;
   }
 

@@ -3,6 +3,7 @@
 // @ts-nocheck
 import {
   animate,
+  type MotionValue,
   useMotionValue,
   useReducedMotion,
   useTransform,
@@ -26,6 +27,75 @@ export interface UseGridShimmerOptions {
   oneShot?: boolean;
 }
 
+interface Sweep {
+  progress: MotionValue<number>;
+  cycleS: number;
+}
+
+/** One sweep, half a cycle long (loading → ready handoff). */
+function runOneShotSweep({ progress, cycleS }: Sweep) {
+  progress.set(0);
+  const controls = animate(progress, 1, {
+    duration: cycleS / 2,
+    ease: [...LINE_LOADING_PULSE_EASE],
+  });
+  return () => controls?.stop();
+}
+
+/** Sweeps separated by a pause, in step with the loading line pulse. */
+function runSyncedLoop({ progress, cycleS }: Sweep) {
+  let cancelled = false;
+  let timeoutId: number | undefined;
+  let controls: ReturnType<typeof animate> | undefined;
+
+  const runSyncedCycle = () => {
+    if (cancelled) {
+      return;
+    }
+
+    progress.set(0);
+    controls = animate(progress, 1, {
+      duration: cycleS,
+      ease: [...LINE_LOADING_PULSE_EASE],
+      onComplete: () => {
+        if (cancelled) {
+          return;
+        }
+        timeoutId = window.setTimeout(
+          runSyncedCycle,
+          LINE_LOADING_LOOP_PAUSE_MS
+        );
+      },
+    });
+  };
+
+  runSyncedCycle();
+  return () => {
+    cancelled = true;
+    controls?.stop();
+    if (timeoutId !== undefined) {
+      window.clearTimeout(timeoutId);
+    }
+  };
+}
+
+function runRepeatingSweep({ progress, cycleS }: Sweep) {
+  progress.set(0);
+  const controls = animate(progress, 1, {
+    duration: cycleS,
+    repeat: Number.POSITIVE_INFINITY,
+    ease: [...LINE_LOADING_PULSE_EASE],
+  });
+  return () => controls?.stop();
+}
+
+function pickSweep(shimmerSync: boolean, oneShot: boolean) {
+  if (!shimmerSync) {
+    return runRepeatingSweep;
+  }
+  return oneShot ? runOneShotSweep : runSyncedLoop;
+}
+
 export function useGridShimmer({
   innerWidth,
   shimmer,
@@ -46,60 +116,8 @@ export function useGridShimmer({
     if (!shimmerEnabled) {
       return;
     }
-
-    let cancelled = false;
-    let timeoutId: number | undefined;
-    let controls: ReturnType<typeof animate> | undefined;
-
-    const runSyncedCycle = () => {
-      if (cancelled) {
-        return;
-      }
-
-      progress.set(0);
-      controls = animate(progress, 1, {
-        duration: shimmerCycleS,
-        ease: [...LINE_LOADING_PULSE_EASE],
-        onComplete: () => {
-          if (cancelled) {
-            return;
-          }
-          timeoutId = window.setTimeout(
-            runSyncedCycle,
-            LINE_LOADING_LOOP_PAUSE_MS
-          );
-        },
-      });
-    };
-
-    if (shimmerSync && oneShot) {
-      progress.set(0);
-      controls = animate(progress, 1, {
-        duration: shimmerCycleS / 2,
-        ease: [...LINE_LOADING_PULSE_EASE],
-      });
-      return () => controls?.stop();
-    }
-
-    if (shimmerSync) {
-      runSyncedCycle();
-      return () => {
-        cancelled = true;
-        controls?.stop();
-        if (timeoutId !== undefined) {
-          window.clearTimeout(timeoutId);
-        }
-      };
-    }
-
-    progress.set(0);
-    controls = animate(progress, 1, {
-      duration: shimmerCycleS,
-      repeat: Number.POSITIVE_INFINITY,
-      ease: [...LINE_LOADING_PULSE_EASE],
-    });
-
-    return () => controls?.stop();
+    const sweep = pickSweep(shimmerSync, oneShot);
+    return sweep({ progress, cycleS: shimmerCycleS });
   }, [oneShot, progress, shimmerCycleS, shimmerEnabled, shimmerSync]);
 
   const shimmerX = useTransform(

@@ -97,33 +97,66 @@ const DEALS_FIXTURES: DealsFixture[] = [
   { name: 'outgoing, empty', filter: 'outgoing', table: true },
 ];
 
-// Runs in the page: put one Deals situation into the room state and paint it.
-async function seedDeals(value: DealsFixture) {
-  const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
-  const me: FixturePlayer & { serverId: string } = { id: 'p1', serverId: 's1', name: 'LOCAL', textColor: '#e8d3ab', color: '#cfa75f', cash: 1234 };
-  const them: typeof me = { id: 'p2', serverId: 's2', name: '<b>"THEM" & CO</b>', textColor: '#7bd88f', color: '#35a653', cash: 90 };
-  const pair = (from: typeof me, to: typeof them) => ({ fromPlayerId: from.serverId, fromPlayerName: from.name, toPlayerId: to.serverId, toPlayerName: to.name });
+type SeedPlayer = FixturePlayer & { serverId: string };
+
+const ME: SeedPlayer = { id: 'p1', serverId: 's1', name: 'LOCAL', textColor: '#e8d3ab', color: '#cfa75f', cash: 1234 };
+const THEM: SeedPlayer = { id: 'p2', serverId: 's2', name: '<b>"THEM" & CO</b>', textColor: '#7bd88f', color: '#35a653', cash: 90 };
+const pair = (from: SeedPlayer, to: SeedPlayer) => ({ fromPlayerId: from.serverId, fromPlayerName: from.name, toPlayerId: to.serverId, toPlayerName: to.name });
+
+function contractState(value: DealsFixture) {
   const contract = { id: 'c-offer', kind: value.offer || 'loan', amount: 380, premiumRate: 10, durationRounds: 4, conversionShare: 15, propertyIndex: 5 };
-  Object.assign(state, { phase: value.phase || 'playing', turnIndex: 0, tab: 'deals', dealsFilter: value.filter, financeBankOpen: Boolean(value.open) });
-  Object.assign(state.settings, { trading: value.trading !== false, playerFinance: value.finance !== false, bankLoans: Boolean(value.loan) });
-  state.players = value.table ? [me, them] : [me];
-  state.owners = { 1: 'p1', 3: 'p2', 5: 'p2' };
-  state.playerContractOffer = value.offer ? { ...contract, ...pair(them, me) } : null;
-  state.playerContracts = {
-    pending: value.pending ? { ...contract, ...pair(me, them) } : null,
-    active: value.debts ? [
-      { id: 'c-due', kind: 'loan', status: 'due', remaining: 275, dueRound: 7, cureRound: 8, ...pair(them, me) },
-      { id: 'c-lent', kind: 'hybrid', status: 'active', remaining: 90, dueRound: 9, conversionShare: 20, ...pair(me, them) },
-      { id: 'c-rent', kind: 'equity', status: 'active', equityShare: 15, expiresRound: 12, rentShareVersion: 1, ...pair(me, them) },
-      { id: 'c-private', kind: 'loan', status: 'active', fromPlayerName: 'A', toPlayerName: 'B' },
-    ] : [],
+  return {
+    playerContractOffer: value.offer ? { ...contract, ...pair(THEM, ME) } : null,
+    playerContracts: {
+      pending: value.pending ? { ...contract, ...pair(ME, THEM) } : null,
+      active: value.debts ? [
+        { id: 'c-due', kind: 'loan', status: 'due', remaining: 275, dueRound: 7, cureRound: 8, ...pair(THEM, ME) },
+        { id: 'c-lent', kind: 'hybrid', status: 'active', remaining: 90, dueRound: 9, conversionShare: 20, ...pair(ME, THEM) },
+        { id: 'c-rent', kind: 'equity', status: 'active', equityShare: 15, expiresRound: 12, rentShareVersion: 1, ...pair(ME, THEM) },
+        { id: 'c-private', kind: 'loan', status: 'active', fromPlayerName: 'A', toPlayerName: 'B' },
+      ] : [],
+    },
+    serverTiles: value.debts ? [{ index: 3, equityShares: [{ holderId: 's1', share: 15, contractId: 'c-rent', rentShareVersion: 1 }, { holderId: 'p1', share: 5 }] }] : [],
   };
-  state.serverTiles = value.debts ? [{ index: 3, equityShares: [{ holderId: 's1', share: 15, contractId: 'c-rent', rentShareVersion: 1 }, { holderId: 'p1', share: 5 }] }] : [];
-  state.offers = value.trade === 'incoming' ? [{ id: 't-in', from: 's2', to: 's1', fromPlayerName: them.name, wantDeeds: [1], wantCash: 125 }] : [];
-  state.pendingTrade = value.trade === 'outgoing' ? { id: 't-out', fromPlayerId: 's1', toPlayerId: 's2', toPlayerName: them.name, giveCash: 55, givePropertyIndexes: [1] } : null;
-  me.bankLoan = value.loan === 'active' || value.loan === 'defaulted' ? { status: value.loan, remaining: 240, dueRound: 8, cureRound: 9, collateralName: 'ACC AIRPORT' } : null;
-  me.bankLoanOffer = value.loan === 'offer' ? { available: true, principal: 300, premium: 150, totalDue: 450, dueRound: 10, severity: 'predatory' }
-    : value.loan === 'refused' ? { available: false, reason: 'Cash is too high.' } : null;
+}
+
+function tradeState(value: DealsFixture) {
+  return {
+    offers: value.trade === 'incoming' ? [{ id: 't-in', from: 's2', to: 's1', fromPlayerName: THEM.name, wantDeeds: [1], wantCash: 125 }] : [],
+    pendingTrade: value.trade === 'outgoing' ? { id: 't-out', fromPlayerId: 's1', toPlayerId: 's2', toPlayerName: THEM.name, giveCash: 55, givePropertyIndexes: [1] } : null,
+  };
+}
+
+function bankLoan(value: DealsFixture) {
+  if (value.loan !== 'active' && value.loan !== 'defaulted') return null;
+  return { status: value.loan, remaining: 240, dueRound: 8, cureRound: 9, collateralName: 'ACC AIRPORT' };
+}
+
+function bankLoanOffer(value: DealsFixture) {
+  if (value.loan === 'offer') return { available: true, principal: 300, premium: 150, totalDue: 450, dueRound: 10, severity: 'predatory' };
+  return value.loan === 'refused' ? { available: false, reason: 'Cash is too high.' } : null;
+}
+
+// One Deals situation as plain data: the room state fields and the table settings.
+function dealsSituation(value: DealsFixture) {
+  const me = { ...ME, bankLoan: bankLoan(value), bankLoanOffer: bankLoanOffer(value) };
+  return {
+    room: {
+      phase: value.phase || 'playing', turnIndex: 0, tab: 'deals', dealsFilter: value.filter, financeBankOpen: Boolean(value.open),
+      players: value.table ? [me, THEM] : [me],
+      owners: { 1: 'p1', 3: 'p2', 5: 'p2' },
+      ...contractState(value),
+      ...tradeState(value),
+    },
+    settings: { trading: value.trading !== false, playerFinance: value.finance !== false, bankLoans: Boolean(value.loan) },
+  };
+}
+
+// Runs in the page: put the situation into the room state and paint it.
+async function paintDeals({ room, settings }: ReturnType<typeof dealsSituation>) {
+  const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
+  Object.assign(state, room);
+  Object.assign(state.settings, settings);
   renderRightRail();
   await new Promise<number>(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   // Whitespace between the legacy template's flex children is not rendered.
@@ -142,8 +175,8 @@ test('Deals panel matches the legacy markup', async ({ page, context }) => {
   await openApp(page, '/?client=react');
   await openApp(legacy, '/?client=legacy');
   for (const fixture of DEALS_FIXTURES) {
-    const react = await page.evaluate(seedDeals, fixture);
-    const html = await legacy.evaluate(seedDeals, fixture);
+    const react = await page.evaluate(paintDeals, dealsSituation(fixture));
+    const html = await legacy.evaluate(paintDeals, dealsSituation(fixture));
     expect(react.react, fixture.name).toBe(true);
     expect(html.react, fixture.name).toBe(false);
     expect(react.dom, fixture.name).toEqual(html.dom);
@@ -153,7 +186,7 @@ test('Deals panel matches the legacy markup', async ({ page, context }) => {
 for (const renderer of ['react', 'legacy']) {
   test(`${renderer}: Deals keeps typed amounts until the panel changes or an action was pending`, async ({ page }) => {
     await openApp(page, `/?client=${renderer}`);
-    await page.evaluate(seedDeals, { filter: 'active', table: true, debts: true, loan: 'active', open: true });
+    await page.evaluate(paintDeals, dealsSituation({ filter: 'active', table: true, debts: true, loan: 'active', open: true }));
     const values = await page.evaluate(async () => {
       const [{ state }, { renderRightRail }] = await Promise.all([import('/clientState.js'), import('/clientRailRender.js')]);
       const amount = () => document.querySelector<HTMLInputElement>('[data-bank-repay-amount]')!;

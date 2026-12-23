@@ -436,6 +436,68 @@ export function ChartHoverStoreProvider({
   );
 }
 
+/** Every field of the stable slice; a change to any one rebuilds it. */
+const STABLE_KEYS = [
+  "data",
+  "renderData",
+  "xScale",
+  "yScale",
+  "yScales",
+  "width",
+  "height",
+  "innerWidth",
+  "innerHeight",
+  "margin",
+  "columnWidth",
+  "containerRef",
+  "lines",
+  "bands",
+  "referenceAreas",
+  "chartPhase",
+  "chartStatus",
+  "loadingLabel",
+  "yDomainTweenDuration",
+  "yDomainSkeletonByAxis",
+  "yDomainTargetByAxis",
+  "isLoaded",
+  "animationDuration",
+  "animationEasing",
+  "enterTransition",
+  "revealEpoch",
+  "notifyLoadingPulseComplete",
+  "xAccessor",
+  "dateLabels",
+  "xDomain",
+  "xDomainSlotCount",
+  "barScale",
+  "bandWidth",
+  "barXAccessor",
+  "orientation",
+  "stacked",
+  "stackOffsets",
+  "composedBarDataKeys",
+  "composedBarSize",
+  "composedMaxBarSize",
+  "composedBarGap",
+  "composedStacked",
+  "composedStackOffsets",
+  "composedStackGap",
+  "nearestPointHover",
+] as const satisfies readonly (keyof ChartStableContextValue)[];
+
+/**
+ * `keys` of `source`, memoised on those field values. `keys` must be a
+ * constant list: it is the memo dependency list.
+ */
+function usePickedSlice<T>(source: T, keys: readonly (keyof T)[]): T {
+  const fields = keys.map((key) => source[key]);
+  return useMemo(
+    () =>
+      Object.fromEntries(keys.map((key, index) => [key, fields[index]])) as T,
+    fields
+  );
+}
+
 /**
  * Splits the merged `value` into a stable slice and a volatile hover slice,
  * publishing each to its own context. Each slice is memoized on its own
@@ -449,102 +511,7 @@ export function ChartProvider({
   children: ReactNode;
   value: ChartContextValue;
 }) {
-  const stable = useMemo<ChartStableContextValue>(
-    () => ({
-      data: value.data,
-      renderData: value.renderData,
-      xScale: value.xScale,
-      yScale: value.yScale,
-      yScales: value.yScales,
-      width: value.width,
-      height: value.height,
-      innerWidth: value.innerWidth,
-      innerHeight: value.innerHeight,
-      margin: value.margin,
-      columnWidth: value.columnWidth,
-      containerRef: value.containerRef,
-      lines: value.lines,
-      bands: value.bands,
-      referenceAreas: value.referenceAreas,
-      chartPhase: value.chartPhase,
-      chartStatus: value.chartStatus,
-      loadingLabel: value.loadingLabel,
-      yDomainTweenDuration: value.yDomainTweenDuration,
-      yDomainSkeletonByAxis: value.yDomainSkeletonByAxis,
-      yDomainTargetByAxis: value.yDomainTargetByAxis,
-      isLoaded: value.isLoaded,
-      animationDuration: value.animationDuration,
-      animationEasing: value.animationEasing,
-      enterTransition: value.enterTransition,
-      revealEpoch: value.revealEpoch,
-      notifyLoadingPulseComplete: value.notifyLoadingPulseComplete,
-      xAccessor: value.xAccessor,
-      dateLabels: value.dateLabels,
-      xDomain: value.xDomain,
-      xDomainSlotCount: value.xDomainSlotCount,
-      barScale: value.barScale,
-      bandWidth: value.bandWidth,
-      barXAccessor: value.barXAccessor,
-      orientation: value.orientation,
-      stacked: value.stacked,
-      stackOffsets: value.stackOffsets,
-      composedBarDataKeys: value.composedBarDataKeys,
-      composedBarSize: value.composedBarSize,
-      composedMaxBarSize: value.composedMaxBarSize,
-      composedBarGap: value.composedBarGap,
-      composedStacked: value.composedStacked,
-      composedStackOffsets: value.composedStackOffsets,
-      composedStackGap: value.composedStackGap,
-      nearestPointHover: value.nearestPointHover,
-    }),
-    [
-      value.data,
-      value.renderData,
-      value.xScale,
-      value.yScale,
-      value.yScales,
-      value.width,
-      value.height,
-      value.innerWidth,
-      value.innerHeight,
-      value.margin,
-      value.columnWidth,
-      value.containerRef,
-      value.lines,
-      value.bands,
-      value.referenceAreas,
-      value.chartPhase,
-      value.chartStatus,
-      value.loadingLabel,
-      value.yDomainTweenDuration,
-      value.yDomainSkeletonByAxis,
-      value.yDomainTargetByAxis,
-      value.isLoaded,
-      value.animationDuration,
-      value.animationEasing,
-      value.enterTransition,
-      value.revealEpoch,
-      value.notifyLoadingPulseComplete,
-      value.xAccessor,
-      value.dateLabels,
-      value.xDomain,
-      value.xDomainSlotCount,
-      value.barScale,
-      value.bandWidth,
-      value.barXAccessor,
-      value.orientation,
-      value.stacked,
-      value.stackOffsets,
-      value.composedBarDataKeys,
-      value.composedBarSize,
-      value.composedMaxBarSize,
-      value.composedBarGap,
-      value.composedStacked,
-      value.composedStackOffsets,
-      value.composedStackGap,
-      value.nearestPointHover,
-    ]
-  );
+  const stable = usePickedSlice<ChartStableContextValue>(value, STABLE_KEYS);
 
   const hover = useMemo<ChartHoverContextValue>(
     () => ({

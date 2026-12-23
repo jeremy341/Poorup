@@ -11,16 +11,7 @@ const LABEL_INSET = 6;
 /** Smallest bar thickness (across the text) that still fits a 12px label. */
 const MIN_CROSS_SIZE = LABEL_LINE_HEIGHT + 6;
 
-export function getBarValueLabelLayout({
-  x,
-  y,
-  width,
-  height,
-  labelWidth,
-  isHorizontal,
-  orientation,
-  position,
-}: {
+interface BarValueLabelLayoutInput {
   x: number;
   y: number;
   width: number;
@@ -29,38 +20,68 @@ export function getBarValueLabelLayout({
   isHorizontal: boolean;
   orientation: BarValueLabelOrientation;
   position: BarValueLabelPosition;
-}) {
+}
+
+/** Whether the label fits inside the bar, and whether it has to be rotated. */
+function resolveLabelFit({
+  width,
+  height,
+  labelWidth,
+  orientation,
+}: BarValueLabelLayoutInput) {
   const normalFits = width >= labelWidth + 10 && height >= MIN_CROSS_SIZE;
   const rotatedFits = height >= labelWidth + 10 && width >= MIN_CROSS_SIZE;
-  let fits = normalFits || rotatedFits;
   if (orientation === "horizontal") {
-    fits = normalFits;
-  } else if (orientation === "vertical") {
-    fits = rotatedFits;
+    return { fits: normalFits, rotated: false };
   }
+  if (orientation === "vertical") {
+    return { fits: rotatedFits, rotated: rotatedFits };
+  }
+  return {
+    fits: normalFits || rotatedFits,
+    rotated: rotatedFits && !normalFits,
+  };
+}
 
-  const rotated =
-    fits &&
-    (orientation === "vertical" || (orientation === "auto" && !normalFits));
+/** Horizontal bars: "top" is the value end (right), "bottom" the base (left). */
+function horizontalBarLabelX(
+  { x, width, position }: BarValueLabelLayoutInput,
+  extentX: number
+) {
+  if (position === "top") {
+    return x + width - LABEL_INSET - extentX / 2;
+  }
+  if (position === "bottom") {
+    return x + LABEL_INSET + extentX / 2;
+  }
+  return x + width / 2;
+}
+
+function verticalBarLabelY(
+  { y, height, position }: BarValueLabelLayoutInput,
+  extentY: number
+) {
+  if (position === "top") {
+    return y + LABEL_INSET + extentY / 2;
+  }
+  if (position === "bottom") {
+    return y + height - LABEL_INSET - extentY / 2;
+  }
+  return y + height / 2;
+}
+
+export function getBarValueLabelLayout(input: BarValueLabelLayoutInput) {
+  const { x, y, width, height, labelWidth, isHorizontal } = input;
+  const { fits, rotated } = resolveLabelFit(input);
   // Footprint of the (possibly rotated) label, so top/bottom placement keeps
   // the whole label inside the bar instead of just its centre point.
   const extentX = rotated ? LABEL_LINE_HEIGHT : labelWidth;
   const extentY = rotated ? labelWidth : LABEL_LINE_HEIGHT;
 
-  let labelX = x + width / 2;
-  let labelY = y + height / 2;
-  if (isHorizontal) {
-    // Horizontal bars: "top" is the value end (right), "bottom" the base (left).
-    if (position === "top") {
-      labelX = x + width - LABEL_INSET - extentX / 2;
-    } else if (position === "bottom") {
-      labelX = x + LABEL_INSET + extentX / 2;
-    }
-  } else if (position === "top") {
-    labelY = y + LABEL_INSET + extentY / 2;
-  } else if (position === "bottom") {
-    labelY = y + height - LABEL_INSET - extentY / 2;
-  }
-
-  return { fits, rotated, x: labelX, y: labelY };
+  return {
+    fits,
+    rotated,
+    x: isHorizontal ? horizontalBarLabelX(input, extentX) : x + width / 2,
+    y: isHorizontal ? y + height / 2 : verticalBarLabelY(input, extentY),
+  };
 }

@@ -65,13 +65,14 @@ interface PlotProps {
 function Plot({ props, horizontal, width }: PlotProps) {
   const reducedMotion = useReducedMotion() === true;
   const percent = Boolean(props.percent);
-  const rows = barRows(props.axis.length, props.series);
-  const scale = countScale(props.series, percent);
-  const layout = horizontal ? horizontalLayout(props.axis.length, props.series) : null;
+  const data = { count: props.axis.length, series: props.series };
+  const rows = barRows(data);
+  const scale = countScale({ series: props.series, percent });
+  const layout = horizontal ? horizontalLayout(data) : null;
   const margin = layout ? layout.margin : VERTICAL_MARGIN;
   const innerWidth = width - margin.left - margin.right;
   const groupGap = layout || innerWidth > props.axis.length * 14 ? 2 : 1;
-  const padding = layout ? layout.padding : verticalPadding(innerWidth, props.axis.length, props.series.length);
+  const padding = layout ? layout.padding : verticalPadding({ innerWidth, ...data });
   return (
     <BarChart
       data={rows}
@@ -115,7 +116,7 @@ function Plot({ props, horizontal, width }: PlotProps) {
 // The legend is the ChartFigure's HTML list, and the data table under it is the authoritative version.
 export default function ChartCanvas(props: ChartCanvasProps) {
   const horizontal = props.horizontal === true || props.axis.length < ROWS_BELOW;
-  const height = horizontal ? horizontalLayout(props.axis.length, props.series).height : props.height;
+  const height = horizontal ? horizontalLayout({ count: props.axis.length, series: props.series }).height : props.height;
   return (
     <MotionConfig reducedMotion="user">
       <div className="chart-canvas" role="img" aria-label={props.ariaLabel} style={{ height }}>

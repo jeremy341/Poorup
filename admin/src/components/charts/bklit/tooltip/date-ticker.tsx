@@ -387,15 +387,8 @@ const DateTickerCompact = memo(function DateTickerCompact({
   );
 });
 
-const DateTickerInner = memo(function DateTickerInner({
-  currentIndex,
-  labels,
-  className,
-  style,
-  variant,
-}: DateTickerVariantProps) {
-  const reduceMotion = useReducedMotion() === true;
-
+/** Month and second-part segments for `labels`, and the ones holding the row. */
+function useTickerSegments(labels: string[], currentIndex: number) {
   // Parse labels into month and second-part (day or year) values
   const parsedLabels = useMemo(() => {
     return labels.map((label) => {
@@ -426,6 +419,55 @@ const DateTickerInner = memo(function DateTickerInner({
     currentIndex,
     parsedLabels.length
   );
+
+  return { monthSegments, daySegments, currentMonthIndex, currentDayIndex };
+}
+
+/** One scrolling column of the rolling pill. */
+function TickerStack({
+  segments,
+  stackRef,
+  width,
+  y,
+}: {
+  segments: TickerSegment[];
+  stackRef: RefObject<HTMLDivElement | null>;
+  width: MotionValue<number>;
+  y: MotionValue<number>;
+}) {
+  return (
+    <m.div className="relative h-6 overflow-hidden" style={{ width }}>
+      <m.div
+        className="absolute top-0 left-1/2 flex flex-col items-center"
+        ref={stackRef}
+        style={{ x: "-50%", y }}
+      >
+        {segments.map((segment) => (
+          <div
+            className="flex h-6 shrink-0 items-center justify-center"
+            data-ticker-item
+            key={segment.key}
+          >
+            <span className="whitespace-nowrap font-medium text-sm">
+              {segment.value}
+            </span>
+          </div>
+        ))}
+      </m.div>
+    </m.div>
+  );
+}
+
+const DateTickerInner = memo(function DateTickerInner({
+  currentIndex,
+  labels,
+  className,
+  style,
+  variant,
+}: DateTickerVariantProps) {
+  const reduceMotion = useReducedMotion() === true;
+  const { monthSegments, daySegments, currentMonthIndex, currentDayIndex } =
+    useTickerSegments(labels, currentIndex);
 
   // Animated Y offsets
   const dayY = useSpring(0, TICKER_SPRING);
@@ -465,52 +507,20 @@ const DateTickerInner = memo(function DateTickerInner({
       <div className="relative h-6 overflow-hidden">
         <div className="flex items-center justify-center gap-1">
           {/* Month stack */}
-          <m.div
-            className="relative h-6 overflow-hidden"
-            style={{ width: monthWidth }}
-          >
-            <m.div
-              className="absolute top-0 left-1/2 flex flex-col items-center"
-              ref={monthStackRef}
-              style={{ x: "-50%", y: monthY }}
-            >
-              {monthSegments.map((segment) => (
-                <div
-                  className="flex h-6 shrink-0 items-center justify-center"
-                  data-ticker-item
-                  key={segment.key}
-                >
-                  <span className="whitespace-nowrap font-medium text-sm">
-                    {segment.value}
-                  </span>
-                </div>
-              ))}
-            </m.div>
-          </m.div>
+          <TickerStack
+            segments={monthSegments}
+            stackRef={monthStackRef}
+            width={monthWidth}
+            y={monthY}
+          />
 
           {/* Second-part stack (day or year) */}
-          <m.div
-            className="relative h-6 overflow-hidden"
-            style={{ width: dayWidth }}
-          >
-            <m.div
-              className="absolute top-0 left-1/2 flex flex-col items-center"
-              ref={dayStackRef}
-              style={{ x: "-50%", y: dayY }}
-            >
-              {daySegments.map((segment) => (
-                <div
-                  className="flex h-6 shrink-0 items-center justify-center"
-                  data-ticker-item
-                  key={segment.key}
-                >
-                  <span className="whitespace-nowrap font-medium text-sm">
-                    {segment.value}
-                  </span>
-                </div>
-              ))}
-            </m.div>
-          </m.div>
+          <TickerStack
+            segments={daySegments}
+            stackRef={dayStackRef}
+            width={dayWidth}
+            y={dayY}
+          />
         </div>
       </div>
     </DateTickerSurface>

@@ -12,12 +12,21 @@ import {
   createChartHoverStore,
   type LineConfig,
   type Margin,
-  type SeriesYOverrides,
   type TooltipData,
 } from "./chart-context";
-import { localPoint } from "./local-point";
+import {
+  type ChartPointerEvent,
+  chartXFromEvent,
+  nearestIndexFromX,
+  resolveTooltipAt,
+  type TooltipSources,
+} from "./chart-hover-resolve";
+import {
+  type PointerActions,
+  useMouseHandlers,
+  useTouchHandlers,
+} from "./use-chart-pointer-handlers";
 import { useScheduledTooltip } from "./use-scheduled-tooltip";
-import { normalizeYAxisId } from "./y-axis-scales";
 
 type ScaleTime = D3ScaleTime<number, number>;
 type ScaleLinear = D3ScaleLinear<number, number>;
@@ -66,101 +75,35 @@ interface ChartInteractionResult {
   interactionStyle: React.CSSProperties;
 }
 
-/** Pixel y per line dataKey, plus band edge keys (line keys win on collisions). */
-function resolveYPositions(
-  d: Record<string, unknown>,
-  lines: LineConfig[],
-  bands: BandConfig[] | undefined,
-  yScales: Record<string, ScaleLinear>,
-  yScale: ScaleLinear,
-  at: { index: number; x: number; seriesY?: SeriesYOverrides }
-): Record<string, number> {
-  const yPositions: Record<string, number> = {};
-  const place = (
-    key: string,
-    yAxisId: string | number | undefined,
-    valueKey = key
-  ) => {
-    const value = d[valueKey];
-    if (typeof value === "number") {
-      const axisScale = yScales[normalizeYAxisId(yAxisId)] ?? yScale;
-      yPositions[key] = axisScale(value) ?? 0;
-    }
-  };
-  for (const band of bands ?? []) {
-    if (band.showInTooltip) {
-      place(band.upperKey, band.yAxisId);
-      place(band.lowerKey, band.yAxisId);
-    }
-  }
-  // Lines last so they win when a band edge shares a line's key.
-  for (const line of lines) {
-    if (typeof d[line.dataKey] === "number") {
-      place(line.dataKey, line.yAxisId, line.plotKey ?? line.dataKey);
-      const drawnY = at.seriesY?.get(line.dataKey)?.(at.index, at.x);
-      if (drawnY !== undefined) {
-        yPositions[line.dataKey] = drawnY;
-      }
-    }
-  }
-  return yPositions;
-}
+type TooltipResolver = (pixelX: number) => TooltipData | null;
 
-export function useChartInteraction({
+function useXResolvers({
   xScale,
   yScale,
   yScales,
   data,
   lines,
   bands,
-  margin,
   xAccessor,
   bisectDate,
-  canInteract,
-}: UseChartInteractionParams): ChartInteractionResult {
-  const [hoverStore] = useState(createChartHoverStore);
-  const { setSelection } = hoverStore;
-  const { scheduleTooltip, clearTooltip, resetTooltipDedupe } =
-    useScheduledTooltip<TooltipData>(hoverStore.setTooltipData);
-
-  const isDraggingRef = useRef(false);
-  const dragStartXRef = useRef<number>(0);
-  const lastHoveredXRef = useRef<number | null>(null);
-
-  const resolveTooltipFromX = useCallback(
-    (pixelX: number): TooltipData | null => {
-      const x0 = xScale.invert(pixelX);
-      const index = bisectDate(data, x0, 1);
-      const d0 = data[index - 1];
-      const d1 = data[index];
-
-      if (!d0) {
-        return null;
-      }
-
-      let d = d0;
-      let finalIndex = index - 1;
-      if (d1) {
-        const d0Time = xAccessor(d0).getTime();
-        const d1Time = xAccessor(d1).getTime();
-        if (x0.getTime() - d0Time > d1Time - x0.getTime()) {
-          d = d1;
-          finalIndex = index;
-        }
-      }
-
-      const x = xScale(xAccessor(d)) ?? 0;
-      return {
-        point: d,
-        index: finalIndex,
-        x,
-        yPositions: resolveYPositions(d, lines, bands, yScales, yScale, {
-          index: finalIndex,
-          x,
-          seriesY: hoverStore.seriesY,
-        }),
-      };
-    },
+  seriesY,
+}: TooltipSources) {
+  const resolveTooltipFromX = useCallback<TooltipResolver>(
+    (pixelX) =>
+      resolveTooltipAt(
+        {
+          xScale,
+          yScale,
+          yScales,
+          data,
+          lines,
+          bands,
+          xAccessor,
+          bisectDate,
+          seriesY,
+        },
+        pixelX
+      ),
     [
       xScale,
       yScale,
@@ -170,229 +113,119 @@ export function useChartInteraction({
       bands,
       xAccessor,
       bisectDate,
-      hoverStore,
+      seriesY,
     ]
   );
 
   const resolveIndexFromX = useCallback(
-    (pixelX: number): number => {
-      const x0 = xScale.invert(pixelX);
-      const index = bisectDate(data, x0, 1);
-      const d0 = data[index - 1];
-      const d1 = data[index];
-      if (!d0) {
-        return 0;
-      }
-      if (d1) {
-        const d0Time = xAccessor(d0).getTime();
-        const d1Time = xAccessor(d1).getTime();
-        if (x0.getTime() - d0Time > d1Time - x0.getTime()) {
-          return index;
-        }
-      }
-      return index - 1;
-    },
+    (pixelX: number): number =>
+      nearestIndexFromX({ xScale, data, xAccessor, bisectDate }, pixelX) ?? 0,
     [xScale, data, xAccessor, bisectDate]
   );
 
+  return { resolveTooltipFromX, resolveIndexFromX };
+}
+
+interface PointerActionSources {
+  marginLeft: number;
+  hoverStore: ReturnType<typeof createChartHoverStore>;
+  tooltip: ReturnType<typeof useScheduledTooltip<TooltipData>>;
+  resolvers: ReturnType<typeof useXResolvers>;
+  lastHoveredXRef: React.MutableRefObject<number | null>;
+}
+
+function usePointerActions({
+  marginLeft,
+  hoverStore,
+  tooltip,
+  resolvers,
+  lastHoveredXRef,
+}: PointerActionSources): PointerActions {
+  const { setSelection } = hoverStore;
+  const { scheduleTooltip, clearTooltip, resetTooltipDedupe } = tooltip;
+  const { resolveTooltipFromX, resolveIndexFromX } = resolvers;
+
   const getChartX = useCallback(
-    (
-      event: React.MouseEvent<SVGGElement> | React.TouchEvent<SVGGElement>,
-      touchIndex = 0
-    ): number | null => {
-      let point: { x: number; y: number } | null = null;
-
-      if ("touches" in event) {
-        const touch = event.touches[touchIndex];
-        if (!touch) {
-          return null;
-        }
-        const svg = event.currentTarget.ownerSVGElement;
-        if (!svg) {
-          return null;
-        }
-        point = localPoint(svg, touch);
-      } else {
-        point = localPoint(event);
-      }
-
-      if (!point) {
-        return null;
-      }
-      return point.x - margin.left;
-    },
-    [margin.left]
+    (event: ChartPointerEvent, touchIndex = 0) =>
+      chartXFromEvent(event, marginLeft, touchIndex),
+    [marginLeft]
   );
 
-  const handleMouseMove = useCallback(
-    (event: React.MouseEvent<SVGGElement>) => {
-      const chartX = getChartX(event);
-      if (chartX === null) {
-        return;
-      }
-
-      if (isDraggingRef.current) {
-        const startX = Math.min(dragStartXRef.current, chartX);
-        const endX = Math.max(dragStartXRef.current, chartX);
-        setSelection({
-          startX,
-          endX,
-          startIndex: resolveIndexFromX(startX),
-          endIndex: resolveIndexFromX(endX),
-          active: true,
-        });
-        return;
-      }
-
+  const hoverAt = useCallback(
+    (chartX: number) => {
       lastHoveredXRef.current = chartX;
-      const tooltip = resolveTooltipFromX(chartX);
-      if (tooltip) {
-        scheduleTooltip(tooltip);
+      const next = resolveTooltipFromX(chartX);
+      if (next) {
+        scheduleTooltip(next);
       }
     },
-    [
-      getChartX,
-      resolveTooltipFromX,
-      resolveIndexFromX,
-      scheduleTooltip,
-      setSelection,
-    ]
+    [resolveTooltipFromX, scheduleTooltip]
   );
 
-  const handleMouseLeave = useCallback(() => {
+  const selectBetween = useCallback(
+    (a: number, b: number) => {
+      const startX = Math.min(a, b);
+      const endX = Math.max(a, b);
+      setSelection({
+        startX,
+        endX,
+        startIndex: resolveIndexFromX(startX),
+        endIndex: resolveIndexFromX(endX),
+        active: true,
+      });
+    },
+    [resolveIndexFromX, setSelection]
+  );
+
+  const clearSelection = useCallback(
+    () => setSelection(null),
+    [setSelection]
+  );
+
+  const clearHover = useCallback(() => {
     lastHoveredXRef.current = null;
     clearTooltip();
-    if (isDraggingRef.current) {
-      isDraggingRef.current = false;
-    }
-    setSelection(null);
-  }, [clearTooltip, setSelection]);
+  }, [clearTooltip]);
 
-  const handleMouseDown = useCallback(
-    (event: React.MouseEvent<SVGGElement>) => {
-      const chartX = getChartX(event);
-      if (chartX === null) {
-        return;
-      }
-      // Stop the drag from starting a native text selection across the page
-      // (tooltip, labels, nearby copy).
-      event.preventDefault();
-      isDraggingRef.current = true;
-      dragStartXRef.current = chartX;
-      clearTooltip();
-      setSelection(null);
-    },
-    [getChartX, clearTooltip, setSelection]
-  );
+  return {
+    getChartX,
+    hoverAt,
+    selectBetween,
+    clearSelection,
+    clearHover,
+    clearTooltip,
+    resetTooltipDedupe,
+  };
+}
 
-  const handleMouseUp = useCallback(() => {
-    if (isDraggingRef.current) {
-      isDraggingRef.current = false;
-    }
-    setSelection(null);
-  }, [setSelection]);
-
-  const handleTouchStart = useCallback(
-    (event: React.TouchEvent<SVGGElement>) => {
-      if (event.touches.length === 1) {
-        event.preventDefault();
-        const chartX = getChartX(event, 0);
-        if (chartX === null) {
-          return;
-        }
-        lastHoveredXRef.current = chartX;
-        const tooltip = resolveTooltipFromX(chartX);
-        if (tooltip) {
-          scheduleTooltip(tooltip);
-        }
-      } else if (event.touches.length === 2) {
-        event.preventDefault();
-        resetTooltipDedupe();
-        clearTooltip();
-        const x0 = getChartX(event, 0);
-        const x1 = getChartX(event, 1);
-        if (x0 === null || x1 === null) {
-          return;
-        }
-        const startX = Math.min(x0, x1);
-        const endX = Math.max(x0, x1);
-        setSelection({
-          startX,
-          endX,
-          startIndex: resolveIndexFromX(startX),
-          endIndex: resolveIndexFromX(endX),
-          active: true,
-        });
-      }
-    },
-    [
-      getChartX,
-      resolveTooltipFromX,
-      resolveIndexFromX,
-      scheduleTooltip,
-      resetTooltipDedupe,
-      clearTooltip,
-      setSelection,
-    ]
-  );
-
-  const handleTouchMove = useCallback(
-    (event: React.TouchEvent<SVGGElement>) => {
-      if (event.touches.length === 1) {
-        event.preventDefault();
-        const chartX = getChartX(event, 0);
-        if (chartX === null) {
-          return;
-        }
-        lastHoveredXRef.current = chartX;
-        const tooltip = resolveTooltipFromX(chartX);
-        if (tooltip) {
-          scheduleTooltip(tooltip);
-        }
-      } else if (event.touches.length === 2) {
-        event.preventDefault();
-        const x0 = getChartX(event, 0);
-        const x1 = getChartX(event, 1);
-        if (x0 === null || x1 === null) {
-          return;
-        }
-        const startX = Math.min(x0, x1);
-        const endX = Math.max(x0, x1);
-        setSelection({
-          startX,
-          endX,
-          startIndex: resolveIndexFromX(startX),
-          endIndex: resolveIndexFromX(endX),
-          active: true,
-        });
-      }
-    },
-    [
-      getChartX,
-      resolveTooltipFromX,
-      resolveIndexFromX,
-      scheduleTooltip,
-      setSelection,
-    ]
-  );
-
-  const handleTouchEnd = useCallback(() => {
-    clearTooltip();
-    setSelection(null);
-  }, [clearTooltip, setSelection]);
-
-  // Re-anchor tooltip/crosshair under a still cursor when the scales or data
-  // change (brush zoom commit, new data, every frame of the y-domain tween)
-  // or a series moves its drawn line. Dedupe is reset so the same row with a
-  // new value / y still updates the dots and panel.
+/**
+ * Re-anchor tooltip/crosshair under a still cursor when the scales or data
+ * change (brush zoom commit, new data, every frame of the y-domain tween)
+ * or a series moves its drawn line. Dedupe is reset so the same row with a
+ * new value / y still updates the dots and panel.
+ */
+function useReanchor({
+  canInteract,
+  hoverStore,
+  tooltip,
+  resolveTooltipFromX,
+  lastHoveredXRef,
+}: {
+  canInteract: boolean;
+  hoverStore: ChartHoverStore;
+  tooltip: ReturnType<typeof useScheduledTooltip<TooltipData>>;
+  resolveTooltipFromX: TooltipResolver;
+  lastHoveredXRef: React.MutableRefObject<number | null>;
+}) {
+  const { scheduleTooltip, clearTooltip, resetTooltipDedupe } = tooltip;
   const reanchor = useCallback(() => {
     if (!canInteract || lastHoveredXRef.current === null) {
       return;
     }
-    const tooltip = resolveTooltipFromX(lastHoveredXRef.current);
-    if (tooltip) {
+    const next = resolveTooltipFromX(lastHoveredXRef.current);
+    if (next) {
       resetTooltipDedupe();
-      scheduleTooltip(tooltip);
+      scheduleTooltip(next);
       return;
     }
     clearTooltip();
@@ -408,17 +241,39 @@ export function useChartInteraction({
     () => hoverStore.seriesY?.subscribe(reanchor),
     [hoverStore, reanchor]
   );
+}
+
+export function useChartInteraction({
+  margin,
+  canInteract,
+  ...sources
+}: UseChartInteractionParams): ChartInteractionResult {
+  const [hoverStore] = useState(createChartHoverStore);
+  const tooltip = useScheduledTooltip<TooltipData>(hoverStore.setTooltipData);
+  const lastHoveredXRef = useRef<number | null>(null);
+  const resolvers = useXResolvers({
+    ...sources,
+    seriesY: hoverStore.seriesY,
+  });
+  const actions = usePointerActions({
+    marginLeft: margin.left,
+    hoverStore,
+    tooltip,
+    resolvers,
+    lastHoveredXRef,
+  });
+  const mouseHandlers = useMouseHandlers(actions);
+  const touchHandlers = useTouchHandlers(actions);
+  useReanchor({
+    canInteract,
+    hoverStore,
+    tooltip,
+    resolveTooltipFromX: resolvers.resolveTooltipFromX,
+    lastHoveredXRef,
+  });
 
   const interactionHandlers = canInteract
-    ? {
-        onMouseMove: handleMouseMove,
-        onMouseLeave: handleMouseLeave,
-        onMouseDown: handleMouseDown,
-        onMouseUp: handleMouseUp,
-        onTouchStart: handleTouchStart,
-        onTouchMove: handleTouchMove,
-        onTouchEnd: handleTouchEnd,
-      }
+    ? { ...mouseHandlers, ...touchHandlers }
     : {};
 
   const interactionStyle: React.CSSProperties = {
