@@ -24,22 +24,18 @@ function formatCoordinate(value: number): string {
   const whole = Math.floor(abs / 1000);
   const fraction = abs - whole * 1000;
   const head = negative ? `-${whole}` : `${whole}`;
-  if (fraction === 0) {
-    return head;
-  }
+  return fraction === 0 ? head : `${head}.${fractionDigits(fraction)}`;
+}
+
+/** Thousandths (1-999) as decimal digits without trailing zeros. */
+function fractionDigits(fraction: number): string {
   if (fraction % 100 === 0) {
-    return `${head}.${fraction / 100}`;
+    return String(fraction / 100);
   }
   if (fraction % 10 === 0) {
-    return `${head}.${fraction < 100 ? "0" : ""}${fraction / 10}`;
+    return `${fraction < 100 ? "0" : ""}${fraction / 10}`;
   }
-  let pad = "";
-  if (fraction < 10) {
-    pad = "00";
-  } else if (fraction < 100) {
-    pad = "0";
-  }
-  return `${head}.${pad}${fraction}`;
+  return String(fraction).padStart(3, "0");
 }
 
 /** Coordinate lists as d3 passes them to each path command. */
