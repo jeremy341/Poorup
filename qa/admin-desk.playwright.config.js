@@ -22,8 +22,10 @@ export default defineConfig({
   testDir: './',
   testMatch: ['admin-desk.spec.js', 'admin-desk-pages-a.spec.js', 'admin-desk-pages-b.spec.js', 'admin-desk-orchard-full.spec.js', 'admin-desk-charts.spec.js'],
   timeout: 30_000,
-  fullyParallel: false,
-  workers: 1,
+  // The specs answer the Desk API with their own page.route fixtures, so tests
+  // share the one server safely and can run side by side.
+  fullyParallel: true,
+  workers: 4,
   retries: 0,
   reporter: [['list']],
   use: {
