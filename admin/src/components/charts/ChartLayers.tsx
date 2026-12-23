@@ -62,7 +62,7 @@ export function BackdropLayer(props: LayerProps) {
           <line className="chart-hatch-line" x1={0} y1={0} x2={0} y2={6} />
         </pattern>
       </defs>
-      {gapRuns(props.series, count).map(run => {
+      {gapRuns({ count, series: props.series }).map(run => {
         const x = slots.start(run.start) - half + 1;
         const width = slots.start(run.end) + slots.bandWidth + half - x - 1;
         return (
@@ -104,7 +104,7 @@ export function AxisLayer({ labels, ticks, title, format, ...props }: AxisProps)
       <g className="chart-axis">
         {labels.map((label, index) => (
           <g key={`${index}-${label}`}>
-            <text className="chart-row-label" x={0} y={slots.start(index) - 7}><title>{label}</title>{clipLabel(label, innerWidth)}</text>
+            <text className="chart-row-label" x={0} y={slots.start(index) - 7}><title>{label}</title>{clipLabel({ label, width: innerWidth })}</text>
             {props.series.map((item, position) => (
               <text key={item.tone} className="chart-row-value" x={innerWidth + 8} y={slots.seriesStart(index, position) + thickness / 2} dominantBaseline="central">
                 {format(item.data[index] ?? null)}
@@ -125,7 +125,7 @@ export function AxisLayer({ labels, ticks, title, format, ...props }: AxisProps)
       {ticks.map(tick => (
         <text key={tick} className="chart-tick" x={-8} y={slots.value(tick)} textAnchor="end" dominantBaseline="central">{tick}</text>
       ))}
-      {axisTicks(labels, index => slots.start(index) + bandWidth / 2, innerWidth).map(tick => (
+      {axisTicks({ labels, centre: index => slots.start(index) + bandWidth / 2, innerWidth }).map(tick => (
         <text key={tick.index} className="chart-tick" x={tick.x} y={innerHeight + 18} textAnchor={tick.anchor}>{labels[tick.index]}</text>
       ))}
       {peakAt >= 0 ? (

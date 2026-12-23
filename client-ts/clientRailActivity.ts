@@ -43,23 +43,39 @@ function shortQuantity(market: RailMarket) {
     .reduce((sum, position) => sum + Math.max(0, Math.floor(Number(position?.quantity) || 0)), 0);
 }
 
-function marketContent(state: RailState): ActivityContent {
-  const market = state.economy?.market || {};
-  if (!market.enabled) return { kind: "market-off" };
-  const positions = market.positions || state.players[0]?.marketPositions || {};
+function marketPositions(state: RailState, market: RailMarket): RailPositions {
+  return market.positions || state.players[0]?.marketPositions || {};
+}
+
+function complexityFields(market: RailMarket) {
   const complexity = String(market.complexity || "basic").toUpperCase();
   return {
-    kind: "market",
-    round: Number(market.round || 0),
     complexity,
     expansion: complexity === "BASIC"
       ? "No leverage, shorting, or derivatives."
       : `COMPLEXITY ${complexity} · obligations are fully disclosed and collateralized.`,
+  };
+}
+
+function obligationFields(market: RailMarket) {
+  return {
     marginBalance: formatMoney(market.margin?.balance),
     marginMaintenance: formatMoney(market.margin?.maintenance),
     reservedCash: formatMoney(market.shorts?.reservedCash),
     shortQuantity: shortQuantity(market),
     openOptions: (market.options || []).filter(option => option.status === "open").length,
+  };
+}
+
+function marketContent(state: RailState): ActivityContent {
+  const market = state.economy?.market || {};
+  if (!market.enabled) return { kind: "market-off" };
+  const positions = marketPositions(state, market);
+  return {
+    kind: "market",
+    round: Number(market.round || 0),
+    ...complexityFields(market),
+    ...obligationFields(market),
     rows: (Object.keys(MARKET_LABELS) as MarketInstrument[]).map(id => marketRow(id, market, positions)),
   };
 }

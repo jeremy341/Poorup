@@ -289,7 +289,10 @@ function usePanelSizeTween(
     const panel = panelRef.current;
     const clip = clipRef.current;
     const content = contentRef.current;
-    if (!(enabled && panel && clip && content)) {
+    if (!enabled) {
+      return;
+    }
+    if (!(panel && clip && content)) {
       return;
     }
 
@@ -572,73 +575,99 @@ export function TooltipBox(props: TooltipBoxProps) {
   );
 }
 
-function TooltipBoxInner({
+type TooltipBoxInnerProps = Omit<
+  TooltipBoxProps,
+  "visible" | "containerRef"
+> & {
+  container: HTMLElement;
+};
+
+interface FlipState {
+  flipped: boolean;
+  key: number;
+}
+
+/** Records the side the panel opens on; a new side bumps the replay key. */
+function commitFlip({
+  setFlip,
+  flipped,
+  fromObserver,
+}: {
+  setFlip: React.Dispatch<React.SetStateAction<FlipState>>;
+  flipped: boolean;
+  fromObserver: boolean;
+}) {
+  const updateFlip = () =>
+    setFlip((prev) =>
+      prev.flipped === flipped ? prev : { flipped, key: prev.key + 1 }
+    );
+  // The observer runs outside React: commit a side change before paint, as the
+  // update from a layout effect would.
+  if (fromObserver) {
+    flushSync(updateFlip);
+  } else {
+    updateFlip();
+  }
+}
+
+/** Writes a non-animated position straight to the element. */
+function writePosition(
+  el: HTMLElement,
+  target: { left: number; top: number }
+) {
+  const left = `${target.left}px`;
+  const top = `${target.top}px`;
+  if (el.style.left !== left) {
+    el.style.left = left;
+  }
+  if (el.style.top !== top) {
+    el.style.top = top;
+  }
+}
+
+interface PlacementEffectInput {
+  x: number;
+  y: number;
+  flipX: number | undefined;
+  offset: number;
+  containerWidth: number;
+  containerHeight: number;
+  animate: boolean;
+  leftOverride: TooltipBoxProps["left"];
+  topOverride: TooltipBoxProps["top"];
+  animatedLeft: MotionValue<number>;
+  animatedTop: MotionValue<number>;
+  reducedMotion: boolean;
+  tooltipRef: RefObject<HTMLDivElement | null>;
+  widthRef: { current: number };
+  heightRef: { current: number };
+  hasPositionedRef: { current: boolean };
+  setFlip: React.Dispatch<React.SetStateAction<FlipState>>;
+}
+
+/**
+ * Places the panel for the latest props. Returns the ref holding the placer,
+ * which the size observer calls when the panel resizes.
+ */
+function usePlacementEffect({
   x,
   y,
+  flipX,
+  offset,
   containerWidth,
   containerHeight,
-  offset = 16,
-  className = "",
-  children,
-  left: leftOverride,
-  top: topOverride,
-  flipped: flippedOverride,
-  flipX,
-  springConfig,
-  animate = true,
-  entrance = true,
-  exit: _exit,
-  replayOnFlip = true,
-  animateSize = true,
-  panelStyle,
-  backgroundColor = chartCssVars.tooltipBackground,
-  container,
-}: Omit<TooltipBoxProps, "visible" | "containerRef"> & {
-  container: HTMLElement;
-}) {
-  const { tooltipBoxSpring } = useChartConfig();
-  // Reduced motion: position jumps instead of springing and the panel skips
-  // its scale/slide; opacity fades are kept.
-  const reducedMotion = useReducedMotion() === true;
-  const effectiveSpring = springConfig ?? tooltipBoxSpring;
-
-  const tooltipRef = useRef<HTMLDivElement>(null);
-  // Last measured panel size (flip and clamp are computed from it).
-  const tooltipWidthRef = useRef(DEFAULT_TOOLTIP_WIDTH);
-  const tooltipHeightRef = useRef(DEFAULT_TOOLTIP_HEIGHT);
-  // Non-animated position: React only renders the mount position; the layout
-  // effect below writes later positions straight to the element, so each
-  // pointer move costs one render instead of render + sync re-render.
-  const [staticPosition] = useState(() => ({ left: x, top: y }));
-  // First measured position jumps (no spring from the estimated size).
-  const hasPositionedRef = useRef(false);
-
-  // Flip side + replay key for the panel entrance. Seeded from the default
-  // size (the inner box mounts fresh on every show); refined from the measured
-  // width in the layout effect, which only re-renders when the side changes.
-  const [flip, setFlip] = useState(() => ({
-    flipped: (flipX ?? x) + DEFAULT_TOOLTIP_WIDTH + offset > containerWidth,
-    key: 0,
-  }));
-  const shouldFlipX = flip.flipped;
-
-  const [initialTarget] = useState(() =>
-    resolveTooltipTarget({
-      x,
-      flipX,
-      y,
-      width: DEFAULT_TOOLTIP_WIDTH,
-      height: DEFAULT_TOOLTIP_HEIGHT,
-      offset,
-      containerWidth,
-      containerHeight,
-    })
-  );
-  const animatedLeft = useSpring(initialTarget.left, effectiveSpring);
-  const animatedTop = useSpring(initialTarget.top, effectiveSpring);
-
-  // Re-places the panel for the latest props; set by the layout effect below
-  // and called by the size observer when the panel resizes.
+  animate,
+  leftOverride,
+  topOverride,
+  animatedLeft,
+  animatedTop,
+  reducedMotion,
+  tooltipRef,
+  widthRef,
+  heightRef,
+  hasPositionedRef,
+  setFlip,
+}: PlacementEffectInput) {
   const placeRef = useRef<((fromObserver: boolean) => void) | null>(null);
   // The size is read synchronously once, on show. After that a
   // `ResizeObserver` reports changes after layout (before paint), so a
@@ -651,7 +680,7 @@ function TooltipBoxInner({
       return;
     }
     if (!sizeObservedRef.current) {
-      readPanelBoxSize(el, tooltipWidthRef, tooltipHeightRef);
+      readPanelBoxSize(el, widthRef, heightRef);
       sizeObservedRef.current = typeof ResizeObserver !== "undefined";
     }
     const place = (fromObserver: boolean) => {
@@ -659,45 +688,24 @@ function TooltipBoxInner({
         x,
         flipX,
         y,
-        width: tooltipWidthRef.current,
-        height: tooltipHeightRef.current,
+        width: widthRef.current,
+        height: heightRef.current,
         offset,
         containerWidth,
         containerHeight,
       });
-      const updateFlip = () =>
-        setFlip((prev) =>
-          prev.flipped === target.flipped
-            ? prev
-            : { flipped: target.flipped, key: prev.key + 1 }
-        );
-      // The observer runs outside React: commit a side change before paint,
-      // as the update from this layout effect would.
-      if (fromObserver) {
-        flushSync(updateFlip);
-      } else {
-        updateFlip();
-      }
-      const tx = target.left;
-      const ty = target.top;
+      commitFlip({ setFlip, flipped: target.flipped, fromObserver });
       if (!animate) {
-        const left = `${tx}px`;
-        const top = `${ty}px`;
-        if (el.style.left !== left) {
-          el.style.left = left;
-        }
-        if (el.style.top !== top) {
-          el.style.top = top;
-        }
+        writePosition(el, target);
         return;
       }
       const snap = reducedMotion || !hasPositionedRef.current;
       hasPositionedRef.current = true;
       if (leftOverride === undefined) {
-        moveTo(animatedLeft, tx, snap);
+        moveTo(animatedLeft, target.left, snap);
       }
       if (topOverride === undefined) {
-        moveTo(animatedTop, ty, snap);
+        moveTo(animatedTop, target.top, snap);
       }
     };
     placeRef.current = place;
@@ -717,64 +725,201 @@ function TooltipBoxInner({
     reducedMotion,
   ]);
 
-  // Content changes resize the panel: re-place it from the new size. The
-  // callback runs after layout, so reading the size there is free.
+  return placeRef;
+}
+
+/**
+ * Content changes resize the panel: re-place it from the new size. The
+ * callback runs after layout, so reading the size there is free.
+ */
+function useResizePlacement({
+  tooltipRef,
+  widthRef,
+  heightRef,
+  placeRef,
+}: {
+  tooltipRef: RefObject<HTMLDivElement | null>;
+  widthRef: { current: number };
+  heightRef: { current: number };
+  placeRef: RefObject<((fromObserver: boolean) => void) | null>;
+}) {
   useLayoutEffect(() => {
     const el = tooltipRef.current;
     if (!el || typeof ResizeObserver === "undefined") {
       return;
     }
     const observer = new ResizeObserver(() => {
-      if (readPanelBoxSize(el, tooltipWidthRef, tooltipHeightRef)) {
+      if (readPanelBoxSize(el, widthRef, heightRef)) {
         placeRef.current?.(true);
       }
     });
     observer.observe(el, BORDER_BOX);
     return () => observer.disconnect();
   }, []);
+}
 
-  const flipKey = replayOnFlip ? flip.key : 0;
+/** Position, side and springs of the floating box. */
+function useTooltipPlacement(props: TooltipBoxInnerProps) {
+  const {
+    x,
+    y,
+    containerWidth,
+    containerHeight,
+    offset = 16,
+    left: leftOverride,
+    top: topOverride,
+    flipX,
+    springConfig,
+    animate = true,
+  } = props;
+  const { tooltipBoxSpring } = useChartConfig();
+  // Reduced motion: position jumps instead of springing and the panel skips
+  // its scale/slide; opacity fades are kept.
+  const reducedMotion = useReducedMotion() === true;
+  const effectiveSpring = springConfig ?? tooltipBoxSpring;
 
-  const finalLeft = animate
-    ? (leftOverride ?? animatedLeft)
-    : staticPosition.left;
-  const finalTop = animate ? (topOverride ?? animatedTop) : staticPosition.top;
-  const isFlipped = flippedOverride ?? shouldFlipX;
-  const transformOrigin = isFlipped ? "right top" : "left top";
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  // Last measured panel size (flip and clamp are computed from it).
+  const widthRef = useRef(DEFAULT_TOOLTIP_WIDTH);
+  const heightRef = useRef(DEFAULT_TOOLTIP_HEIGHT);
+  // Non-animated position: React only renders the mount position; the layout
+  // effect below writes later positions straight to the element, so each
+  // pointer move costs one render instead of render + sync re-render.
+  const [staticPosition] = useState(() => ({ left: x, top: y }));
+  // First measured position jumps (no spring from the estimated size).
+  const hasPositionedRef = useRef(false);
 
+  // Flip side + replay key for the panel entrance. Seeded from the default
+  // size (the inner box mounts fresh on every show); refined from the measured
+  // width in the layout effect, which only re-renders when the side changes.
+  const [flip, setFlip] = useState(() => ({
+    flipped: (flipX ?? x) + DEFAULT_TOOLTIP_WIDTH + offset > containerWidth,
+    key: 0,
+  }));
+
+  const [initialTarget] = useState(() =>
+    resolveTooltipTarget({
+      x,
+      flipX,
+      y,
+      width: DEFAULT_TOOLTIP_WIDTH,
+      height: DEFAULT_TOOLTIP_HEIGHT,
+      offset,
+      containerWidth,
+      containerHeight,
+    })
+  );
+  const animatedLeft = useSpring(initialTarget.left, effectiveSpring);
+  const animatedTop = useSpring(initialTarget.top, effectiveSpring);
+
+  const placeRef = usePlacementEffect({
+    x,
+    y,
+    flipX,
+    offset,
+    containerWidth,
+    containerHeight,
+    animate,
+    leftOverride,
+    topOverride,
+    animatedLeft,
+    animatedTop,
+    reducedMotion,
+    tooltipRef,
+    widthRef,
+    heightRef,
+    hasPositionedRef,
+    setFlip,
+  });
+  useResizePlacement({ tooltipRef, widthRef, heightRef, placeRef });
+
+  return {
+    tooltipRef,
+    staticPosition,
+    flip,
+    animatedLeft,
+    animatedTop,
+    reducedMotion,
+  };
+}
+
+type TooltipPlacement = ReturnType<typeof useTooltipPlacement>;
+
+/** Class and style of the panel surface, honoring `panelStyle` overrides. */
+function resolvePanelSurface({
+  panelStyle,
+  backgroundColor = chartCssVars.tooltipBackground,
+}: Pick<TooltipBoxProps, "panelStyle" | "backgroundColor">) {
+  const hasOwnBackground = panelStyle?.backgroundColor !== undefined;
+  const useDefaultBackground =
+    !hasOwnBackground && backgroundColor === chartCssVars.tooltipBackground;
   // Internal classes only (no caller className): no tailwind-merge needed.
   const panelClassName = `${TOOLTIP_PANEL_CLASS_NAME}${
-    panelStyle?.backgroundColor === undefined &&
-    backgroundColor === chartCssVars.tooltipBackground
-      ? " bg-chart-tooltip-background"
-      : ""
+    useDefaultBackground ? " bg-chart-tooltip-background" : ""
   }${panelStyle?.backdropFilter === undefined ? " backdrop-blur-md" : ""}`;
   const panelStyleResolved = {
-    ...(panelStyle?.backgroundColor === undefined && {
-      backgroundColor,
-    }),
+    ...(!hasOwnBackground && { backgroundColor }),
     ...panelStyle,
   };
+  return { panelClassName, panelStyleResolved };
+}
 
-  if (!entrance) {
-    return createPortal(
-      <div
-        className={cn("pointer-events-none absolute z-50", className)}
-        data-slot="tooltip-panel"
-        ref={tooltipRef}
-        style={{ left: staticPosition.left, top: staticPosition.top }}
-      >
-        <div
-          className={panelClassName}
-          data-slot="tooltip-panel-surface"
-          style={{ transformOrigin, ...panelStyleResolved }}
-        >
-          <div className={TOOLTIP_PANEL_INNER_CLASS_NAME}>{children}</div>
-        </div>
-      </div>,
-      container
-    );
+/** Where the animated wrapper sits: springs / overrides, or the mount point. */
+function resolveRenderedPosition(
+  { animate = true, left, top }: TooltipBoxInnerProps,
+  { staticPosition, animatedLeft, animatedTop }: TooltipPlacement
+) {
+  if (!animate) {
+    return { left: staticPosition.left, top: staticPosition.top };
   }
+  return { left: left ?? animatedLeft, top: top ?? animatedTop };
+}
+
+interface PanelViewProps {
+  box: TooltipBoxInnerProps;
+  placement: TooltipPlacement;
+}
+
+/** `entrance={false}`: plain elements, no motion. */
+function StaticTooltipBox({ box, placement }: PanelViewProps) {
+  const { className = "", children, flipped, container } = box;
+  const { tooltipRef, staticPosition, flip } = placement;
+  const transformOrigin =
+    (flipped ?? flip.flipped) ? "right top" : "left top";
+  const { panelClassName, panelStyleResolved } = resolvePanelSurface(box);
+
+  return createPortal(
+    <div
+      className={cn("pointer-events-none absolute z-50", className)}
+      data-slot="tooltip-panel"
+      ref={tooltipRef}
+      style={{ left: staticPosition.left, top: staticPosition.top }}
+    >
+      <div
+        className={panelClassName}
+        data-slot="tooltip-panel-surface"
+        style={{ transformOrigin, ...panelStyleResolved }}
+      >
+        <div className={TOOLTIP_PANEL_INNER_CLASS_NAME}>{children}</div>
+      </div>
+    </div>,
+    container
+  );
+}
+
+function AnimatedTooltipBox({ box, placement }: PanelViewProps) {
+  const {
+    className = "",
+    children,
+    flipped,
+    animate = true,
+    replayOnFlip = true,
+    animateSize = true,
+    container,
+  } = box;
+  const { tooltipRef, flip, reducedMotion } = placement;
+  const isFlipped = flipped ?? flip.flipped;
+  const { panelClassName, panelStyleResolved } = resolvePanelSurface(box);
 
   return createPortal(
     <m.div
@@ -784,7 +929,7 @@ function TooltipBoxInner({
       exit={{ opacity: 0 }}
       initial={{ opacity: 0 }}
       ref={tooltipRef}
-      style={{ left: finalLeft, top: finalTop }}
+      style={resolveRenderedPosition(box, placement)}
       transition={{ duration: 0.1 }}
     >
       <TooltipPanel
@@ -795,15 +940,22 @@ function TooltipBoxInner({
         entrance={
           reducedMotion ? false : { scale: 0.85, x: isFlipped ? 20 : -20 }
         }
-        key={flipKey}
+        key={replayOnFlip ? flip.key : 0}
         style={panelStyleResolved}
-        transformOrigin={transformOrigin}
+        transformOrigin={isFlipped ? "right top" : "left top"}
       >
         {children}
       </TooltipPanel>
     </m.div>,
     container
   );
+}
+
+function TooltipBoxInner(props: TooltipBoxInnerProps) {
+  const { entrance = true } = props;
+  const placement = useTooltipPlacement(props);
+  const View = entrance ? AnimatedTooltipBox : StaticTooltipBox;
+  return <View box={props} placement={placement} />;
 }
 
 TooltipBox.displayName = "TooltipBox";

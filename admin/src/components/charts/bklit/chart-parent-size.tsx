@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -87,6 +88,74 @@ function leadingDebounce<A>(fn: (arg: A) => void, wait: number) {
   return debounced;
 }
 
+/** visx useParentSize: rAF-deferred observer callbacks, debounced. Returns the cleanup. */
+function observeContentRect(element: HTMLElement, debounceTime: number, onSize: (next: ElementSize) => void) {
+  const resize = leadingDebounce<ElementSize>(onSize, debounceTime);
+  let frame = 0;
+  const observer = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const { width, height } = entry.contentRect;
+      frame = requestAnimationFrame(() => resize({ width, height }));
+    }
+  });
+  observer.observe(element);
+  return () => {
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    resize.cancel();
+  };
+}
+
+/**
+ * Calls `apply` on the first resize of a burst, then once per `wait` ms for as
+ * long as further resizes arrived in the meantime. No wait means every resize.
+ */
+function throttledApply(apply: () => void, wait: number) {
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  let trailing = false;
+  const flush = () => {
+    if (!trailing) {
+      timeout = null;
+      return;
+    }
+    trailing = false;
+    apply();
+    timeout = setTimeout(flush, wait);
+  };
+  const run = () => {
+    if (wait <= 0) {
+      apply();
+    } else if (timeout !== null) {
+      trailing = true;
+    } else {
+      apply();
+      timeout = setTimeout(flush, wait);
+    }
+  };
+  const cancel = () => {
+    if (timeout !== null) {
+      clearTimeout(timeout);
+    }
+  };
+  return { run, cancel };
+}
+
+/** Measures at once, then follows later resizes. Returns the cleanup, if any. */
+function observeLayoutSize(element: HTMLElement, debounceTime: number, onSize: (next: ElementSize) => void) {
+  const apply = () => onSize(readElementSize(element));
+  apply();
+  if (typeof ResizeObserver === "undefined") {
+    return;
+  }
+  const throttle = throttledApply(apply, debounceTime);
+  const observer = new ResizeObserver(throttle.run);
+  observer.observe(element);
+  return () => {
+    observer.disconnect();
+    throttle.cancel();
+  };
+}
+
 /**
  * Tracks an element's size. The first measurement happens in a layout effect,
  * so the sized render commits before the browser paints its first frame
@@ -102,79 +171,26 @@ export function useElementSize<T extends HTMLElement>(
 ): ElementSize {
   const [size, setSize] = useState<ElementSize>(ZERO_SIZE);
 
-  // visx useParentSize: passive effect, rAF-deferred observer callbacks.
+  const update = useCallback((next: ElementSize) => {
+    setSize((prev) => (sameSize(prev, next) ? prev : next));
+  }, []);
+
+  // visx useParentSize: passive effect.
   useEffect(() => {
     const element = ref.current;
-    if (
-      timing !== "observer" ||
-      !element ||
-      typeof ResizeObserver === "undefined"
-    ) {
+    if (timing !== "observer" || !element || typeof ResizeObserver === "undefined") {
       return;
     }
-    const resize = leadingDebounce<ElementSize>((next) => {
-      setSize((prev) => (sameSize(prev, next) ? prev : next));
-    }, debounceTime);
-    let frame = 0;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect;
-        frame = requestAnimationFrame(() => resize({ width, height }));
-      }
-    });
-    observer.observe(element);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      resize.cancel();
-    };
-  }, [ref, debounceTime, timing]);
+    return observeContentRect(element, debounceTime, update);
+  }, [ref, debounceTime, timing, update]);
 
   useIsomorphicLayoutEffect(() => {
     const element = ref.current;
     if (timing !== "layout" || !element) {
       return;
     }
-    const apply = () => {
-      const next = readElementSize(element);
-      setSize((prev) => (sameSize(prev, next) ? prev : next));
-    };
-    apply();
-
-    if (typeof ResizeObserver === "undefined") {
-      return;
-    }
-    let timeout: ReturnType<typeof setTimeout> | null = null;
-    let trailing = false;
-    const observer = new ResizeObserver(() => {
-      if (debounceTime <= 0) {
-        apply();
-        return;
-      }
-      if (timeout !== null) {
-        trailing = true;
-        return;
-      }
-      apply();
-      const flush = () => {
-        if (trailing) {
-          trailing = false;
-          apply();
-          timeout = setTimeout(flush, debounceTime);
-          return;
-        }
-        timeout = null;
-      };
-      timeout = setTimeout(flush, debounceTime);
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      if (timeout !== null) {
-        clearTimeout(timeout);
-      }
-    };
-  }, [ref, debounceTime, timing]);
+    return observeLayoutSize(element, debounceTime, update);
+  }, [ref, debounceTime, timing, update]);
 
   return size;
 }

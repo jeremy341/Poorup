@@ -1,10 +1,15 @@
 /* eslint-disable */
 // Vendored from Bklit UI (https://bklit.com/r, MIT, see ./LICENSE). Changes from upstream are listed in ./README.md.
 // @ts-nocheck
-import { m } from "motion/react";
 import { useId } from "react";
 import { chartCssVars, useChartStable, useYScale } from "./chart-context";
-import { GridColumns, GridRows } from "./grid-lines";
+import { GridFadeMask, GridShimmerGradient } from "./grid-fades";
+import {
+  GridColumnLines,
+  GridHighlightLines,
+  type GridLineStyle,
+  GridRowLines,
+} from "./grid-layers";
 import { useGridShimmer } from "./use-grid-shimmer";
 import {
   isLoadingChromePhase,
@@ -72,251 +77,210 @@ export interface GridProps {
   shimmerSync?: boolean;
 }
 
-function hideEdgeTicks<T>(ticks: T[], hideEdgeLines: boolean): T[] {
-  if (!hideEdgeLines || ticks.length <= 2) {
-    return ticks;
-  }
-  return ticks.slice(1, -1);
-}
-
-function resolveRowTickValues(options: {
-  hideHorizontalEdgeLines: boolean;
-  numTicksRows: number;
-  rowTickValues?: number[];
-  yScale: { ticks?: (count: number) => number[] };
-}): number[] | undefined {
-  const { hideHorizontalEdgeLines, numTicksRows, rowTickValues, yScale } =
-    options;
-  const ticks =
-    rowTickValues ?? (yScale.ticks ? yScale.ticks(numTicksRows) : []);
-  const filtered = hideEdgeTicks(ticks, hideHorizontalEdgeLines);
-  if (filtered === ticks && !rowTickValues && !hideHorizontalEdgeLines) {
-    return undefined;
-  }
-  return filtered.length > 0 ? filtered : undefined;
-}
-
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: grid fade masks and shimmer share one layer tree
-export function Grid({
-  horizontal = true,
-  vertical = false,
-  numTicksRows = 5,
-  numTicksColumns = 10,
-  rowTickValues,
+/** Line paint shared by rows and columns, with the grid's defaults. */
+function resolveLineStyle({
   stroke = chartCssVars.grid,
-  loadingStroke,
+  strokeDasharray = "4,4",
   strokeOpacity = 1,
   strokeWidth = 1,
-  strokeDasharray = "4,4",
-  highlightRowValues,
-  highlightRowStroke = chartCssVars.foregroundMuted,
-  highlightRowStrokeOpacity = 1,
-  highlightRowStrokeWidth = 1,
-  highlightRowStrokeDasharray = "0",
-  fadeHorizontal = true,
-  fadeVertical = false,
-  hideHorizontalEdgeLines = false,
-  hideVerticalEdgeLines = false,
-  yAxisId,
+}: GridProps): GridLineStyle {
+  return { stroke, strokeDasharray, strokeOpacity, strokeWidth };
+}
+
+/** Shimmer state and paint while the chart is loading. */
+function useShimmerBand({
   shimmer = false,
   shimmerStroke = DEFAULT_SHIMMER_STROKE,
   shimmerLength = DEFAULT_SHIMMER_LENGTH_PX,
   shimmerSpeed = DEFAULT_SHIMMER_SPEED,
   shimmerSync = false,
 }: GridProps) {
-  const { xScale, innerWidth, innerHeight, orientation, barScale, chartPhase } =
-    useChartStable();
-  const yScale = useYScale(yAxisId);
-  const shimmerActive = shimmer && isLoadingChromePhase(chartPhase);
-  const gridStroke =
-    isLoadingGridChromePhase(chartPhase) && loadingStroke != null
-      ? loadingStroke
-      : stroke;
+  const { innerWidth, chartPhase } = useChartStable();
   const { shimmerEnabled, shimmerTransform } = useGridShimmer({
     innerWidth,
     shimmer,
     shimmerLength,
     shimmerSpeed,
     shimmerSync,
-    active: shimmerActive,
+    active: shimmer && isLoadingChromePhase(chartPhase),
   });
+  return {
+    enabled: shimmerEnabled,
+    transform: shimmerTransform,
+    color: shimmerStroke,
+    length: shimmerLength,
+  };
+}
 
-  // For bar charts, determine which scale to use for grid lines
-  // Horizontal bar charts: vertical grid should use yScale (value scale)
-  // Vertical bar charts: horizontal grid uses yScale (value scale)
+/**
+ * The scales the grid reads. Horizontal bar charts have their value axis along
+ * x, so their columns use the value scale; other charts use the x scale.
+ */
+function useGridScales(yAxisId: GridProps["yAxisId"]) {
+  const { xScale, orientation, barScale } = useChartStable();
+  const yScale = useYScale(yAxisId);
   const isHorizontalBarChart = orientation === "horizontal" && barScale != null;
-
-  // For vertical grid lines in horizontal bar charts, use yScale (the value scale)
-  // For time-based charts, use xScale
-  const columnScale = isHorizontalBarChart ? yScale : xScale;
-  const rowTickValuesResolved = resolveRowTickValues({
-    hideHorizontalEdgeLines,
-    numTicksRows,
-    rowTickValues,
+  return {
     yScale,
-  });
-  const columnTickValuesResolved =
-    vertical &&
-    columnScale &&
-    typeof columnScale === "function" &&
-    hideVerticalEdgeLines
-      ? (() => {
-          const ticks = columnScale.ticks?.(numTicksColumns) ?? [];
-          const filtered = hideEdgeTicks<number | Date>(ticks, true);
-          return filtered.length > 0 ? filtered : undefined;
-        })()
-      : undefined;
+    isHorizontalBarChart,
+    columnScale: isHorizontalBarChart ? yScale : xScale,
+  };
+}
+
+interface GridLayerProps extends GridProps {
+  /** `useId` of the grid, so its defs stay unique on the page. */
+  uniqueId: string;
+}
+
+const rowsMaskId = (uniqueId: string) => `grid-rows-fade-${uniqueId}`;
+const columnsMaskId = (uniqueId: string) => `grid-cols-fade-${uniqueId}`;
+const shimmerId = (uniqueId: string) => `grid-shimmer-${uniqueId}`;
+
+/** Fade masks and the shimmer gradient the line layers refer to. */
+function GridDefs({
+  uniqueId,
+  shimmer,
+  horizontal = true,
+  vertical = false,
+  fadeHorizontal = true,
+  fadeVertical = false,
+}: GridLayerProps & { shimmer: ReturnType<typeof useShimmerBand> }) {
+  const { innerWidth, innerHeight } = useChartStable();
+  return (
+    <>
+      {horizontal && fadeHorizontal && (
+        <GridFadeMask
+          axis="x"
+          height={innerHeight}
+          maskId={rowsMaskId(uniqueId)}
+          width={innerWidth}
+        />
+      )}
+      {horizontal && shimmer.enabled ? (
+        <GridShimmerGradient
+          color={shimmer.color}
+          id={shimmerId(uniqueId)}
+          length={shimmer.length}
+          transform={shimmer.transform}
+        />
+      ) : null}
+      {vertical && fadeVertical && (
+        <GridFadeMask
+          axis="y"
+          height={innerHeight}
+          maskId={columnsMaskId(uniqueId)}
+          width={innerWidth}
+        />
+      )}
+    </>
+  );
+}
+
+function GridRowsLayer(props: GridLayerProps & { shimmerEnabled: boolean }) {
+  const {
+    uniqueId,
+    shimmerEnabled,
+    horizontal = true,
+    fadeHorizontal = true,
+    hideHorizontalEdgeLines = false,
+    numTicksRows = 5,
+    rowTickValues,
+    loadingStroke,
+    yAxisId,
+  } = props;
+  const { innerWidth, chartPhase } = useChartStable();
+  const { yScale } = useGridScales(yAxisId);
+  if (!horizontal) {
+    return null;
+  }
+  const lineStyle = resolveLineStyle(props);
+  if (isLoadingGridChromePhase(chartPhase) && loadingStroke != null) {
+    lineStyle.stroke = loadingStroke;
+  }
+
+  return (
+    <GridRowLines
+      hideHorizontalEdgeLines={hideHorizontalEdgeLines}
+      lineStyle={lineStyle}
+      mask={fadeHorizontal ? `url(#${rowsMaskId(uniqueId)})` : undefined}
+      numTicksRows={numTicksRows}
+      rowTickValues={rowTickValues}
+      scale={yScale}
+      shimmerStroke={
+        shimmerEnabled ? `url(#${shimmerId(uniqueId)})` : undefined
+      }
+      width={innerWidth}
+    />
+  );
+}
+
+/**
+ * Value highlights. Horizontal bar charts put the value axis along x, so the
+ * highlight is a vertical line — drawn even with `horizontal={false}`, the
+ * usual grid setup for those charts.
+ */
+function GridHighlightLayer(props: GridProps) {
+  const { horizontal = true, highlightRowValues, yAxisId } = props;
+  const { innerWidth, innerHeight } = useChartStable();
+  const { yScale, isHorizontalBarChart } = useGridScales(yAxisId);
+  const drawn = horizontal || isHorizontalBarChart;
+  if (!(drawn && highlightRowValues && highlightRowValues.length > 0)) {
+    return null;
+  }
+
+  return (
+    <GridHighlightLines
+      {...props}
+      alongX={isHorizontalBarChart}
+      height={innerHeight}
+      scale={yScale}
+      values={highlightRowValues}
+      width={innerWidth}
+    />
+  );
+}
+
+function GridColumnsLayer(props: GridLayerProps) {
+  const {
+    uniqueId,
+    vertical = false,
+    fadeVertical = false,
+    hideVerticalEdgeLines = false,
+    numTicksColumns = 10,
+    yAxisId,
+  } = props;
+  const { innerHeight } = useChartStable();
+  const { columnScale } = useGridScales(yAxisId);
+  if (!(vertical && columnScale && typeof columnScale === "function")) {
+    return null;
+  }
+
+  return (
+    <GridColumnLines
+      height={innerHeight}
+      hideVerticalEdgeLines={hideVerticalEdgeLines}
+      lineStyle={resolveLineStyle(props)}
+      mask={fadeVertical ? `url(#${columnsMaskId(uniqueId)})` : undefined}
+      numTicksColumns={numTicksColumns}
+      scale={columnScale}
+    />
+  );
+}
+
+export function Grid(props: GridProps) {
   const uniqueId = useId();
-
-  // Horizontal fade mask (for grid rows - fades left/right)
-  const hMaskId = `grid-rows-fade-${uniqueId}`;
-  const hGradientId = `${hMaskId}-gradient`;
-  const shimmerGradientId = `grid-shimmer-${uniqueId}`;
-
-  // Vertical fade mask (for grid columns - fades top/bottom)
-  const vMaskId = `grid-cols-fade-${uniqueId}`;
-  const vGradientId = `${vMaskId}-gradient`;
-  const horizontalFadeMask = fadeHorizontal ? `url(#${hMaskId})` : undefined;
+  const shimmer = useShimmerBand(props);
 
   return (
     <g className="chart-grid">
-      {/* Gradient mask for horizontal grid lines - fades at left/right */}
-      {horizontal && fadeHorizontal && (
-        <defs>
-          <linearGradient id={hGradientId} x1="0%" x2="100%" y1="0%" y2="0%">
-            <stop offset="0%" style={{ stopColor: "white", stopOpacity: 0 }} />
-            <stop offset="10%" style={{ stopColor: "white", stopOpacity: 1 }} />
-            <stop offset="90%" style={{ stopColor: "white", stopOpacity: 1 }} />
-            <stop
-              offset="100%"
-              style={{ stopColor: "white", stopOpacity: 0 }}
-            />
-          </linearGradient>
-          <mask id={hMaskId}>
-            <rect
-              fill={`url(#${hGradientId})`}
-              height={innerHeight}
-              width={innerWidth}
-              x="0"
-              y="0"
-            />
-          </mask>
-        </defs>
-      )}
-
-      {horizontal && shimmerEnabled ? (
-        <defs>
-          <m.linearGradient
-            gradientTransform={shimmerTransform}
-            gradientUnits="userSpaceOnUse"
-            id={shimmerGradientId}
-            x1={0}
-            x2={shimmerLength}
-            y1={0}
-            y2={0}
-          >
-            <stop offset="0%" stopColor={shimmerStroke} stopOpacity={0} />
-            <stop offset="35%" stopColor={shimmerStroke} stopOpacity={0.45} />
-            <stop offset="50%" stopColor={shimmerStroke} stopOpacity={1} />
-            <stop offset="65%" stopColor={shimmerStroke} stopOpacity={0.45} />
-            <stop offset="100%" stopColor={shimmerStroke} stopOpacity={0} />
-          </m.linearGradient>
-        </defs>
-      ) : null}
-
-      {/* Gradient mask for vertical grid lines - fades at top/bottom */}
-      {vertical && fadeVertical && (
-        <defs>
-          <linearGradient id={vGradientId} x1="0%" x2="0%" y1="0%" y2="100%">
-            <stop offset="0%" style={{ stopColor: "white", stopOpacity: 0 }} />
-            <stop offset="10%" style={{ stopColor: "white", stopOpacity: 1 }} />
-            <stop offset="90%" style={{ stopColor: "white", stopOpacity: 1 }} />
-            <stop
-              offset="100%"
-              style={{ stopColor: "white", stopOpacity: 0 }}
-            />
-          </linearGradient>
-          <mask id={vMaskId}>
-            <rect
-              fill={`url(#${vGradientId})`}
-              height={innerHeight}
-              width={innerWidth}
-              x="0"
-              y="0"
-            />
-          </mask>
-        </defs>
-      )}
-
-      {horizontal && (
-        <g mask={horizontalFadeMask}>
-          <GridRows
-            numTicks={rowTickValuesResolved ? undefined : numTicksRows}
-            scale={yScale}
-            stroke={gridStroke}
-            strokeDasharray={strokeDasharray}
-            strokeOpacity={strokeOpacity}
-            strokeWidth={strokeWidth}
-            tickValues={rowTickValuesResolved}
-            width={innerWidth}
-          />
-          {shimmerEnabled ? (
-            <GridRows
-              numTicks={rowTickValuesResolved ? undefined : numTicksRows}
-              scale={yScale}
-              stroke={`url(#${shimmerGradientId})`}
-              strokeDasharray={strokeDasharray}
-              strokeOpacity={1}
-              strokeWidth={strokeWidth}
-              tickValues={rowTickValuesResolved}
-              width={innerWidth}
-            />
-          ) : null}
-        </g>
-      )}
-      {/* Value highlights. Horizontal bar charts put the value axis along x,
-          so the highlight is a vertical line — drawn even with
-          `horizontal={false}`, the usual grid setup for those charts. */}
-      {(horizontal || isHorizontalBarChart) &&
-      highlightRowValues &&
-      highlightRowValues.length > 0 ? (
-        <g className="chart-grid-highlight-rows">
-          {highlightRowValues.map((value) => {
-            const position = yScale(value);
-            if (position == null || !Number.isFinite(position)) {
-              return null;
-            }
-
-            return (
-              <line
-                key={value}
-                stroke={highlightRowStroke}
-                strokeDasharray={highlightRowStrokeDasharray}
-                strokeOpacity={highlightRowStrokeOpacity}
-                strokeWidth={highlightRowStrokeWidth}
-                x1={isHorizontalBarChart ? position : 0}
-                x2={isHorizontalBarChart ? position : innerWidth}
-                y1={isHorizontalBarChart ? 0 : position}
-                y2={isHorizontalBarChart ? innerHeight : position}
-              />
-            );
-          })}
-        </g>
-      ) : null}
-      {vertical && columnScale && typeof columnScale === "function" && (
-        <g mask={fadeVertical ? `url(#${vMaskId})` : undefined}>
-          <GridColumns
-            height={innerHeight}
-            numTicks={columnTickValuesResolved ? undefined : numTicksColumns}
-            scale={columnScale}
-            stroke={stroke}
-            strokeDasharray={strokeDasharray}
-            strokeOpacity={strokeOpacity}
-            strokeWidth={strokeWidth}
-            tickValues={columnTickValuesResolved}
-          />
-        </g>
-      )}
+      <GridDefs {...props} shimmer={shimmer} uniqueId={uniqueId} />
+      <GridRowsLayer
+        {...props}
+        shimmerEnabled={shimmer.enabled}
+        uniqueId={uniqueId}
+      />
+      <GridHighlightLayer {...props} />
+      <GridColumnsLayer {...props} uniqueId={uniqueId} />
     </g>
   );
 }

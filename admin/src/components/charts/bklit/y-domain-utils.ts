@@ -370,6 +370,16 @@ export function mergeYDomainRecords(
   return merged;
 }
 
+function sameDomain(
+  from: YDomain | undefined,
+  to: YDomain | undefined
+): boolean {
+  if (!(from && to)) {
+    return false;
+  }
+  return from[0] === to[0] && from[1] === to[1];
+}
+
 export function domainsEqual(
   left: Record<string, YDomain>,
   right: Record<string, YDomain>
@@ -380,13 +390,5 @@ export function domainsEqual(
     return false;
   }
 
-  for (const axisId of leftKeys) {
-    const from = left[axisId];
-    const to = right[axisId];
-    if (!(from && to) || from[0] !== to[0] || from[1] !== to[1]) {
-      return false;
-    }
-  }
-
-  return true;
+  return leftKeys.every((axisId) => sameDomain(left[axisId], right[axisId]));
 }

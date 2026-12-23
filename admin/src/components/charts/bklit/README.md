@@ -12,4 +12,8 @@ Changes from upstream:
 - `@/lib/utils` imports point at the local `utils.ts`.
 - `bar-chart.tsx`: added a `valueDomain` prop, so a share axis ends at 100 and a count axis at a whole number.
 
+- Large functions are split into sibling modules to pass the repository's code-health thresholds, so these
+  files no longer map one to one onto upstream. Exports and props are unchanged. New modules are fully
+  linted and type-checked.
+
 Keep edits here minimal. Desk behaviour (gap marks, axis text, tooltips) lives one folder up.

@@ -101,13 +101,17 @@ export interface GridColumnsProps<Value> extends GridLinesBaseProps<Value> {
   height: number;
 }
 
+interface GridSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
 /** visx `Line` attributes, in visx order; rest props come after. */
 function gridLine(
   key: string,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
+  { x1, y1, x2, y2 }: GridSegment,
   {
     stroke,
     strokeWidth,
@@ -175,7 +179,7 @@ export function GridRows<Value>({
 }: GridRowsProps<Value>) {
   const positions = gridLinePositions(scale, { numTicks, offset, tickValues });
   const lines = positions.map((y, index) =>
-    gridLine(`row-line-${index}`, 0, y, width, y, {
+    gridLine(`row-line-${index}`, { x1: 0, y1: y, x2: width, y2: y }, {
       stroke,
       strokeWidth,
       strokeDasharray,
@@ -203,7 +207,7 @@ export function GridColumns<Value>({
 }: GridColumnsProps<Value>) {
   const positions = gridLinePositions(scale, { numTicks, offset, tickValues });
   const lines = positions.map((x, index) =>
-    gridLine(`column-line-${index}`, x, 0, x, height, {
+    gridLine(`column-line-${index}`, { x1: x, y1: 0, x2: x, y2: height }, {
       stroke,
       strokeWidth,
       strokeDasharray,

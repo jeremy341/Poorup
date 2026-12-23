@@ -5,6 +5,7 @@ import { scaleLinear } from "d3-scale";
 import type { CurveFactory } from "d3-shape";
 import { m, useReducedMotion } from "motion/react";
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -195,6 +196,122 @@ export interface LineLoadingSweepProps {
   durationSeconds?: number;
 }
 
+// The placeholder series itself: a line, optionally with the area under it.
+function LineSilhouette({
+  chartId,
+  curve,
+  heights,
+  innerWidth,
+  innerHeight,
+  withArea,
+  stroke,
+  strokeOpacity,
+  strokeWidth,
+}: {
+  chartId: string;
+  curve: CurveFactory;
+  heights: number[];
+  innerWidth: number;
+  innerHeight: number;
+  withArea: boolean;
+  stroke: string;
+  strokeOpacity: number;
+  strokeWidth: number;
+}) {
+  const xScale = scaleLinear()
+    .domain([0, heights.length - 1])
+    .range([0, innerWidth]);
+  const yScale = scaleLinear().domain([0, 100]).range([innerHeight, 0]);
+  const points = heights.map((value, index) => ({ index, value }));
+  const getX = (d: { index: number }) => xScale(d.index);
+  const getY = (d: { value: number }) => yScale(d.value);
+
+  return (
+    <>
+      {withArea ? (
+        <path
+          d={areaClosedD(points, { curve, x: getX, y: getY, yScale })}
+          fill={`url(#${chartId}-area)`}
+        />
+      ) : null}
+      <LinePath
+        d={linePathD(points, { curve, x: getX, y: getY })}
+        fill="none"
+        stroke={stroke}
+        strokeLinecap="round"
+        strokeOpacity={strokeOpacity}
+        strokeWidth={strokeWidth}
+      />
+    </>
+  );
+}
+
+function AreaSweepGradient({ id, color }: { id: string; color: string }) {
+  return (
+    <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0%" stopColor={color} stopOpacity={AREA_FILL_TOP_OPACITY} />
+      <stop
+        offset="100%"
+        stopColor={color}
+        stopOpacity={AREA_FILL_BOTTOM_OPACITY}
+      />
+    </linearGradient>
+  );
+}
+
+// Fade the swept silhouette out (exit) or in (enter), then hand off to the
+// chart so it can reveal the real series.
+function SweepTransition({
+  exiting,
+  maskUrl,
+  onTransitionComplete,
+  children,
+}: {
+  exiting: boolean;
+  maskUrl: string;
+  onTransitionComplete?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <m.g
+      animate={{ opacity: exiting ? 0 : 1 }}
+      initial={{ opacity: exiting ? 1 : 0 }}
+      mask={maskUrl}
+      onAnimationComplete={onTransitionComplete}
+      transition={{
+        duration: LOADING_LABEL_EXIT_S,
+        ease: [...LINE_LOADING_PULSE_EASE],
+      }}
+    >
+      {children}
+    </m.g>
+  );
+}
+
+/**
+ * Silhouette heights that re-randomize after each pass while looping; the shape
+ * holds steady through a transition so it fades out (or in) as one piece.
+ */
+function useLoopingHeights({
+  pointCount,
+  isLoop,
+}: {
+  pointCount: number;
+  isLoop: boolean;
+}) {
+  const [tick, setTick] = useState(0);
+  const onSweepComplete = useCallback(() => {
+    if (isLoop) {
+      setTick((prev) => prev + 1);
+    }
+  }, [isLoop]);
+  const heights = useMemo(
+    () => getSkeletonHeights(pointCount, tick),
+    [pointCount, tick]
+  );
+  return { heights, onSweepComplete };
+}
+
 /**
  * Renders a placeholder line/area silhouette (its own, not the chart's skeleton)
  * with the shimmer sweeping across it. The silhouette re-randomizes between
@@ -216,19 +333,10 @@ export function LineLoadingSweep({
   const reactId = useId();
   const chartId = `line-sweep-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const isLoop = mode === "loop";
-
-  const [tick, setTick] = useState(0);
-  // Re-randomize only while looping; hold the silhouette steady through a
-  // transition so it fades out (or in) as one piece.
-  const onSweepComplete = useCallback(() => {
-    if (isLoop) {
-      setTick((prev) => prev + 1);
-    }
-  }, [isLoop]);
-  const heights = useMemo(
-    () => getSkeletonHeights(pointCount, tick),
-    [pointCount, tick]
-  );
+  const { heights, onSweepComplete } = useLoopingHeights({
+    pointCount,
+    isLoop,
+  });
 
   // With reduced motion there is no fade to await, so signal the handoff
   // immediately or the phase machine would stall mid-transition.
@@ -242,46 +350,21 @@ export function LineLoadingSweep({
     return null;
   }
 
-  const xScale = scaleLinear()
-    .domain([0, heights.length - 1])
-    .range([0, innerWidth]);
-  const yScale = scaleLinear().domain([0, 100]).range([innerHeight, 0]);
-  const points = heights.map((value, index) => ({ index, value }));
-  const getX = (d: { index: number }) => xScale(d.index);
-  const getY = (d: { value: number }) => yScale(d.value);
-
   const silhouette = (
-    <>
-      {withArea ? (
-        <path
-          d={areaClosedD(points, { curve, x: getX, y: getY, yScale })}
-          fill={`url(#${chartId}-area)`}
-        />
-      ) : null}
-      <LinePath
-        d={linePathD(points, { curve, x: getX, y: getY })}
-        fill="none"
-        stroke={stroke}
-        strokeLinecap="round"
-        strokeOpacity={strokeOpacity}
-        strokeWidth={strokeWidth}
-      />
-    </>
+    <LineSilhouette
+      chartId={chartId}
+      curve={curve}
+      heights={heights}
+      innerHeight={innerHeight}
+      innerWidth={innerWidth}
+      stroke={stroke}
+      strokeOpacity={strokeOpacity}
+      strokeWidth={strokeWidth}
+      withArea={withArea}
+    />
   );
-
   const areaGradient = withArea ? (
-    <linearGradient id={`${chartId}-area`} x1="0" x2="0" y1="0" y2="1">
-      <stop
-        offset="0%"
-        stopColor={stroke}
-        stopOpacity={AREA_FILL_TOP_OPACITY}
-      />
-      <stop
-        offset="100%"
-        stopColor={stroke}
-        stopOpacity={AREA_FILL_BOTTOM_OPACITY}
-      />
-    </linearGradient>
+    <AreaSweepGradient color={stroke} id={`${chartId}-area`} />
   ) : null;
 
   if (reduceMotion) {
@@ -316,23 +399,16 @@ export function LineLoadingSweep({
     );
   }
 
-  // Transition: fade the swept silhouette out (exit) or in (enter), then hand
-  // off to the chart so it can reveal the real series.
   return (
     <>
       {defs}
-      <m.g
-        animate={{ opacity: mode === "exit" ? 0 : 1 }}
-        initial={{ opacity: mode === "exit" ? 1 : 0 }}
-        mask={maskUrl}
-        onAnimationComplete={onTransitionComplete}
-        transition={{
-          duration: LOADING_LABEL_EXIT_S,
-          ease: [...LINE_LOADING_PULSE_EASE],
-        }}
+      <SweepTransition
+        exiting={mode === "exit"}
+        maskUrl={maskUrl}
+        onTransitionComplete={onTransitionComplete}
       >
         {silhouette}
-      </m.g>
+      </SweepTransition>
     </>
   );
 }

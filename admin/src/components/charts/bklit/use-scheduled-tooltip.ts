@@ -12,26 +12,31 @@ export interface ScheduledTooltipControls<T> {
   resetTooltipDedupe: () => void;
 }
 
-function defaultDedupeKey<T>(tooltip: T): string {
-  if (
-    typeof tooltip === "object" &&
-    tooltip !== null &&
-    "index" in tooltip &&
-    typeof (tooltip as { index: unknown }).index === "number"
-  ) {
-    const { index, x, activeDataKey } = tooltip as {
-      index: number;
-      x?: number;
-      activeDataKey?: string;
-    };
-    // Nearest-point hover: several series can share a row — key on the series too.
-    const suffix = activeDataKey === undefined ? "" : `:${activeDataKey}`;
-    if (typeof x === "number") {
-      return `${index}:${Math.round(x)}${suffix}`;
-    }
-    return `${index}${suffix}`;
+/** Tooltip payloads that can be keyed by their row (and position / series). */
+interface IndexedTooltip {
+  index: number;
+  x?: number;
+  activeDataKey?: string;
+}
+
+function isIndexedTooltip(tooltip: unknown): tooltip is IndexedTooltip {
+  if (typeof tooltip !== "object" || tooltip === null) {
+    return false;
   }
-  return JSON.stringify(tooltip);
+  return "index" in tooltip && typeof tooltip.index === "number";
+}
+
+function defaultDedupeKey<T>(tooltip: T): string {
+  if (!isIndexedTooltip(tooltip)) {
+    return JSON.stringify(tooltip);
+  }
+  const { index, x, activeDataKey } = tooltip;
+  // Nearest-point hover: several series can share a row — key on the series too.
+  const suffix = activeDataKey === undefined ? "" : `:${activeDataKey}`;
+  if (typeof x === "number") {
+    return `${index}:${Math.round(x)}${suffix}`;
+  }
+  return `${index}${suffix}`;
 }
 
 /**

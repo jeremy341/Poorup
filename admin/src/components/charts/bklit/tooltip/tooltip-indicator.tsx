@@ -104,40 +104,37 @@ export function TooltipIndicator(props: TooltipIndicatorProps) {
   return <TooltipIndicatorInner {...props} />;
 }
 
-function TooltipIndicatorInner({
+/** Pixel geometry of the indicator for the latest props. */
+function resolveGeometry({
   x,
-  visible,
   height,
   width = "line",
   span,
   columnWidth,
-  colorEdge = chartCssVars.crosshair,
-  colorMid = chartCssVars.crosshair,
-  colorEnd,
   bottom,
-  fadeEdges = "both",
-  fadeLength = 10,
-  animate = true,
-  gradientId: gradientIdProp,
-  springConfig,
-  strokeDasharray,
 }: TooltipIndicatorProps) {
-  // Per-instance id: a shared id makes every chart on the page resolve
-  // `url(#…)` to the first chart's gradient (and its colours).
-  const generatedId = useId();
-  const gradientId =
-    gradientIdProp ?? `tooltip-indicator-gradient-${generatedId}`;
-  const { tooltipSpring } = useChartConfig();
-  const effectiveSpring = springConfig ?? tooltipSpring;
-
   const pixelWidth =
     span !== undefined && columnWidth !== undefined
       ? span * columnWidth
       : resolveWidth(width);
 
-  const rectX = x - pixelWidth / 2;
-  const lineX = x;
-  const endY = Math.max(0, Math.min(height, bottom ?? height));
+  return {
+    pixelWidth,
+    rectX: x - pixelWidth / 2,
+    lineX: x,
+    endY: Math.max(0, Math.min(height, bottom ?? height)),
+  };
+}
+
+type IndicatorGeometry = ReturnType<typeof resolveGeometry>;
+
+/** Springs for the indicator's left edge, center line and end. */
+function useIndicatorSprings(
+  { rectX, lineX, endY }: IndicatorGeometry,
+  { visible, animate = true, springConfig }: TooltipIndicatorProps
+) {
+  const { tooltipSpring } = useChartConfig();
+  const effectiveSpring = springConfig ?? tooltipSpring;
   const animatedX = useSpring(rectX, effectiveSpring);
   const animatedLineX = useSpring(lineX, effectiveSpring);
   const animatedEndY = useSpring(endY, effectiveSpring);
@@ -155,60 +152,99 @@ function TooltipIndicatorInner({
     animatedEndY.set(endY);
   }, [animatedLineX, animatedX, animatedEndY, endY, lineX, rectX, visible]);
 
-  const indicatorFill = colorMid || colorEdge;
-  const fadeSides = resolveVerticalFadeSides(fadeEdges);
-  const dashed = Boolean(strokeDasharray);
+  return { animatedX, animatedLineX, animatedEndY };
+}
 
-  if (dashed) {
-    const strokeWidth = Math.max(1, pixelWidth);
-    return animate ? (
-      <m.line
-        stroke={indicatorFill}
-        strokeDasharray={strokeDasharray}
-        strokeWidth={strokeWidth}
-        x1={animatedLineX}
-        x2={animatedLineX}
-        y1={0}
-        y2={animatedEndY}
-      />
-    ) : (
-      <line
-        stroke={indicatorFill}
-        strokeDasharray={strokeDasharray}
-        strokeWidth={strokeWidth}
-        x1={lineX}
-        x2={lineX}
-        y1={0}
-        y2={endY}
-      />
-    );
-  }
+interface IndicatorShapeProps {
+  animate: boolean;
+  fill: string;
+  geometry: IndicatorGeometry;
+  springs: ReturnType<typeof useIndicatorSprings>;
+}
 
-  if (!(fadeSides.any || colorEnd)) {
-    return animate ? (
-      <m.rect
-        fill={indicatorFill}
-        height={animatedEndY}
-        width={pixelWidth}
-        x={animatedX}
-        y={0}
-      />
-    ) : (
-      <rect
-        fill={indicatorFill}
-        height={endY}
-        width={pixelWidth}
-        x={rectX}
-        y={0}
-      />
-    );
-  }
+function DashedIndicator({
+  animate,
+  fill,
+  geometry,
+  springs,
+  strokeDasharray,
+}: IndicatorShapeProps & { strokeDasharray: string }) {
+  const strokeWidth = Math.max(1, geometry.pixelWidth);
+  return animate ? (
+    <m.line
+      stroke={fill}
+      strokeDasharray={strokeDasharray}
+      strokeWidth={strokeWidth}
+      x1={springs.animatedLineX}
+      x2={springs.animatedLineX}
+      y1={0}
+      y2={springs.animatedEndY}
+    />
+  ) : (
+    <line
+      stroke={fill}
+      strokeDasharray={strokeDasharray}
+      strokeWidth={strokeWidth}
+      x1={geometry.lineX}
+      x2={geometry.lineX}
+      y1={0}
+      y2={geometry.endY}
+    />
+  );
+}
 
+function RectIndicator({
+  animate,
+  fill,
+  geometry,
+  springs,
+}: IndicatorShapeProps) {
+  return animate ? (
+    <m.rect
+      fill={fill}
+      height={springs.animatedEndY}
+      width={geometry.pixelWidth}
+      x={springs.animatedX}
+      y={0}
+    />
+  ) : (
+    <rect
+      fill={fill}
+      height={geometry.endY}
+      width={geometry.pixelWidth}
+      x={geometry.rectX}
+      y={0}
+    />
+  );
+}
+
+/** Gradient stops for the fade, closed at the bottom when a ramp needs it. */
+function resolveFadeStops({
+  fadeSides,
+  fadeLength,
+  colorEnd,
+}: {
+  fadeSides: ReturnType<typeof resolveVerticalFadeSides>;
+  fadeLength: number;
+  colorEnd?: string;
+}) {
   const fadeStops = indicatorFadeGradientStops(fadeSides, fadeLength);
   if (colorEnd && fadeStops.length === 1) {
     fadeStops.push({ offset: "100%", opacity: 1 });
   }
+  return fadeStops;
+}
 
+function GradientIndicator({
+  gradientId,
+  colorEnd,
+  fadeStops,
+  ...shape
+}: IndicatorShapeProps & {
+  gradientId: string;
+  colorEnd?: string;
+  fadeStops: ReturnType<typeof resolveFadeStops>;
+}) {
   return (
     <g>
       <defs>
@@ -219,32 +255,57 @@ function TooltipIndicatorInner({
               offset={stop.offset}
               style={{
                 stopColor: colorEnd
-                  ? verticalRampColor(indicatorFill, colorEnd, stop.offset)
-                  : indicatorFill,
+                  ? verticalRampColor(shape.fill, colorEnd, stop.offset)
+                  : shape.fill,
                 stopOpacity: stop.opacity,
               }}
             />
           ))}
         </linearGradient>
       </defs>
-      {animate ? (
-        <m.rect
-          fill={`url(#${gradientId})`}
-          height={animatedEndY}
-          width={pixelWidth}
-          x={animatedX}
-          y={0}
-        />
-      ) : (
-        <rect
-          fill={`url(#${gradientId})`}
-          height={endY}
-          width={pixelWidth}
-          x={rectX}
-          y={0}
-        />
-      )}
+      <RectIndicator {...shape} fill={`url(#${gradientId})`} />
     </g>
+  );
+}
+
+function TooltipIndicatorInner(props: TooltipIndicatorProps) {
+  const {
+    colorEdge = chartCssVars.crosshair,
+    colorMid = chartCssVars.crosshair,
+    colorEnd,
+    fadeEdges = "both",
+    fadeLength = 10,
+    animate = true,
+    gradientId: gradientIdProp,
+    strokeDasharray,
+  } = props;
+  // Per-instance id: a shared id makes every chart on the page resolve
+  // `url(#…)` to the first chart's gradient (and its colours).
+  const generatedId = useId();
+  const gradientId =
+    gradientIdProp ?? `tooltip-indicator-gradient-${generatedId}`;
+  const geometry = resolveGeometry(props);
+  const springs = useIndicatorSprings(geometry, props);
+
+  const indicatorFill = colorMid || colorEdge;
+  const fadeSides = resolveVerticalFadeSides(fadeEdges);
+  const shape = { animate, fill: indicatorFill, geometry, springs };
+
+  if (strokeDasharray) {
+    return <DashedIndicator {...shape} strokeDasharray={strokeDasharray} />;
+  }
+
+  if (!(fadeSides.any || colorEnd)) {
+    return <RectIndicator {...shape} />;
+  }
+
+  return (
+    <GradientIndicator
+      {...shape}
+      colorEnd={colorEnd}
+      fadeStops={resolveFadeStops({ fadeSides, fadeLength, colorEnd })}
+      gradientId={gradientId}
+    />
   );
 }
 
