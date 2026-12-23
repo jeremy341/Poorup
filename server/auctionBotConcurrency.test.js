@@ -28,7 +28,7 @@ const runtime = createRuntime({
   roomManager: manager,
   accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: null,
   botAdvisor: advisor,
-  social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+  social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
   maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
   setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
   clearTimeout(timer) { if (timer) timer.cleared = true; },
@@ -88,7 +88,7 @@ console.log('PASS concurrent auction bots, stale-response protection and reconsi
         return { actionId: bid?.id || 'auction:wait', parameters: bid ? { amount: bid.amount } : undefined, provider: 'ai', fallback: false };
       }
     },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     setTimeout(callback, delay) { const timer = { callback, delay, cleared: false, fired: false }; coolTimers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; },
@@ -158,7 +158,7 @@ for (const keepAnotherWatcher of [false, true]) {
         return { actionId: bid.id, parameters: { amount: bid.amount }, provider: 'ai', fallback: false };
       }
     },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; }, accountForSocket() { return null; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     setTimeout(callback, delay) { const timer = { callback, delay }; timers.push(timer); return timer; },
     clearTimeout() {},

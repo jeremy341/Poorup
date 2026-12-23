@@ -48,4 +48,3 @@ then the live runbook; to roll back, the rollback runbook.
 | [../scripts/social/README.md](../scripts/social/README.md) | Regenerating the link-preview card image. |
 | [../public/assets/audio/README.md](../public/assets/audio/README.md) | Music credits and licenses. |
 | [../public/assets/fonts/README.md](../public/assets/fonts/README.md) | Font credits and licenses. |
-| [../public/assets/parlor-patrol/README.md](../public/assets/parlor-patrol/README.md) | Parlor Patrol sprite and sound assets. |

@@ -77,8 +77,6 @@ export function startInitialPage(host: InitialPageHost): void {
 interface ViewTransitionHost {
   readonly clearProfileSubject: () => void;
   readonly closeHeaderMenus: () => void;
-  readonly isNightShiftActive: () => boolean;
-  readonly stopNightShift: () => void;
   readonly closePanelMenu: (options: { readonly restore: false }) => void;
   readonly paintView: (view: ViewName) => void;
   readonly syncGlobalNavigation: (view: ViewName) => void;
@@ -87,9 +85,7 @@ interface ViewTransitionHost {
   readonly scrollToTop: () => void;
   readonly syncSurfaceA11y: () => void;
   readonly startHomeClock: () => void;
-  readonly scheduleHomeHelicopter: () => void;
   readonly stopHomeClock: () => void;
-  readonly stopHomeHelicopter: () => void;
   readonly syncHomeMusic: () => void;
   readonly syncRoomPresenceUi: () => void;
 }
@@ -99,7 +95,6 @@ export function createViewRouter(host: ViewTransitionHost): (name: unknown) => b
     if (!isViewName(name)) return false;
     if (name !== 'profile') host.clearProfileSubject();
     host.closeHeaderMenus();
-    if (name !== 'home' && host.isNightShiftActive()) host.stopNightShift();
     if (name !== 'game') host.closePanelMenu({ restore: false });
     host.paintView(name);
     host.syncGlobalNavigation(name);
@@ -107,13 +102,8 @@ export function createViewRouter(host: ViewTransitionHost): (name: unknown) => b
     host.setViewMeta(name);
     host.scrollToTop();
     host.syncSurfaceA11y();
-    if (name === 'home') {
-      host.startHomeClock();
-      host.scheduleHomeHelicopter();
-    } else {
-      host.stopHomeClock();
-      host.stopHomeHelicopter();
-    }
+    if (name === 'home') host.startHomeClock();
+    else host.stopHomeClock();
     host.syncHomeMusic();
     host.syncRoomPresenceUi();
     return true;

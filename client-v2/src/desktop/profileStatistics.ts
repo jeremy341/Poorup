@@ -7,8 +7,7 @@ import { focusProfileTabWithKey } from "./profileTabKeys.js";
 type StatKey =
   | "gamesPlayed" | "wins" | "bankruptcies"
   | "casinoNet" | "marketProfit" | "bankLoanRepayments"
-  | "eventSurvival" | "auctionWins" | "playerLoansGiven" | "equityDeals"
-  | "patrolVerifiedBest" | "patrolBest" | "patrolVerifiedAceRuns" | "patrolAceRuns";
+  | "eventSurvival" | "auctionWins" | "playerLoansGiven" | "equityDeals";
 type StatValues = Readonly<Partial<Record<StatKey, number | string | null>>>;
 interface StatisticsAccount extends HistoryAccount {
   readonly stats?: StatValues | null;
@@ -41,7 +40,7 @@ interface RecentResult {
 }
 
 // Shown instead of the sub-tabs while the player has no finished game. `kept`
-// holds figures already recorded without one (Patrol runs), which have no other home.
+// holds figures already recorded without one, which have no other home.
 interface EmptyStatistics {
   readonly note: string;
   readonly kept: readonly StatRecord[];
@@ -59,7 +58,6 @@ export interface ProfileStatisticsModel {
 interface ProfileStatisticsHost {
   getDocument(): Document;
   getAccount(): StatisticsAccount | null;
-  readonly patrolEnabled: boolean;
   hydrateSprites(root: HTMLElement): void;
   renderClientSlot(slot: "profileStatistics", root: HTMLElement, model: ProfileStatisticsModel & { readonly revision: number }): boolean;
 }
@@ -124,14 +122,6 @@ const ACTIVITY_STAT_FIELDS: readonly StatField[] = [
   ["EQUITY DEALS", "equityDeals"],
 ];
 
-function patrolStatFields(stats: StatValues): readonly StatField[] {
-  const fields: StatField[] = [["PATROL VERIFIED BEST", "patrolVerifiedBest"]];
-  if (Number(stats.patrolBest) > 0) fields.push(["PATROL LEGACY BEST", "patrolBest"]);
-  fields.push(["PATROL VERIFIED ACE RUNS", "patrolVerifiedAceRuns"]);
-  if (Number(stats.patrolAceRuns) > 0) fields.push(["PATROL LEGACY ACE RUNS", "patrolAceRuns"]);
-  return fields;
-}
-
 function statisticsGroup(ctx: ProfileStatisticsContext, fields: readonly StatField[]): StatRecord[] {
   return fields.map(([label, key, format]) => [label, ctx.account ? statValue(ctx.stats, key, format) : "NOT RECORDED"]);
 }
@@ -160,11 +150,10 @@ function emptyStatistics(ctx: ProfileStatisticsContext, fields: readonly StatFie
   };
 }
 
-export function profileStatisticsModel(ctx: ProfileStatisticsContext, patrolEnabled: boolean): ProfileStatisticsModel {
+export function profileStatisticsModel(ctx: ProfileStatisticsContext): ProfileStatisticsModel {
   const account = ctx.account;
-  const economy = [...ECONOMY_STAT_FIELDS, ...(patrolEnabled ? patrolStatFields(ctx.stats) : [])];
   return {
-    empty: emptyStatistics(ctx, [...economy, ...ACTIVITY_STAT_FIELDS]),
+    empty: emptyStatistics(ctx, [...ECONOMY_STAT_FIELDS, ...ACTIVITY_STAT_FIELDS]),
     recent: recentResults(ctx),
     emptyResults: account ? "NO COMPLETED ROUNDS YET" : "ACCOUNT HISTORY UNAVAILABLE",
     records: [
@@ -173,7 +162,7 @@ export function profileStatisticsModel(ctx: ProfileStatisticsContext, patrolEnab
       ["MOST PROPERTIES", ctx.bestProperties == null ? "NOT RECORDED" : String(ctx.bestProperties)],
       ["DATA WINDOW", account ? (ctx.historyLength ? `${ctx.historyLength} ROUNDS` : "NO ROUNDS") : "ACCOUNT ONLY"],
     ],
-    economy: statisticsGroup(ctx, economy),
+    economy: statisticsGroup(ctx, ECONOMY_STAT_FIELDS),
     activity: statisticsGroup(ctx, ACTIVITY_STAT_FIELDS),
   };
 }
@@ -243,13 +232,13 @@ export function createProfileStatistics(host: ProfileStatisticsHost) {
   const rootElement = () => host.getDocument().querySelector<HTMLElement>(ROOT);
 
   function profileStatisticsHTML(ctx: ProfileStatisticsContext) {
-    return statisticsHTML(profileStatisticsModel(ctx, host.patrolEnabled));
+    return statisticsHTML(profileStatisticsModel(ctx));
   }
 
   function renderProfileStatistics() {
     const root = rootElement();
     if (!root) return;
-    const model = profileStatisticsModel(summarizeProfileStatistics(host.getAccount()), host.patrolEnabled);
+    const model = profileStatisticsModel(summarizeProfileStatistics(host.getAccount()));
     // A summary refresh reopens Results in both implementations, as before.
     if (!host.renderClientSlot("profileStatistics", root, { ...model, revision: ++revision })) root.innerHTML = statisticsHTML(model);
     host.hydrateSprites(root);

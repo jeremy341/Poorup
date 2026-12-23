@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { AchievementCardModel, AchievementCardsModel, AchievementDetailsModel } from './desktop/profileAchievements.js';
 
-function AchievementCard({ id, category, rarity, rarityClass, cardClass, iconHref, title, short, accessibleName, provenance }: AchievementCardModel) {
+function AchievementCard({ id, category, rarity, rarityClass, cardClass, iconHref, title, short, accessibleName }: AchievementCardModel) {
   return <button className={cardClass} type="button" data-achievement-id={id} aria-haspopup="dialog" aria-label={accessibleName}>
     <span className="achievement-icon-wrap">
       <svg className="achievement-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><use href={iconHref} /></svg>
@@ -13,7 +13,6 @@ function AchievementCard({ id, category, rarity, rarityClass, cardClass, iconHre
       </span>
       <strong className="t-label f13 achievement-title">{title}</strong>
       <span className="t-micro ink-3 achievement-short">{short}</span>
-      {provenance&&<span className="t-micro ink-3">{provenance}</span>}
     </span>
   </button>;
 }

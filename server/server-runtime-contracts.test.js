@@ -33,7 +33,7 @@ function runtimeDeps(roomManager, overrides = {}) {
     socialStore: { respondInvite() { return { success: true, invite: {} }; } },
     matchStore: {}, achievementStore: {}, telemetryStore: null,
     botAdvisor: { supportsChoicePhases: false },
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {}, metrics: { setMetric() {} }, authoritativeStore: {}, pubsubAdapter: {},
     ...overrides
   };

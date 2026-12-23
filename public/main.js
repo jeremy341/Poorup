@@ -28,10 +28,8 @@ import { bindKeyboard } from "./clientKeyboard.js";
 import { retireShortcutPreference } from "./clientShortcutPrefs.js";
 import { configureRailEvents } from "./clientRailEvents.js";
 import { configureProfileRender, renderAccountPanel } from "./clientProfileRender.js";
-import { applyPatrolState, configureNightShift, handlePatrolDisconnect, nightShiftState, startNightShift, stopNightShift, } from "./clientNightShift.js";
-import { PARLOR_PATROL_ENABLED, syncParlorPatrolAvailability } from "./clientParlorPatrolFlag.js";
 import { announceSocialNotification, configureSocialSurfaces, parlorNotice, openRulesSurface, renderSocialSurface, } from "./clientSocialSurfaces.js";
-import { configureAccountIdentity, renderAchievements, closeAchievementModal, unlockAchievement, closeAccountModal, } from "./clientAccountIdentity.js";
+import { configureAccountIdentity, renderAchievements, closeAchievementModal, closeAccountModal, } from "./clientAccountIdentity.js";
 import { configurePopup, closePopup, onTileClick as browserInspectTile, } from "./clientPopupUi.js";
 import { configureTradeUi, openFinancingModal, openFinancingNegotiation, openFinancingContract, closeFinancingModal, openTradeModal, openTradeNegotiation, closeTradeModal, } from "./clientTradeUi.js";
 import { bindParlorSurfaces, syncRoomVoteKickUi } from "./clientParlorBindings.js";
@@ -50,7 +48,7 @@ import { createTableCommunication } from "./typed-client/gameplay/tableCommunica
 import { createTableSnapshotHost } from "./typed-client/gameplay/tableSnapshotHost.js";
 import { createTableFeaturePorts } from "./typed-client/gameplay/tableFeaturePorts.js";
 import { bindDealUi, closeDealDetails, configureDealUi, openDealDetails, renderDealDetailsIfOpen, } from "./clientDealUi.js";
-import { renderPatrolHud, startHomeClock, stopHomeClock, playPatrolHitSound, stopHomeHelicopter, scheduleHomeHelicopter, hitHomeHelicopter, } from "./clientHomeAmbient.js";
+import { startHomeClock, stopHomeClock, } from "./clientHomeAmbient.js";
 import { configureAuctionUi, renderAuction, startAuctionTimer, stopAuctionTimer, } from "./clientAuctionUi.js";
 import { bindHomeEntry } from "./clientHomeEntryBindings.js";
 import { bindAudioControls, syncAudioButtons } from "./clientAudioControls.js";
@@ -76,7 +74,7 @@ import { addComputerPlayer, removeComputerPlayer, bindLobbyUi, configureLobbyUi,
 import { bindProfileUi, closeProfileEditor, configureProfileBindings, } from "./clientProfileBindings.js";
 import { clearSave, configureGameSave, handleRestoreSessionResponse, loadSavedGame, resumeGame, refreshRoomSession, saveGame, } from "./clientGameSave.js";
 import { playSound, resumeSuspendedAudioContext } from "./clientSfx.js";
-import { configureSocketAdapter, emitServer, reconnectAccountSocket, retryPatrolAfterAuthReady, socket, } from "./clientSocketAdapter.js";
+import { configureSocketAdapter, emitServer, reconnectAccountSocket, socket, } from "./clientSocketAdapter.js";
 import { configureGameActions, buyTile as browserBuyTile, primaryTurnAction, startGame, startRound, } from "./clientGameActions.js";
 import { configureHomeNavigation, bindHomeNavigation, bindRulesPage, onHomeTabClick, openPlayNow, onTopSurfaceClick, } from "./clientHomeNavigation.js";
 import { configureRailBindings, bindRail, openSurfaceFromUrl } from "./clientRailBindings.js";
@@ -243,8 +241,6 @@ function retryAudioAfterGesture() {
 const routeView = createViewRouter({
     clearProfileSubject: () => { state.profileSubject = null; },
     closeHeaderMenus,
-    isNightShiftActive: () => nightShiftState.active,
-    stopNightShift,
     closePanelMenu,
     paintView: view => {
         if (!renderClientSlot("desktopView", document.body, view))
@@ -256,9 +252,7 @@ const routeView = createViewRouter({
     scrollToTop: () => window.scrollTo(0, 0),
     syncSurfaceA11y,
     startHomeClock,
-    scheduleHomeHelicopter,
     stopHomeClock,
-    stopHomeHelicopter,
     syncHomeMusic,
     syncRoomPresenceUi,
 });
@@ -327,17 +321,6 @@ startTableApplication({
             closeRoomsModal, goHome, openConfirmModal, openRoomsModal, createRequestId,
         }),
         legacyRoomIngress: () => roomIngress.bindLegacyEntry(socket, reconcileParlorEntrySnapshot),
-        patrolSocket: () => {
-            socket?.on("patrol-state", applyPatrolState);
-            socket?.on("disconnect", handlePatrolDisconnect);
-            socket?.on("connect", retryPatrolAfterAuthReady);
-        },
-        nightShift: () => configureNightShift({
-            emitServer, parlorNotice, unlockAchievement, playPatrolHitSound, renderPatrolHud, startHomeClock,
-            stopHomeClock, stopHomeHelicopter, scheduleHomeHelicopter, retryPendingSettlement: retryPatrolAfterAuthReady,
-        }),
-        resumeConnectedPatrol: () => { if (socket?.connected)
-            retryPatrolAfterAuthReady(); },
         themeUi: () => configureThemeUi({ applyTheme: renderTheme, onThemeChange: (themeId) => ensureMusicController()?.setTheme(themeId, { play: state.music }) }),
         // Operator identity is read at the existing Socket.IO handshake.
         maintenanceUi: () => configureMaintenanceUi({ emitServer, reconnectSocket: () => { if (!socket)
@@ -355,11 +338,10 @@ startTableApplication({
         bindGameModalSurfaces, bindDealUi, bindWalletUi, bindFlightUi, bindMarketUi, bindCasinoUi,
         bindSponsorshipUi, bindDeedDetail, bindHomeMenu, bindProfileUi, bindAccountRights,
         bindAudioControls: () => bindAudioControls({ playSound, syncHomeMusic, musicController, setMusicEnabled }),
-        retireShortcutPreference, retryAudioAfterGesture, syncPatrolAvailability: syncParlorPatrolAvailability,
-        parlorPatrolEnabled: PARLOR_PATROL_ENABLED, hitHomeHelicopter, startNightShift, stopNightShift,
+        retireShortcutPreference, retryAudioAfterGesture,
         bindLobbyUi, bindGameActions, onChatFormSubmit, bindBoardLayout, bindRail,
         bindKeyboard: () => bindKeyboard({
-            startNightShift, stopNightShift, isNightShiftActive: () => nightShiftState.active, goHome,
+            goHome,
             closeAccountModal, closeAchievementModal, closeFinancingModal,
             closeWalletModal, closeFlightDesk, closeMarketDesk, closeCasinoDesk, closePanelMenu, isPanelMenuOpen,
             closeSponsorshipModal, closeCardGallery, closeChoiceModalAsPass, closeRoomsModal, closeProfileEditor,

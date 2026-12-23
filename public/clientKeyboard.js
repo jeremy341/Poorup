@@ -1,9 +1,8 @@
-// KEYBOARD: the single window "keydown" controller. Night-shift chords, the surface focus trap,
+// KEYBOARD: the single window "keydown" controller. The surface focus trap,
 // Generated from client-ts/clientKeyboard.ts. Do not edit directly.
 // and the ordered modal Escape gate chain. Game-bound handlers come from
 // the entry module. Surface and drawer helpers are imported directly.
 import { state as roomState } from "./clientState.js";
-import { PARLOR_PATROL_ENABLED } from "./clientParlorPatrolFlag.js";
 import { syncSurfaceA11y, surfaceFocusable, visibleSurfaces, closeSurface, closeConfirmModal, } from "./clientSurfaces.js";
 import { isLogDrawerOpen, closeLogDrawer, } from "./clientLogDrawer.js";
 import { dismissBankruptcyModal } from "./clientGameModalsUi.js";
@@ -19,52 +18,8 @@ function modalOpen(selector) {
     const node = $(selector);
     return Boolean(node && !node.classList.contains("is-hidden"));
 }
-const INTERACTIVE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON"]);
-function typingTag(raw) {
-    const target = eventElement(raw);
-    if (INTERACTIVE_TAGS.has(target?.tagName))
-        return true;
-    if (target?.isContentEditable)
-        return true;
-    return Boolean(target?.closest?.("button, [role=button], [role=tab], [role=menuitem], [contenteditable=true]"));
-}
-function editableTarget(target) {
-    if (typingTag(target))
-        return true;
-    return Boolean(eventElement(target)?.isContentEditable);
-}
-function pressedKey(event) {
-    return String(event.key || "").toLowerCase();
-}
-function modifierMask(event) {
-    const ctrl = event.ctrlKey ? "c" : "";
-    const meta = event.metaKey ? "m" : "";
-    const alt = event.altKey ? "a" : "";
-    const shift = event.shiftKey ? "s" : "";
-    return `${ctrl}${meta}${alt}${shift}`;
-}
-function keyChord(event, key, mods) {
-    if (pressedKey(event) !== key)
-        return false;
-    return modifierMask(event) === mods;
-}
 function preventEscape(event) {
     event.preventDefault();
-}
-function handleShiftNightShift(event, homeVisible) {
-    if (!PARLOR_PATROL_ENABLED)
-        return false;
-    if (state.phase !== "home" || !homeVisible || visibleSurfaces().length)
-        return false;
-    if (!keyChord(event, "p", "s"))
-        return false;
-    if (isLogDrawerOpen() || host.isPanelMenuOpen?.() || host.isNightShiftActive())
-        return false;
-    if (editableTarget(event.target))
-        return false;
-    event.preventDefault();
-    host.startNightShift();
-    return true;
 }
 function cyclicIndex(index, length, shift) {
     if (!shift)
@@ -165,17 +120,6 @@ function handleTabNavigation(event) {
     event.preventDefault();
     activateTab(tabs[nextIndex], list);
     return true;
-}
-function handleNightShiftOpen(event) {
-    const nightShiftOpen = modalOpen("#night-shift");
-    if (!nightShiftOpen)
-        return false;
-    if (event.key === "Escape") {
-        event.preventDefault();
-        host.stopNightShift();
-        return true;
-    }
-    return event.key !== "Tab";
 }
 /* Ordered blocking-surface gates: while one is open it consumes
    every key; Escape runs its closer. The order must match the
@@ -329,17 +273,12 @@ function handleModalEscape(event) {
     return handleDrawerEscape(event);
 }
 function onKeyDown(event) {
-    const homeVisible = modalOpen("#view-home");
-    if (handleShiftNightShift(event, homeVisible))
-        return;
     const activeSurface = syncSurfaceA11y();
     if (event.key === "Tab" && activeSurface) {
         handleSurfaceTab(event, activeSurface);
         return;
     }
     if (handleTabNavigation(event))
-        return;
-    if (handleNightShiftOpen(event))
         return;
     handleModalEscape(event);
 }

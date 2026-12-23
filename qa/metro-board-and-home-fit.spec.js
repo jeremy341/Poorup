@@ -23,15 +23,8 @@ test('Metro captions and artwork stay inside their cells at 1440x900', async ({ 
   expect(escaped).toEqual([]);
 });
 
-test('optional Patrol hint stays clear of the Home entry card at 1280x720', async ({ page }) => {
+test('Home fits a 1280x720 screen without scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await openApp(page, '/');
-  await page.evaluate(() => {
-    document.querySelector('#home-patrol-score').hidden = false;
-    document.querySelector('#home-night-shift-start').hidden = false;
-  });
-  const hint = await page.locator('#home-night-shift-start').boundingBox();
-  const card = await page.locator('.home-entry-desk').boundingBox();
-  expect(card.y - (hint.y + hint.height)).toBeGreaterThanOrEqual(12);
   expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([1280, 720]);
 });

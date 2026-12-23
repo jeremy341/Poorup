@@ -4,7 +4,7 @@ import type { PixelFace } from "./lobbySetup.js";
 
 const BASE_LABELS = { wins: "WINS", rate: "WIN RATE", games: "GAMES", achievements: "ACHIEVEMENT SCORE", mythical: "MYTHICAL", bankruptcies: "BANKRUPTCIES", events: "EVENT SURVIVAL", auctions: "AUCTION WINS", rent: "RENT COLLECTED", casino: "CASINO NET", market: "MARKET PROFIT", playerloans: "PLAYER LOANS", equity: "EQUITY DEALS", loans: "LOAN DISCIPLINE" } as const;
 
-export type RankingMetric = keyof typeof BASE_LABELS | "patrol";
+export type RankingMetric = keyof typeof BASE_LABELS;
 export type RankingScope = "all" | "month" | "friends";
 
 type NumericValue = string | number | null;
@@ -120,7 +120,6 @@ const RANKING_DESCRIPTIONS: Readonly<Record<RankingMetric, string>> = {
   playerloans: "Player-to-player loan offers completed and settled.",
   equity: "Equity deals completed with server-authoritative settlement.",
   loans: "Loan obligations paid on time, including proactive repayments.",
-  patrol: "Best verified Patrol score from the home easter egg.",
 };
 
 
@@ -167,8 +166,8 @@ function applySnapshot(leaderboard: LeaderboardState, snapshot?: SnapshotReply |
   if (rows) leaderboard.rows = rows;
 }
 
-export function createRankingModel(getLeaderboard: () => LeaderboardState, patrolEnabled: boolean) {
-  const RANKING_LABELS: Readonly<Partial<Record<RankingMetric, string>>> = { ...BASE_LABELS, ...(patrolEnabled ? { patrol: "PATROL BEST" } : {}) };
+export function createRankingModel(getLeaderboard: () => LeaderboardState) {
+  const RANKING_LABELS: Readonly<Partial<Record<RankingMetric, string>>> = BASE_LABELS;
   const RANKING_ORDER = Object.keys(RANKING_LABELS) as RankingMetric[];
 
   function isRankingMetric(metric: unknown): metric is RankingMetric {

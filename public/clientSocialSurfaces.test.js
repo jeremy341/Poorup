@@ -19,7 +19,6 @@ function check(name, assertion) {
 
 check("rankingArrowNavigationPreservesExistingMetricSnapshots", () => {
   assert.equal(surfaces.RANKING_ORDER.length, 14);
-  assert.ok(!surfaces.RANKING_ORDER.includes("patrol"), "Parlor Patrol is disabled");
   for (const metric of surfaces.RANKING_ORDER) assert.ok(surfaces.RANKING_LABELS[metric]);
   const html = surfaces.rankingMetricNavigationHTML("market");
   assert.match(html, /<select class="field" data-ranking-metric>/, "one metric control");

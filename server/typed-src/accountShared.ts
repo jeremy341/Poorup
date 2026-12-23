@@ -14,7 +14,6 @@ export const equityLikeContract = (contract: { kind?: unknown; status?: unknown 
 
 export const clampInt = (value: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(value) || 0)));
 
-export const PENDING_PATROL_ACHIEVEMENT_LIMIT = 100;
 
 export const nonNegative = (value: unknown) => Math.max(0, Number(value) || 0);
 

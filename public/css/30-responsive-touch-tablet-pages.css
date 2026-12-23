@@ -111,24 +111,6 @@
 .is-metro .board-icon-surprise,
 .is-metro .tile-icon-large .board-icon-surprise { width: clamp(24px, 5cqw, 44px); }
 
-/* Reserve a band for the optional Patrol button above the Home desk. */
-@media (min-width: 1280px) and (max-height: 850px) {
-  #view-home .title-screen:has(.home-patrol-hint:not([hidden])) .parlor-desk-grid {
-    padding-top: 120px;
-  }
-}
-
-/* During Night Shift the clock and score occupy opposite ends of the HUD. */
-@media (min-width: 768px) and (orientation: landscape) {
-  .night-shift-open #view-home .home-local-time {
-    left: clamp(32px, 5vw, 88px);
-    right: auto;
-  }
-  .night-shift-open #view-home .home-patrol-score {
-    font-size: clamp(14px, 2vw, 32px);
-  }
-}
-
 #financing-modal .financing-mode-tab:focus-visible {
   outline: 2px solid var(--theme-focus);
   outline-offset: 2px;

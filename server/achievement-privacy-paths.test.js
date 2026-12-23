@@ -78,9 +78,9 @@ check('social summary: a pending requester card carries no friends-only achievem
 function socialDeps(viewer) {
   return {
     accountForSocket: () => viewer, allowAnonymousAction: () => true, allowSocialAction: () => true,
-    chatBlockedInRoom: () => false, chatRateLimited: () => false, emitSocialUpdate() {}, maxPlausiblePatrolScore: () => 0,
-    notifyAccount() {}, patrolAchievementCandidates: () => [], patrolRunError: () => null, patrolRunPlausible: () => true,
-    prunePatrolRuns() {}, patrolRuns: new Map(), publicPlayerCard: () => ({}), recentPlayers: () => [],
+    chatBlockedInRoom: () => false, chatRateLimited: () => false, emitSocialUpdate() {},
+    notifyAccount() {},
+    publicPlayerCard: () => ({}), recentPlayers: () => [],
     recordVerifiedAchievement: () => false, socialSummary: () => ({})
   };
 }

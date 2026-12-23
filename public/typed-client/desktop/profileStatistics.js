@@ -64,15 +64,6 @@ const ACTIVITY_STAT_FIELDS = [
     ["LOANS GIVEN", "playerLoansGiven"],
     ["EQUITY DEALS", "equityDeals"],
 ];
-function patrolStatFields(stats) {
-    const fields = [["PATROL VERIFIED BEST", "patrolVerifiedBest"]];
-    if (Number(stats.patrolBest) > 0)
-        fields.push(["PATROL LEGACY BEST", "patrolBest"]);
-    fields.push(["PATROL VERIFIED ACE RUNS", "patrolVerifiedAceRuns"]);
-    if (Number(stats.patrolAceRuns) > 0)
-        fields.push(["PATROL LEGACY ACE RUNS", "patrolAceRuns"]);
-    return fields;
-}
 function statisticsGroup(ctx, fields) {
     return fields.map(([label, key, format]) => [label, ctx.account ? statValue(ctx.stats, key, format) : "NOT RECORDED"]);
 }
@@ -98,11 +89,10 @@ function emptyStatistics(ctx, fields) {
         kept: statisticsGroup(ctx, fields.filter(([, key]) => hasFigure(ctx, key))),
     };
 }
-export function profileStatisticsModel(ctx, patrolEnabled) {
+export function profileStatisticsModel(ctx) {
     const account = ctx.account;
-    const economy = [...ECONOMY_STAT_FIELDS, ...(patrolEnabled ? patrolStatFields(ctx.stats) : [])];
     return {
-        empty: emptyStatistics(ctx, [...economy, ...ACTIVITY_STAT_FIELDS]),
+        empty: emptyStatistics(ctx, [...ECONOMY_STAT_FIELDS, ...ACTIVITY_STAT_FIELDS]),
         recent: recentResults(ctx),
         emptyResults: account ? "NO COMPLETED ROUNDS YET" : "ACCOUNT HISTORY UNAVAILABLE",
         records: [
@@ -111,7 +101,7 @@ export function profileStatisticsModel(ctx, patrolEnabled) {
             ["MOST PROPERTIES", ctx.bestProperties == null ? "NOT RECORDED" : String(ctx.bestProperties)],
             ["DATA WINDOW", account ? (ctx.historyLength ? `${ctx.historyLength} ROUNDS` : "NO ROUNDS") : "ACCOUNT ONLY"],
         ],
-        economy: statisticsGroup(ctx, economy),
+        economy: statisticsGroup(ctx, ECONOMY_STAT_FIELDS),
         activity: statisticsGroup(ctx, ACTIVITY_STAT_FIELDS),
     };
 }
@@ -176,13 +166,13 @@ export function createProfileStatistics(host) {
     let revision = 0;
     const rootElement = () => host.getDocument().querySelector(ROOT);
     function profileStatisticsHTML(ctx) {
-        return statisticsHTML(profileStatisticsModel(ctx, host.patrolEnabled));
+        return statisticsHTML(profileStatisticsModel(ctx));
     }
     function renderProfileStatistics() {
         const root = rootElement();
         if (!root)
             return;
-        const model = profileStatisticsModel(summarizeProfileStatistics(host.getAccount()), host.patrolEnabled);
+        const model = profileStatisticsModel(summarizeProfileStatistics(host.getAccount()));
         // A summary refresh reopens Results in both implementations, as before.
         if (!host.renderClientSlot("profileStatistics", root, { ...model, revision: ++revision }))
             root.innerHTML = statisticsHTML(model);

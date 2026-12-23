@@ -106,7 +106,7 @@ function runtimeHarness(ctx) {
   const runtime = createRuntime({
     io: { sockets: { sockets }, on() {}, emit() {}, to() { return { emit() {} }; }, in() { return { emit(event, payload) { emitted.push({ event, payload }); } }; } },
     roomManager: ctx.manager, accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {},
-    social: { accountForSocket: () => null, chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount: () => [] },
+    social: { accountForSocket: () => null, chatLastSent: new Map(), socketsForAccount: () => [] },
     setInterval: () => 0, clearInterval() {}, disconnectGraceMs: 100, now: () => time,
     setTimeout(callback, delay) { const timer = { id: ++serial, callback, delay, deadline: time + delay }; timers.set(timer.id, timer); return timer; },
     clearTimeout(timer) { if (timer) timers.delete(timer.id); }

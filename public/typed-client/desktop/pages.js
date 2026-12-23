@@ -55,8 +55,6 @@ export function createViewRouter(host) {
         if (name !== 'profile')
             host.clearProfileSubject();
         host.closeHeaderMenus();
-        if (name !== 'home' && host.isNightShiftActive())
-            host.stopNightShift();
         if (name !== 'game')
             host.closePanelMenu({ restore: false });
         host.paintView(name);
@@ -65,14 +63,10 @@ export function createViewRouter(host) {
         host.setViewMeta(name);
         host.scrollToTop();
         host.syncSurfaceA11y();
-        if (name === 'home') {
+        if (name === 'home')
             host.startHomeClock();
-            host.scheduleHomeHelicopter();
-        }
-        else {
+        else
             host.stopHomeClock();
-            host.stopHomeHelicopter();
-        }
         host.syncHomeMusic();
         host.syncRoomPresenceUi();
         return true;

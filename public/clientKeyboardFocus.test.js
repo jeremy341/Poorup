@@ -92,7 +92,6 @@ registry.set("#view-home", viewHome);
 const rollBtn = new FakeElement("roll-btn", { tag: "button" });
 viewGame.append(rollBtn);
 registry.set("#roll-btn", rollBtn);
-registry.set("#night-shift", new FakeElement("night-shift", { hidden: true }));
 const auctionModal = surface("auction-modal", "auction-close", "auction-bid-1");
 const bankLoanModal = surface("bank-loan-modal", "bank-loan-cancel", "bank-loan-confirm");
 const bankruptcyModal = surface("bankruptcy-modal", "bank-liquidate", "bank-declare", "bank-declare-cancel");
@@ -144,7 +143,7 @@ const surfaces = await import("./clientSurfaces.js");
 const { bindKeyboard } = await import("./clientKeyboard.js");
 
 const calls = [];
-const FALSE_HOOKS = new Set(["isPanelMenuOpen", "isNightShiftActive"]);
+const FALSE_HOOKS = new Set(["isPanelMenuOpen"]);
 bindKeyboard(new Proxy({}, { get: (_t, name) => (...args) => { calls.push(String(name)); return FALSE_HOOKS.has(name) ? false : args; } }));
 function press(key, { target = body, code = key } = {}) {
   const event = { key, code, target, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
@@ -442,7 +441,7 @@ skipToGameAction();
 assert.equal(document.activeElement.id, "game-main", "disabled HUD action falls back to the table region");
 rollBtn.disabled = false;
 
-/* Parlor Patrol shortcuts are disabled while the flag is off. */
+/* P chords stay with the browser and never override an open surface. */
 {
   surfaces.closeAllSurfaces();
   calls.length = 0;
@@ -460,8 +459,8 @@ rollBtn.disabled = false;
   calls.length = 0;
   const shift = key({ shiftKey: true });
   listeners.keydown(shift);
-  assert.equal(calls.includes("startNightShift"), false, "the Night Shift shortcut is disabled");
-  assert.equal(calls.includes("isNightShiftActive"), false, "the Night Shift guard is not reached");
+  assert.equal(shift.defaultPrevented, false, "Shift+P has no binding on Home");
+  assert.deepEqual(calls, []);
   calls.length = 0;
   surfaces.openSurface("#bank-loan-modal", "#bank-loan-cancel", { allowHome: true });
   const blockedShift = key({ shiftKey: true });
@@ -469,7 +468,6 @@ rollBtn.disabled = false;
   assert.equal(blockedShift.defaultPrevented, false, "Shift+P does not override an open surface");
   assert.equal(bankLoanModal.classList.contains("is-hidden"), false);
   assert.equal(calls.includes("goHome"), false);
-  assert.equal(calls.includes("startNightShift"), false);
   surfaces.closeAllSurfaces();
   viewHome.classList.add("is-hidden");
   state.phase = "playing";

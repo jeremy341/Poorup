@@ -14,7 +14,6 @@ import { openSurface, closeSurface, focusSurface, setSurfaceReturnFocus, MODAL_E
 import { adoptAccountAppearance } from "../public/clientAccountAppearance.js";
 import { renderAccountPanel, applyProfileToHomeUI, renderProfileEditor, renderProfileLibrary } from "../public/clientProfileRender.js";
 import { closeButtonHTML } from "../public/clientCloseButton.js";
-import { announceSystemLine } from "../public/clientAnnouncer.js";
 
 import type { AccountDialogMode } from "../client-v2/src/desktop/accountDialog.js";
 import type { ClientState } from "./clientState.js";
@@ -176,22 +175,6 @@ export {
   renderAchievements, openAchievementModal, closeAchievementModal, setAchievementFilter,
   setAchievementDateFilter, setAchievementRarityFilter,
 } from "./clientProfileAchievements.js";
-
-export function unlockAchievement(id: string): boolean {
-  if (!ACHIEVEMENTS.some((achievement) => achievement.id === id)) return false;
-  // Signed-in accounts accept unlocks only from the server evaluator. Guest
-  // sessions may keep their temporary local collection.
-  if (state.account?.account) return false;
-  if (state.unlockedAchievements.has(id)) return false;
-  state.unlockedAchievements.add(id);
-  state.achievementRecords.set(id, new Date().toISOString());
-  saveUnlockedAchievements();
-  renderAchievements();
-  const achievement = ACHIEVEMENTS.find((entry) => entry.id === id);
-  if (achievement) announceSystemLine(`ACHIEVEMENT UNLOCKED: ${achievement.title}`);
-  return true;
-}
-
 
 function applyAccountAchievements(account: ClientAccount): void {
   (account.achievements || []).forEach((entry) => {

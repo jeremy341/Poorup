@@ -1,18 +1,13 @@
-// Socket boundary: emits the existing server-authoritative events, plus patrol reconnect.
+// Socket boundary: emits the existing server-authoritative events, plus account socket reconnect.
 import { roomIngress } from "../public/clientRoomProjection.js";
 import { CLIENT_DURABLE_GAME_EVENTS } from "../public/gameActionIds.js";
 import { state } from "./clientState.js";
 import { buildGamePacket } from "../client-v2/src/gameplay/gamePacket.js";
 import {
-  bootstrapAccountCookieSession,
   getAccountAuthGeneration,
   guardAccountAuthCallback,
   markAccountSocialStateFresh,
 } from "./clientAccountIdentity.js";
-import {
-  handlePatrolReconnect,
-  hasPendingPatrolSettlement,
-} from "../public/clientNightShift.js";
 
 import type { Socket } from "socket.io-client";
 
@@ -89,18 +84,6 @@ export function emitServer<Reply = unknown>(event: string, payload: object = {},
   const packet = outgoingPacket(event, payload);
   const ack = accountGuardedResponse(event, wireCallback);
   if (!roomIngress.emitCore(socket, event, packet, ack)) socket.emit(event, packet, ack);
-}
-
-function isPatrolRetryCurrent(ready: unknown, accountId: string): boolean {
-  return Boolean(ready && socket?.connected && state.account?.account?.id === accountId);
-}
-
-export function retryPatrolAfterAuthReady(): void {
-  const accountId = state.account?.account?.id;
-  if (!hasPendingPatrolSettlement() || !accountId) return;
-  bootstrapAccountCookieSession().then((ready: unknown) => {
-    if (isPatrolRetryCurrent(ready, accountId)) handlePatrolReconnect();
-  }).catch(() => {});
 }
 
 export function reconnectAccountSocket(): void {

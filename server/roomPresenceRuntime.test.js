@@ -69,7 +69,7 @@ console.log('room presence runtime seat cleanup: 3 passed');
   const runtime = createRuntime({
     io,
     roomManager: manager,
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount: () => [], accountForSocket: () => null },
+    social: { chatLastSent: new Map(), socketsForAccount: () => [], accountForSocket: () => null },
     setInterval: () => 0,
     now: () => currentTime,
     setTimeout(callback, delay) {
@@ -160,7 +160,7 @@ function createIdleHarness() {
     accountStore: {},
     socialStore: {},
     matchStore: {},
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount: () => [], accountForSocket: () => null },
+    social: { chatLastSent: new Map(), socketsForAccount: () => [], accountForSocket: () => null },
     setInterval: () => 0,
     now: () => clock.now,
     setTimeout(callback, delay) {

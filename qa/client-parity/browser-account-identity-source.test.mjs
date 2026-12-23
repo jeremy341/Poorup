@@ -20,7 +20,7 @@ test('account identity emits the stable entry and delegates the existing cookie 
   assert.match(emitted, /^\/\/ Generated from client-entry\/clientAccountIdentity\.ts\./);
   assert.doesNotMatch(source, /@ts-(?:nocheck|ignore)\b/);
   const dependencies = runtimeDependencies('clientAccountIdentity.ts', source);
-  assert.equal(dependencies.length, 16, 'the checked entry owns the complete browser identity controller');
+  assert.equal(dependencies.length, 15, 'the checked entry owns the complete browser identity controller');
   assert.deepEqual(runtimeDependencies('clientAccountIdentity.js', emitted), dependencies.map(([kind, specifier]) => [kind,
     specifier.replace(/^\.\.\/(?:public|client-ts)\//, './').replace(/^\.\.\/client-v2\/src\//, './typed-client/'),
   ]));

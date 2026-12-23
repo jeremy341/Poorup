@@ -25,7 +25,7 @@ const entries = {
     './clientCloseButton.js', './typed-client/desktop/playerView.js',
   ],
   clientProfileStatistics: [
-    './clientParlorPatrolFlag.js', './clientState.js', './clientSprites.js', './clientRenderer.js',
+    './clientState.js', './clientSprites.js', './clientRenderer.js',
     './typed-client/desktop/profileStatistics.js', './typed-client/desktop/profileStatistics.js',
   ],
 };
@@ -105,7 +105,7 @@ test('Statistics resolves the current signed-in owner for each render without us
   statistics.renderProfileStatistics();
   assert.match(statisticsRoot.innerHTML, /No finished games yet/);
   assert.match(statisticsRoot.innerHTML, /data-play-now/);
-  assert.doesNotMatch(statisticsRoot.innerHTML, /unrelated-|OTHER PROFILE|909090|PATROL VERIFIED/);
+  assert.doesNotMatch(statisticsRoot.innerHTML, /unrelated-|OTHER PROFILE|909090/);
 
   const account = { id: 'signed-in-owner', stats: { gamesPlayed: 1, wins: 1 }, matchHistory: [{
     participants: [

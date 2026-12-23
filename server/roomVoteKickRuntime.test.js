@@ -21,7 +21,7 @@ function makeHarness() {
   const runtime = createRuntime({
     io,
     roomManager: manager,
-    social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount: () => [], accountForSocket: () => null },
+    social: { chatLastSent: new Map(), socketsForAccount: () => [], accountForSocket: () => null },
     setInterval: () => 0,
     now: () => currentTime,
     setTimeout(callback, delay) {

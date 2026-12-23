@@ -44,7 +44,6 @@ const runtime = createRuntime({
   botAdvisor: {},
   social: {
     chatLastSent: new Map(),
-    patrolRuns: new Map(),
     socketsForAccount: () => [],
     emitSocialUpdate() {},
     // Stand-in for the session lookup: a socket "is" the account the test gave it.

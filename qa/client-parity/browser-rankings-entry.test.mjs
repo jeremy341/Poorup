@@ -18,7 +18,6 @@ test('the public Rankings entry uses the current leaderboard object and the orig
   }
   assert.deepEqual(runtime.RANKING_ORDER, options);
   assert.deepEqual(Object.keys(runtime.RANKING_LABELS), options);
-  assert.equal(runtime.isRankingMetric('patrol'), false);
   assert.equal(runtime.normalizeRankingMetric(' rent '), 'wins');
   const markup = rankingMetricNavigationHTML('rent');
   assert.deepEqual([...markup.matchAll(/<option value="([^"]+)"/g)].map(match => match[1]), options);

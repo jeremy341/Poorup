@@ -1,11 +1,10 @@
 // Generated from client-entry/clientSocketAdapter.ts. Run npm run build:typed-clients.
-// Socket boundary: emits the existing server-authoritative events, plus patrol reconnect.
+// Socket boundary: emits the existing server-authoritative events, plus account socket reconnect.
 import { roomIngress } from "./clientRoomProjection.js";
 import { CLIENT_DURABLE_GAME_EVENTS } from "./gameActionIds.js";
 import { state } from "./clientState.js";
 import { buildGamePacket } from "./typed-client/gameplay/gamePacket.js";
-import { bootstrapAccountCookieSession, getAccountAuthGeneration, guardAccountAuthCallback, markAccountSocialStateFresh, } from "./clientAccountIdentity.js";
-import { handlePatrolReconnect, hasPendingPatrolSettlement, } from "./clientNightShift.js";
+import { getAccountAuthGeneration, guardAccountAuthCallback, markAccountSocialStateFresh, } from "./clientAccountIdentity.js";
 let host = null;
 // Configures the one client-owned callback the emit boundary needs.
 export function configureSocketAdapter(deps) {
@@ -61,18 +60,6 @@ export function emitServer(event, payload = {}, callback) {
     const ack = accountGuardedResponse(event, wireCallback);
     if (!roomIngress.emitCore(socket, event, packet, ack))
         socket.emit(event, packet, ack);
-}
-function isPatrolRetryCurrent(ready, accountId) {
-    return Boolean(ready && socket?.connected && state.account?.account?.id === accountId);
-}
-export function retryPatrolAfterAuthReady() {
-    const accountId = state.account?.account?.id;
-    if (!hasPendingPatrolSettlement() || !accountId)
-        return;
-    bootstrapAccountCookieSession().then((ready) => {
-        if (isPatrolRetryCurrent(ready, accountId))
-            handlePatrolReconnect();
-    }).catch(() => { });
 }
 export function reconnectAccountSocket() {
     if (!socket)

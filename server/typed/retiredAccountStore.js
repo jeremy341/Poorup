@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import { writeJson } from './storeIO.js';
+import { deleteRetiredPatrolStandings } from './retiredPatrolData.js';
 const STANDING_FIELDS = [
     'games', 'wins', 'points', 'participation', 'mastery', 'fairTrades',
     'eventSurvival', 'debtDiscipline', 'mythical', 'bankruptcies',
     'auctionWins', 'rentCollected', 'casinoNet', 'marketProfit',
-    'playerLoansGiven', 'equityDeals', 'patrolBest', 'lastMatchAt',
+    'playerLoansGiven', 'equityDeals', 'lastMatchAt',
 ];
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -84,6 +85,17 @@ function purgeSeasonRecords(filePath, accountId) {
     writeJson(filePath, file.value);
     return true;
 }
+// Runs once at startup. A file that cannot be read is left for export and purge to report.
+function scrubRetiredSeasonFile(filePath) {
+    try {
+        const file = readExistingJson(filePath, Array.isArray);
+        if (file.exists && deleteRetiredPatrolStandings(file.value))
+            writeJson(filePath, file.value);
+    }
+    catch (error) {
+        console.error('Legacy season data could not be cleaned:', error?.code || 'unreadable file');
+    }
+}
 function safeCosmeticData(account) {
     if (!isRecord(account))
         return null;
@@ -133,6 +145,7 @@ export class RetiredAccountStore {
     paths;
     constructor({ seasonsPath, cosmeticsPath } = {}) {
         this.paths = { seasons: seasonsPath || '', cosmetics: cosmeticsPath || '' };
+        scrubRetiredSeasonFile(this.paths.seasons);
     }
     snapshot() {
         return Object.fromEntries(Object.entries(this.paths).map(([name, filePath]) => [
