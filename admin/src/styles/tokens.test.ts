@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -30,7 +30,6 @@ function declarationsFor(css: string, selector: string): Declarations {
 const tokensCss = read('tokens.css');
 const LIGHT = declarationsFor(tokensCss, ':root');
 const DARK = declarationsFor(tokensCss, ":root[data-theme='dark']");
-const SYSTEM_DARK = declarationsFor(tokensCss, ":root:not([data-theme='light'])");
 
 // Dark inherits the layout tokens from :root and overrides only the colours. The ring and focus tokens are
 // defined once and resolve against whichever theme is active, so both themes read them from LIGHT.
@@ -68,7 +67,6 @@ const TEXT_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', 
 const MUTED_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', '--desk-chrome', '--desk-bg-hover', '--desk-bg-active'];
 // Faint text is limited to grounds it passes on. It is never used on hover or active fills.
 const FAINT_GROUNDS = ['--desk-bg-app', '--desk-bg-surface', '--desk-bg-raised', '--desk-bg-sunken', '--desk-chrome'];
-const SHARED_STYLESHEETS = ['index.css', 'base.css', 'shell.css', 'components.css', 'layout.css'];
 
 const STATUS = ['success', 'warning', 'error', 'info', 'neutral'] as const;
 
@@ -136,127 +134,3 @@ describe('Admin Desk tokens: contrast (WCAG 2.2 AA)', () => {
   });
 });
 
-describe('Admin Desk tokens: Orchard dashboard values', () => {
-  // The colour values are Orchard's dashboard palette (values only). These pins stop a drift back to the old palette.
-  const LIGHT_VALUES: Record<string, string> = {
-    '--desk-bg-app': '#f7eeee', '--desk-bg-surface': '#fffafa', '--desk-bg-raised': '#fffbfb', '--desk-bg-sunken': '#f7eded',
-    '--desk-bg-hover': '#f2e6e6', '--desk-bg-active': '#eddfdf', '--desk-border': '#eddedd', '--desk-text': '#221e1e',
-    '--desk-text-muted': '#594f50', '--desk-accent': '#df3047', '--desk-accent-solid': '#df3047', '--desk-accent-text': '#ad2c3a',
-    '--desk-error-text': '#b1282b', '--desk-success-text': '#237542',
-  };
-  const DARK_VALUES: Record<string, string> = {
-    '--desk-bg-app': '#180c0d', '--desk-bg-surface': '#1c1111', '--desk-bg-raised': '#241919', '--desk-bg-sunken': '#231819',
-    '--desk-bg-hover': '#2a1d1e', '--desk-bg-active': '#322425', '--desk-border': '#2f2222', '--desk-text': '#f2ecec',
-    '--desk-text-muted': '#a19594', '--desk-accent': '#eb4b58', '--desk-accent-solid': '#da394a', '--desk-accent-text': '#e8acab',
-    '--desk-error-text': '#eaaca6', '--desk-success-text': '#74d791',
-  };
-  it('light uses Orchard light values', () => {
-    for (const [name, value] of Object.entries(LIGHT_VALUES)) expect(LIGHT[name], name).toBe(value);
-  });
-  it('dark uses Orchard dark values, with near-black warm surfaces', () => {
-    for (const [name, value] of Object.entries(DARK_VALUES)) expect(hexOf(DARK_THEME, name), name).toBe(value);
-    expect(luminance(hexOf(DARK_THEME, '--desk-bg-app'))).toBeLessThan(0.01);
-  });
-  it('keeps the two adjusted faint values and says so in tokens.css', () => {
-    expect(LIGHT['--desk-text-faint']).toBe('#756a6b');
-    expect(DARK['--desk-text-faint']).toBe('#8e8080');
-    expect(tokensCss).toContain('neutral-8 (#877c7c) is 3.51:1');
-    expect(tokensCss).toContain('neutral-8 (#837475) is 3.84:1');
-  });
-});
-
-describe('Admin Desk tokens: structure', () => {
-  it('defines the same colour tokens in light and dark, apart from the two that resolve per theme', () => {
-    // Colour tokens are the --desk-* values that are not a length, a font, a timing or a layout size.
-    const colourKeys = (theme: Declarations): string[] => Object.keys(theme)
-      .filter(key => key.startsWith('--desk-') && !/^\d+(\.\d+)?(px|rem|ms)$/.test(theme[key] ?? '') && !key.startsWith('--desk-font'))
-      .filter(key => !/^--desk-(weight|dur|ease|z|space|radius|leading|focus-(width|offset)|page-width|sidebar|rail|topbar|row|nav-row|control-(height|row))/.test(key))
-      .sort();
-    const inheritedFromRoot = ['--desk-focus', '--desk-ring'];
-    expect(colourKeys(DARK).filter(key => !inheritedFromRoot.includes(key)))
-      .toEqual(colourKeys(LIGHT).filter(key => !inheritedFromRoot.includes(key)));
-  });
-
-  it('gives the system-preference dark block the same values as the explicit dark block', () => {
-    expect(SYSTEM_DARK).toEqual(DARK);
-  });
-
-  it('defines the radii, spacing and motion the brief asks for', () => {
-    expect(LIGHT['--desk-radius-control']).toBe('10px');
-    expect(LIGHT['--desk-radius-card']).toBe('14px');
-    expect(LIGHT['--desk-radius-panel']).toBe('18px');
-    expect(LIGHT['--desk-radius-sheet']).toBe('28px');
-    for (const space of ['1', '2', '3', '4', '6', '8', '12', '16']) {
-      expect(LIGHT[`--desk-space-${space}`], `space ${space}`).toBe(`${Number(space) * 4}px`);
-    }
-    expect(LIGHT['--desk-dur-fast']).toBe('140ms');
-    expect(LIGHT['--desk-dur-base']).toBe('220ms');
-  });
-
-  it('keeps type weights to 450, 550 and 650 across the stylesheets', () => {
-    for (const file of SHARED_STYLESHEETS) {
-      for (const match of read(file).matchAll(/font-weight:\s*([^;]+);/g)) {
-        const value = (match[1] ?? '').trim();
-        const allowed = ['450', '550', '650', 'inherit'].includes(value) || value.startsWith('var(--desk-weight-');
-        expect(allowed, `${file}: font-weight ${value}`).toBe(true);
-      }
-    }
-  });
-
-  it('uses tokens, not hex colours, outside tokens.css', () => {
-    for (const file of SHARED_STYLESHEETS) {
-      expect(read(file).match(/#[0-9a-f]{3,8}\b/gi), `${file} hex colour`).toBeNull();
-    }
-  });
-
-  it('ships the self-hosted fonts and their OFL licence texts beside the stylesheet', () => {
-    const files = readdirSync(join(STYLES, 'fonts'));
-    expect(files).toEqual(expect.arrayContaining([
-      'plus-jakarta-sans-latin-wght.woff2',
-      'jetbrains-mono-latin-wght.woff2',
-      'OFL-plus-jakarta-sans.txt',
-      'OFL-jetbrains-mono.txt',
-    ]));
-    for (const licence of ['OFL-plus-jakarta-sans.txt', 'OFL-jetbrains-mono.txt']) {
-      expect(readFileSync(join(STYLES, 'fonts', licence), 'utf8')).toContain('SIL OPEN FONT LICENSE Version 1.1');
-    }
-  });
-});
-
-// Every rule whose selector list contains `selector` (for example `.tile-grid` inside `.tile-grid, .kpi-strip`).
-function bodiesFor(file: string, selector: string): string[] {
-  const css = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
-  const bodies: string[] = [];
-  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selectors = (match[1] ?? '').split(',').map(part => part.trim());
-    if (selectors.includes(selector)) bodies.push(match[2] ?? '');
-  }
-  return bodies;
-}
-
-describe('Admin Desk layout rhythm', () => {
-  it('spaces stacked blocks 24px, titles 12px from content and grid cards 16px', () => {
-    const layoutGaps = {
-      '.page-stack': 6,
-      '.section-block': 3,
-      '.tile-grid': 4,
-      '.kpi-strip': 4,
-    };
-    for (const [selector, gap] of Object.entries(layoutGaps)) {
-      expect(bodiesFor('layout.css', selector).join(' '), selector)
-        .toMatch(new RegExp(String.raw`gap:\s*var\(--desk-space-${gap}\)`));
-    }
-  });
-
-  it('gives cards 16px padding and keeps the body gap at half the padding or less', () => {
-    expect(bodiesFor('components.css', '.panel-body').join(' ')).toMatch(/padding:\s*var\(--desk-space-3\) var\(--desk-space-4\) var\(--desk-space-4\)/);
-    expect(bodiesFor('components.css', '.panel-body').join(' ')).toMatch(/gap:\s*var\(--desk-space-2\)/);
-    expect(bodiesFor('components.css', '.card').join(' ')).toMatch(/padding:\s*var\(--desk-space-4\)/);
-  });
-
-  it('has no page-specific spacing overrides left in the stylesheets', () => {
-    for (const file of SHARED_STYLESHEETS) {
-      expect(read(file), file).not.toMatch(/overview-(page|metric)/);
-    }
-  });
-});

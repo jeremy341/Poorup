@@ -1,10 +1,3 @@
-.mcp-layout {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  align-items: start;
-  gap: 1rem;
-}
-
 .mcp-stack {
   display: grid;
   gap: 1rem;
@@ -36,3 +29,12 @@
   background: var(--desk-bg-sunken);
   font-size: 0.8125rem;
 }
+
+.mcp-expiry {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.mcp-date { white-space: nowrap; }

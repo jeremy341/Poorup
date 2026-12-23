@@ -4,6 +4,7 @@
 import { formatMoney } from "./clientMoney.js";
 
 import type { CasinoResult } from "./clientCasinoTypes.js";
+import type { CasinoReelCard, CasinoReelModel } from "../client-v2/src/CasinoDesk";
 
 type SettledResult = CasinoResult | null | undefined;
 interface ReelParts {
@@ -39,7 +40,7 @@ const RED_POCKETS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 
 const REEL_LENGTH = 45;
 const activeReels = new WeakMap<HTMLElement, ReelContext>();
 
-function pocketColor(pocket: number) {
+function pocketColor(pocket: number): CasinoReelCard["color"] {
   if (pocket === 0) return "green";
   return RED_POCKETS.has(pocket) ? "red" : "black";
 }
@@ -69,12 +70,6 @@ function resultText(result: SettledResult) {
   return "SETTLED · " + color + " " + pocket + " · " + (net >= 0 ? "+" : "") + formatMoney(net);
 }
 
-function pocketCardHTML(pocket: number, target: boolean) {
-  const color = pocketColor(pocket);
-  const label = pocket === 0 ? "00" : String(pocket);
-  return '<span class="casino-reel-card casino-reel-card-' + color + (target ? " is-target" : "") + '" data-pocket="' + label + '"><strong>' + label + '</strong><small>' + color.toUpperCase() + '</small></span>';
-}
-
 function reelTargetIndex(result: SettledResult) {
   return Math.max(18, Math.min(REEL_LENGTH - 8, Math.floor(safeNumber(result?.presentation?.targetIndex, 32))));
 }
@@ -92,11 +87,23 @@ function reelPockets(result: SettledResult) {
   return { pockets, targetIndex };
 }
 
-export function casinoReelHTML(result?: CasinoResult | null) {
+/** One view of the reel for both renderers. */
+export function casinoReelModel(result?: CasinoResult | null): CasinoReelModel {
   const { pockets, targetIndex } = reelPockets(result);
-  const cards = pockets.map((pocket, index) => pocketCardHTML(pocket, index === targetIndex)).join("");
-  return '<section class="casino-reel" data-casino-reel data-reel-spin="' + String(result?.spinId || result?.transactionId || "") + '" data-reel-target="' + targetIndex + '" aria-label="Roulette reveal">' +
-    '<div class="casino-reel-viewport"><div class="casino-reel-track">' + cards + '</div><span class="casino-reel-pointer" aria-hidden="true"><img src="/assets/casino-reel-pointer.svg" alt="" width="16" height="16"></span></div>' +
+  return {
+    spinId: String(result?.spinId || result?.transactionId || ""),
+    targetIndex,
+    cards: pockets.map((pocket, index) => ({ label: pocket === 0 ? "00" : String(pocket), color: pocketColor(pocket), target: index === targetIndex })),
+  };
+}
+
+function pocketCardHTML({ label, color, target }: CasinoReelCard) {
+  return '<span class="casino-reel-card casino-reel-card-' + color + (target ? " is-target" : "") + '" data-pocket="' + label + '"><strong>' + label + '</strong><small>' + color.toUpperCase() + '</small></span>';
+}
+
+export function casinoReelHTML({ spinId, targetIndex, cards }: CasinoReelModel) {
+  return '<section class="casino-reel" data-casino-reel data-reel-spin="' + spinId + '" data-reel-target="' + targetIndex + '" aria-label="Roulette reveal">' +
+    '<div class="casino-reel-viewport"><div class="casino-reel-track">' + cards.map(pocketCardHTML).join("") + '</div><span class="casino-reel-pointer" aria-hidden="true"><img src="/assets/casino-reel-pointer.svg" alt="" width="16" height="16"></span></div>' +
     '<div class="casino-reel-status"><span class="t-micro g400">SERVER SETTLED · REVEAL ONLY</span><p class="t-body ink-2" data-casino-reel-result aria-live="polite">Result committed. Revealing the pocket…</p><button class="btn-dark casino-reel-skip" type="button" data-casino-skip><span class="t-label f11">SKIP REVEAL</span></button></div>' +
     '</section>';
 }

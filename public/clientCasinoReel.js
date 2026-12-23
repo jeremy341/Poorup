@@ -33,11 +33,6 @@ function resultText(result) {
     const net = safeNumber(result?.net);
     return "SETTLED · " + color + " " + pocket + " · " + (net >= 0 ? "+" : "") + formatMoney(net);
 }
-function pocketCardHTML(pocket, target) {
-    const color = pocketColor(pocket);
-    const label = pocket === 0 ? "00" : String(pocket);
-    return '<span class="casino-reel-card casino-reel-card-' + color + (target ? " is-target" : "") + '" data-pocket="' + label + '"><strong>' + label + '</strong><small>' + color.toUpperCase() + '</small></span>';
-}
 function reelTargetIndex(result) {
     return Math.max(18, Math.min(REEL_LENGTH - 8, Math.floor(safeNumber(result?.presentation?.targetIndex, 32))));
 }
@@ -52,11 +47,21 @@ function reelPockets(result) {
     pockets[targetIndex] = winningPocket;
     return { pockets, targetIndex };
 }
-export function casinoReelHTML(result) {
+/** One view of the reel for both renderers. */
+export function casinoReelModel(result) {
     const { pockets, targetIndex } = reelPockets(result);
-    const cards = pockets.map((pocket, index) => pocketCardHTML(pocket, index === targetIndex)).join("");
-    return '<section class="casino-reel" data-casino-reel data-reel-spin="' + String(result?.spinId || result?.transactionId || "") + '" data-reel-target="' + targetIndex + '" aria-label="Roulette reveal">' +
-        '<div class="casino-reel-viewport"><div class="casino-reel-track">' + cards + '</div><span class="casino-reel-pointer" aria-hidden="true"><img src="/assets/casino-reel-pointer.svg" alt="" width="16" height="16"></span></div>' +
+    return {
+        spinId: String(result?.spinId || result?.transactionId || ""),
+        targetIndex,
+        cards: pockets.map((pocket, index) => ({ label: pocket === 0 ? "00" : String(pocket), color: pocketColor(pocket), target: index === targetIndex })),
+    };
+}
+function pocketCardHTML({ label, color, target }) {
+    return '<span class="casino-reel-card casino-reel-card-' + color + (target ? " is-target" : "") + '" data-pocket="' + label + '"><strong>' + label + '</strong><small>' + color.toUpperCase() + '</small></span>';
+}
+export function casinoReelHTML({ spinId, targetIndex, cards }) {
+    return '<section class="casino-reel" data-casino-reel data-reel-spin="' + spinId + '" data-reel-target="' + targetIndex + '" aria-label="Roulette reveal">' +
+        '<div class="casino-reel-viewport"><div class="casino-reel-track">' + cards.map(pocketCardHTML).join("") + '</div><span class="casino-reel-pointer" aria-hidden="true"><img src="/assets/casino-reel-pointer.svg" alt="" width="16" height="16"></span></div>' +
         '<div class="casino-reel-status"><span class="t-micro g400">SERVER SETTLED · REVEAL ONLY</span><p class="t-body ink-2" data-casino-reel-result aria-live="polite">Result committed. Revealing the pocket…</p><button class="btn-dark casino-reel-skip" type="button" data-casino-skip><span class="t-label f11">SKIP REVEAL</span></button></div>' +
         '</section>';
 }

@@ -28,7 +28,9 @@ test('statistics shows a bounded oldest-to-newest result window, owner figures a
     history: [{ endingCash: 981233 }],
   };
   const view = statsModel(account);
-  assert.deepEqual(view.headline.map(([label, amount]) => [label, amount]), [['ROUNDS', '19'], ['WINS', '8'], ['WIN RATE', '42%'], ['BANKRUPTCIES', '2']]);
+  // Games, wins, rate and bankruptcies live on the Overview card only.
+  assert.equal(view.empty, null);
+  assert.equal(view.headline, undefined);
   assert.equal(view.recent.length, 12);
   assert.deepEqual(view.recent.slice(-3).map(row => [row.outcome, row.tone]), [['PLACED #2', 'g100'], ['BANKRUPT', 'red'], ['WIN', 'green']]);
   assert.equal(view.recent[0].outcome, 'NOT RECORDED');
@@ -42,14 +44,21 @@ test('statistics shows a bounded oldest-to-newest result window, owner figures a
 
 test('statistics empty states stay categorical and a shared renderer receives no session or raw history', () => {
   const guest = statsModel(null), owner = statsModel({ id: accountId, stats: { gamesPlayed: 0, wins: 9, bankruptcies: -4 } });
-  assert.deepEqual(guest.headline.map(([, value]) => value), ['-', '-', '-', '-']);
-  assert.deepEqual(owner.headline.map(([, value]) => value), ['0', '0', '0%', '0']);
+  assert.deepEqual(guest.empty, { note: 'Results are recorded for account players.', kept: [] });
+  assert.deepEqual(owner.empty, { note: '', kept: [] });
   assert.equal(guest.emptyResults, 'ACCOUNT HISTORY UNAVAILABLE');
   assert.equal(owner.emptyResults, 'NO COMPLETED ROUNDS YET');
   assert.equal(Object.fromEntries(guest.records)['DATA WINDOW'], 'ACCOUNT ONLY');
   assert.equal(Object.fromEntries(owner.records)['DATA WINDOW'], 'NO ROUNDS');
   assert.equal(formatStatDate('bad-date'), 'NOT RECORDED');
   assert.equal(statsModel({ history: [{ result: 'WIN', endingCash: 0 }] }).recent[0].outcome, 'WIN');
+
+  // Figures recorded without a finished game have no other home, so they stay.
+  const unfinished = { stats: { gamesPlayed: 0, auctionWins: 2, casinoNet: -40, marketProfit: 0, patrolVerifiedBest: 125 } };
+  assert.deepEqual(statsModel(unfinished).empty.kept, [['CASINO NET', cash(-40)], ['AUCTION WINS', '2']]);
+  assert.deepEqual(profileStatisticsModel(summarizeProfileStatistics(unfinished), true).empty.kept,
+    [['CASINO NET', cash(-40)], ['PATROL VERIFIED BEST', '125'], ['AUCTION WINS', '2']]);
+  assert.equal(statsModel({ stats: { gamesPlayed: 1 } }).empty, null);
 
   const root = { innerHTML: 'unmodified' };
   let hydrated = 0;

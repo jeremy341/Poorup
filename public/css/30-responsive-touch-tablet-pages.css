@@ -38,6 +38,8 @@
   #view-profile .profile-main {
     max-width: none;
     padding: 10px max(14px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-bottom));
+    /* A focused badge must not land under the sticky tab row. */
+    scroll-padding-top: 54px;
   }
   #view-profile .profile-hero { padding: 12px 14px; }
   #view-profile .profile-hero-main { gap: 12px; }
@@ -50,12 +52,13 @@
   #view-profile .profile-stat strong { font-size: 16px; }
   #view-profile .profile-tabs {
     position: sticky;
-    top: 0;
+    top: -10px; /* cancels the page padding, so nothing scrolls past above the row */
     z-index: 20;
     flex-wrap: nowrap;
     gap: 2px;
     max-width: 100%;
-    margin-top: 10px;
+    margin-top: 8px;
+    background: var(--surface-panel-deep);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -66,15 +69,10 @@
   }
   #view-profile .profile-tab { flex: 0 0 auto; min-height: 44px; padding-inline: 12px; white-space: nowrap; }
   #view-profile .profile-tab-panel { min-width: 0; scroll-margin-top: 54px; }
-  #view-profile .achievements-panel { height: auto; max-height: none; overflow: visible; }
-  #view-profile .achievements-grid { flex: none; min-height: 0; overflow: visible; overscroll-behavior: auto; scrollbar-gutter: auto; }
-  #view-profile .achievements-intro { align-items: center; gap: 12px; }
-  #view-profile .achievements-intro .t-body { margin-top: 6px; }
-  #view-profile .achievements-progress { flex: 0 0 auto; min-width: 70px; padding: 6px 8px; }
   #view-profile .achievements-progress strong { font-size: 16px; }
 
   /* Keep categories visible; put secondary time/rarity filters behind one control. */
-  #view-profile .achievements-filter-bar { flex-wrap: nowrap; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-color: var(--line-active) var(--surface-panel-deep); scrollbar-width: thin; }
+  #view-profile .achievements-filter-bar { flex: 1 1 320px; min-width: 0; flex-wrap: nowrap; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-color: var(--line-active) var(--surface-panel-deep); scrollbar-width: thin; }
   #view-profile .achievement-filter { flex: 0 0 auto; min-height: 44px; padding-inline: 10px; white-space: nowrap; }
   #view-profile .achievement-filter-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: 44px; padding-inline: 10px; }
   #view-profile .achievement-filter-controls { display: none; }

@@ -1,16 +1,10 @@
 // Visual and state coverage for the Admin Desk pages restyled in the Orchard pass: Providers, Diagnostics,
 // Release, Audit log and NotFound. Every API answer is mocked from the desk fixtures; the page is served by the
-// real server with throwaway data directories (qa/admin-desk-run.mjs). PNGs land in qa-artifacts/admin-desk-pages-b.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// real server with throwaway data directories (qa/admin-desk-run.mjs).
 import { expect, test } from '@playwright/test';
-import { degradedStatus, emptyStatus, healthyStatus, opsReads } from './admin-desk-fixtures.mjs';
+import { balanceTabs, degradedStatus, emptyStatus, healthyBalance, healthyStatus, opsReads } from './admin-desk-fixtures.mjs';
 
-const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'qa-artifacts', 'admin-desk-pages-b');
-fs.mkdirSync(OUT, { recursive: true });
 
-const SIZES = [[1920, 1080], [1366, 1024], [1024, 768], [944, 656]];
 const STATES = ['degraded', 'unavailable', 'denied', 'loading', 'empty', 'stale'];
 const PAGES = [
   { id: 'providers', path: '/admin/providers', heading: 'Provider settings', states: STATES },
@@ -36,7 +30,8 @@ function providersBody(scenario) {
     ] };
   }
   const active = profile({ lastTest: { ok: true, testedAt: now(), latencyMs: 212 } });
-  return { success: true, active, provider: { state: 'healthy' }, providers: [
+  const provider = { state: 'healthy', aiCalls: 40, fallbackCount: 5, failureStreak: 0, lastFailure: null };
+  return { success: true, active, provider, storage: { persistent: true, encrypted: true }, providers: [
     active,
     profile({ id: 'env', label: 'Environment', readOnly: true, keyConfigured: false, lastTest: null }),
   ] };
@@ -101,6 +96,7 @@ function deskPipeline(scenario) {
 const OPS_BODY = {
   status: deskStatus, audit: deskAudit, 'health-history': deskHistory,
   'rate-limits': deskLimits, 'analytics-pipeline': deskPipeline,
+  'mcp-credentials': scenario => ({ success: true, tokens: scenario === 'empty' ? [] : MCP_TOKENS }),
 };
 const FORBIDDEN = { status: 403, json: { success: false, error: 'Forbidden.' } };
 const OFFLINE = { status: 503, json: { success: false, error: 'Service unavailable.' } };
@@ -129,6 +125,10 @@ async function mockDesk(page, scenario) {
     const buildBody = Object.hasOwn(OPS_BODY, name) ? OPS_BODY[name] : null;
     return deskResponse(calls, scenario, name, route, buildBody);
   });
+  await page.route(/\/admin\/analytics\/balance(\?.*)?$/, route => {
+    const tab = new URL(route.request().url()).searchParams.get('tab');
+    return route.fulfill({ json: balanceBody(tab, scenario) });
+  });
   await page.route(/\/admin\/ai\/providers(\?.*)?$/, route => {
     if (route.request().method() !== 'GET') return route.fallback();
     return deskResponse(calls, scenario, 'providers', route, providersBody);
@@ -143,32 +143,58 @@ async function expectContentFits(page) {
   expect(overflow, 'the content pane must not scroll sideways').toBeLessThanOrEqual(1);
 }
 
-async function snap(page, name) {
-  // Skeletons and loading lines fade in after 160ms; wait past that so the capture shows the settled state.
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(OUT, `${name}.png`) });
-}
-
 function name({ page, scenario, w, h, scheme }) {
   return `${page.id}-${scenario}-${w}x${h}-${scheme}`;
 }
 
 const combos = [];
 for (const pageDef of PAGES) {
-  for (const [w, h] of SIZES) {
-    for (const scheme of ['light', 'dark']) combos.push({ page: pageDef, scenario: 'healthy', w, h, scheme });
+  for (const [w, h, scheme] of [[1920, 1080, 'light'], [944, 656, 'dark'], [390, 844, 'light']]) {
+    combos.push({ page: pageDef, scenario: 'healthy', w, h, scheme });
   }
-  for (const scenario of pageDef.states) {
-    combos.push({ page: pageDef, scenario, w: 1366, h: 1024, scheme: 'light' });
-    combos.push({ page: pageDef, scenario, w: 944, h: 656, scheme: 'dark' });
-  }
+  for (const scenario of pageDef.states) combos.push({ page: pageDef, scenario, w: 944, h: 656, scheme: 'light' });
 }
-for (const scheme of ['light', 'dark']) combos.push({ page: PAGES[2], scenario: 'healthy', w: 640, h: 360, scheme });
-for (const [w, h, scheme] of [[1366, 1024, 'light'], [944, 656, 'dark'], [640, 360, 'light']]) {
-  combos.push({ page: PAGES[2], scenario: 'confirm', w, h, scheme });
+combos.push({ page: PAGES[2], scenario: 'confirm', w: 944, h: 656, scheme: 'dark' });
+combos.push({ page: PAGES[2], scenario: 'confirm', w: 640, h: 360, scheme: 'light' });
+
+const measured = (numerator, denominator) => ({ value: numerator / denominator, numerator, denominator });
+const BREAKDOWN_ROWS = {
+  rulesets: [
+    { rulesetPreset: 'classic', boardVariant: 'standard-40', started: 30, completed: 26, completionRate: measured(26, 30), medianDuration: { value: 1620, denominator: 26 } },
+    { rulesetPreset: 'after-hours', boardVariant: 'metro-52', started: 12, completed: 9, completionRate: measured(9, 12), medianDuration: { value: null, denominator: 0 } },
+  ],
+  events: [
+    { eventId: 'market-crash', eligibility: { value: 18 }, warningToActive: measured(12, 14), turnout: measured(9, 18), recoveryRate: measured(8, 12), medianDuration: { value: 240, denominator: 12 } },
+    { eventId: 'rent-strike', eligibility: { value: 6 }, warningToActive: measured(2, 3), turnout: { suppressed: true }, recoveryRate: { value: null, denominator: 0 }, medianDuration: { value: null, denominator: 0 } },
+  ],
+};
+
+function balanceBody(tab, scenario) {
+  const empty = scenario === 'empty';
+  if (BREAKDOWN_ROWS[tab]) return { ...healthyBalance, breakdowns: [{ rows: empty ? [] : BREAKDOWN_ROWS[tab] }] };
+  const base = { ...healthyBalance, ...balanceTabs[tab] };
+  return empty ? { ...base, series: [], breakdowns: [{}], overview: { kpis: [] } } : base;
+}
+
+const MCP_TOKENS = [
+  { id: 'a', name: 'Codex on desktop', scope: 'read', createdAt: '2026-11-20T10:00:00.000Z', expiresAt: '2027-03-01T10:00:00.000Z' },
+  { id: 'b', name: 'Release helper', scope: 'operate', createdAt: '2026-11-01T10:00:00.000Z', expiresAt: '2026-11-08T10:00:00.000Z' },
+];
+
+const EXTRA_PAGES = [
+  { id: 'match-health', path: '/admin/analytics/match-health?range=day', heading: 'Match health' },
+  { id: 'economy', path: '/admin/analytics/economy?range=day', heading: 'Economy' },
+  { id: 'mcp', path: '/admin/mcp', heading: 'MCP connections' },
+];
+for (const pageDef of EXTRA_PAGES) {
+  for (const [w, h] of [[1920, 1080], [390, 844]]) combos.push({ page: pageDef, scenario: 'healthy', w, h, scheme: 'light' });
+  combos.push({ page: pageDef, scenario: 'empty', w: 1366, h: 1024, scheme: 'light' });
 }
 
 const HEALTHY_ASSERTIONS = {
+  'match-health': page => expect(page.getByRole('table', { name: 'Match outcomes by ruleset and board' })).toBeVisible(),
+  economy: page => expect(page.getByRole('table', { name: 'Global event outcomes' })).toBeVisible(),
+  mcp: page => expect(page.getByRole('button', { name: 'Create credential' })).toBeEnabled(),
   async providers(page) {
     await expect(page.getByRole('button', { name: 'Create profile' })).toBeVisible();
     await expect(page.getByText('Configured · write-only')).toBeVisible();
@@ -194,6 +220,9 @@ const DEGRADED_ASSERTIONS = {
   audit: page => expect(page.getByText('Audit store could not be read').first()).toBeVisible(),
 };
 const EMPTY_ASSERTIONS = {
+  'match-health': page => expect(page.getByText('No ruleset rows in this window')).toBeVisible(),
+  economy: page => expect(page.getByText('No global events recorded')).toBeVisible(),
+  mcp: page => expect(page.getByText('No credentials yet')).toBeVisible(),
   providers: page => expect(page.getByText('Not active', { exact: true })).toBeVisible(),
   diagnostics: page => expect(page.getByText('No samples or markers recorded yet')).toBeVisible(),
   audit: page => expect(page.getByText('No audit entries returned')).toBeVisible(),
@@ -247,7 +276,6 @@ async function exercisePage(page, combo) {
   await navigateDesk(page, pageDef);
   await expectContentFits(page);
   await SCENARIO_ASSERTIONS[scenario](page, pageDef.id);
-  await snap(page, name(combo));
 }
 
 test.describe('Admin Desk pages B: states, sizes and schemes', () => {

@@ -1,5 +1,5 @@
 /* global window, document, getComputedStyle, process */
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -154,7 +154,7 @@ test('2560 desktop scales in-game modal families while keeping the player card c
   }
 });
 
-test('landscape iPad rails leave room for larger dice and keep the board square', async ({ page }) => {
+test('landscape iPad rails leave room for larger dice and keep the board square', { tag: '@tablet-only' }, async ({ page }) => {
   const viewport = page.viewportSize();
   test.skip(viewport.width > 1366);
   await openApp(page, '/');
@@ -185,7 +185,7 @@ test('landscape iPad rails leave room for larger dice and keep the board square'
   expect(Math.abs(board.width - board.height) / Math.max(board.width, board.height)).toBeLessThanOrEqual(0.01);
 });
 
-test('market workbench changes composition for wide desktop and landscape iPad', async ({ page }) => {
+test('market workbench changes composition for wide desktop and landscape iPad', { tag: '@tablet' }, async ({ page }) => {
   await openApp(page, '/');
   await page.evaluate(async () => {
     document.body.innerHTML = '<div class="popup" id="market-modal" role="dialog" aria-modal="true" aria-labelledby="market-modal-title"><div class="popup-scrim"></div><div class="popup-card market-desk-card panel noise" id="market-card"></div></div>';
@@ -419,7 +419,7 @@ test('configured derivative ticket keeps option side separate from buy or sell a
   expect(requests[0].payload).toMatchObject({ instrumentId: 'brazil', side: 'put', role: 'writer' });
 });
 
-test('landscape iPad chart-range widget filters the chart summary without rendering a data table', async ({ page }) => {
+test('landscape iPad chart-range widget filters the chart summary without rendering a data table', { tag: '@tablet-only' }, async ({ page }) => {
   test.skip(page.viewportSize().width < 768 || page.viewportSize().width > 1399);
   await openApp(page, '/');
   await page.evaluate(async () => {

@@ -101,19 +101,26 @@ export function financingPreviewCopy(mode = financingState.previewMode) {
     const builder = FINANCE_PREVIEW_BUILDERS[mode] || loanPreviewCopy;
     return builder(tile, amount, rent);
 }
-export function financingPreviewEmptyHTML() {
-    return `<div class="financing-preview-head"><span class="t-micro g400">${esc(financingPreviewKicker())}</span><span class="t-label f12 g100">NO TERMS TO PREVIEW</span></div><p class="t-body ink-2 financing-preview-copy">The counterparty owns no eligible deeds. Pick another player to shape a deal.</p>`;
+/** The contract preview both renderers print: empty, invalid terms or a priced slip. */
+export function financingPreviewSlip() {
+    if (financingPropertyMissing())
+        return { kicker: financingPreviewKicker(), title: "NO TERMS TO PREVIEW", copy: "The counterparty owns no eligible deeds. Pick another player to shape a deal." };
+    if (financingState.previewMode === "loan" && Object.values(financingLoanErrors()).some(Boolean))
+        return { copy: "Enter valid loan terms to preview the contract." };
+    return { kicker: financingPreviewKicker(), ...financingPreviewCopy() };
 }
 export function financingPreviewHTML() {
-    if (financingPropertyMissing())
-        return financingPreviewEmptyHTML();
-    if (financingState.previewMode === "loan" && Object.values(financingLoanErrors()).some(Boolean))
-        return `<p class="t-body ink-2 financing-preview-copy">Enter valid loan terms to preview the contract.</p>`;
-    const preview = financingPreviewCopy();
-    return `<div class="financing-preview-head"><span class="t-micro g400">${esc(financingPreviewKicker())}</span><span class="t-label f12 g100">${esc(preview.title)}</span></div>
+    const preview = financingPreviewSlip();
+    const copy = preview.copy ? `<p class="t-body ink-2 financing-preview-copy">${esc(preview.copy)}</p>` : "";
+    if (!preview.title)
+        return copy;
+    const head = `<div class="financing-preview-head"><span class="t-micro g400">${esc(preview.kicker)}</span><span class="t-label f12 g100">${esc(preview.title)}</span></div>`;
+    if (!preview.metrics)
+        return head + copy;
+    return `${head}
     ${preview.focal ? `<div class="financing-focal"><span class="t-micro ink-3">${preview.focal[0]}</span><strong class="slip-amount g050">${esc(preview.focal[1])}</strong></div>` : ""}
     <div class="financing-metrics">${preview.metrics.map(([label, value]) => `<div><span class="t-micro ink-3">${label}</span><strong class="t-label f13 g100">${esc(value)}</strong></div>`).join("")}</div>
-    ${preview.copy ? `<p class="t-body ink-2 financing-preview-copy">${esc(preview.copy)}</p>` : ""}
+    ${copy}
     ${preview.note ? `<p class="t-micro ink-3 financing-preview-note">${esc(preview.note)}</p>` : ""}`;
 }
 export function financingModeFieldsHTML() {

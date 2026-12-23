@@ -41,6 +41,7 @@ export interface RankingUser {
 export interface RankingsState {
   readonly account?: { readonly account?: RankingUser | null } | null;
   readonly phase: string;
+  readonly roomCode?: string | null;
   leaderboard: LeaderboardState;
   rankingSearchExpanded: boolean;
   rankingSearchQuery: string;
@@ -84,6 +85,8 @@ type Ledger = { readonly kind: "rows"; readonly rows: readonly RankedPlayer[]; r
 
 export interface RankingsPageModel {
   readonly revision: number;
+  // Set for the in-game copy of the ledger, which returns to the table.
+  readonly table: { readonly room: string } | null;
   readonly self: { readonly rank: string; readonly tone: "green" | "g-muted"; readonly stat: string };
   readonly syncLabel: string;
   readonly scope: { readonly id: RankingScope; readonly label: string; readonly choices: readonly Choice[] };

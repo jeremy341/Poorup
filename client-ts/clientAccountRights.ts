@@ -1,6 +1,11 @@
 import { esc } from './clientDom.js';
 import { closeSurface, openSurface } from './clientSurfaces.js';
 import { closeButtonHTML } from './clientCloseButton.js';
+import { hasClientRenderer, renderClientSlot } from './clientRenderer.js';
+
+import type {
+  AccountRightsFieldModel, AccountRightsFormModel, AccountRightsModel, AccountRightsSectionModel,
+} from '../client-v2/src/AccountRights';
 
 import type {
   AccountLifecycleEvent, AccountLifecycleState, AccountRightsHooks, OwnerRightsAccount, OwnerRightsState,
@@ -32,28 +37,35 @@ const ACCOUNT_STORAGE_KEYS = [
 ];
 let host: AccountRightsHooks = { state: null, emitServer: () => {}, announce: () => {}, refresh: () => {} };
 
-const EXPORT_DATA_BUTTON = '<button class="btn-dark" type="button" data-account-export>DOWNLOAD MY DATA</button>';
+const EXPORT_DATA_BUTTON: AccountRightsSectionModel['actions'][number] = {
+  attribute: 'data-account-export', className: 'btn-dark', label: 'DOWNLOAD MY DATA'
+};
 
-const ACCOUNT_RIGHTS_SECTIONS = {
+const ACCOUNT_RIGHTS_SECTIONS: Readonly<Record<'pending' | 'active', Omit<AccountRightsSectionModel, 'copy'>>> = {
   pending: {
     sectionClass: 'account-rights account-rights-pending',
-    badgeTone: 'red',
+    badgeClass: 'red',
     badgeLabel: 'ACCOUNT STATUS',
     statusClass: 't-label f11',
-    statusId: '',
+    statusId: null,
     statusLabel: 'DELETION PENDING',
     heading: 'Your account is restricted',
-    actions: `${EXPORT_DATA_BUTTON}<button class="btn-dark" type="button" data-account-cancel-deletion>CANCEL DELETION</button>`
+    actions: [EXPORT_DATA_BUTTON, { attribute: 'data-account-cancel-deletion', className: 'btn-dark', label: 'CANCEL DELETION' }]
   },
   active: {
     sectionClass: 'account-rights',
-    badgeTone: 'g400',
+    badgeClass: 'g400',
     badgeLabel: 'DATA RIGHTS',
     statusClass: 't-micro ink-3',
     statusId: 'account-rights-status',
     statusLabel: 'ACCOUNT CONTROLS',
     heading: 'Manage your account data',
-    actions: `${EXPORT_DATA_BUTTON}<button class="btn-dark" type="button" data-account-revoke-sessions>REVOKE OTHER SESSIONS</button><button class="btn-dark" type="button" data-recovery-email>RECOVERY EMAIL</button><button class="cta-red" type="button" data-account-delete>DELETE ACCOUNT</button>`
+    actions: [
+      EXPORT_DATA_BUTTON,
+      { attribute: 'data-account-revoke-sessions', className: 'btn-dark', label: 'REVOKE OTHER SESSIONS' },
+      { attribute: 'data-recovery-email', className: 'btn-dark', label: 'RECOVERY EMAIL' },
+      { attribute: 'data-account-delete', className: 'cta-red', label: 'DELETE ACCOUNT' }
+    ]
   }
 };
 
@@ -115,28 +127,34 @@ function rightsSectionCopy(state: RightsState, accountState: RightsMarkupInput, 
   if (state === 'pending') {
     const due = safeDate(accountState.dueAt || normalized.dueAt);
     const dueLabel = due ? new Date(due).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'AFTER THE GRACE PERIOD';
-    return `Final deletion is scheduled for ${esc(dueLabel)}. Profile recovery, export, cancellation, and sign out remain available.`;
+    return `Final deletion is scheduled for ${dueLabel}. Profile recovery, export, cancellation, and sign out remain available.`;
   }
   return 'Export a copy, revoke other sessions, or set a verified recovery email. Deletion starts a 30-day recovery period.';
-}
-
-function rightsSectionMarkup(state: RightsState, accountState: RightsMarkupInput, normalized: Pick<RightsMarkupInput, 'dueAt'>) {
-  if (state !== 'active' && state !== 'pending') return '';
-  const section = ACCOUNT_RIGHTS_SECTIONS[state];
-  const statusId = section.statusId ? ` id="${section.statusId}"` : '';
-  return `<section class="${section.sectionClass}" aria-labelledby="account-rights-heading"><div class="account-rights-head"><span class="t-micro ${section.badgeTone}">${section.badgeLabel}</span><span class="${section.statusClass}" role="status" aria-live="polite"${statusId}>${section.statusLabel}</span></div><h3 class="t-label f12 g100" id="account-rights-heading">${section.heading}</h3><p class="t-micro ink-3">${rightsSectionCopy(state, accountState, normalized)}</p><div class="account-rights-actions">${section.actions}</div></section>`;
 }
 
 function isAdminAccount(accountState: RightsMarkupInput) {
   return accountState.isAdmin === true || accountState.account?.isAdmin === true;
 }
 
-export function accountRightsMarkup(accountState: RightsMarkupInput = {}) {
+// The one projection both renderers print.
+function accountRightsModel(accountState: RightsMarkupInput): AccountRightsModel {
   const normalized = accountState.state ? accountState : normalizeAccountRights(accountState);
   const state = normalized.state || 'guest';
-  let body = rightsSectionMarkup(state, accountState, normalized);
-  if (isAdminAccount(accountState) && state !== 'guest') body += operatorSectionMarkup();
-  return body;
+  const section = state === 'active' || state === 'pending'
+    ? { ...ACCOUNT_RIGHTS_SECTIONS[state], copy: rightsSectionCopy(state, accountState, normalized) }
+    : null;
+  return { section, operator: isAdminAccount(accountState) && state !== 'guest' };
+}
+
+function rightsSectionMarkup(section: AccountRightsSectionModel) {
+  const statusId = section.statusId ? ` id="${section.statusId}"` : '';
+  const actions = section.actions.map(action => `<button class="${action.className}" type="button" ${action.attribute}>${action.label}</button>`).join('');
+  return `<section class="${section.sectionClass}" aria-labelledby="account-rights-heading"><div class="account-rights-head"><span class="t-micro ${section.badgeClass}">${section.badgeLabel}</span><span class="${section.statusClass}" role="status" aria-live="polite"${statusId}>${section.statusLabel}</span></div><h3 class="t-label f12 g100" id="account-rights-heading">${section.heading}</h3><p class="t-micro ink-3">${esc(section.copy)}</p><div class="account-rights-actions">${actions}</div></section>`;
+}
+
+export function accountRightsMarkup(accountState: RightsMarkupInput = {}) {
+  const { section, operator } = accountRightsModel(accountState);
+  return (section ? rightsSectionMarkup(section) : '') + (operator ? operatorSectionMarkup() : '');
 }
 
 function assignDeletionState(account: OwnerRightsAccount, { active, dueAt = null, requestedAt = null, requestId = null }: {
@@ -236,29 +254,53 @@ function closeAccountDialog() {
   closeSurface('#account-modal');
 }
 
-function accountFieldMarkup(labelText: string, inputMarkup: string) {
-  return `<label class="account-field"><span class="t-label f12 g-muted">${esc(labelText)}</span>${inputMarkup}</label>`;
+const PASSWORD_FIELD: AccountRightsFieldModel = {
+  label: 'Current password', id: 'account-rights-password', type: 'password', autoComplete: 'current-password'
+};
+
+const RIGHTS_FORM_FIELDS: Readonly<Record<RightsFormKind, readonly AccountRightsFieldModel[]>> = {
+  delete: [PASSWORD_FIELD, {
+    label: 'Type DELETE ACCOUNT', id: 'account-rights-phrase', autoComplete: 'off',
+    describedBy: 'account-rights-form-error', placeholder: 'DELETE ACCOUNT'
+  }],
+  cancel: [PASSWORD_FIELD],
+  recovery: [{ label: 'Recovery email', id: 'account-rights-email', type: 'email', autoComplete: 'email' }, PASSWORD_FIELD]
+};
+
+function rightsFormModel(kind: RightsFormKind): AccountRightsFormModel {
+  return { ...(RIGHTS_FORM_COPY[kind] || RIGHTS_FORM_COPY.recovery), fields: RIGHTS_FORM_FIELDS[kind] || RIGHTS_FORM_FIELDS.recovery };
 }
 
-function passwordFieldMarkup() {
-  return accountFieldMarkup('Current password', '<input class="field" id="account-rights-password" type="password" autocomplete="current-password" required>');
+function optionalAttribute(name: string, value: string | undefined) {
+  return value ? ` ${name}="${value}"` : '';
 }
 
-function rightsFormFields(kind: RightsFormKind) {
-  if (kind === 'delete') return `${passwordFieldMarkup()}${accountFieldMarkup('Type DELETE ACCOUNT', '<input class="field" id="account-rights-phrase" required aria-describedby="account-rights-form-error" placeholder="DELETE ACCOUNT" autocomplete="off">')}`;
-  if (kind === 'cancel') return passwordFieldMarkup();
-  return `${accountFieldMarkup('Recovery email', '<input class="field" id="account-rights-email" type="email" autocomplete="email" required>')}${passwordFieldMarkup()}`;
+function rightsFieldMarkup(field: AccountRightsFieldModel) {
+  const attributes = `${optionalAttribute('type', field.type)}${optionalAttribute('aria-describedby', field.describedBy)}${optionalAttribute('placeholder', field.placeholder)}`;
+  return `<label class="account-field"><span class="t-label f12 g-muted">${esc(field.label)}</span><input class="field" id="${field.id}"${attributes} autocomplete="${field.autoComplete}" required></label>`;
 }
 
-function rightsFormMarkup(copy: FormCopy, fields: string) {
-  return `<div class="account-modal-body account-rights-dialog"><div class="account-modal-head"><div><div class="t-micro ${copy.badge}">ACCOUNT DATA DESK</div><h2 class="t-section g100" id="account-rights-dialog-title">${esc(copy.title)}</h2></div>${closeButtonHTML({ id: "account-rights-close", label: "Close account data dialog" })}</div><p class="t-body ink-2" id="account-rights-dialog-description">${esc(copy.description)}</p><form id="account-rights-form">${fields}<p class="account-form-error" id="account-rights-form-error" role="alert" aria-live="assertive"></p><button class="${copy.submitClass}" type="submit"><span class="${copy.submitTextClass}">${esc(copy.submitLabel)}</span></button></form></div>`;
+function rightsFormMarkup(form: AccountRightsFormModel) {
+  return `<div class="account-modal-body account-rights-dialog"><div class="account-modal-head"><div><div class="t-micro ${form.badge}">ACCOUNT DATA DESK</div><h2 class="t-section g100" id="account-rights-dialog-title">${esc(form.title)}</h2></div>${closeButtonHTML({ id: "account-rights-close", label: "Close account data dialog" })}</div><p class="t-body ink-2" id="account-rights-dialog-description">${esc(form.description)}</p><form id="account-rights-form">${form.fields.map(rightsFieldMarkup).join('')}<p class="account-form-error" id="account-rights-form-error" role="alert" aria-live="assertive"></p><button class="${form.submitClass}" type="submit"><span class="${form.submitTextClass}">${esc(form.submitLabel)}</span></button></form></div>`;
+}
+
+// A new body per opening, like the legacy markup rewrite: fields always start
+// empty, and the sign-in and edit views still replace the whole card.
+function paintRightsForm(card: HTMLElement, form: AccountRightsFormModel) {
+  if (!hasClientRenderer('accountRightsForm')) {
+    card.innerHTML = rightsFormMarkup(form);
+    return;
+  }
+  const body = document.createElement('div');
+  body.className = 'account-modal-body account-rights-dialog';
+  card.replaceChildren(body);
+  renderClientSlot('accountRightsForm', body, form);
 }
 
 function openRightsForm(kind: RightsFormKind, trigger: HTMLButtonElement) {
   const card = $('#account-card');
   if (!card) return;
-  const copy = RIGHTS_FORM_COPY[kind] || RIGHTS_FORM_COPY.recovery;
-  card.innerHTML = rightsFormMarkup(copy, rightsFormFields(kind));
+  paintRightsForm(card, rightsFormModel(kind));
   if (trigger instanceof HTMLElement) {
     const { setSurfaceReturnFocus } = host;
     setSurfaceReturnFocus?.(trigger);
@@ -270,8 +312,7 @@ function openRightsForm(kind: RightsFormKind, trigger: HTMLButtonElement) {
 }
 
 function fieldValue(id: string) {
-  // Keep the existing selector contract in this parity-only port.
-  return $<HTMLInputElement>(id)?.value || '';
+  return $<HTMLInputElement>(`#${id}`)?.value || '';
 }
 
 function requestFromServer<Event extends keyof RightsRequests>(eventName: Event, payload: RightsRequests[Event]): Promise<RightsAck> {
@@ -373,11 +414,21 @@ function triggerAccountDownload(response: RightsReply) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+let paintRevision = 0;
+
 export function renderAccountRights(account: OwnerRightsAccount | null | undefined = host.state?.account?.account) {
   const root = $('#account-rights-content');
   if (!root) return;
   const rights = normalizeAccountRights(account);
-  root.innerHTML = accountRightsMarkup({ ...rights, isAdmin: account?.isAdmin === true });
+  const view = { ...rights, isAdmin: account?.isAdmin === true };
+  if (hasClientRenderer('accountRights')) {
+    // Every paint replaces the nodes, as the markup rewrite does: a status
+    // message or a disabled button does not outlive it.
+    paintRevision += 1;
+    renderClientSlot('accountRights', root, { ...accountRightsModel(view), revision: paintRevision });
+    return;
+  }
+  root.innerHTML = accountRightsMarkup(view);
 }
 
 function openAdminConsole() {

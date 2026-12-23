@@ -1,6 +1,78 @@
 /* Chart panels. Colours, type and radii come from tokens only (styles/tokens.css). Hairlines are 1px. */
 
-.chart-figure { min-width: 0; display: grid; gap: var(--desk-space-2); }
+/* The names Bklit reads, filled from the desk tokens. The series are the accent against a neutral; the sparkline
+   stays neutral until a value is under pressure. */
+.chart-figure,
+.chart-spark {
+  --chart-series-primary: var(--desk-accent);
+  --chart-series-secondary: var(--desk-neutral-8);
+  --chart-line-primary: var(--chart-series-primary);
+  --chart-line-secondary: var(--chart-series-secondary);
+  --chart-foreground-muted: var(--desk-text-muted);
+  --chart-crosshair: var(--chart-baseline);
+  --chart-indicator-color: var(--chart-baseline);
+  --chart-indicator-secondary-color: var(--chart-grid);
+  --foreground: var(--desk-text);
+  --background: var(--desk-bg-surface);
+  --chart-spark-neutral: var(--desk-neutral-8);
+  --chart-spark-warn: var(--desk-warning-text);
+  --chart-spark-bad: var(--desk-error-text);
+}
+
+.chart-figure { min-width: 0; display: grid; gap: var(--desk-space-3); }
+.chart-spark { display: block; min-width: 0; }
+
+/* Text and marks inside the plot. */
+.chart-plot { height: 100%; }
+.chart-plot text { font-family: var(--desk-font-sans); font-size: var(--desk-text-micro); fill: var(--chart-label); }
+.chart-plot .chart-tick { font-family: var(--desk-font-mono); }
+.chart-plot .chart-axis-title { font-weight: var(--desk-weight-medium); }
+.chart-plot .chart-row-label { font-size: var(--desk-text-caption); fill: var(--chart-foreground); font-weight: var(--desk-weight-medium); }
+.chart-plot .chart-row-value,
+.chart-plot .chart-peak { font-family: var(--desk-font-mono); font-size: var(--desk-text-caption); fill: var(--chart-foreground); }
+.chart-baseline { stroke: var(--chart-baseline); stroke-width: 1; shape-rendering: crispEdges; }
+.chart-track { fill: var(--desk-bg-sunken); }
+.chart-track--gap { fill: transparent; stroke: var(--chart-baseline); stroke-dasharray: 3 2; }
+.chart-hatch-line { stroke: var(--chart-grid); stroke-width: 2; }
+.chart-gap-mark,
+.chart-gap-tick { stroke: var(--chart-gap-label); stroke-width: 1; stroke-dasharray: 3 2; }
+.chart-gap-tick--primary { stroke: var(--chart-series-primary); stroke-width: 2; }
+.chart-gap-tick--secondary { stroke: var(--chart-series-secondary); stroke-width: 2; }
+.chart-plot .chart-gap-text {
+  fill: var(--chart-gap-label);
+  stroke: var(--chart-background);
+  stroke-width: 6;
+  paint-order: stroke;
+}
+
+/* The Bklit tooltip box and its contents. */
+.chart-canvas .bg-chart-tooltip-background {
+  background: var(--chart-tooltip-background);
+  color: var(--chart-tooltip-foreground);
+  border: 1px solid var(--chart-grid);
+  box-shadow: var(--desk-shadow-floating);
+}
+.chart-tip { min-width: 11rem; max-width: 18rem; padding: var(--desk-space-2) var(--desk-space-3); font-size: var(--desk-text-caption); line-height: var(--desk-leading-caption); }
+.chart-tip p { margin: 0; }
+.chart-tip-title { font-weight: var(--desk-weight-semibold); padding-bottom: var(--desk-space-1); }
+.chart-tip-row { display: flex; align-items: center; gap: var(--desk-space-2); }
+.chart-tip-name { flex: 1; color: var(--chart-tooltip-muted); }
+.chart-tip-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chart-tip-footer { color: var(--chart-tooltip-muted); padding-top: var(--desk-space-1); }
+
+/* A window with nothing to draw: a short, quiet box in place of an empty plot. */
+.chart-blank {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  min-height: 6rem;
+  padding: var(--desk-space-4);
+  border: 1px dashed var(--chart-grid);
+  border-radius: var(--desk-radius-control);
+  color: var(--chart-label);
+  font-size: var(--desk-text-callout);
+}
+.chart-spark-empty { font-size: var(--desk-text-micro); }
 
 .chart-region {
   min-width: 0;
@@ -12,7 +84,6 @@
 }
 
 .chart-canvas { position: relative; width: 100%; min-width: 0; }
-.chart-canvas canvas { display: block; }
 
 .chart-legend {
   display: flex;
@@ -69,5 +140,26 @@
 .chart-skeleton { min-width: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .chart-canvas * { transition: none !important; animation: none !important; }
+  .chart-canvas *,
+  .chart-spark * { transition: none !important; animation: none !important; }
+}
+
+/* System colours for the marks; the two series stay apart as solid text colour against the highlight colour. */
+@media (forced-colors: active) {
+  .chart-figure,
+  .chart-spark {
+    --chart-series-primary: CanvasText;
+    --chart-series-secondary: Highlight;
+    --chart-label: CanvasText;
+    --chart-gap-label: CanvasText;
+    --chart-foreground: CanvasText;
+    --chart-background: Canvas;
+    --chart-grid: GrayText;
+    --chart-baseline: CanvasText;
+    --chart-spark-neutral: CanvasText;
+    --chart-spark-warn: CanvasText;
+    --chart-spark-bad: CanvasText;
+    --desk-bg-sunken: Canvas;
+  }
+  .chart-swatch { forced-color-adjust: none; }
 }

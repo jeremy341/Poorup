@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import type { DataState } from '../../lib/types';
 import { cn } from './cn';
+import { Metric } from './Metric';
 
 interface StatTileProps {
   id: string;
@@ -15,6 +17,9 @@ interface StatTileProps {
   className?: string;
   // Pages that write the missing state into the numeral slot turn the corner flag off, so it is not said twice.
   flag?: boolean;
+  // Optional sparkline slot and glyph, passed to Metric.
+  spark?: ReactNode;
+  icon?: LucideIcon;
 }
 
 // Pages format values before they reach a tile, so a missing value arrives as null, undefined or the
@@ -42,29 +47,32 @@ function StatDetails({ comparison, definition, footnote }: Pick<StatTileProps, '
     footnote ?? null,
   ].filter((line): line is string => Boolean(line));
   return (
-    <div className="stat-sub">
+    <>
       {lines.length ? lines.map(line => <span className="stat-line" key={line}>{line}</span>) : <span className="stat-line">&nbsp;</span>}
-    </div>
+    </>
   );
 }
 
 // Every tile has the same three rows: label, value and a sub-block that always renders, so tiles in a
 // row line up and an empty tile never collapses. The sample count sits at the top right.
 export function StatTile({
-  id, label, value, unit, state, sampleSize, definition, footnote, comparison, className, flag = true,
+  id, label, value, unit, state, sampleSize, definition, footnote, comparison, className, flag = true, spark, icon,
 }: StatTileProps) {
   const resolved: DataState = state ?? (isUnrecorded(value) ? 'unobserved' : 'zero');
   return (
-    <article className={cn('stat-tile', className)} data-testid="stat-tile" data-metric={id} data-state={resolved}>
-      <div className="stat-top">
-        <p className="stat-label">{label}</p>
-        <StatFlags state={resolved} flag={flag} sampleSize={sampleSize} />
-      </div>
-      <p className="stat-value">
-        {value ?? '—'}
-        {unit ? <span className="stat-unit">{unit}</span> : null}
-      </p>
-      <StatDetails comparison={comparison} definition={definition} footnote={footnote} />
-    </article>
+    <Metric
+      className={cn(resolved === 'unobserved' && 'stat-tile--empty', className)}
+      data-testid="stat-tile"
+      data-metric={id}
+      data-state={resolved}
+      label={label}
+      value={value ?? '—'}
+      unit={unit}
+      icon={icon}
+      spark={spark}
+      tone={resolved === 'unavailable' ? 'bad' : resolved === 'stale' ? 'warn' : 'default'}
+      flag={<StatFlags state={resolved} flag={flag} sampleSize={sampleSize} />}
+      detail={<StatDetails comparison={comparison} definition={definition} footnote={footnote} />}
+    />
   );
 }

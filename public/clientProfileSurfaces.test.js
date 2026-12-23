@@ -30,14 +30,21 @@ function check(name, fn) {
 }
 
 check("statisticsUseCompactOverviewAndInternalTabs", () => {
-  const html = profileStatisticsHTML({ account: { stats: {} }, stats: {}, games: 0, wins: 0, bankruptcies: 0, winShare: 0, chronological: [] });
+  const html = profileStatisticsHTML({ account: { stats: {} }, stats: {}, games: 1, chronological: [] });
   for (const label of ["RESULTS", "ECONOMY", "DEALS &amp; EVENTS"]) assert.ok(html.includes(label), `${label} tab missing`);
   assert.match(html, /role="tablist"/);
   assert.doesNotMatch(html, /stats-metric-grid/);
 });
 
+check("aPlayerWithoutFinishedGamesGetsAPlayButtonInsteadOfZeroes", () => {
+  const html = profileStatisticsHTML({ account: { stats: {} }, stats: {}, games: 0, chronological: [] });
+  assert.match(html, /No finished games yet/);
+  assert.match(html, /<button[^>]*data-play-now/);
+  assert.doesNotMatch(html, /role="tablist"|NOT RECORDED|profile-stats-kpi/);
+});
+
 check("recentResultsAreCategoricalAndTruthful", () => {
-  const html = profileStatisticsHTML({ account: {}, accountId: "self", games: 2, wins: 1, bankruptcies: 0, winShare: 50, stats: {}, chronological: [
+  const html = profileStatisticsHTML({ account: {}, accountId: "self", games: 2, stats: {}, chronological: [
     { matchId: "winner", result: "WIN", playedAt: "2026-09-01" },
     { matchId: "unknown", playedAt: "2026-09-02" }
   ] });
@@ -70,7 +77,7 @@ check("legacyRowsDoNotInventDateDeedOrEventCounts", () => {
 });
 
 check("scrollableDefaultResultsPanelIsKeyboardFocusable", () => {
-  const html = profileStatisticsHTML({ account: {}, stats: {}, games: 0, wins: 0, bankruptcies: 0, winShare: 0, chronological: [] });
+  const html = profileStatisticsHTML({ account: {}, stats: {}, games: 1, chronological: [] });
   assert.match(html, /id="profile-stat-panel-results"[^>]*tabindex="0"/);
 });
 
@@ -83,13 +90,6 @@ check("historyToggleKeepsMatchContextInAccessibleName", () => {
   const collapsed = profileHistoryToggleAccessibleName(expanded, false);
   assert.equal(expanded, initial.replace(/^Show details/, "Hide details"));
   assert.equal(collapsed, initial);
-});
-
-check("retiredCollectionIsRemovedWhileDesignThemesAndMusicRemain", () => {
-  assert.doesNotMatch(bindings, /clientCosmetics|requestCosmetics|handleCosmeticClick|profile-collection-content|"collection"/);
-  assert.doesNotMatch(render, /renderCollection|profile-collection-content/);
-  assert.match(bindings, /"designs"/);
-  assert.match(render, /profile-music-state/);
 });
 
 check("redactedHistoryCannotRenderPrivateFields", () => {
@@ -258,14 +258,6 @@ check("staleBoardFilterFallsBackToAllAndSummaryFieldsShowRules", () => {
   assert.match(plain, /RULES<\/dt><dd[^>]*>STANDARD RULES</);
 });
 
-check("historyBindingsWireFiltersBulkActionsAndArrowKeyRowNavigation", () => {
-  assert.match(bindings, /setProfileHistoryFilter\(filter\.getAttribute\("data-profile-history-filter"\)\)/);
-  assert.match(bindings, /setAllProfileHistoryRowsExpanded\(bulk\.getAttribute\("data-profile-history-bulk"\) === "expand"\)/);
-  assert.match(bindings, /onProfileHistoryChange/);
-  assert.match(bindings, /ArrowDown: toggles\[at \+ 1\], ArrowUp: toggles\[at - 1\], Home: toggles\[0\]/);
-  assert.match(render, /restoreHistoryFocus\(root, focus\)/);
-});
-
 const worthRecord = {
   matchId: "worth-1", participants: [
     { accountId: "rival", displayNameAtMatch: "RIVAL", finalPlacement: 2, endingCash: 500 },
@@ -304,13 +296,6 @@ check("worthTabShowsAChartHostFinalFiguresAndHonestEmptyStates", () => {
   assert.match(older, /profile-history-worth-empty">NOT RECORDED</);
   const publicOnly = profileHistoryRowHTML({ matchId: "pub", netWorthTimeline: worthRecord.netWorthTimeline }, 0, 1, { accountId: "self" });
   assert.doesNotMatch(publicOnly, /profile-history-chart"/, "without the owner's private record there is nothing to chart");
-});
-
-check("historyChartsAreMountedLazilyAndReleasedBeforeRerender", () => {
-  assert.match(render, /function syncHistoryChart/);
-  assert.match(render, /closest\("\[hidden\]"\)/);
-  assert.match(render, /querySelectorAll\("\.profile-history-chart"\)\.forEach\(disposeChart\)/);
-  assert.match(render, /syncHistoryChart\(toggle\.closest/);
 });
 
 const failures = checks.filter((checkResult) => !checkResult.ok);

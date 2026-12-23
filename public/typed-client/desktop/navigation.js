@@ -43,14 +43,14 @@ export function createHomeNavigation(host) {
             host.renderHome();
         }
     }
-    // Showing the Join Room form never emits a room action.
+    // Play Now elsewhere on the site runs the same matchmaking as the home button.
     function openPlayNow() {
         host.leaveRoomForHome();
         if (!host.isHome())
             return;
         host.setHomeTab('play');
         host.renderHome();
-        host.openRoomsModal('join');
+        document.getElementById('play-now-btn')?.click();
     }
     function onHomeNavClick(button) {
         const tab = button.dataset.homeTab;
@@ -85,6 +85,8 @@ export function createHomeNavigation(host) {
         // About content has its own existing URL/modified-click controller.
         if (clicked.closest('#about-page-content'))
             return;
+        if (clicked.closest('[data-play-now]'))
+            return openPlayNow();
         const top = clicked.closest('[data-top-surface]');
         if (top)
             return onTopSurfaceClick(top);

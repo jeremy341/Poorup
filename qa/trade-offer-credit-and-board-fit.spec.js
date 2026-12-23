@@ -1,4 +1,4 @@
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 
 async function showOffer(page, renderer) {
@@ -139,7 +139,7 @@ async function createRound(page, browser, boardVariant) {
   await page.locator('#setup-start-btn').click();
   await page.locator('[data-setting="boardVariant"]').selectOption(boardVariant);
   await openApp(guest, new URL('/', page.url()).href);
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('LAYOUT GUEST');
   await guest.locator('#join-room-submit').click();
@@ -157,7 +157,7 @@ async function createRound(page, browser, boardVariant) {
 }
 
 for (const boardVariant of ['standard-40', 'metro-52']) {
-  test(`${boardVariant} fills the center without overlapping turn controls`, async ({ page, browser }, testInfo) => {
+  test(`${boardVariant} fills the center without overlapping turn controls`, { tag: '@tablet' }, async ({ page, browser }, testInfo) => {
     const guestContext = await createRound(page, browser, boardVariant);
     try {
       await expect(page.locator('#board-grid .tile')).toHaveCount(boardVariant === 'metro-52' ? 52 : 40);

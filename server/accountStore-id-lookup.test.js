@@ -1,6 +1,7 @@
 // getAccountById is on the cookie-session fallback and runs per participant in recordGameResults,
 // so it must not copy the account map into an array on every call. The id index must stay
 // correct through purge, rollback and re-registration, and keep lookups independent of count.
+import './cheapScrypt.testSupport.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

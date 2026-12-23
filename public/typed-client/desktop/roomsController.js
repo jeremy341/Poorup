@@ -540,7 +540,7 @@ export function createRoomsController(ui) {
     }
     function bindRoomsOpeners() {
         $("#open-create-btn")?.addEventListener("click", () => openRoomsModal("create"));
-        $("#play-now-btn")?.addEventListener("click", () => openRoomsModal("join"));
+        $("#join-code-btn")?.addEventListener("click", () => openRoomsModal("join"));
         $("#rooms-close")?.addEventListener("click", closeRoomsModal);
         $("#rooms-scrim")?.addEventListener("click", closeRoomsModal);
     }

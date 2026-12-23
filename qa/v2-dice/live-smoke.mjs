@@ -34,7 +34,7 @@ async function openSeat(label, { reduce = false, noWebGL = false } = {}) {
   });
 }
 async function join(seat, room, appearance) {
-  await seat.page.locator('#play-now-btn').click();
+  await seat.page.locator('#join-code-btn').click();
   await seat.page.locator('#room-join').fill(room);
   await seat.page.locator('#join-nickname').fill(seat.label);
   await seat.page.locator('#join-room-submit').click();

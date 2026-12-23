@@ -40,11 +40,17 @@ function suiteEnvironment(suite, shard) {
   return environment;
 }
 
+// Node 22 runs a TypeScript suite by stripping its types; the flag is a no-op
+// on releases that already do so by default.
+function nodeArguments(absolutePath) {
+  return absolutePath.endsWith('.ts') ? ['--experimental-strip-types', absolutePath] : [absolutePath];
+}
+
 function runSuite(suite, shard) {
   const absolutePath = path.resolve(process.cwd(), suite);
   if (!existsSync(absolutePath)) return { suite, status: 1, elapsedMs: 0, error: 'Test file does not exist.' };
   const startedAt = Date.now();
-  const result = spawnSync(process.execPath, [absolutePath], {
+  const result = spawnSync(process.execPath, nodeArguments(absolutePath), {
     stdio: 'inherit',
     env: suiteEnvironment(suite, shard),
     timeout: SUITE_TIMEOUT_MS,
@@ -68,7 +74,7 @@ function runSuiteParallel(suite, shard, slot) {
     const startedAt = Date.now();
     const env = suiteEnvironment(suite, shard);
     env.PORT = String(8100 + slot);
-    const child = spawn(process.execPath, [absolutePath], { env });
+    const child = spawn(process.execPath, nodeArguments(absolutePath), { env });
     let output = '';
     const capture = (chunk) => {
       output += chunk;
@@ -94,21 +100,33 @@ function runSuiteParallel(suite, shard, slot) {
   });
 }
 
+// Longest recorded suite first, so a slow one never starts last and holds the
+// whole run open on its own. Suites without a record keep manifest order.
+function longestFirst(selected) {
+  const timings = loadTimings(TIMINGS_BASELINE_PATH) || {};
+  return [...selected].sort((a, b) => (timings[b] || 0) - (timings[a] || 0));
+}
+
 async function runSelected(selected, shard, parallelism) {
   if (parallelism <= 1 || selected.length < 2) return selected.map(suite => runSuite(suite, shard));
-  const results = new Array(selected.length);
+  const queue = longestFirst(selected);
+  const results = new Array(queue.length);
+  // A slot, and so its PORT, is reused only after the suite holding it exits.
+  const freeSlots = Array.from({ length: parallelism }, (_v, slot) => slot);
   let cursor = 0;
   let done = 0;
   await new Promise((allDone) => {
     function launch() {
-      while (cursor < selected.length && cursor - done < parallelism) {
+      while (cursor < queue.length && freeSlots.length) {
         const index = cursor;
+        const slot = freeSlots.shift();
         cursor += 1;
-        runSuiteParallel(selected[index], shard, index % parallelism).then((result) => {
+        runSuiteParallel(queue[index], shard, slot).then((result) => {
           results[index] = result;
+          freeSlots.push(slot);
           done += 1;
           launch();
-          if (done === selected.length) allDone();
+          if (done === queue.length) allDone();
         });
       }
     }

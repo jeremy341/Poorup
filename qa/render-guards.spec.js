@@ -16,7 +16,7 @@ async function startTwoPlayerGame(page, context, code) {
 
   await guest.goto('/');
   await guest.locator('#home-alias').fill('RGGUEST');
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('RGGUEST');
   await guest.locator('#join-room-submit').click();
@@ -65,7 +65,7 @@ test('unchanged renders leave the rail, dice and top bar DOM alone and changed s
     body.scrollTop = 17;
     const scrollBefore = body.scrollTop;
     const focusable = body.querySelector('button, [tabindex], a, summary');
-    focusable?.focus();
+    focusable?.focus({ preventScroll: true });
     const focused = document.activeElement;
 
     const records = [];

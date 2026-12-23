@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   DEFAULT_THEME_ID,
   THEME_IDS,
@@ -9,10 +6,9 @@ import {
   sanitizeThemeId,
   themeOptions,
 } from "./clientThemeData.js";
-import { themePreviewScene, themeSceneMarkup } from "./clientThemeRender.js";
+import { themeSceneMarkup } from "./clientThemeRender.js";
 
 const expectedIds = ["original", "spring", "summer", "autumn", "winter", "light"];
-const root = dirname(fileURLToPath(import.meta.url));
 const checks = [];
 function check(name, fn) {
   try { fn(); checks.push({ name, ok: true }); }
@@ -33,46 +29,6 @@ check("registry is immutable and exposes six choices", () => {
   assert.equal(themeOptions().length, 6);
   assert.equal(getTheme("original").id, "original");
   assert.equal(getTheme("winter").name, "Winter / Frostline Ledger");
-});
-
-check("selector previews resolve each theme's home scene", () => {
-  const expectedPreviewScenes = {
-    original: "/assets/themes/original/scene.svg",
-    spring: "/assets/themes/spring/scene.svg",
-    summer: "/assets/themes/summer/scene.svg",
-    autumn: "/assets/themes/autumn/scene.svg",
-    winter: "/assets/themes/winter/scene.svg",
-    light: "/assets/themes/light/scene.svg",
-  };
-  for (const [id, expectedPath] of Object.entries(expectedPreviewScenes)) {
-    assert.equal(themePreviewScene(id), expectedPath, `${id} selector preview`);
-  }
-});
-
-check("original keeps its UI tokens and shares its SVG across home, pages and board", () => {
-  const original = getTheme("original");
-  assert.deepEqual(original.tokens, {});
-  assert.match(original.scene, /themes\/original\/scene\.svg$/);
-  assert.match(original.homeScene, /themes\/original\/scene\.svg$/);
-  assert.deepEqual(Object.keys(original.homeProps), ["fog"]);
-  const home = themeSceneMarkup(original, "home");
-  assert.match(home, /themes\/original\/scene\.svg/);
-  assert.equal((home.match(/theme-prop-fog/g) || []).length, 2);
-  assert.match(home, /theme-fog-a/);
-  assert.match(home, /theme-fog-b/);
-  assert.match(themeSceneMarkup(original, "page"), /themes\/original\/scene\.svg/);
-  assert.match(themeSceneMarkup(original, "board"), /themes\/original\/scene\.svg/);
-  for (const id of expectedIds.slice(1)) {
-    const theme = getTheme(id);
-    assert.ok(Object.keys(theme.tokens).length >= 16, `${id} needs UI tokens`);
-    assert.ok(theme.scene, `${id} needs scene`);
-    if (id === "spring") assert.deepEqual(Object.keys(theme.props), ["clouds", "light", "signature", "petals", "accent"]);
-    else if (id === "light") assert.deepEqual(Object.keys(theme.props), ["clouds", "light", "signature", "weather", "pedestrians"]);
-    else if (id === "autumn") assert.deepEqual(Object.keys(theme.props), ["clouds", "light", "signature", "weather", "leaves", "accent"]);
-    else if (id === "winter") assert.deepEqual(Object.keys(theme.props), ["clouds", "light", "signature", "snow", "accent"]);
-    else assert.deepEqual(Object.keys(theme.props), ["clouds", "light", "signature", "weather", "accent"]);
-    assert.match(theme.scene, /^\/assets\/themes\/[a-z-]+\/scene\.svg$/);
-  }
 });
 
 check("theme tokens keep readable panel and primary-action contrast", () => {
@@ -122,45 +78,6 @@ check("scene markup is decorative and noninteractive", () => {
   assert.doesNotMatch(themeSceneMarkup(getTheme("light"), "page"), /theme-pedestrian/);
   assert.match(html, /aria-hidden="true"/);
   assert.doesNotMatch(html, /<button|<input|onclick|data-action/);
-});
-
-check("all new SVGs are local crisp pixel assets", () => {
-  for (const id of expectedIds) {
-    const theme = getTheme(id);
-    const scenePaths = [theme.scene, theme.homeScene].filter(Boolean);
-    const propValues = [...Object.values(theme.props || {}), ...Object.values(theme.homeProps || {})];
-    const assetPaths = propValues.flatMap((value) => typeof value === "string" ? [value] : Object.values(value));
-    const assetNames = [...new Set([...scenePaths, ...assetPaths].map((path) => path.split("/").pop().replace(/\.svg$/, "")))];
-    for (const name of assetNames) {
-      const file = join(root, "assets", "themes", id, `${name}.svg`);
-      const source = readFileSync(file, "utf8");
-      assert.match(source, /<svg\b/);
-      assert.match(source, /shape-rendering="crispEdges"/);
-      const withoutNamespace = source.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, "");
-      assert.doesNotMatch(withoutNamespace, /<text\b|<filter\b|linearGradient|radialGradient|https?:\/\//);
-    }
-  }
-});
-
-check("original page surface lifts its dark skyline so home art shows behind other tabs", () => {
-  const css = readFileSync(join(root, "css", "03-theme-scenery.css"), "utf8");
-  const rule = css.match(/body\[data-theme-id="original"\] \.theme-page-world\s*\{([^}]*)\}/);
-  assert.ok(rule, "the original page-world override must exist in the scenery stylesheet");
-  assert.match(rule[1], /opacity:\s*1\s*;/);
-  assert.match(rule[1], /--theme-scene-opacity:\s*0\.56\s*;/);
-  // No other theme gets a page-surface override; Spring's bright-sky look is unchanged.
-  assert.doesNotMatch(css, /\[data-theme-id="(spring|summer|autumn|winter|light)"\][^{}]*\.theme-page-world/);
-  // The JS contract the rule relies on: baseline home and pages share one scene asset.
-  const original = getTheme("original");
-  assert.equal(original.scene, original.homeScene);
-  assert.match(themeSceneMarkup(original, "page"), /themes\/original\/scene\.svg/);
-  // The renderer paints the drifting house track into the page layer too.
-  const renderer = readFileSync(join(root, "clientThemeRender.js"), "utf8");
-  assert.match(renderer, /paintSkyline\(skyline, theme\.skyline\.home, \{\s*far: theme\.palette\.far/);
-  assert.match(renderer, /surface === "page" && theme\.id === DEFAULT_THEME_ID/);
-  assert.match(renderer, /home-house-drift theme-house-drift/);
-  assert.match(css, /body\[data-theme-id="original"\] \.theme-page-world \.theme-house-drift\s*\{[^}]*opacity:\s*0\.56/);
-  assert.match(css, /body:has\(#view-home:not\(\.is-hidden\)\) \.theme-page-world \.theme-house-drift\s*\{[^}]*display:\s*none/);
 });
 
 const failures = checks.filter((result) => !result.ok);

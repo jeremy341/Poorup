@@ -21,7 +21,7 @@ for (const renderer of ['original', 'react']) {
       await guest.goto(route);
       await expect(guest.locator('html')).toHaveAttribute('data-poorup-client', activeRenderer);
       await guest.locator('#home-alias').fill('RDYGUEST');
-      const join = guest.locator('#open-join-btn:visible, #play-now-btn:visible');
+      const join = guest.locator('#open-join-btn:visible, #join-code-btn:visible');
       await join.click();
       await guest.locator('#room-join').fill(code);
       await guest.locator('#join-nickname').fill('RDYGUEST');

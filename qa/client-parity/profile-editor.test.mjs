@@ -79,6 +79,16 @@ test('a blank signed-in draft falls back to the preset, and an account write fai
   assert.equal(error.textContent, 'Fixture write rejected');
 });
 
+test('Profile opens on Overview unless the caller names a tab', () => {
+  const { editor, state } = editorFixture();
+  editor.openProfileEditor('home', profile.id);
+  assert.equal(state.profileTab, 'overview');
+  editor.openProfileEditor('home', profile.id, 'designs');
+  assert.equal(state.profileTab, 'designs');
+  editor.openProfileEditor('home');
+  assert.equal(state.profileTab, 'overview');
+});
+
 test('a rejected local design cap keeps the editor on its unsaved draft', () => {
   const { editor, state, status, calls } = editorFixture({ limited: true });
   editor.openProfileEditor('home');

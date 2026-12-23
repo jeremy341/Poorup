@@ -4,8 +4,6 @@ import { expect, test } from '@playwright/test';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 import { balanceTabs, degradedStatus, emptyBalance, emptyStatus, healthyBalance, healthyStatus, opsReads } from './admin-desk-fixtures.mjs';
 
-const REPRESENTATIVE = ['ipad-944x656', 'ipad-1366x1024', 'desktop-1920x1080'];
-
 async function mockApis(page, {
   status = healthyStatus,
   statusResponse = { code: 200 },
@@ -54,7 +52,7 @@ for (const scheme of ['light', 'dark']) {
   test.describe(`overview fixtures · ${scheme}`, () => {
     test.use({ colorScheme: scheme });
 
-    test('healthy overview captures all supported profiles', async ({ page }, testInfo) => {
+    test('healthy overview captures all supported profiles', { tag: '@tablet' }, async ({ page }, testInfo) => {
       await mockApis(page);
       await page.goto('/admin/overview');
       await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
@@ -62,18 +60,19 @@ for (const scheme of ['light', 'dark']) {
       await expect(page.getByRole('heading', { name: /needs? attention/ })).toHaveCount(0);
       await expect.poll(() => page.locator('.brand-mark').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
       await expect(page.getByTestId('stat-tile').filter({ hasText: 'Open connections' })).toContainText('24');
-      await expect(page.getByTestId('stat-tile').filter({ hasText: 'Room reconnects' })).toContainText('7');
+      await expect(page.getByRole('region', { name: 'Since server start' })).toContainText('7');
       await expect(page.getByTestId('freshness')).toContainText('Updated');
-      const chart = page.locator('canvas[role="img"]').first();
+      const chart = page.locator('.chart-canvas[role="img"]').first();
       await expect(chart).toBeVisible();
       await expect(chart).toHaveAttribute('aria-label', /matches started/);
-      await expect.poll(() => chart.evaluate(canvas => canvas.width)).toBeGreaterThan(0);
+      await expect(chart.locator('svg rect').first()).toBeAttached();
       await expectNoDocumentOverflow(page, true);
       await captureScreenshot(page, testInfo, { group: 'admin-desk', surfaceId: `healthy-${scheme}`, label: `Healthy overview · ${scheme}` });
     });
 
+    if (scheme === 'dark') return;
+
     test('degraded overview shows needs-attention links and a stale rollup', async ({ page }, testInfo) => {
-      test.skip(!REPRESENTATIVE.includes(testInfo.project.name), 'representative profile only');
       await mockApis(page, {
         status: degradedStatus,
         balance: { success: false, error: 'Rollup unavailable.' },
@@ -90,7 +89,6 @@ for (const scheme of ['light', 'dark']) {
     });
 
     test('denied session explains the gate without leaking data', async ({ page }, testInfo) => {
-      test.skip(!REPRESENTATIVE.includes(testInfo.project.name), 'representative profile only');
       await mockApis(page, { status: { success: false, error: 'Forbidden.' }, statusResponse: { code: 403 } });
       await page.goto('/admin/overview');
       await expect(page.getByText('Admin access required')).toBeVisible();
@@ -101,7 +99,6 @@ for (const scheme of ['light', 'dark']) {
     });
 
     test('unavailable status is distinct from zero and from denial', async ({ page }, testInfo) => {
-      test.skip(!REPRESENTATIVE.includes(testInfo.project.name), 'representative profile only');
       await mockApis(page, { status: { success: false, error: 'Temporarily unavailable.' }, statusResponse: { code: 503 } });
       await page.goto('/admin/overview');
       await expect(page.getByText('Status unavailable (503)')).toBeVisible();
@@ -109,7 +106,6 @@ for (const scheme of ['light', 'dark']) {
     });
 
     test('loading state is honest while the first request is in flight', async ({ page }, testInfo) => {
-      test.skip(!REPRESENTATIVE.includes(testInfo.project.name), 'representative profile only');
       await mockApis(page, { delayStatus: true });
       await page.goto('/admin/overview');
       await expect(page.getByRole('region', { name: 'Reading status' }).getByText('Reading the latest data.')).toBeVisible();
@@ -118,13 +114,13 @@ for (const scheme of ['light', 'dark']) {
     });
 
     test('empty server reads as not recorded, never as zero', async ({ page }, testInfo) => {
-      test.skip(!REPRESENTATIVE.includes(testInfo.project.name), 'representative profile only');
       await mockApis(page, { status: emptyStatus, balance: emptyBalance });
       await page.goto('/admin/overview');
       await expect(page.getByText('Nothing to measure yet')).toBeVisible();
-      await expect(page.getByTestId('stat-tile')).toHaveCount(9);
+      await expect(page.getByTestId('stat-tile')).toHaveCount(5);
       await expect(page.locator('[data-testid="stat-tile"][data-state="zero"]')).toHaveCount(0);
-      await expect(page.locator('[data-testid="stat-tile"][data-state="unobserved"]')).toHaveCount(9);
+      await expect(page.locator('[data-testid="stat-tile"][data-state="unobserved"]')).toHaveCount(5);
+      await expect(page.getByRole('region', { name: 'Since server start' }).getByText('Not recorded')).toHaveCount(4);
       await expect(page.getByText('Open connections')).toBeVisible();
       await captureScreenshot(page, testInfo, { group: 'admin-desk', surfaceId: `empty-${scheme}`, label: `Empty server · ${scheme}` });
     });
@@ -144,7 +140,8 @@ test.describe('shell contracts', () => {
     await expectNoDocumentOverflow(page, true);
     const pane = page.locator('.content');
     await expect.poll(() => pane.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-    await page.getByRole('combobox', { name: 'Desk section' }).selectOption('/release');
+    await page.getByRole('combobox', { name: 'Desk section' }).click();
+    await page.getByRole('option', { name: 'Release', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Release controls' })).toBeVisible();
     await expectNoDocumentOverflow(page, true);
     await expect.poll(() => pane.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
@@ -163,7 +160,7 @@ test.describe('shell contracts', () => {
     await mockApis(page);
     const response = await page.goto('/admin/overview');
     expect(await response.headerValue('content-security-policy')).toContain('script-src');
-    const chart = page.locator('canvas[role="img"]').first();
+    const chart = page.locator('.chart-canvas[role="img"]').first();
     await expect(chart).toBeVisible();
     await expect(chart).toHaveAttribute('aria-label', /matches started/);
     await chart.scrollIntoViewIfNeeded();
@@ -174,7 +171,7 @@ test.describe('shell contracts', () => {
     expect(await page.evaluate(() => window.adminDeskCspViolations)).toEqual([]);
   });
 
-  test('every desk page opens directly and displays its data', async ({ page }, testInfo) => {
+  test('every desk page opens directly and displays its data', { tag: '@tablet' }, async ({ page }, testInfo) => {
     await mockApis(page);
     const pages = [
       ['rooms', 'Rooms', 'Live rooms'], ['analytics/match-health', 'Match health', 'Match length'],
@@ -186,7 +183,7 @@ test.describe('shell contracts', () => {
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: section, exact: true })).toBeVisible();
       await expectNoDocumentOverflow(page);
-      if (REPRESENTATIVE.includes(testInfo.project.name)) await captureScreenshot(page, testInfo, { group: 'admin-desk', surfaceId: path.replaceAll('/', '-'), label: title });
+      await captureScreenshot(page, testInfo, { group: 'admin-desk', surfaceId: path.replaceAll('/', '-'), label: title });
     }
   });
 
@@ -206,7 +203,6 @@ test.describe('shell contracts', () => {
   });
 
   test('Release requires confirmation and reports three independent outcomes', async ({ page }, testInfo) => {
-    test.skip(!REPRESENTATIVE.includes(testInfo.project.name), 'representative profile only');
     await mockApis(page);
     let writes = 0;
     await page.route('**/admin/ops/maintenance', route => {
@@ -239,7 +235,7 @@ test.describe('shell contracts', () => {
     await expect(result).toContainText('Persistence unconfirmed');
     await expect(result).toContainText('Audit recorded');
     await page.getByRole('link', { name: 'View release audit' }).click();
-    await expect(page.getByLabel('Filter by area')).toHaveValue('release');
+    await expect(page.getByRole('combobox', { name: 'Filter by area' })).toHaveText('Release');
     await expect(page.getByText('admin-1234abcd')).toBeVisible();
     await expect(page.getByText('admin-99aa55bb')).toHaveCount(0);
   });
@@ -265,8 +261,7 @@ test.describe('shell contracts', () => {
     await expect(page.getByText('fixture-2.4')).toBeVisible();
   });
 
-  test('theme toggle, skip link and forced colors work with keyboard users', async ({ page }, testInfo) => {
-    test.skip(!REPRESENTATIVE.includes(testInfo.project.name), 'representative profile only');
+  test('theme toggle, skip link and forced colors work with keyboard users', { tag: '@tablet' }, async ({ page }, testInfo) => {
     await mockApis(page);
     await page.goto('/admin/overview');
     // Reset the sequential focus starting point: the shell focuses <main> on route entry.
@@ -290,7 +285,6 @@ test.describe('shell contracts', () => {
   });
 
   test('malformed JSON is classified, not rendered as data', async ({ page }, testInfo) => {
-    test.skip(!REPRESENTATIVE.includes(testInfo.project.name), 'representative profile only');
     await mockApis(page);
     // Last registration wins in Playwright, so the malformed body overrides the healthy fixture.
     await page.route('**/admin/ops/status', route => route.fulfill({ status: 200, contentType: 'application/json', body: 'not json' }));

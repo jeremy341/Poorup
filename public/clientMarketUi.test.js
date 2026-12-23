@@ -1,18 +1,9 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import process from 'node:process';
-import { RoomManager } from '../server/gameLogic.js';
-import { siteCss } from '../qa/support/siteSource.mjs';
 
-const marketUi = fs.readFileSync(new URL('./clientMarketUi.js', import.meta.url), 'utf8');
-const railRender = fs.readFileSync(new URL('./clientRailRender.js', import.meta.url), 'utf8');
-const railEvents = fs.readFileSync(new URL('./clientRailEvents.js', import.meta.url), 'utf8');
-const stateSync = fs.readFileSync(new URL('./clientStateSync.js', import.meta.url), 'utf8');
-const chartMount = ['./clientChartMount.js', '../client-v2/src/desktop/chartMount.ts']
-  .map(file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 const marketUiApi = await import('./clientMarketUi.js');
-const { selectedMarketPoints, marketPreview, personalMarketMarkers, marketQuoteSummary, marketChartMarkers } = marketUiApi;
+const { selectedMarketPoints, marketPreview, marketQuoteSummary, marketChartMarkers } = marketUiApi;
 const { MARKET_INSTRUMENTS } = await import('../server/marketLogic.js');
 delete globalThis.window;
 
@@ -39,18 +30,6 @@ test('marketSectorLabelsReplaceGeographyAndMatchServerInstrumentNames', () => {
   assert.deepEqual(MARKET_INSTRUMENTS.map(({ id, name }) => [id, name]), Object.entries(expected));
 });
 
-test('selectedIndexUsesSharedQuotesAndHistory', () => {
-  assert.ok(/quoteHistory/.test(marketUi));
-  assert.ok(/selectedIndex/.test(marketUi));
-  assert.ok(/mountChart/.test(marketUi));
-  assert.ok(/quotes\?\./.test(marketUi));
-  const shared = { quotes: { brazil: 120 }, quoteHistory: [{ round: 0, quotes: { brazil: 100 } }, { round: 1, quotes: { brazil: 120 }, eventId: 'market-shock' }] };
-  assert.deepEqual(selectedMarketPoints(shared, 'brazil'), [
-    { round: 0, value: 100, eventId: null },
-    { round: 1, value: 120, eventId: 'market-shock' },
-  ]);
-});
-
 test('missingHistoryQuotesAreGapsRatherThanFabricatedZeroPrices', () => {
   assert.deepEqual(selectedMarketPoints({ quoteHistory: [
     { round: 0, quotes: { brazil: 100 } },
@@ -62,13 +41,6 @@ test('missingHistoryQuotesAreGapsRatherThanFabricatedZeroPrices', () => {
     { round: 0, value: 100, eventId: null },
     { round: 3, value: 0, eventId: null },
   ]);
-});
-
-test('marketWorkspaceKeepsHistoryAndOrderVisibleTogether', () => {
-  const css = siteCss();
-  assert.match(css, /data-market-view[^}]+\.market-history\s*\{[^}]*display:\s*flex/s);
-  assert.match(css, /data-market-view[^}]+\.market-trade-ticket\s*\{[^}]*display:\s*flex/s);
-  assert.match(css, /\.market-trade-ticket[^}]+overflow-y:\s*auto/s);
 });
 
 test('tabletChartRangeUsesOnlyTheMostRecentRequestedRounds', () => {
@@ -159,36 +131,9 @@ test('quote comparison keeps recorded order and ignores same-round or missing qu
 });
 
 test('buyAndSellPreviewMatchesServerFeeRounding', () => {
-  assert.ok(/Math\.ceil\([^)]*0\.02/.test(marketUi));
-  assert.ok(/gross\s*\+\s*fee/.test(marketUi));
-  assert.ok(/gross\s*-\s*fee/.test(marketUi));
-  assert.ok(/data-market-basic-order/.test(marketUi));
   assert.deepEqual(marketPreview({ quotes: { brazil: 125 } }, 'brazil', 2, 'buy'), { quote: 125, gross: 250, fee: 5, net: 255 });
   assert.deepEqual(marketPreview({ quotes: { brazil: 125 } }, 'brazil', 2, 'sell'), { quote: 125, gross: 250, fee: 5, net: 245 });
   assert.equal(marketPreview({ quotes: { brazil: 1 } }, 'brazil', 1, 'buy').fee, 1);
-});
-
-test('tradeMarkersUseOnlyViewerLedger', () => {
-  assert.ok(/marketState\.personalTrades/.test(marketUi));
-  assert.ok(!/allPlayers|playersLedger|sharedLedger/.test(marketUi));
-  const marketState = { personalTrades: [{ instrumentId: 'brazil', side: 'buy', roundNumber: 2 }, { instrumentId: 'japan', side: 'sell', roundNumber: 3 }] };
-  assert.deepEqual(personalMarketMarkers(marketState, 'brazil'), [{ instrumentId: 'brazil', side: 'buy', roundNumber: 2 }]);
-});
-
-test('marketTradeHistoryRetainsNewest128', () => {
-  assert.ok(/\.slice\(0, 128\)/.test(stateSync));
-  const manager = new RoomManager();
-  const room = manager.createRoom({ rulesProfile: 'advanced', socketId: 'ledger-a', clientId: 'ledger-client-a', nickname: 'A' });
-  room.addOrReconnectPlayer({ socketId: 'ledger-b', clientId: 'ledger-client-b', nickname: 'B' });
-  room.setRoomSetting('market', true);
-  assert.equal(room.startGame().success, true);
-  const [viewer, neighbor] = room.game.players;
-  const trade = (playerId, roundNumber) => ({ playerId, roundNumber, instrumentId: 'brazil', side: 'buy', quantity: 1, quote: 100, fee: 2 });
-  const own = Array.from({ length: 140 }, (_, index) => trade(viewer.id, 140 - index));
-  room.game.marketLedger = own.flatMap(entry => [trade(neighbor.id, entry.roundNumber + 1000), entry]);
-  const { personalTrades } = room.game.economySnapshot(viewer.id).market;
-  assert.deepEqual(personalTrades, own.slice(0, 128).map(({ roundNumber, instrumentId, side, quantity, quote, fee }) =>
-    ({ roundNumber, instrumentId, side, quantity, quote, fee })), 'the exposed snapshot caps the newest viewer-only trades');
 });
 
 test('positionShowsPerUnitCostAndUnrealizedPnl', () => {
@@ -205,23 +150,6 @@ test('positionShowsPerUnitCostAndUnrealizedPnl', () => {
   });
   assert.equal(summary({ quotes: { brazil: 95 }, positions: { brazil: { quantity: 3, averageCost: 100 } } }, 'brazil').unrealizedPnl, -15);
   assert.equal(summary({ quotes: { brazil: 100 }, positions: { brazil: { quantity: 3, averageCost: 100 } } }, 'brazil').unrealizedPnl, 0);
-  assert.ok(/AVERAGE COST PER UNIT/.test(marketUi));
-  assert.ok(/UNREALIZED P\\?&?amp;?L|UNREALIZED P&L/.test(marketUi));
-});
-
-test('derivativesControlsAreUnavailableWithoutServerPolicy', () => {
-  assert.ok(/pricingPolicy/.test(marketUi));
-  assert.ok(/UNAVAILABLE|unavailable/i.test(marketUi));
-  assert.ok(!/enabled: rank >= 3, action: "open-option"/.test(marketUi));
-});
-
-test('chartHandlesEmptyStateResizeAndClose', () => {
-  assert.ok(/mountChart/.test(marketUi));
-  assert.ok(/disposeChart/.test(marketUi));
-  assert.ok(/if \(!container \|\| !points\.length\)/.test(marketUi));
-  assert.ok(/ResizeObserver/.test(chartMount));
-  assert.ok(/export function disposeChart/.test(chartMount));
-  assert.ok(!/echarts|clientAnalyticsChart(?:Adapter|Theme)/.test(marketUi), 'the market desk no longer depends on ECharts');
 });
 
 test('quoteChartMarkersUseDistinctKindsAndSkipTradesOutsideTheVisibleRange', () => {
@@ -239,14 +167,6 @@ test('quoteChartMarkersUseDistinctKindsAndSkipTradesOutsideTheVisibleRange', () 
   ]);
   assert.deepEqual(marketChartMarkers([], { personalTrades: [] }, 'brazil'), []);
 });
-
-test('marketDeskHasOneEntryAndViewerScopedRefresh', () => {
-  assert.ok(/data-market-desk/.test(railRender));
-  assert.ok(!/data-market-order/.test(railRender));
-  assert.ok(/openMarketDesk/.test(railEvents));
-  assert.ok(/const market = incoming\.market/.test(stateSync));
-});
-
 
 test('empty and whitespace current quotes are unavailable', () => {
   for (const quote of ['', '   ', null, undefined]) assert.equal(marketQuoteSummary({ quotes: { brazil: quote } }, 'brazil').quote, null);

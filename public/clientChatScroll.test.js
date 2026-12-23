@@ -1,9 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-const main = await readFile(new URL('./main.js', import.meta.url), 'utf8');
 const chatView = await import('./clientChatView.js');
-assert.match(main, /createTableCommunication\(state, \{/);
-assert.match(main, /bindChatScroll\(\);/);
 function test(name, run) { run(); console.log(`PASS ${name}`); }
 test('boundedChatRolloverDefersRenderPreservingAnchor', () => {
   const getChatRenderPlan = chatView?.getChatRenderPlan;

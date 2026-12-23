@@ -1,6 +1,7 @@
 // Friends-only and private achievements never reach a viewer
 // who is not allowed to see them, on every path that returns achievements
 // (player card, social summary, leaderboard board, leaderboard snapshot).
+import './cheapScrypt.testSupport.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

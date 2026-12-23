@@ -80,10 +80,11 @@ describe('OverviewPage', () => {
   it('states each readiness fact once, with no second health-check table repeating it', async () => {
     mocks.balance.mockRejectedValue({ kind: 'unavailable', message: 'x', status: 503, retryAfterSeconds: null });
     renderPage();
-    expect(await screen.findByText('Readiness')).toBeInTheDocument();
+    expect(await screen.findByText('Server status')).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Additional health checks' })).toBeNull();
-    const readinessTerms = [...document.querySelectorAll('.readiness-list dt')].map(term => term.textContent);
-    expect(readinessTerms).toEqual(['Backup', 'Storage', 'Restore', 'Release', 'Operator password']);
+    const checkNames = [...document.querySelectorAll('.check-name strong')].map(name => name.textContent);
+    // Problems first, each check listed once.
+    expect(checkNames).toEqual(['Unhandled errors', 'Action latency', 'Backup', 'Room restores', 'Storage']);
   });
 
   it('shows the latency withheld copy from the server minimum, without a duplicate sample line', async () => {

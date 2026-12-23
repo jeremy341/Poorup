@@ -33,7 +33,7 @@ textarea {
 }
 
 button { cursor: pointer; }
-button:disabled { cursor: not-allowed; opacity: 0.4; }
+button:disabled { cursor: not-allowed; opacity: 0.45; }
 
 a { color: var(--desk-accent-text); text-underline-offset: 2px; }
 
@@ -41,6 +41,12 @@ h1,
 h2,
 h3,
 p { margin: 0; }
+
+/* Thin themed scrollbars. Forced-colours mode restores the system ones. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--desk-border-strong) transparent;
+}
 
 /* Focus is visible everywhere: 2px accent outline, 2px offset. Inside scroll containers the outline sits
    inside the element (-2px) so it is never clipped by the scroll edge. */
@@ -105,10 +111,31 @@ p { margin: 0; }
   :focus-visible {
     outline-color: Highlight;
   }
+  * { scrollbar-color: auto; }
+  .listbox,
+  .menu,
+  .tooltip,
+  .disclosure,
+  .stat-tile {
+    border: 1px solid CanvasText;
+  }
+  .listbox-option[data-active='true'],
+  .menu-item:hover,
+  .menu-item:focus {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .switch::before { background: CanvasText; }
+  .switch:checked,
+  .checkbox:checked { background: Highlight; border-color: Highlight; }
+  .switch:checked::before { background: HighlightText; }
+  .checkbox:checked::before { background: HighlightText; }
+  .button:disabled { border-color: GrayText; color: GrayText; }
   .button,
   .segmented,
   .input,
   .textarea,
+  .theme-switch,
   .select,
   .status-badge,
   .badge,

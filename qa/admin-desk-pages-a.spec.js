@@ -1,17 +1,8 @@
-// Visual and state coverage for the Admin Desk pages restyled in the "pages A" pass: Overview, Rooms,
-// Match health, Economy and Bot usage. Every API response is mocked from the shared desk fixtures (or a
-// small override of them below). Each page is captured in six states, in light and dark, at four widths.
-// PNGs go to qa-artifacts/admin-desk-pages-a/<profile>/. Run through qa/admin-desk-run.mjs.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// Layout and state coverage for the Admin Desk Overview, Rooms, Match health, Economy and Bot usage pages.
+// Every API response is mocked. Run through qa/admin-desk-run.mjs.
 import { expect, test } from '@playwright/test';
 import { balanceTabs, degradedStatus, emptyBalance, emptyStatus, healthyBalance, healthyStatus, opsReads } from './admin-desk-fixtures.mjs';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = path.join(repoRoot, 'qa-artifacts', 'admin-desk-pages-a');
-const PROFILES = ['ipad-944x656', 'ipad-1024x768', 'ipad-1366x1024', 'desktop-1920x1080'];
-const SCHEMES = ['light', 'dark'];
 const STATES = ['healthy', 'degraded', 'unavailable', 'denied', 'loading', 'empty'];
 const PAGES = [
   { id: 'overview', path: '/admin/overview', heading: 'Overview', tab: 'overview' },
@@ -93,7 +84,7 @@ async function mockApis(page, target, state) {
   });
   await page.route('**/admin/analytics/balance*', route => {
     const tab = new URL(route.request().url()).searchParams.get('tab');
-    if (tab !== target) return route.fulfill({ json: healthyBalance });
+    if (tab !== target) return route.fulfill({ json: tab === 'bots' && target === 'bots' ? balanceFor(tab, state === 'healthy' || state === 'degraded' ? 'healthy' : state) : healthyBalance });
     return scenarioAnswer(route, state, () => balanceFor(tab, state));
   });
   await page.route(/\/admin\/ops\//, route => mockOpsRead(route, target, state));
@@ -128,25 +119,6 @@ async function expectRhythm(page) {
   for (const gap of gaps) expect(gap, 'stacked blocks keep a 16px rhythm').toBeGreaterThanOrEqual(15);
 }
 
-async function snap(page, profile, name) {
-  const dir = path.join(outDir, profile);
-  fs.mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: path.join(dir, `${name}.png`), animations: 'disabled' });
-}
-
-// The content pane owns the scroll, so the lower half of a long page is captured by moving the pane.
-async function snapSegments(page, profile, name) {
-  await snap(page, profile, `${name}-top`);
-  const scrollable = await page.evaluate(() => {
-    const pane = document.querySelector('.content');
-    return Boolean(pane && pane.scrollHeight > pane.clientHeight + 40);
-  });
-  if (!scrollable) return;
-  await page.evaluate(() => { const pane = document.querySelector('.content'); pane.scrollTop = pane.scrollHeight; });
-  await snap(page, profile, `${name}-bottom`);
-  await page.evaluate(() => { document.querySelector('.content').scrollTop = 0; });
-}
-
 function marker(page, state) {
   return page.getByTestId(`state-${state}`).first();
 }
@@ -175,29 +147,17 @@ const STATE_ASSERTIONS = {
   },
 };
 
-for (const scheme of SCHEMES) {
-  test.describe(`pages A · ${scheme}`, () => {
-    test.use({ colorScheme: scheme });
-
-    for (const target of PAGES) {
-      for (const state of STATES) {
-        test(`${target.id} · ${state}`, async ({ page }, testInfo) => {
-          const profile = testInfo.project.name;
-          test.skip(!PROFILES.includes(profile), 'pages A profiles only');
-          await mockApis(page, target.id, state);
-          await page.goto(target.path);
-          await expect(page.getByRole('heading', { name: target.heading, exact: true })).toBeVisible();
-          await STATE_ASSERTIONS[state](page, target.id);
-          await expectNoDocumentOverflow(page);
-          const name = `${target.id}-${state}-${scheme}`;
-          if (state === 'healthy' || state === 'degraded') {
-            await expectRhythm(page);
-            await snapSegments(page, profile, name);
-          } else {
-            await snap(page, profile, name);
-          }
-        });
-      }
-    }
-  });
+for (const target of PAGES) {
+  // Overview's other states have sharper assertions in admin-desk.spec.js.
+  for (const state of target.id === 'overview' ? ['healthy', 'degraded'] : STATES) {
+    const details = state === 'healthy' ? { tag: '@tablet' } : {};
+    test(`pages A · ${target.id} · ${state}`, details, async ({ page }) => {
+      await mockApis(page, target.id, state);
+      await page.goto(target.path);
+      await expect(page.getByRole('heading', { name: target.heading, exact: true })).toBeVisible();
+      await STATE_ASSERTIONS[state](page, target.id);
+      await expectNoDocumentOverflow(page);
+      if (state === 'healthy' || state === 'degraded') await expectRhythm(page);
+    });
+  }
 }

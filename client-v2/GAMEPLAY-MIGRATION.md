@@ -86,29 +86,7 @@ node scripts/build-client-gameplay.mjs --check
 npm run build
 npm run build:client
 npm run test:client-parity
-node qa/client-parity/gameplay-captures.mjs --checkout . --output /tmp/gameplay-1920 --width 1920 --height 1080
-node qa/client-parity/gameplay-captures.mjs --checkout . --output /tmp/gameplay-2560 --width 2560 --height 1440
 ```
-
-Add `--parlor` for the opt-in board-art and classic player-piece parity
-journey. The same deterministic roll and purchase go through the real loopback
-room and socket; the screenshots do not set game state directly. Add
-`--metro` for the larger board, `--keyboard --inspect` to open a tile with the
-keyboard, and `--hud-flight` to capture the server-priced flight state.
-`--reduced-motion` leaves the mid-roll HUD dice stable for still comparisons;
-the default motion journey asserts an intermediate position.
-Run `qa/client-parity/presence-captures.mjs` with the same checkout and viewport
-arguments for a three-seat idle/reactivate journey. It samples both countdown
-renderers without changing the server's removal deadline or the room state.
-Run `qa/client-parity/input-captures.mjs` for live chat retry, desktop board
-relayout, and the prison voucher and cash paths. `election-captures.mjs --split`
-checks that opposing ballots produce no policy in the real event log.
-Run `qa/client-parity/socket-composition-captures.mjs` for a received trade,
-neutral dismissal, same-tab recovery and cancellation, then a targeted loan
-offer and activation broadcast across both renderers.
-Run `qa/client-parity/application-entry-captures.mjs` to build a customized
-Metro table, recover the same match without the optional React bundle, and
-continue with real purchases and a tax-funded vacation pool.
 
 The staged output in `public/typed-client/gameplay/` is generated, not a second
 implementation. It lets clean static checkouts and production-only Node

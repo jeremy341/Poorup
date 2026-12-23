@@ -33,47 +33,45 @@ export class Vector2 {
 }
 
 export class Color {
-  constructor(color: string);
+  constructor(color?: string);
   readonly r: number;
   readonly g: number;
   readonly b: number;
+  setRGB(r: number, g: number, b: number): this;
 }
 
 export class Float32BufferAttribute {
   constructor(array: number[], itemSize: number);
+  readonly array: Float32Array;
+  needsUpdate: boolean;
 }
 
 export class BufferGeometry {
   name: string;
   setAttribute(name: 'position' | 'normal' | 'color', attribute: Float32BufferAttribute): this;
   setIndex(indices: number[]): this;
+  setDrawRange(start: number, count: number): void;
   computeBoundingBox(): void;
   computeBoundingSphere(): void;
   dispose(): void;
 }
 
-export const ShapeUtils: {
-  triangulateShape(contour: Vector2[], holes: Vector2[][]): [a: number, b: number, c: number][];
-};
-
 export const SRGBColorSpace: 'srgb';
-export const ACESFilmicToneMapping: 4;
-export const PCFSoftShadowMap: 2;
+export const BackSide: 1;
+export const DoubleSide: 2;
+export const NearestFilter: 1003;
 
 declare class Object3D {
   readonly position: Vector3;
-  readonly rotation: { x: number };
   readonly scale: Vector3;
   readonly quaternion: Quaternion;
   visible: boolean;
-  castShadow: boolean;
-  receiveShadow: boolean;
   renderOrder: number;
-}
-
-export class Scene extends Object3D {
+  frustumCulled: boolean;
   add(...nodes: Object3D[]): this;
 }
+
+export class Scene extends Object3D {}
 
 export class OrthographicCamera extends Object3D {
   constructor(left: number, right: number, top: number, bottom: number, near?: number, far?: number);
@@ -86,22 +84,6 @@ export class OrthographicCamera extends Object3D {
   lookAt(x: number, y: number, z: number): void;
   updateMatrixWorld(): void;
   updateProjectionMatrix(): void;
-}
-
-export class HemisphereLight extends Object3D {
-  constructor(skyColor: number, groundColor: number, intensity: number);
-}
-
-export class DirectionalLight extends Object3D {
-  constructor(color: number, intensity: number);
-  readonly target: Object3D;
-  readonly shadow: {
-    readonly camera: OrthographicCamera;
-    readonly mapSize: { set(width: number, height: number): void };
-    bias: number;
-    normalBias: number;
-    dispose(): void;
-  };
 }
 
 export class PlaneGeometry extends BufferGeometry {
@@ -117,24 +99,27 @@ interface MaterialOptions {
   opacity?: number;
   transparent?: boolean;
   depthWrite?: boolean;
-  toneMapped?: boolean;
-}
-
-export class MeshStandardMaterial extends Material {
-  constructor(options: MaterialOptions & { color?: number; vertexColors?: boolean; metalness?: number; roughness?: number });
-}
-
-export class ShadowMaterial extends Material {
-  constructor(options: MaterialOptions);
+  depthTest?: boolean;
+  side?: typeof BackSide | typeof DoubleSide;
 }
 
 export class MeshBasicMaterial extends Material {
-  constructor(options: MaterialOptions & { map?: CanvasTexture });
+  constructor(options: MaterialOptions & { color?: number });
 }
 
-export class CanvasTexture {
-  constructor(canvas: HTMLCanvasElement);
-  colorSpace: typeof SRGBColorSpace;
+export class ShaderMaterial extends Material {
+  constructor(options: MaterialOptions & {
+    vertexShader: string;
+    fragmentShader: string;
+    vertexColors?: boolean;
+    uniforms?: Record<string, { value: unknown }>;
+  });
+}
+
+export class WebGLRenderTarget {
+  constructor(width: number, height: number, options: { magFilter?: typeof NearestFilter; minFilter?: typeof NearestFilter });
+  readonly texture: unknown;
+  setSize(width: number, height: number): void;
   dispose(): void;
 }
 
@@ -147,11 +132,9 @@ export class Mesh<Geometry extends BufferGeometry, Surface extends Material> ext
 export class WebGLRenderer {
   constructor(options: { canvas: HTMLCanvasElement; context: WebGL2RenderingContext; alpha: boolean; antialias: boolean });
   outputColorSpace: typeof SRGBColorSpace;
-  toneMapping: typeof ACESFilmicToneMapping;
-  toneMappingExposure: number;
-  readonly shadowMap: { enabled: boolean; type: typeof PCFSoftShadowMap };
   setClearColor(color: number, alpha: number): void;
   setSize(width: number, height: number, updateStyle: boolean): void;
+  setRenderTarget(target: WebGLRenderTarget | null): void;
   render(scene: Scene, camera: OrthographicCamera): void;
   dispose(): void;
   forceContextLoss(): void;

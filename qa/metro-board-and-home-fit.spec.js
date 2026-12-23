@@ -1,4 +1,4 @@
-import { openApp } from './support/open-app.mjs';
+import { openApp } from './support/open-app.ts';
 import { test, expect } from '@playwright/test';
 
 test('Metro captions and artwork stay inside their cells at 1440x900', async ({ page }) => {

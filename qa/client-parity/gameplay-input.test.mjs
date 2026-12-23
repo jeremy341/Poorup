@@ -49,7 +49,7 @@ function inputHarness(react = false) {
     const node = elements.get(key);
     node.listeners.get('click')?.({currentTarget:node,target:target ?? node});
   };
-  for (const id of ['#brand-home','#topnav-room-copy','#hud-cash-action','#global-event-banner','#lobby-start-btn',
+  for (const id of ['#brand-home','#topnav-room-copy','#lobby-invite-copy','#hud-cash-action','#global-event-banner','#lobby-start-btn',
     '#turn-coach-close','#player-list','#pay-jail-fine','#use-jail-free','#board-frame','#roll-btn','#open-flight-desk']) {
     const listeners = new Map();
     elements.set(id,{listeners,disabled:false,addEventListener:(event,listener)=>listeners.set(event,listener)});

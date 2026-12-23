@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { casinoReelHTML } from './clientCasinoReel.js';
+import { casinoReelHTML, casinoReelModel } from './clientCasinoReel.js';
 
-const html = casinoReelHTML({
+const html = casinoReelHTML(casinoReelModel({
   transactionId: 'tx-1',
   spinId: 'spin-1',
   pocket: 0,
   resultColor: 'green',
   net: 350,
   presentation: { reelSeed: 'audit-seed', targetIndex: 32, durationMs: 4200 }
-});
+}));
 assert.equal((html.match(/data-pocket=/g) || []).length, 45);
 assert.equal(html.includes('data-reel-spin="spin-1"'), true);
 assert.equal(html.includes('data-reel-target="32"'), true);

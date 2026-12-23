@@ -4,6 +4,9 @@ import { buttonClassName } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useShellStatus } from '../shell/AppShell';
+import { SectionCard } from '../components/ui/Panel';
+import { NAV_SECTIONS } from '../lib/navigation';
+import './desk-pages.css';
 
 const noop = () => undefined;
 
@@ -26,6 +29,25 @@ export function NotFoundPage() {
           )}
         />
       </Card>
+      <SectionCard title="All desk pages">
+        <nav className="notfound-nav" aria-label="All desk pages">
+          {NAV_SECTIONS.map(section => (
+            <div key={section.label} className="subsection-plain">
+              <p className="subsection-title">{section.label}</p>
+              <ul>
+                {section.items.map(item => (
+                  <li key={item.to}>
+                    <Link className="notfound-link" to={item.to}>
+                      <item.icon size={16} aria-hidden="true" />
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+      </SectionCard>
     </div>
   );
 }

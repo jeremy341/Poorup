@@ -4,8 +4,12 @@ import type { ReactNode } from 'react';
 import { Tab, Tabs } from '../components/ui/Tabs';
 import { StateDisplay } from '../components/ui/StateDisplay';
 import { Skeleton, SkeletonTiles } from '../components/ui/Skeleton';
-import { formatCount, formatUtc } from '../lib/format';
-import type { AnalyticsBalance, ApiFailure, DataState, RangeKey } from '../lib/types';
+import { formatCount, formatSeconds, formatUtc } from '../lib/format';
+import type { AnalyticsBalance, ApiFailure, DataState, RangeKey, RateMeasure } from '../lib/types';
+import { SectionCard } from '../components/ui/Panel';
+import { DefinitionGrid } from '../components/ui/Layout';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import { Database } from 'lucide-react';
 
 import { api } from '../lib/api';
 import { readRange } from '../lib/ranges';
@@ -178,5 +182,41 @@ export function DeskSection({ id, title, note, children }: { id: string; title: 
       </div>
       {children}
     </section>
+  );
+}
+
+// A second tab of the same rollup, for a table below the headline numbers. It never drives the shell status:
+// the page's own tab does. `rows` is empty unless the server sent a `rows` list.
+export function useAnalyticsRows<Row>(tab: 'rulesets' | 'events', range: RangeKey): { rows: Row[]; status: 'loading' | 'success' | 'failure' } {
+  const load = useCallback((signal: AbortSignal) => api.balance(tab, range, signal), [tab, range]);
+  const { result } = useAdminResource(load, 60_000);
+  const rows = result.data ? readFirstBreakdown<{ rows?: unknown }>(result.data)?.rows : undefined;
+  return { rows: Array.isArray(rows) ? rows as Row[] : [], status: result.status };
+}
+
+// A table cell for a server rate: withheld, undefined and missing stay distinct words, never 0.
+export function measureCell(measure: RateMeasure | undefined, format: (value: number) => string): string {
+  if (measure?.suppressed) return 'Suppressed';
+  const value = asCount(measure?.value);
+  if (value !== undefined) return format(value);
+  return measure?.denominator === 0 ? 'Undefined' : 'Not recorded';
+}
+
+// The server's account of the rollup behind the page. A field it did not send reads "Not recorded".
+export function DataQualityCard({ data, extra = [] }: { data: AnalyticsBalance; extra?: ReadonlyArray<{ term: string; value: ReactNode }> }) {
+  const quality = data.dataQuality;
+  const count = (value: number | undefined) => asCount(value) === undefined ? undefined : formatCount(value);
+  const state = quality?.stale ? 'stale' : quality?.empty ? 'unknown' : quality?.fresh ? 'fresh' : 'unknown';
+  const label = quality?.stale ? 'Stale' : quality?.empty ? 'Empty' : quality?.fresh ? 'Fresh' : 'Not reported';
+  return (
+    <SectionCard title="Data quality" icon={Database} actions={<StatusBadge state={state} label={label} />}>
+      <DefinitionGrid layout="rows" items={[
+        { term: 'Rollup lag', value: asCount(quality?.lagSeconds) === undefined ? undefined : formatSeconds(quality?.lagSeconds) },
+        { term: 'Pending writes', value: count(quality?.pendingWrites) },
+        { term: 'Rejected events', value: count(quality?.rejectedEvents) },
+        { term: 'Schema version', value: count(quality?.schemaVersion) },
+        ...extra,
+      ]} />
+    </SectionCard>
   );
 }

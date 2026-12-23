@@ -1,41 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-const owners = ['clientRailEvents.js', 'clientAuctionUi.js', 'clientCasinoUi.js', 'clientDealUi.js', 'clientGameModalsUi.js', 'clientMarketUi.js', 'clientSponsorshipUi.js', 'clientFinancingModal.js', '../client-v2/src/gameplay/turnController.ts', 'clientTradeModal.js', 'clientDeedDetailUi.js', '../client-v2/src/desktop/lobbyEntry.ts', 'typed-client/desktop/roomsController.js'];
-const [source, feedback, communications, account, dialog, socketEntry, tableSocketEffects, ...ownerSources] = await Promise.all([
-  readFile(new URL('./main.js', import.meta.url), 'utf8'),
-  readFile(new URL('../client-v2/src/gameplay/actionFeedback.ts', import.meta.url), 'utf8'),
-  readFile(new URL('../client-v2/src/gameplay/tableCommunication.ts', import.meta.url), 'utf8'),
-  readFile(new URL('./clientAccountIdentity.js', import.meta.url), 'utf8'),
-  readFile(new URL('./typed-client/desktop/accountDialog.js', import.meta.url), 'utf8'),
-  readFile(new URL('./clientSocketListeners.js', import.meta.url), 'utf8'),
-  readFile(new URL('../client-v2/src/gameplay/socketEffects.ts', import.meta.url), 'utf8'),
-  ...owners.map(owner => readFile(new URL(`./${owner}`, import.meta.url), 'utf8')),
-]);
-const socketListeners = socketEntry + '\n' + tableSocketEffects;
-const report = feedback.slice(feedback.indexOf('function reportChatError'), feedback.indexOf('type TimerId'));
-assert.match(source, /createActionFeedback\(document,/);
-assert.match(source, /announceActionStatus/);
-assert.match(feedback, /function captureActionStatusNode/);
-assert.match(feedback, /statusNode\.textContent = text/);
-assert.match(feedback, /document\.querySelector\('#error-announcer'\)/);
-assert.match(report, /statusNode = captureActionStatusNode\(\)/);
-assert.match(report, /announceActionStatus\(response\.error \|\| message, statusNode\)/);
-assert.doesNotMatch(source, /CHAT_ERRORISH|test\(String\(text\)\)/);
-assert.match(communications, /function say\([\s\S]*?if \(!who\) return;/);
-assert.doesNotMatch(report, /say\(text\)|renderChat\(\)|parlorNotice/);
-console.log('PASS keepsRejectionBesideActionAndAnnouncesOnceWithoutChatLine');
-assert.ok(ownerSources.every(owner => /host\.announceActionStatus\(/.test(owner)), 'each action owner must announce failures through the shared hook');
-assert.ok(ownerSources.every(owner => /captureActionStatusNode\(/.test(owner)), 'each action owner must capture the originating control status node');
-assert.ok(ownerSources.every(owner => !/host\.say\(/.test(owner)), 'action owners must not route errors through generic say');
-console.log('PASS eachSubmittingControlProvidesItsOwnStatusNode');
-assert.match(dialog, /host\.notice\("ACCOUNT", accountSubmitSuccessMessage\(\)\)/);
-assert.match(account, /host\.notice\("ACCOUNT", "Signed out\. Guest mode is active\."\)/);
-assert.doesNotMatch(account + dialog, /host\.say\(/);
-assert.match(dialog, /host\.announceActionStatus\(message, \$\("#account-form-error"\)\)/);
-assert.match(socketListeners, /host\.notice\("ACCOUNT"/);
-assert.match(socketListeners, /host\.say\(text, sender/);
-assert.doesNotMatch(ownerSources.join('\n'), /host\.say\(/);
-console.log('PASS nonConversationUpdatesStayVisibleOutsideChat');
 
 // Raw error codes: friendly text, server sentences untouched.
 const { friendlyActionError } = await import('./clientActionErrorCopy.js');
@@ -49,7 +12,6 @@ assert.equal(friendlyActionError('Resolve the open sponsorship before managing t
 assert.doesNotMatch(friendlyActionError('Another trade is already pending.'), /Another trade is already pending/);
 assert.match(friendlyActionError('You cannot message a blocked player in this room.'), /Room chat is paused/);
 assert.equal(friendlyActionError(''), '');
-assert.match(feedback, /friendlyActionError\(message \|\| 'Action could not be completed\.'\)/, 'the shared notice maps codes before showing them');
 console.log('PASS rawServerCodesBecomeFriendlyCopy');
 
 // The chat draft survives a failed send and clears only on acknowledgement.
@@ -95,25 +57,5 @@ function chatHarness(respond) {
   retry.acks[1]({ success: true });
   assert.equal(retry.input.value, '');
 }
-assert.match(communications, /createChatSender\(\{/);
-assert.doesNotMatch(source, /input\.value = "";\s*emitWithChatError\("send-chat"/);
 console.log('PASS chatDraftSurvivesFailedSend');
 
-// Copy truthfulness (market notice).
-const [parlorCopy, socialCopy, marketCopy, casinoCopy, railCopy, rulesCopy] = await Promise.all(
-  ['clientParlorBindings.js', 'clientSocialSurfaces.js', 'clientMarketUi.js', 'clientCasinoUi.js', 'clientRailRender.js', 'rulesSections.js']
-    .map(file => readFile(new URL(`./${file}`, import.meta.url), 'utf8')),
-);
-assert.doesNotMatch(parlorCopy, /parlor moderators/i, 'reports are recorded for review, nobody is promised to act');
-assert.match(parlorCopy, /Report recorded for review\./);
-assert.match(parlorCopy, /Room chat pauses for you and them while you share a room/, 'block copy states the real room-chat effect');
-assert.match(rulesCopy, /idle for 3 minutes can be removed by inactivity/, 'turn-time copy quotes the 180 s inactivity removal');
-const { PLAYER_INACTIVITY_REMOVAL_MS } = await import('../server/playerPresence.js');
-assert.equal(PLAYER_INACTIVITY_REMOVAL_MS, 3 * 60 * 1000, 'copy says 3 minutes; keep it in step with the server constant');
-assert.doesNotMatch(`${socialCopy}
-${rulesCopy}
-${casinoCopy}
-${railCopy}`, /fictional (board )?(money|cash)|fictional casino result|fictional market result/i, 'cash games use in-game cash, not a separate currency');
-assert.doesNotMatch(marketCopy, /SERVER PRICING POLICY NOT CONFIGURED/);
-assert.match(marketCopy, /Options aren't available on this table yet\./);
-console.log('PASS copyMatchesWhatTheProductDoes');

@@ -29,8 +29,8 @@ export function createProfileEditor(host) {
         else if (tab.right > strip.right)
             tablist.scrollLeft += tab.right - strip.right;
     }
-    function setProfileTab(tab = "designs", focus = false) {
-        const next = PROFILE_TABS.find(value => value === tab) ?? "designs";
+    function setProfileTab(tab = "overview", focus = false) {
+        const next = PROFILE_TABS.find(value => value === tab) ?? "overview";
         state.profileTab = next;
         const root = $("#view-profile");
         if (root)
@@ -90,14 +90,15 @@ export function createProfileEditor(host) {
             tool: "paint", paintColor: "#f0d9ac",
         };
     }
-    function openProfileEditor(fromPhase, profileId) {
+    // Profile opens on Overview. Callers that mean "edit a design" name the tab.
+    function openProfileEditor(fromPhase, profileId, tab = fromPhase === "setup" ? "designs" : "overview") {
         clearProfileSubject();
         host.closeRoomsModal();
         state.homeReturnView = fromPhase === "setup" ? "setup-return" : "home";
         state.editingProfileId = profileId || null;
         const existing = profileId ? host.getProfileById(profileId) : null;
         state.profileDraft = existing ? draftFromSaved(existing) : draftFromAccount(state.account?.account);
-        state.profileTab = "designs";
+        state.profileTab = tab;
         renderProfileEditor();
         host.renderAccountPanel();
         renderProfileLibrary();
@@ -216,7 +217,7 @@ export function createProfileEditor(host) {
         const edit = closestTarget(e, "[data-profile-edit]");
         if (edit) {
             e.stopPropagation();
-            openProfileEditor("home", edit.dataset.profileEdit);
+            openProfileEditor("home", edit.dataset.profileEdit, "designs");
             return;
         }
         const id = closestTarget(e, "[data-profile-select]")?.dataset.profileSelect;
@@ -229,10 +230,10 @@ export function createProfileEditor(host) {
             host.notice(`You can only save up to ${maxProfiles} custom designs. Delete one to make room.`, "warning");
             return;
         }
-        openProfileEditor("home");
+        openProfileEditor("home", null, "designs");
     }
-    function openActiveDesign() {
-        openProfileEditor("home", typeof state.appearance === "string" ? state.appearance : null);
+    function openActiveAppearance(tab) {
+        openProfileEditor("home", typeof state.appearance === "string" ? state.appearance : null, tab);
     }
     function onProfileHeroAccountClick(e) {
         const trigger = closestTarget(e, "#profile-hero-account-btn");
@@ -378,7 +379,7 @@ export function createProfileEditor(host) {
         host.bindProfileHistoryControls();
         host.bindProfileAchievementsControls();
         host.getDocument().querySelectorAll("[data-global-profile-trigger]").forEach((button) => {
-            button.addEventListener("click", openActiveDesign);
+            button.addEventListener("click", () => openActiveAppearance("overview"));
         });
         $("#profile-main > .profile-hero")?.addEventListener("click", onProfileHeroAccountClick);
         $("#profile-overview-edit-btn")?.addEventListener("click", () => {
@@ -394,7 +395,7 @@ export function createProfileEditor(host) {
     }
     function bindProfileUi() {
         bindProfileNavigation();
-        $("#chair-edit-btn")?.addEventListener("click", openActiveDesign);
+        $("#chair-edit-btn")?.addEventListener("click", () => openActiveAppearance("designs"));
         $("#profile-library-new-btn")?.addEventListener("click", onNewDesign);
         $("#profile-library-save-btn")?.addEventListener("click", () => {
             saveProfileDesign({ asNew: !state.editingProfileId, stay: true });

@@ -21,7 +21,7 @@ const { state } = await import('../../public/clientState.js');
 
 const entries = {
   clientPlayerView: [
-    './clientDom.js', './clientSprites.js', './clientState.js', './clientHistoryFormat.js',
+    './clientDom.js', './clientSprites.js', './clientRenderer.js', './clientState.js', './clientHistoryFormat.js',
     './clientCloseButton.js', './typed-client/desktop/playerView.js',
   ],
   clientProfileStatistics: [
@@ -71,10 +71,7 @@ test('the existing Player Card uses the projected reply and retains the local se
   state.selectedPlayerView = 'profile';
   state.selectedPlayerRelationship = 'none';
   state.social = { friends: [] };
-  const holder = {
-    innerHTML: '', extra: '',
-    insertAdjacentHTML(where, html) { assert.equal(where, 'beforeend'); this.extra = html; },
-  };
+  const holder = { innerHTML: '' };
   playerCard = holder;
   const seat = state.selectedPlayer;
   player.publicPlayerAck({ success: false, player: { id: 'denied', displayName: 'DO NOT APPLY' } });
@@ -91,7 +88,7 @@ test('the existing Player Card uses the projected reply and retains the local se
   assert.match(holder.innerHTML, /data-player-action="vote-kick" disabled aria-describedby="player-votekick-help"/);
   assert.match(holder.innerHTML, /ACHIEVEMENTS<\/span><strong[^>]*>PRIVATE/);
   assert.doesNotMatch(holder.innerHTML, /774421|DO NOT APPLY|seat-wire|public-alias/);
-  assert.match(holder.extra, /NO PUBLIC MATCHES YET/);
+  assert.match(holder.innerHTML, /NO PUBLIC MATCHES YET/);
 });
 
 test('Statistics resolves the current signed-in owner for each render without using the selected card', () => {
@@ -106,7 +103,8 @@ test('Statistics resolves the current signed-in owner for each render without us
   statistics.bindProfileStatisticsControls();
   assert.deepEqual([...listeners.keys()], ['click', 'keydown']);
   statistics.renderProfileStatistics();
-  assert.match(statisticsRoot.innerHTML, /ACCOUNT HISTORY UNAVAILABLE/);
+  assert.match(statisticsRoot.innerHTML, /No finished games yet/);
+  assert.match(statisticsRoot.innerHTML, /data-play-now/);
   assert.doesNotMatch(statisticsRoot.innerHTML, /unrelated-|OTHER PROFILE|909090|PATROL VERIFIED/);
 
   const account = { id: 'signed-in-owner', stats: { gamesPlayed: 1, wins: 1 }, matchHistory: [{
@@ -117,9 +115,9 @@ test('Statistics resolves the current signed-in owner for each render without us
   }] };
   state.account = { account };
   statistics.renderProfileStatistics();
-  assert.doesNotMatch(statisticsRoot.innerHTML, /ACCOUNT HISTORY UNAVAILABLE|909090|signed-in-owner|unrelated-record/);
+  assert.doesNotMatch(statisticsRoot.innerHTML, /No finished games yet|909090|signed-in-owner|unrelated-record/);
   assert(statisticsRoot.innerHTML.includes('$' + (1300).toLocaleString()));
-  assert.match(statisticsRoot.innerHTML, /100%/);
+  assert.match(statisticsRoot.innerHTML, /1 ROUNDS/);
   assert.equal(statisticsRoot.innerHTML, statistics.profileStatisticsHTML(typedStats.summarizeProfileStatistics(account)));
   assert.deepEqual(writes, [], 'render and bind did not rewrite saved player data');
 });

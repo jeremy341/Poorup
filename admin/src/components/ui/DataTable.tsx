@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { cn } from './cn';
 
 export interface Column<T> {
@@ -67,9 +68,9 @@ function nextSort(sort: SortState, key: string): SortState {
 }
 
 const SORT_LABELS = {
-  asc: { aria: 'ascending', icon: '↑' },
-  desc: { aria: 'descending', icon: '↓' },
-  none: { aria: 'none', icon: '↕' },
+  asc: { aria: 'ascending', Icon: ArrowUp },
+  desc: { aria: 'descending', Icon: ArrowDown },
+  none: { aria: 'none', Icon: ArrowUpDown },
 } as const;
 
 function TableHeading<T>({ column, sort, toggle }: { column: Column<T>; sort: SortState; toggle: (column: Column<T>) => void }) {
@@ -79,7 +80,7 @@ function TableHeading<T>({ column, sort, toggle }: { column: Column<T>; sort: So
       {column.sortValue ? (
         <button className="sort-button" type="button" onClick={() => toggle(column)}>
           {column.header}
-          <span className="sort-hint" aria-hidden="true">{heading.icon}</span>
+          <heading.Icon className="sort-hint" size={13} aria-hidden="true" />
         </button>
       ) : column.header}
     </th>

@@ -27,7 +27,7 @@ const LADDER_PADS = {
 interface LadderRow {
   readonly pips: string;
   readonly label: string;
-  readonly rent: number | string | undefined;
+  readonly rent: number | string;
   readonly current: boolean;
 }
 
@@ -84,14 +84,13 @@ function utilityLabel(n: number) {
   return `${n} UTILITIES`;
 }
 
-function groupLadderRows({ tile, kind, rents }: { tile: DeedTile; kind: GroupLadderKind; rents: readonly number[] }): LadderRow[] {
+function groupLadderRows({ tile, kind, rents }: { tile: DeedTile; kind: GroupLadderKind; rents: readonly number[] }): Omit<LadderRow, "pips">[] {
   const { size, owned, paused } = rentGroupFor(tile);
   const utility = kind === "utility";
-  const pips = utility ? bulbOrFaucetHTML(tile) : airportOrTrainHTML(tile);
   const tiers = utility ? UTILITY_DICE_MULTIPLIERS.map(value => `${value}× DICE`) : rents;
   return tiers.slice(0, size).map((rent, index) => {
     const tier = index + 1;
-    return { pips, label: utility ? utilityLabel(tier) : railroadLabel(tier, tile), rent, current: !paused && tier === owned };
+    return { label: utility ? utilityLabel(tier) : railroadLabel(tier, tile), rent, current: !paused && tier === owned };
   });
 }
 
@@ -102,9 +101,18 @@ export function deedLadderHTML(tile: DeedTile, currentLevel = houseLevel(tile)) 
   const { kind } = tile;
   if (kind === "property") return propertyLadderHTML(table, tile, currentLevel);
   if (kind !== "railroad" && kind !== "utility") return "";
+  const pips = kind === "utility" ? bulbOrFaucetHTML(tile) : airportOrTrainHTML(tile);
   return groupLadderRows({ tile, kind, rents: table.rents })
-    .map(row => ladderRowHTML(row, LADDER_PADS[kind]))
+    .map(row => ladderRowHTML({ ...row, pips }, LADDER_PADS[kind]))
     .join("");
+}
+
+/** The railroad or utility schedule without markup, for the declarative deed card. */
+export function groupRentSteps(tile: DeedTile) {
+  const table = deedRentSchedule(tile);
+  const { kind } = tile;
+  if (!table || (kind !== "railroad" && kind !== "utility")) return [];
+  return groupLadderRows({ tile, kind, rents: table.rents }).map((row, index) => ({ index, ...row }));
 }
 
 export function tileRentExplanation(tile?: DeedTile | null) {

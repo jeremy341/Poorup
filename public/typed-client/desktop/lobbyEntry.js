@@ -553,12 +553,12 @@ export function createLobbyEntryController(bindings) {
         return bindings.hasSavedActiveDesign();
     }
     function bindTableEntryActions() {
-        // Quick Play prefers an existing open public room and hosts a new public
+        // Play Now prefers an existing open public room and hosts a new public
         // Standard-40 room only when no compatible seat is available. The join is
         // checked by the authoritative server, with two bounded retries for rooms
         // that fill between list-rooms and join-room.
         $("#play-vs-computer-btn")?.addEventListener("click", playVsComputer);
-        $("#quick-play-btn")?.addEventListener("click", () => {
+        $("#play-now-btn")?.addEventListener("click", () => {
             if (!requireGuestAlias())
                 return;
             if (quickTableFlow || state.roomEntryPending)

@@ -5,9 +5,9 @@ import { test, expect } from '@playwright/test';
 import { visualRoomCode } from './visual-capture/fixtures.mjs';
 import { captureScreenshot } from './visual-capture/screenshot.mjs';
 
-const targetProjects = new Set(['ipad-1024x768', 'ipad-1194x834', 'desktop-1440x900']);
+const targetProjects = new Set(['ipad-1024x768', 'ipad-1194x834', 'desktop-1920x1080']);
 
-test('in-game player card stays compact at desktop and iPad sizes', async ({ page }, testInfo) => {
+test('in-game player card stays compact at desktop and iPad sizes', { tag: '@tablet' }, async ({ page }, testInfo) => {
   test.skip(!process.env.POORUP_VISUAL_CAPTURE_DIR && !targetProjects.has(testInfo.project.name), 'Player-card redesign targets desktop and landscape iPad.');
   const roomCode = process.env.POORUP_CAPTURE_SEED
     ? visualRoomCode('P', process.env.POORUP_CAPTURE_SEED, testInfo.project.name)
@@ -25,7 +25,7 @@ test('in-game player card stays compact at desktop and iPad sizes', async ({ pag
 
   await guest.goto('/');
   await guest.locator('#home-alias').fill('UXGUEST');
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill(roomCode);
   await guest.locator('#join-nickname').fill('UXGUEST');
   await guest.locator('#join-room-submit').click();

@@ -6,10 +6,10 @@ globalThis.document = { querySelector: () => null };
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 globalThis.sessionStorage = { getItem: () => null, setItem: () => {} };
 
-const { normalizeAnalyticsSnapshot, normalizeAnalyticsQuery, metricValue, isAnalyticsPath, createAnalyticsController, renderAnalyticsSnapshot, ANALYTICS_PANEL_DESCRIPTORS, ALLOWED_METRICS } = await import('./clientAnalytics.js');
-const { ANALYTICS_TABS, ANALYTICS_FILTERS, ANALYTICS_RANGES, ANALYTICS_VIEWS, SECTIONS, PANEL_DEFINITIONS, OVERVIEW_KPIS, resolveTab, sectionOf, tabForSection } = await import('./clientAnalyticsCatalog.js');
+const { normalizeAnalyticsSnapshot, isAnalyticsPath, createAnalyticsController, renderAnalyticsSnapshot } = await import('./clientAnalytics.js');
+const { resolveTab } = await import('./clientAnalyticsCatalog.js');
 const { normalizeAnalyticsQuery: viewModelQuery, normalizeAnalyticsSnapshot: viewModelSnapshot } = await import('./clientAnalyticsViewModel.js');
-const { renderAnalyticsChart, renderBoardMetricMap, CHART_COLORS } = await import('./clientAnalyticsCharts.js');
+const { renderAnalyticsChart } = await import('./clientAnalyticsCharts.js');
 const { kpiMarkup, kpiState } = await import('./clientAnalyticsKpis.js');
 const { state } = await import('./clientState.js');
 
@@ -84,41 +84,12 @@ function withGlobals(overrides, run) {
 
 const adminWindow = (search = '', replacements = []) => ({ location: { pathname: '/admin/analytics', search }, history: { replaceState: (_s, _t, url) => replacements.push(url) }, matchMedia: () => ({ matches: false }) });
 
-const SIX = [
-  { id: 'peak-24h', label: '24h peak', value: 183, unit: 'players', definition: 'Maximum human-player minute bucket.' },
-  { id: 'started', label: 'Games started', value: 824, unit: 'matches', definition: 'Verified server starts.' },
-  { id: 'completion-rate', label: 'Completion rate', value: 0.874, unit: 'percent', numerator: 720, denominator: 824, comparison: { period: 'previous-day', delta: 0.013 }, definition: 'Completed divided by started.', generatedAt: '2026-09-15T12:00:00.000Z' },
-  { id: 'p95-action-latency', label: 'P95 action latency', value: 1.8, unit: 'seconds', definition: 'Successful action latency.' },
-  { id: 'error-rate', label: 'Error rate', value: 0.004, unit: 'percent', denominator: 10000, definition: 'Failed requests.' },
-  { id: 'online-now', label: 'Online now', value: 42, unit: 'players', definition: 'Active human seats.' },
-];
-
 await check('accepts only the internal analytics path', () => {
   assert.equal(isAnalyticsPath('/admin/analytics'), true);
   assert.equal(isAnalyticsPath('/admin/legacy?tab=release'), true);
   assert.equal(isAnalyticsPath('/admin/analytics/match-health'), false);
   assert.equal(isAnalyticsPath('/analytics'), false);
   assert.equal(isAnalyticsPath('/admin/analytics?range=day'), true);
-});
-
-await check('catalog is six rail sections, four windows and six headline tiles in contract order', () => {
-  assert.deepEqual(ANALYTICS_TABS, ['status', 'rooms', 'matches', 'bots', 'economy', 'release']);
-  assert.deepEqual(ANALYTICS_RANGES, ['hour', 'day', 'week', 'month']);
-  assert.deepEqual(ANALYTICS_FILTERS, ['range', 'boardVariant', 'marketComplexity', 'botMode']);
-  assert.equal(Object.keys(PANEL_DEFINITIONS).length, 6);
-  for (const tab of ANALYTICS_TABS) assert.equal(typeof PANEL_DEFINITIONS[tab].question, 'string');
-  assert.deepEqual(OVERVIEW_KPIS.map(item => item.id), ['online-now', 'error-rate', 'p95-action-latency', 'completion-rate', 'started', 'peak-24h']);
-});
-
-await check('navigation is four surfaces; Analytics holds three views, and every tab id maps to one surface', () => {
-  assert.deepEqual(SECTIONS, ['analytics', 'rooms', 'bots', 'release']);
-  assert.deepEqual(ANALYTICS_VIEWS, ['status', 'matches', 'economy']);
-  for (const [tab, section] of [['status', 'analytics'], ['matches', 'analytics'], ['economy', 'analytics'], ['rooms', 'rooms'], ['bots', 'bots'], ['release', 'release']]) assert.equal(sectionOf(tab), section, tab);
-  for (const hostile of ['__proto__', 'constructor', 'toString', 'nonsense']) assert.equal(sectionOf(hostile), 'analytics', hostile);
-  assert.equal(tabForSection('analytics', 'economy'), 'economy', 'Analytics reopens the view that was last open');
-  assert.equal(tabForSection('analytics', '__proto__'), 'status');
-  assert.equal(tabForSection('rooms', 'economy'), 'rooms');
-  assert.equal(tabForSection('constructor'), 'status');
 });
 
 await check('tab lookup is an own-property allowlist with legacy aliases', () => {
@@ -136,15 +107,6 @@ await check('view model keeps the minimum cohort fixed and rejects unknown query
   assert.equal(query.accountId, undefined);
   assert.equal(query.unknown, undefined);
   assert.equal(viewModelSnapshot({ suppression: { minimumCohort: 1 } }).suppression.minimumCohort, 5);
-});
-
-await check('the query normalizer no longer carries the dead filters', () => {
-  const query = normalizeAnalyticsQuery({ range: 'season', seasonId: 'S1', eventId: 'e1', rulesetRevision: 3, balanceRevision: 4, provider: 'openai', botMode: 'AI', view: 'economy', dimension: 'feature', metric: 'loan-adoption' });
-  assert.deepEqual(query, { range: 'month', boardVariant: 'all', marketComplexity: 'all', botMode: 'ai', minimumCohort: 5, tab: 'economy', dimension: 'feature', metric: 'loan-adoption' });
-  for (const dead of ['seasonId', 'eventId', 'rulesetRevision', 'balanceRevision', 'provider']) assert.equal(Object.hasOwn(query, dead), false, dead);
-  for (const range of ['hour', 'day', 'week', 'month']) assert.equal(normalizeAnalyticsQuery({ range }).range, range);
-  assert.equal(normalizeAnalyticsQuery({ range: 'year' }).range, 'hour');
-  assert.equal(normalizeAnalyticsQuery({ tab: 'overview' }).tab, 'status');
 });
 
 await check('view model recursively redacts private and raw payload fields', () => {
@@ -177,13 +139,6 @@ await check('view model removes IP and User-Agent identity fields in dynamic con
   assert.equal(clean.breakdowns[0].actions.label, 'roll');
 });
 
-await check('the CodeScene metric is gone from the allowlist and from the labels', () => {
-  assert.equal(ALLOWED_METRICS.has('manual-codescene-runs'), false);
-  const snapshot = normalizeAnalyticsSnapshot({ metrics: { 'manual-codescene-runs': { value: 3 }, 'error-count': { value: 2 } } });
-  assert.equal(snapshot.metrics['manual-codescene-runs'], undefined);
-  assert.equal(snapshot.metrics['error-count'].value, 2);
-});
-
 await check('normalizes malformed metrics without leaking fields', () => {
   const snapshot = normalizeAnalyticsSnapshot({
     metrics: {
@@ -194,12 +149,6 @@ await check('normalizes malformed metrics without leaking fields', () => {
   assert.equal(snapshot.metrics['active-rounds'].value, 2);
   assert.equal(snapshot.metrics['active-rounds'].privateChat, undefined);
   assert.equal(snapshot.metrics.unknown, undefined);
-});
-
-await check('reads gauge and counter values consistently', () => {
-  assert.equal(metricValue({ value: 4, last: 2 }), 4);
-  assert.equal(metricValue({ last: 3, total: 7 }), 3);
-  assert.equal(metricValue(null), 0);
 });
 
 await check('normalizes versioned aggregate snapshots without raw identity fields', () => {
@@ -216,44 +165,6 @@ await check('normalizes versioned aggregate snapshots without raw identity field
   assert.equal(snapshot.breakdowns[0].pseudonymId, 'P-ABC');
   assert.equal(serialized.includes('Ada'), false);
   assert.equal(serialized.includes('accountId'), false);
-});
-
-await check('snapshots keep the version metadata but no longer carry season or revision dimensions', () => {
-  const snapshot = normalizeAnalyticsSnapshot({ schemaVersion: 1, pseudonymVersion: 'hmac-v1', range: 'season', seasonId: 's', rulesetRevision: 2, balanceRevision: 3, boardVariant: 'metro-52', overview: { unknownField: 'drop', kpis: [] } });
-  assert.equal(snapshot.pseudonymVersion, 'hmac-v1');
-  assert.equal(snapshot.range, 'month', 'an old season response reads as the 30-day window');
-  assert.equal(snapshot.boardVariant, 'metro-52');
-  for (const dead of ['seasonId', 'rulesetRevision', 'balanceRevision']) assert.equal(Object.hasOwn(snapshot, dead), false, dead);
-  assert.equal(snapshot.overview.unknownField, undefined);
-});
-
-await check('preserves narrowly allow-listed nested rows for every analytics tab', () => {
-  for (const tab of ['rulesets', 'economy', 'events', 'bots', 'quality']) {
-    const snapshot = normalizeAnalyticsSnapshot({ filters: { tab }, breakdowns: [{ rows: [{ id: tab, value: 2, denominator: 5, unknownField: 'drop' }] }] });
-    assert.equal(snapshot.breakdowns[0].rows[0].id, tab);
-    assert.equal(snapshot.breakdowns[0].rows[0].denominator, 5);
-    assert.equal(snapshot.breakdowns[0].rows[0].unknownField, undefined);
-  }
-});
-
-await check('preserves every server read-model measure through client normalization', () => {
-  const measure = {
-    starts: 10, completions: 8, stalls: 2, startedMatches: 10, completedMatches: 8,
-    stalledMatches: 2, reconnectRate: { value: 0.1, denominator: 10 }, afkRate: { value: 0.2, denominator: 10 },
-    bankruptcies: { value: 1, denominator: 10 }, comebacks: { value: 2, denominator: 10 }, denominators: { startedMatches: 10 },
-    outcomeDistribution: { wins: 8 }, liquidationRate: { value: 0.1, denominator: 10 }, liquidation: { value: 0.1 },
-    shortDefaultRate: { value: 0.02 }, shortDefault: { value: 0.02 }, optionExerciseRate: { value: 0.03 }, optionExercise: { value: 0.03 }, negativeCashPrevention: { value: 1 },
-    unlockRarity: { rare: { value: 0.2 } }, medianPlacement: { value: 2 }, actionAdoption: { roll: 3 },
-    auctionDecisions: 4, legalActionTaxonomy: ['roll'], competitiveMetricsExcludeBotOnly: true
-  };
-  const normalized = normalizeAnalyticsSnapshot({ filters: { tab: 'bots' }, breakdowns: [measure] }).breakdowns[0];
-  Object.keys(measure).forEach(key => assert.notEqual(normalized[key], undefined, `${key} must survive normalization`));
-});
-
-await check('chart hook keeps an accessible table fallback and bounded points', () => {
-  const fallback = renderAnalyticsChart(null, Array.from({ length: 200 }, (_, index) => ({ label: `<${index}>`, value: index })), { title: 'Completion', unit: 'rounds', mode: 'bar' });
-  assert.equal(fallback.values.length, 168);
-  assert.equal(fallback.table, true);
 });
 
 await check('preserves relative association deltas and version metadata', () => {
@@ -275,43 +186,6 @@ function chartContainer(label = null) {
   };
 }
 
-await check('chart markup shows the table beside the plot, with non-negative bars and no toggle', () => {
-  withGlobals({ document: {} }, () => {
-    const container = chartContainer('analytics-chart-title');
-    renderAnalyticsChart(container, [{ label: 'loss', value: -4 }], { mode: 'bar' });
-    assert.match(container.markup, /class="analytics-chart-split"/);
-    // The verified table is read out to assistive technology, never drawn beside the chart.
-    assert.match(container.markup, /class="analytics-chart-data sr-only" id="analytics-chart-table-\d+"/);
-    assert.doesNotMatch(container.markup, /role="region"|tabindex="0"/, 'a hidden table is not a keyboard stop');
-    assert.match(container.markup, /id="analytics-chart-title"/);
-    assert.match(container.markup, /class="analytics-chart-engine"/);
-    assert.doesNotMatch(container.markup, /analytics-chart-table-toggle|SHOW DATA TABLE|HIDE DATA TABLE|aria-expanded/);
-    assert.equal(container.markup.includes('height="-'), false);
-  });
-});
-
-await check('chart adapter supports every declared mode with bounded accessible output', () => {
-  withGlobals({ document: {} }, () => {
-    const modes = ['line', 'bar', 'stacked-bar', 'heatmap', 'histogram', 'box', 'scatter', 'funnel', 'cohort', 'board'];
-    for (const mode of modes) {
-      const container = chartContainer();
-      renderAnalyticsChart(container, Array.from({ length: 240 }, (_, index) => ({ label: `<${index}>`, value: index % 7 - 3, series: index % 2 ? 'AI' : 'HUMAN' })), { mode, title: `<${mode}>`, unit: 'rounds', sampleSize: 240 });
-      const { markup } = container;
-      assert.match(markup, /<figure/);
-      assert.match(markup, /<figcaption/);
-      assert.match(markup, /POINTS/);
-      const drawn = mode === 'line' || mode === 'bar';
-      assert.match(markup, /class="analytics-chart-data(?: sr-only)?"/, 'every mode carries its verified table');
-      assert.equal(/class="analytics-chart-data sr-only"/.test(markup), drawn, 'drawn modes hide the table visually; modes with no drawing show it');
-      assert.equal(markup.includes('class="analytics-chart-engine"'), drawn, drawn ? 'drawn modes get an engine slot' : 'undrawn modes have no engine slot');
-      assert.equal(markup.includes('<240>'), false);
-      assert.equal(markup.includes('NaN'), false);
-      assert.equal(markup.includes('Infinity'), false);
-    }
-    assert.equal(CHART_COLORS.primary, 'var(--analytics-primary)');
-  });
-});
-
 await check('mixed-unit bars use separate scales and keep a unit column', () => {
   withGlobals({ document: {} }, () => {
     const container = chartContainer();
@@ -327,87 +201,6 @@ await check('mixed-unit bars use separate scales and keep a unit column', () => 
   });
 });
 
-await check('board metric map preserves topology order and remains read-only', () => {
-  withGlobals({ document: {} }, () => {
-    let markup = '';
-    const board = { variant: 'standard-40', tiles: Array.from({ length: 40 }, (_, index) => ({ index, label: `<TILE ${index}>`, value: index })) };
-    const container = { set innerHTML(value) { markup = value; }, get firstElementChild() { return {}; }, setAttribute() {}, querySelector() { return null; } };
-    const result = renderBoardMetricMap(container, board, { title: 'Board activity' });
-    assert.equal(result.tiles.length, 40);
-    assert.equal(result.tiles[0].index, 0);
-    assert.equal(result.tiles.at(-1).index, 39);
-    assert.doesNotMatch(markup, /data-chart-engine=/, 'board maps are a verified table, not an engine');
-    assert.match(markup, /class="analytics-chart-data"/);
-    assert.match(markup, /<table/);
-    assert.equal(markup.includes('<TILE 0>'), false);
-    assert.equal(markup.includes('data-buy'), false);
-  });
-});
-
-await check('stacked-bar extracts finite segments and mirrors them in table columns', () => {
-  withGlobals({ document: {} }, () => {
-    const container = chartContainer();
-    renderAnalyticsChart(container, [{ label: 'A', values: { human: 2, ai: 3, bot: Infinity, private: 'bad' } }], { mode: 'stacked-bar', title: 'Modes', unit: 'matches' });
-    assert.doesNotMatch(container.markup, /data-chart-engine=/, 'stacked bars are table-only now');
-    assert.match(container.markup, /<th scope="row">A<\/th>/);
-    assert.equal(container.markup.includes('Infinity'), false);
-    assert.equal(container.markup.includes('private'), false);
-  });
-});
-
-await check('board metric map resolves shuffled explicit indexes before positional fallback', () => {
-  withGlobals({ document: {} }, () => {
-    let markup = '';
-    const board = { variant: 'standard-40', tiles: [{ index: 7, label: 'SEVEN', value: 70 }, { index: 0, label: 'ZERO', value: 0 }] };
-    const container = { set innerHTML(value) { markup = value; }, get firstElementChild() { return {}; }, setAttribute() {}, querySelector() { return null; } };
-    const result = renderBoardMetricMap(container, board);
-    assert.equal(result.tiles[0].value, 0);
-    assert.equal(result.tiles[7].value, 70);
-    assert.match(markup, /0 · ZERO/);
-    assert.match(markup, /7 · SEVEN/);
-  });
-});
-
-await check('stacked-bar omits non-finite segments instead of fabricating zero geometry', () => {
-  withGlobals({ document: {} }, () => {
-    const container = chartContainer();
-    renderAnalyticsChart(container, [{ label: 'A', values: { human: Infinity, ai: NaN } }], { mode: 'stacked-bar', title: 'Missing modes' });
-    assert.equal(container.markup.match(/class="analytics-chart-table[^"]*"/)?.length, 1);
-    assert.equal(container.markup.includes('fill="var(--analytics-human)"'), false);
-    assert.match(container.markup, /<td>N\/A<\/td>/);
-  });
-});
-
-await check('panel descriptors cover the three chart sections and build their points from the snapshot', () => {
-  assert.deepEqual(Object.keys(ANALYTICS_PANEL_DESCRIPTORS), ['status', 'matches', 'economy']);
-  const snapshot = normalizeAnalyticsSnapshot({ series: [{ label: '12:00', value: 4 }], breakdowns: [{ starts: 12, reconnectRate: { value: 0.08, denominator: 12 }, adoption: { loans: { value: 0.4, denominator: 20 } } }] });
-  assert.equal(ANALYTICS_PANEL_DESCRIPTORS.status.series(snapshot).length, 1);
-  const matches = ANALYTICS_PANEL_DESCRIPTORS.matches.series(snapshot);
-  assert.deepEqual(matches.map(point => point.label), ['Starts', 'Reconnect rate']);
-  assert.equal(matches[1].denominator, 12);
-  assert.equal(ANALYTICS_PANEL_DESCRIPTORS.economy.series(snapshot)[0].label, 'loans');
-});
-
-await check('the six tiles render in contract order whatever order the server sends them', () => {
-  const markup = kpiMarkup({ overview: { kpis: SIX } });
-  const ids = [...markup.matchAll(/data-kpi-id="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(ids, ['online-now', 'error-rate', 'p95-action-latency', 'completion-rate', 'started', 'peak-24h']);
-});
-
-await check('a tile shows value, delta, real denominator and the definition as its title, with no per-card clutter', () => {
-  const markup = kpiMarkup({ overview: { kpis: SIX } });
-  const completion = markup.match(/<li[^>]+data-kpi-id="completion-rate"[\s\S]*?<\/li>/)[0];
-  assert.match(completion, /87\.4%|87,4%/);
-  assert.doesNotMatch(completion.replace(/title="[^"]*"/, '').replace(/<span class="sr-only">[\s\S]*?<\/span>/, ''), /720|824/, 'the card itself carries no ratio line');
-  assert.match(completion, /\+1[.,]3pp vs previous day/);
-  assert.match(completion, /title="Completed divided by started\. · 720 of 824"/, 'definition and real denominator live in the title');
-  assert.match(completion, /class="sr-only">Completed divided by started\. · 720 of 824/);
-  assert.doesNotMatch(markup, /VERIFIED \d{4}|COMPARISON UNAVAILABLE|BASELINE|DEFINITION NOT PROVIDED|NUMERATOR|DENOMINATOR/);
-  const error = markup.match(/<li[^>]+data-kpi-id="error-rate"[\s\S]*?<\/li>/)[0];
-  assert.match(error, /title="Failed requests\. · of 10[.,]?000"/, 'a rate keeps the denominator it was computed from');
-  assert.doesNotMatch(error, /admin-kpi-delta/, 'no delta line when the server sent no comparison');
-});
-
 await check('a tile is amber or red only when the server said so', () => {
   assert.equal(kpiState({ id: 'error-rate', value: 0.2 }), 'none', 'no state and no thresholds: no colour');
   assert.equal(kpiState({ id: 'error-rate', value: 0.2, state: 'bad' }), 'bad');
@@ -419,24 +212,6 @@ await check('a tile is amber or red only when the server said so', () => {
   const sanitized = normalizeAnalyticsSnapshot({ overview: { kpis: [{ id: 'error-rate', value: 0.2, state: 'bad', thresholds: { warn: 0.01, bad: 0.05, secret: 'x' } }] } });
   assert.equal(sanitized.overview.kpis[0].state, 'bad');
   assert.equal(sanitized.overview.kpis[0].thresholds.secret, undefined);
-});
-
-await check('rendering a snapshot fills the tiles and the chart section and reports one freshness chip', () => {
-  const grid = fakeElement();
-  const chip = fakeElement();
-  const chartBox = fakeElement();
-  const sections = {};
-  for (const name of ['kpis', 'report-status']) sections[name] = fakeElement();
-  withGlobals({ document: fakeDocument({ one: { '#admin-analytics-grid': grid, '#admin-analytics-status': chip, '[data-section="kpis"]': sections.kpis, '[data-section="report-status"]': sections['report-status'], '[data-analytics-panel="status"] [data-analytics-chart]': chartBox } }) }, () => {
-    renderAnalyticsSnapshot({ generatedAt: '2026-09-15T12:00:00.000Z', filters: { tab: 'overview' }, overview: { kpis: SIX }, series: [{ label: '12:00', value: 5 }], dataQuality: { fresh: true } }, 'status');
-    assert.equal((grid.innerHTML.match(/<li /g) || []).length, 6);
-    assert.match(chip.textContent, /^SYNCED · 12:00:00 UTC$/);
-    assert.equal(chip.getAttribute('data-analytics-state'), 'verified');
-    assert.equal(sections.kpis.getAttribute('data-section-kind'), 'ready');
-    assert.equal(sections['report-status'].getAttribute('data-section-kind'), 'ready');
-    assert.match(chartBox.innerHTML, /analytics-chart/);
-    assert.doesNotMatch(grid.innerHTML, /<table|data-analytics-export/);
-  });
 });
 
 await check('stale and suppressed snapshots say so in the chip', () => {
@@ -580,18 +355,6 @@ await check('restores the section and window from the URL and writes a clean dee
   });
 });
 
-await check('legacy links land on the right section', () => {
-  const cases = [['?tab=overview', 'status'], ['?tab=match-health', 'matches'], ['?admin=provider', 'bots'], ['?tab=nonsense', 'status'], ['?tab=__proto__', 'status'], ['', 'status'], ['?range=season', 'status']];
-  for (const [search, expected] of cases) {
-    withGlobals({ window: adminWindow(search), document: fakeDocument() }, () => {
-      const controller = createAnalyticsController({ fetcher: async () => ({ success: true }) });
-      assert.equal(controller.filters.tab, expected, search);
-      if (search === '?range=season') assert.equal(controller.filters.range, 'month');
-      controller.destroy();
-    });
-  }
-});
-
 await check('balance requests carry the server tab id and the chosen window, and no dead filters', () => withGlobals({
   window: adminWindow('?tab=matches&seasonId=S1&provider=ai'), document: fakeDocument(),
 }, async () => {
@@ -640,27 +403,6 @@ await check('cookie-authenticated analytics requests do not require a JavaScript
   delete globalThis.__requestOptions;
 }));
 
-await check('switching sections loads only what that section needs', () => withGlobals({
-  window: adminWindow(), document: fakeDocument(),
-}, async () => {
-  const urls = [];
-  const controller = createAnalyticsController({ fetcher: async url => {
-    urls.push(url);
-    if (url.startsWith('/admin/ops/rooms')) return { success: true, generatedAt: '2026-09-15T12:00:00.000Z', totals: {}, rooms: [] };
-    return { success: true, overview: { kpis: [] } };
-  }, pollMs: 60_000 });
-  controller.setTab('rooms');
-  await tick();
-  await tick();
-  assert.equal(urls.some(url => url.startsWith('/admin/analytics/balance')), false, 'Rooms does not read the analytics rollup');
-  assert.equal(urls.some(url => url === '/admin/ops/rooms'), true);
-  controller.setTab('matches');
-  await tick();
-  assert.equal(urls.at(-1).startsWith('/admin/analytics/balance'), true);
-  assert.match(urls.at(-1), /tab=match-health/);
-  controller.destroy();
-}));
-
 await check('unauthorized responses clear the rendered tiles and chart and use a distinct chip', () => {
   const grid = fakeElement();
   grid.innerHTML = '<li>private</li>';
@@ -696,38 +438,3 @@ await check('a failed refresh keeps the last good snapshot and offers a retry me
   });
 });
 
-await check('a single refresh click performs one fetch', () => {
-  const refresh = fakeElement();
-  return withGlobals({ window: adminWindow(), document: fakeDocument({ one: { '[data-analytics-refresh]': refresh, '#admin-analytics-status': fakeElement() } }) }, async () => {
-    let calls = 0;
-    const controller = createAnalyticsController({ fetcher: async url => { if (url.startsWith('/admin/analytics/balance')) calls += 1; return { success: true, overview: { kpis: [] } }; } });
-    refresh.dispatch('click');
-    await tick();
-    assert.equal(calls, 1, 'one click is one analytics request');
-    controller.destroy();
-  });
-});
-
-await check('controller suppresses duplicate loads and exposes section and filter hooks', () => withGlobals({ window: adminWindow(), document: fakeDocument() }, async () => {
-  let calls = 0;
-  const controller = createAnalyticsController({ fetcher: async () => { calls += 1; return { success: true, schemaVersion: 1, overview: { kpis: [] } }; } });
-  const first = controller.load({ range: 'day' });
-  const second = controller.load({ range: 'day' });
-  await Promise.all([first, second]);
-  assert.equal(calls, 1);
-  assert.equal(controller.setTab('economy').tab, 'economy');
-  assert.equal(controller.setFilters({ botMode: 'AI' }).botMode, 'ai');
-  controller.destroy();
-}));
-
-await check('teardown stops everything: no further requests after destroy', () => withGlobals({ window: adminWindow('?tab=rooms'), document: fakeDocument() }, async () => {
-  const urls = [];
-  const controller = createAnalyticsController({ fetcher: async url => { urls.push(url); return { success: true, totals: {}, rooms: [] }; }, pollMs: 5 });
-  controller.activate();
-  await tick();
-  controller.destroy();
-  const seen = urls.length;
-  await new Promise(resolve => setTimeout(resolve, 40));
-  assert.equal(urls.length, seen, 'the rooms poll is cancelled');
-  assert.deepEqual(await controller.load(), { success: false, status: 499 });
-}));

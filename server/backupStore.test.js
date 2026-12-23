@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { backupJsonFile, backupJsonStores, eraseAccountFromBackups, isBackupStoreCandidate, restoreJsonBackup, verifyBackup, pruneBackupsByAge } from './backupStore.js';
+import { backupJsonFile, backupJsonStores, eraseAccountFromBackups, isBackupStoreCandidate, restoreJsonBackup, verifyBackup, pruneBackupsByAge, anonymizeAccountInBackups } from './backupStore.js';
 import { AccountStore } from './accountStore.js';
 import { loadJson, writeJson } from './storeIO.js';
 
@@ -339,3 +339,42 @@ assert.equal(fs.existsSync(leftover), false, 'a leftover temp copy naming the ac
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('backup store: 31 passed, 0 failed');
+
+// From backup-restore-integrity.test.js.
+{
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'poorup-backup-integrity-'));
+const source = path.join(root, 'accounts.json');
+const backupDir = path.join(root, 'backups');
+fs.writeFileSync(source, '{"accounts":[{"id":"a"}]}', 'utf8');
+const created = backupJsonFile(source, backupDir, { now: Date.UTC(2026, 0, 1) });
+assert.equal(created.success, true);
+
+const sidecar = `${created.path}.sha256`;
+fs.writeFileSync(sidecar, `${'0'.repeat(64)}  ${path.basename(created.path)}\n`, 'utf8');
+assert.equal(verifyBackup(created.path).success, false);
+assert.equal(restoreJsonBackup(created.path, path.join(root, 'restored.json')).success, false);
+
+const original = fs.readFileSync(created.path, 'utf8');
+fs.writeFileSync(created.path, `${original} `, 'utf8');
+assert.equal(verifyBackup(created.path).success, false);
+
+fs.rmSync(root, { recursive: true, force: true });
+console.log('backup restore integrity: 4 passed, 0 failed');
+}
+
+// From backupAccountPurge.test.js.
+{
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'poorup-backup-purge-'));
+const source = path.join(root, 'accounts.json');
+const backupDir = path.join(root, 'backups');
+fs.writeFileSync(source, JSON.stringify([{ id: 'acct-1', username: 'owner', stats: { wins: 1 } }, { id: 'acct-2', username: 'other' }]));
+const created = backupJsonFile(source, backupDir, { now: Date.UTC(2026, 0, 1) });
+assert.equal(anonymizeAccountInBackups(backupDir, 'acct-1'), 1);
+const backupPath = created.path;
+assert.equal(verifyBackup(backupPath).success, true);
+const content = fs.readFileSync(backupPath, 'utf8');
+assert.equal(content.includes('acct-1'), false);
+assert.equal(content.includes('owner'), false);
+fs.rmSync(root, { recursive: true, force: true });
+console.log('backup account purge: 4 passed, 0 failed');
+}

@@ -7,7 +7,7 @@ import { captureScreenshot } from './visual-capture/screenshot.mjs';
 const targetProjects = new Set([
   'ipad-1024x768',
   'ipad-1194x834',
-  'desktop-1440x900',
+  'desktop-1920x1080',
 ]);
 
 async function createTwoPlayerGame(page, context, code) {
@@ -22,7 +22,7 @@ async function createTwoPlayerGame(page, context, code) {
 
   await guest.goto('/');
   await guest.locator('#home-alias').fill('UXGUEST');
-  await guest.locator('#play-now-btn').click();
+  await guest.locator('#join-code-btn').click();
   await guest.locator('#room-join').fill(code);
   await guest.locator('#join-nickname').fill('UXGUEST');
   await guest.locator('#join-room-submit').click();

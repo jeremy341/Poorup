@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import process from "node:process";
 
 globalThis.window = { matchMedia: () => ({ matches: false }) };
@@ -8,7 +7,6 @@ const { bankLoanConfirmationView, bankLoanConfirmationHTML, configureBankLoanUi,
 const { state } = await import("./clientState.js");
 state.settings = { ...state.settings, rulesProfile: "advanced", bankLoans: true };
 
-const rail = readFileSync(new URL("./clientRailRender.js", import.meta.url), "utf8");
 const offer = { available: true, principal: 300, premium: 60, totalDue: 360, dueRound: 4, cureRound: 5, collateralName: "Boardwalk", severity: "fair" };
 
 function check(name, assertion) {
@@ -67,14 +65,10 @@ check("offerButtonOpensConfirmationWithCurrentTerms", () => {
 check("unavailableOfferShowsServerReason", () => {
   const reason = "A global event has closed new lending.";
   configureBankLoanUi({ getOffer: () => ({ available: false, reason }) });
-  assert.match(rail, /data-bank-offer-reason/);
   assert.equal(bankLoanConfirmationHTML({ available: false, reason }), "");
-  assert.ok(rail.includes("esc(offer.reason)"));
 });
 
 check("cancelRestoresFocusToRailTrigger", () => {
-  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-  assert.match(html, /id="bank-loan-modal"[\s\S]*id="bank-loan-card"/);
   const card = makeCard();
   let closed = null;
   installDocument(card);

@@ -2,10 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BotsPage } from './BotsPage';
-import { EconomyPage } from './EconomyPage';
-import { MatchHealthPage } from './MatchHealthPage';
 import { OverviewPage } from './OverviewPage';
-import { RoomsPage } from './RoomsPage';
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
@@ -41,24 +38,6 @@ describe('denied sessions show the shared gate', () => {
     expect(await screen.findByText('Admin access required')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry status' })).not.toBeInTheDocument();
-  });
-
-  it('Rooms shows the gate with Refresh', async () => {
-    render(<MemoryRouter><RoomsPage /></MemoryRouter>);
-    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
-  });
-
-  it('Match health shows the gate with Refresh', async () => {
-    render(<MemoryRouter initialEntries={['/analytics/match-health?range=day']}><MatchHealthPage /></MemoryRouter>);
-    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
-  });
-
-  it('Economy shows the gate with Refresh', async () => {
-    render(<MemoryRouter initialEntries={['/analytics/economy?range=day']}><EconomyPage /></MemoryRouter>);
-    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
   });
 
   it('Bots shows the gate only: no range control and no provider settings link', async () => {

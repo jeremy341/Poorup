@@ -60,6 +60,7 @@ export function createTableInput(state, hooks) {
     function bindGameActions() {
         required('#brand-home').addEventListener('click', hooks.leaveRoomForHome);
         required('#topnav-room-copy').addEventListener('click', hooks.copyRoomCode);
+        required('#lobby-invite-copy').addEventListener('click', hooks.copyRoomCode);
         const wallet = select('#hud-cash-action');
         wallet?.addEventListener('click', () => {
             if (!wallet.disabled)

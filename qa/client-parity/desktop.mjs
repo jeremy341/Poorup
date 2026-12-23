@@ -59,7 +59,7 @@ try {
   await a.locator('#room-create-name').fill('QA contract');
   await a.locator('[data-vis="private"]').click();await a.locator('#room-create-code').fill('QA2WEB');
   await a.locator('#room-create-btn').click();await a.locator('#setup-start-btn').click();
-  await b.locator('#home-alias').fill('MORGAN');await b.locator('#play-now-btn').click();
+  await b.locator('#home-alias').fill('MORGAN');await b.locator('#join-code-btn').click();
   if(guest.mode==='react')await expect(b.locator('#rooms-panel-join')).toHaveAttribute('data-client-renderer','react');
   await b.locator('#room-join').fill('QA2WEB');await b.locator('#join-nickname').fill('MORGAN');
   await b.locator('#join-room-submit').click();await b.locator('#setup-grid [data-app="1"]').click();await b.locator('#setup-start-btn').click();
