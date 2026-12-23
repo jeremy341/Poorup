@@ -1,5 +1,4 @@
 // Browser composition for both checked Profile → Statistics renderers.
-import { PARLOR_PATROL_ENABLED } from "../public/clientParlorPatrolFlag.js";
 import { state } from "./clientState.js";
 import { hydrateSprites } from "../client-ts/clientSprites.js";
 import { renderClientSlot } from "../public/clientRenderer.js";
@@ -11,7 +10,6 @@ export const {
 } = createProfileStatistics({
   getDocument: () => document,
   getAccount: () => state.account?.account || null,
-  patrolEnabled: PARLOR_PATROL_ENABLED,
   hydrateSprites,
   renderClientSlot,
 });

@@ -10,7 +10,7 @@ function asFilter(value) {
     return value === 'open' || value === 'live' ? value : 'all';
 }
 export function createRoomsController(ui) {
-    const { state, getDocument, hasClientRenderer, renderSlot: renderClientSlot, escape: esc, setText, sprite: spriteHTML, paintHomeSkyline, hydrateSprites, updateDesktopNavigation, updateDesktopHomeTab, paintReactJoinPanel, renderConnectionStatus, applyProfileToHomeUI, renderAccountPanel, requireGuestAlias, closeSurface, openSurface, parlorNotice, renderHomeLocalTime, renderPatrolHud, setTimeout, clearTimeout, } = ui;
+    const { state, getDocument, hasClientRenderer, renderSlot: renderClientSlot, escape: esc, setText, sprite: spriteHTML, paintHomeSkyline, hydrateSprites, updateDesktopNavigation, updateDesktopHomeTab, paintReactJoinPanel, renderConnectionStatus, applyProfileToHomeUI, renderAccountPanel, requireGuestAlias, closeSurface, openSurface, parlorNotice, renderHomeLocalTime, setTimeout, clearTimeout, } = ui;
     const $ = (selector) => getDocument().querySelector(selector);
     const lobbyState = {
         roomsDirectory: [],
@@ -305,7 +305,6 @@ export function createRoomsController(ui) {
     function renderHome() {
         setHomeTab("play");
         renderHomeLocalTime();
-        renderPatrolHud();
         paintHomeSkyline();
         buildMiniBoard();
         renderRoomsList();

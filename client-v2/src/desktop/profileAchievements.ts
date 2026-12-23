@@ -2,7 +2,7 @@
 // for granting unlocks, recording them, and loading the catalog.
 import { formatStatDate } from "./profileStatistics.js";
 
-const CATEGORIES = ["all", "visible", "global", "social", "secret", "minigame"] as const;
+const CATEGORIES = ["all", "visible", "global", "social", "secret"] as const;
 const DATES = ["all", "recent", "month", "newest", "oldest"] as const;
 const RARITIES = ["all", "common", "uncommon", "rare", "epic", "legendary", "mythical"] as const;
 type Category = typeof CATEGORIES[number];
@@ -38,7 +38,6 @@ export interface AchievementCardModel {
   readonly title: string;
   readonly short: string;
   readonly accessibleName: string;
-  readonly provenance: string;
 }
 
 export interface AchievementCardsModel {
@@ -66,7 +65,6 @@ interface Slots {
 interface AchievementDisplayHost {
   readonly state: AchievementDisplayState;
   readonly catalog: readonly AchievementDefinition[];
-  readonly patrolEnabled: boolean;
   getDocument(): Document;
   now(): number;
   escape(value: unknown): string;
@@ -93,7 +91,6 @@ function unlockedStateLabel(unlocked: boolean, hidden: boolean) {
 function achievementAccent(category: AchievementDefinition["category"]) {
   if (category === "global") return "#d74438";
   if (category === "social") return "#286ea1";
-  if (category === "minigame") return "#35a653";
   return "#d9a62f";
 }
 
@@ -103,13 +100,8 @@ function achievementDetailNote(unlocked: boolean, hidden: boolean, recordedAt?: 
 }
 
 export function createProfileAchievements(host: AchievementDisplayHost) {
-  const { state, catalog, escape: esc, iconHref, iconHTML, patrolEnabled } = host;
+  const { state, catalog, escape: esc, iconHref, iconHTML } = host;
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => host.getDocument().querySelector<T>(selector);
-
-  function listedAchievements(unlocked: ReadonlySet<string>) {
-    // When Patrol is disabled, leave badges already earned in the collection.
-    return catalog.filter(achievement => patrolEnabled || achievement.category !== "minigame" || unlocked.has(achievement.id));
-  }
 
   function recordedMs(id: string) {
     return Date.parse(state.achievementRecords?.get(id) || "");
@@ -134,11 +126,6 @@ export function createProfileAchievements(host: AchievementDisplayHost) {
     return visible;
   }
 
-  function achievementProvenance(achievement: AchievementDefinition, unlocked: boolean) {
-    if (!unlocked || achievement.category !== "minigame") return "";
-    return state.account?.account ? "MAY INCLUDE LEGACY OR LOCAL UNLOCKS" : "LOCAL UNLOCK";
-  }
-
   // This whitelist never passes the account, subject, unlock condition,
   // clue, or exact recorded timestamp into a grid renderer.
   function achievementCardModel(achievement: AchievementDefinition, unlocked: boolean): AchievementCardModel {
@@ -146,14 +133,13 @@ export function createProfileAchievements(host: AchievementDisplayHost) {
     const title = hidden ? "SECRET ACHIEVEMENT" : achievement.title;
     const short = hidden ? "A hidden parlor record" : achievement.short;
     const stateLabel = unlockedStateLabel(unlocked, hidden);
-    const provenance = achievementProvenance(achievement, unlocked);
     const { id, rarity } = achievement;
     const rarityClass = "rarity-" + rarity.toLowerCase();
     return {
-      id, rarity, rarityClass, title, short, provenance,
+      id, rarity, rarityClass, title, short,
       iconHref: iconHref(id), category: achievement.category.toUpperCase(),
       cardClass: `achievement-card ${rarityClass}${unlocked ? " is-unlocked" : ""}${hidden ? " is-secret" : ""}`,
-      accessibleName: `${title}, ${stateLabel}.${provenance ? ` ${provenance}.` : ""} Open details.`,
+      accessibleName: `${title}, ${stateLabel}. Open details.`,
     };
   }
 
@@ -161,23 +147,22 @@ export function createProfileAchievements(host: AchievementDisplayHost) {
     // A computer's card grid reads the computer's own unlocks. Date filters
     // and the detail dialog keep the existing current-viewer record source.
     const unlocked = state.profileSubject?.unlockedIds ?? state.unlockedAchievements;
-    const listed = listedAchievements(unlocked);
     const category = state.achievementFilter;
     const rarity = state.achievementRarityFilter;
-    const visible = listed.filter(achievement => (
+    const visible = catalog.filter(achievement => (
       (category === "all" || achievement.category === category || (category === "secret" && achievement.secret))
       && (rarity === "all" || achievement.rarity.toLowerCase() === rarity)
     ));
     const cards = dateFiltered(visible, state.achievementDateFilter, host.now()).map(achievement => achievementCardModel(achievement, unlocked.has(achievement.id)));
     return {
-      count: `${catalog.filter(achievement => unlocked.has(achievement.id)).length}/${listed.length}`,
-      total: listed.length,
+      count: `${catalog.filter(achievement => unlocked.has(achievement.id)).length}/${catalog.length}`,
+      total: catalog.length,
       grid: { cards, emptyMessage: NO_ACHIEVEMENTS } satisfies AchievementCardsModel,
     };
   }
 
   function achievementCardHTML(card: AchievementCardModel) {
-    return `<button class="${card.cardClass}" type="button" data-achievement-id="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(card.accessibleName)}"><span class="achievement-icon-wrap">${iconHTML(card.id)}</span><span class="achievement-card-main"><span class="achievement-card-top"><span class="t-micro achievement-category">${card.category}</span><span class="t-micro achievement-rarity ${card.rarityClass}">${card.rarity}</span></span><strong class="t-label f13 achievement-title">${esc(card.title)}</strong><span class="t-micro ink-3 achievement-short">${esc(card.short)}</span>${card.provenance ? `<span class="t-micro ink-3">${esc(card.provenance)}</span>` : ""}</span></button>`;
+    return `<button class="${card.cardClass}" type="button" data-achievement-id="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(card.accessibleName)}"><span class="achievement-icon-wrap">${iconHTML(card.id)}</span><span class="achievement-card-main"><span class="achievement-card-top"><span class="t-micro achievement-category">${card.category}</span><span class="t-micro achievement-rarity ${card.rarityClass}">${card.rarity}</span></span><strong class="t-label f13 achievement-title">${esc(card.title)}</strong><span class="t-micro ink-3 achievement-short">${esc(card.short)}</span></span></button>`;
   }
 
   function renderAchievements() {
@@ -214,7 +199,7 @@ export function createProfileAchievements(host: AchievementDisplayHost) {
       title: hidden ? "SECRET ACHIEVEMENT" : achievement.title,
       copy: hidden ? achievement.clue : achievement.detail,
       status: unlockedStateLabel(unlocked, hidden),
-      note: [achievementDetailNote(unlocked, hidden, state.achievementRecords?.get(achievement.id)), achievementProvenance(achievement, unlocked)].filter(Boolean).join(" · "),
+      note: achievementDetailNote(unlocked, hidden, state.achievementRecords?.get(achievement.id)),
     };
   }
 

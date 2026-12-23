@@ -118,7 +118,33 @@ function loadClientId() {
         return "";
     }
 }
+// Parlor Patrol was removed: delete what it saved in this browser. The loader
+// already skips its badges, so writing the guest records back drops them.
+function isRetiredPatrolKey(key) {
+    return key === "poorup.parlor-patrol.best.v1" || key === "poorup.night-shift.best.v1" || key.startsWith("poorup.night-shift.pending.v1.");
+}
+function deleteRetiredPatrolStorage(records) {
+    for (const name of ["localStorage", "sessionStorage"]) {
+        try {
+            const storage = globalThis[name];
+            for (let index = storage.length - 1; index >= 0; index -= 1) {
+                const key = storage.key(index);
+                if (key && isRetiredPatrolKey(key))
+                    storage.removeItem(key);
+            }
+        }
+        catch { /* storage unavailable */ }
+    }
+    try {
+        const saved = localStorage.getItem(ACHIEVEMENT_STORAGE_KEY) || "";
+        if (/"(patrol-rookie|patrol-regular|patrol-ace|clean-run)"/.test(saved)) {
+            localStorage.setItem(ACHIEVEMENT_STORAGE_KEY, JSON.stringify({ version: 2, records: Object.fromEntries(records) }));
+        }
+    }
+    catch { /* storage unavailable */ }
+}
 const initialAchievementRecords = loadAchievementRecords();
+deleteRetiredPatrolStorage(initialAchievementRecords);
 const state = {
     // Per-tab session id: sessionStorage survives reloads but is fresh for
     // every tab, so two tabs cannot share (and hijack) one seat.

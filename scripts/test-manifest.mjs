@@ -1,12 +1,11 @@
 // The list of test suites, grouped for the npm test scripts (core, audit, timers, account, inactivity, surfaces). A suite must be listed in a group to run in CI.
 const core = [
-  'public/clientNightShift.test.js', 'public/clientPatrolProvenance.test.js',
   'server/items.test.js', 'server/items-lifecycle.test.js',
   'server/itemSocket.test.js',
   'server/rulesProfiles.test.js',
   'server/rent-share-rules.test.js', 'server/collateral-credit.test.js',
   'server/secured-exit-retry.test.js',
-  'server/rulesetRegistry.test.js', 'server/retiredAccountStore.test.js',
+  'server/rulesetRegistry.test.js', 'server/retiredAccountStore.test.js', 'server/retired-patrol-data.test.js',
   'server/turnAuctionRules.test.js', 'test/client/clientPresentation.test.ts', 'server/marketExpansion.test.js',
   'server/backupStore.test.js', 'server/backup-wire.test.js', 'server/storage-permissions.test.js', 'server/httpRateLimiter.test.js', 'server/rate-limit-coverage.test.js', 'server/httpErrors.test.js', 'server/requestId.test.js', 'server/persistenceMode.test.js',
   'server/authoritativeStore.test.js',
@@ -40,7 +39,7 @@ const core = [
   'server/adminMcpCredentials.test.js', 'server/adminMcpTools.test.js', 'server/adminMcpTransport.test.js',
   'server/docsFeatureStatus.test.js',
   'server/docs-parity.test.js', 'public/clientUxContracts.test.js', 'public/clientTheme.test.js',
-  'public/clientMusicPlayer.test.js', 'public/clientAdminAiProvider.test.js', 'public/themeAssets.test.js',
+  'public/clientMusicPlayer.test.js', 'public/clientAdminAiProvider.test.js', 'public/themeAssets.test.js', 'public/clientRetiredPatrolStorage.test.js',
   'public/clientTransactionUi.test.js', 'public/clientEconomyPresentation.test.js', 'public/clientQuickTable.test.js', 'test/client/clientLobbyReadiness.test.ts',
   'public/clientMaintenance.test.js', 'public/clientMaintenanceOperator.test.js', 'public/clientMaintenanceDisclosure.test.js', 'server/errorPage.test.js', 'test/client/clientDocumentMeta.test.ts', 'test/client/clientDomWrites.test.ts', 'test/client/clientAnnouncer.test.ts', 'test/client/clientGameSave.test.ts', 'test/client/clientGameResults.test.ts', 'test/client/clientCloseButton.test.ts',
   'public/clientSessionAndHomeContracts.test.js', 'public/clientCrossTabSignout.test.js', 'public/clientStateSync.test.js',

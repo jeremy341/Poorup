@@ -4,7 +4,7 @@ import { createRankingModel, normalizeRankingScope, rankingValueLabel } from '..
 
 test('a later account replaces the request state without caching old leaderboard rows', () => {
   let state = { metric: 'wins', scope: 'all', requestId: 1, loading: false, rows: [] };
-  const ranking = createRankingModel(() => state, false);
+  const ranking = createRankingModel(() => state);
   const old = [{ accountId: 'prior-owner', value: 3 }];
   ranking.applyLeaderboardSnapshot({ success: true, metrics: { wins: old } });
   assert.equal(ranking.leaderboardCurrentRows(state.snapshots), old);
@@ -21,12 +21,8 @@ test('a later account replaces the request state without caching old leaderboard
 });
 
 test('metrics and scopes honor exact supported values and explicit units', () => {
-  const normal = createRankingModel(() => ({}), false);
-  const enabled = createRankingModel(() => ({}), true);
+  const normal = createRankingModel(() => ({}));
   assert.equal(normal.RANKING_ORDER.length, 14);
-  assert.equal(normal.isRankingMetric('patrol'), false);
-  assert.equal(enabled.RANKING_ORDER.at(-1), 'patrol');
-  assert.equal(enabled.isRankingMetric('patrol'), true);
   assert.equal(normal.normalizeRankingMetric('__proto__'), 'wins');
   assert.equal(normal.normalizeRankingMetric('market '), 'wins');
   assert.equal(normal.normalizeRankingMetric('market'), 'market');

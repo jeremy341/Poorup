@@ -125,7 +125,7 @@ Connection admission (before any event): per-peer handshake budget, a tighter bu
 | `account-recovery-email-request` | per-peer auth budget (password check) | Peer | 60 s | 8 | Covered. |
 | `account-recovery-email-verify` | per-peer auth budget (NEW) | Peer | 60 s | 8 | **Now covered.** Tokens are single-use and unguessable, but each guess costs a lookup. |
 
-### Social, friends, chat, invites, patrol (`serverSocketSocial.js`)
+### Social, friends, chat, invites (`serverSocketSocial.js`)
 
 | Event | Limiter now | Key | Window | Budget | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -143,8 +143,6 @@ Connection admission (before any event): per-peer handshake budget, a tighter bu
 | `search-players` | social action, anonymous per peer | Account or peer | 60 s | 30 | Covered (existing). |
 | `get-leaderboard`, `get-leaderboard-snapshot` | social action + 30 s cache + busy answer | Account or peer | 60 s | 30 | Covered (existing). |
 | `get-computer-profile` | anonymous per peer (NEW) | Peer | 60 s | 30 | **Now covered.** Scans every stored match per call. |
-| `start-patrol-run` | social action | Account | 60 s | 30 | Covered (existing). |
-| `ready-patrol-target`, `hit-patrol-target`, `pause-patrol-run`, `resume-patrol-run`, `finish-patrol-run` | global only | n/a | n/a | n/a | **Global only.** Run-scoped: each answer is checked against the server's own run record and timers, and the run is owned by the account that started it. |
 
 ### In-room game verbs (`serverSocketGame.js`)
 

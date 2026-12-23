@@ -10,7 +10,7 @@ Poorup is a real-time property trading game you can play in your browser without
 2. The host picks Standard-40 or Metro-52 and starts once at least two seats are filled. Add computer players to fill empty seats.
 3. On your turn, roll and resolve the square. Buy or auction unowned properties, pay rent, and use trades, building, or mortgages to stay solvent. Turns have no fixed timer; inactivity and vote-kick are separate.
 
-Advanced rooms can enable player loans, equity deals and sponsored purchases, market orders and events, or the casino. All in-game money is fictional. Public rooms support discovery; private rooms use invite codes. Accounts add saved match history, achievements, friends, and rankings. Parlor Patrol is currently disabled.
+Advanced rooms can enable player loans, equity deals and sponsored purchases, market orders and events, or the casino. All in-game money is fictional. Public rooms support discovery; private rooms use invite codes. Accounts add saved match history, achievements, friends, and rankings.
 
 ## Run locally
 

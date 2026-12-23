@@ -33,7 +33,7 @@ adapter.configureSocketAdapter({ setConnectionStatus() { assert.fail('an install
 
 test('the compatibility URL calls the browser factory once and retains the actual transport', async () => {
   assert.deepEqual(Object.keys(adapter), [
-    'configureSocketAdapter', 'emitServer', 'reconnectAccountSocket', 'retryPatrolAfterAuthReady', 'socket',
+    'configureSocketAdapter', 'emitServer', 'reconnectAccountSocket', 'socket',
   ]);
   assert.equal(adapter.socket, fake);
   assert.equal((await import('../../public/clientSocketAdapter.js')).socket, fake);

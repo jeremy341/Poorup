@@ -74,8 +74,6 @@
 /* Numeric readouts use Silkscreen for a crisp, compact arcade readout without
    changing the Pixelify identity of labels. */
 .home-local-time,
-.home-patrol-score,
-.night-shift-wave,
 .player-row-cash,
 .room-code,
 .deed-detail-row-rent,

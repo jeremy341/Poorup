@@ -24,7 +24,7 @@
     grid-template-columns: minmax(0, 1.08fr) minmax(360px, .92fr);
     align-items: center;
     gap: 18px;
-    /* top band keeps the clock / score / Night Shift hint clear of the desk */
+    /* top band keeps the clock clear of the desk */
     padding: 132px 22px 18px;
   }
   #view-home .parlor-statement { max-width: 620px; }

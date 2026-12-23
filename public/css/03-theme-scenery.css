@@ -254,9 +254,7 @@ body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-house-drift
 body[data-theme-id]:not([data-theme-id="original"]) #view-home .parlor-statement .title-screen-kicker,
 body[data-theme-id]:not([data-theme-id="original"]) #view-home .parlor-statement .title-screen-copy,
 body[data-theme-id]:not([data-theme-id="original"]) #view-home .parlor-statement .title-screen-rule .t-label { color: var(--text-primary); text-shadow: 0 1px 0 var(--line-shadow); }
-body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-local-time,
-body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-patrol-score,
-body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-patrol-hint {
+body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-local-time {
   color: var(--text-primary);
   text-shadow: 0 2px 0 var(--line-shadow), -1px 0 0 var(--line-shadow), 1px 0 0 var(--line-shadow), 0 -1px 0 var(--line-shadow);
 }

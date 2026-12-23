@@ -58,7 +58,7 @@ type SeatContext = {
   };
   roomManager: SeatManager;
   telemetryStore?: unknown;
-  social: Pick<ReturnType<typeof createSocialApi>, 'chatLastSent' | 'patrolRuns'>;
+  social: Pick<ReturnType<typeof createSocialApi>, 'chatLastSent'>;
   metrics?: { incrementMetric?(key: string, dimensions: { scope: string }): unknown };
   now(): number;
   setTimeoutFn(callback: () => void, delay: number): Handle;
@@ -482,7 +482,6 @@ export function createSeatsDomain(ctx: SeatContext) {
 
   function handleSocketDisconnect(socket: Pick<SeatSocket, 'id'>) {
     social.chatLastSent.delete(socket.id);
-    forgetPatrolRuns(socket.id);
     // Every live seat bound to this socket enters grace, including one left in
     // a room the socket is not mapped to; it must not stay live forever.
     const seats = roomManager.liveSeatsOnSocket(socket.id);
@@ -497,12 +496,6 @@ export function createSeatsDomain(ctx: SeatContext) {
       ctx.emitRoomState(room);
     });
     console.log('Socket disconnected:', socket.id);
-  }
-
-  function forgetPatrolRuns(socketId: string) {
-    social.patrolRuns.forEach((run, token) => {
-      if (run.socketId === socketId && !run.settlementPending) social.patrolRuns.delete(token);
-    });
   }
 
   Object.assign(ctx, {

@@ -14,7 +14,6 @@ const RANKING_DESCRIPTIONS = {
     playerloans: "Player-to-player loan offers completed and settled.",
     equity: "Equity deals completed with server-authoritative settlement.",
     loans: "Loan obligations paid on time, including proactive repayments.",
-    patrol: "Best verified Patrol score from the home easter egg.",
 };
 export function normalizeRankingScope(scope) {
     return scope === "month" || scope === "friends" ? scope : "all";
@@ -55,8 +54,8 @@ function applySnapshot(leaderboard, snapshot) {
     if (rows)
         leaderboard.rows = rows;
 }
-export function createRankingModel(getLeaderboard, patrolEnabled) {
-    const RANKING_LABELS = { ...BASE_LABELS, ...(patrolEnabled ? { patrol: "PATROL BEST" } : {}) };
+export function createRankingModel(getLeaderboard) {
+    const RANKING_LABELS = BASE_LABELS;
     const RANKING_ORDER = Object.keys(RANKING_LABELS);
     function isRankingMetric(metric) {
         return RANKING_ORDER.some(value => value === metric);

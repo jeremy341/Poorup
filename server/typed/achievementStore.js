@@ -1,6 +1,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { loadJson, writeJson } from './storeIO.js';
+import { isRetiredPatrolAchievement } from './retiredPatrolData.js';
 function isStoredAward(record) {
     return Boolean(record.accountId && record.achievementId);
 }
@@ -211,6 +212,8 @@ export class AchievementStore {
             if (!entry || typeof entry !== 'object')
                 return;
             const record = sanitize(entry);
+            if (isRetiredPatrolAchievement(record.achievementId))
+                return;
             if (isStoredAward(record))
                 this.records.set(this.key(record.accountId, record.achievementId), record);
         });

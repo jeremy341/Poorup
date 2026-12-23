@@ -90,7 +90,7 @@ await check('the stylesheets and pages load nothing from another origin', () => 
 // ---- Static guard, method and host helpers --------------------------------------------------------------------------------------------
 
 await check('test files, source maps and editor copies are private; shipped files are not', () => {
-  for (const blocked of ['/clientNightShift.test.js', '/clientX.test.mjs', '/main.js.map', '/%2e%2e/x.test.js', '/main.js.bak', '/main.js~', '/main.js.swp']) {
+  for (const blocked of ['/clientTheme.test.js', '/clientX.test.mjs', '/main.js.map', '/%2e%2e/x.test.js', '/main.js.bak', '/main.js~', '/main.js.swp']) {
     assert.equal(isPrivateStaticPath(blocked), true, blocked);
   }
   for (const served of ['/main.js', '/test.js', '/assets/fonts/pixelify-sans-400.woff2', '/styles.css', '/%E0%A4%A']) {
@@ -244,7 +244,7 @@ try {
   });
 
   await check('test files and source maps are not served; shipped scripts still are', async () => {
-    for (const pathname of ['/clientNightShift.test.js', '/clientAccountRights.test.js', '/main.js.map', '/main.js.bak']) {
+    for (const pathname of ['/clientTheme.test.js', '/clientAccountRights.test.js', '/main.js.map', '/main.js.bak']) {
       const response = await raw(main.base, pathname);
       assert.equal(response.status, 404, pathname);
       assert.doesNotMatch(response.body, /node:assert/, pathname);

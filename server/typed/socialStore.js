@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import { loadJson, writeJson } from './storeIO.js';
+import { isRetiredPatrolNotification } from './retiredPatrolData.js';
 import { cleanDisplayText, sliceCodePoints } from '../nicknamePolicy.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(path.dirname(__filename));
@@ -475,7 +476,7 @@ export class SocialStore {
             ? raw.notifications
             : {};
         Object.entries(notifications).forEach(([accountId, items]) => {
-            this.notifications.set(accountId, arrayOrEmpty(items).filter((item) => Boolean(item && typeof item === 'object')).slice(0, 100).map(cleanNotification));
+            this.notifications.set(accountId, arrayOrEmpty(items).filter((item) => Boolean(item && typeof item === 'object')).slice(0, 100).map(cleanNotification).filter(item => !isRetiredPatrolNotification(item)));
         });
     }
     // Only unexpired cooldowns are written, so the persisted list stays bounded

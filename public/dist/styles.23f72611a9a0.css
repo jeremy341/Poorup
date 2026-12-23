@@ -150,7 +150,6 @@
   --surface-card-highlight: #0b2020;
   --go-shadow-1: #b8863a;
   --go-shadow-2: #8a6321;
-  --night-shadow: #8a6321;
 
   --shadow-panel: 0 2px 8px rgb(0 0 0 / 45%);
   --shadow-inset: inset 0 1px 0 rgb(240 217 172 / 5%);
@@ -166,7 +165,7 @@
   --font-body: "DotGothic16", ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-numeric: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace; /* small numbers: readable */
   --font-numeric-display: "Silkscreen", "Courier New", monospace; /* big money and counters keep the pixel face */
-  --cursor-reticle: url("/assets/parlor-patrol/crosshair.svg") 16 16;
+  --cursor-reticle: url("/assets/crosshair.svg") 16 16;
 
   color-scheme: dark;
 }
@@ -202,7 +201,7 @@ body[data-theme-id="light"] { --surface-0: var(--surface-panel-deep); }
 ::selection { background: var(--gold-400); color: var(--bg-canvas); }
 
 /* Cursors: the document, forms, menus and modals keep the standard pointer signals. The crosshair
-   reticle is a theme flourish scoped to the home stage, the board grid and the patrol targets. */
+   reticle is a theme flourish scoped to the home stage and the board grid. */
 button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
 button:not(:disabled), a, [role="button"], summary, input[type="range"] { cursor: pointer; }
 select { cursor: default; }
@@ -210,9 +209,6 @@ select { cursor: default; }
 #view-home .home-main a,
 #view-home .home-main [role="button"],
 #view-home .home-main summary,
-button.home-patrol-hint,
-button.home-helicopter,
-button.night-target,
 #board-grid,
 #board-grid .tile,
 #board-grid button:not(:disabled) { cursor: var(--cursor-reticle), crosshair; }
@@ -538,9 +534,7 @@ body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-house-drift
 body[data-theme-id]:not([data-theme-id="original"]) #view-home .parlor-statement .title-screen-kicker,
 body[data-theme-id]:not([data-theme-id="original"]) #view-home .parlor-statement .title-screen-copy,
 body[data-theme-id]:not([data-theme-id="original"]) #view-home .parlor-statement .title-screen-rule .t-label { color: var(--text-primary); text-shadow: 0 1px 0 var(--line-shadow); }
-body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-local-time,
-body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-patrol-score,
-body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-patrol-hint {
+body[data-theme-id]:not([data-theme-id="original"]) #view-home .home-local-time {
   color: var(--text-primary);
   text-shadow: 0 2px 0 var(--line-shadow), -1px 0 0 var(--line-shadow), 1px 0 0 var(--line-shadow), 0 -1px 0 var(--line-shadow);
 }
@@ -1069,8 +1063,6 @@ body:has(#view-admin-analytics:not(.is-hidden)) .theme-page-world {
 /* Numeric readouts use Silkscreen for a crisp, compact arcade readout without
    changing the Pixelify identity of labels. */
 .home-local-time,
-.home-patrol-score,
-.night-shift-wave,
 .player-row-cash,
 .room-code,
 .deed-detail-row-rent,
@@ -1356,8 +1348,8 @@ button[id$="-close"],
 .equity-transfer-composer form { display: grid; gap: 10px; padding: 0 12px 12px; }
 .equity-transfer-composer form > button { min-height: 44px; }
 
-/* 09-home-and-night-shift.css */
-/* The home title screen, Parlor Patrol ambience and the Night Shift microgame. */
+/* 09-home.css */
+/* The home title screen. */
 
 /* HOME: title screen */
 .home-main { width: 100%; max-width: 1440px; margin: 0 auto; padding: 14px 14px 28px; }
@@ -1378,10 +1370,7 @@ button[id$="-close"],
 @keyframes home-house-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
 .view.is-hidden .home-house-drift-track { animation-play-state: paused; }
 .home-sky-atmosphere { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
-/* Hidden Patrol controls must not render or receive focus. */
-[data-parlor-patrol][hidden] { display: none !important; }
-.home-local-time,
-.home-patrol-score {
+.home-local-time {
   position: absolute; top: 5%; z-index: 3;
   font-family: var(--font-numeric-display); font-size: clamp(22px, 2.6vw, 40px);
   font-weight: 400; line-height: 1; letter-spacing: 0.04em;
@@ -1390,178 +1379,8 @@ button[id$="-close"],
   pointer-events: none;
 }
 .home-local-time { left: clamp(32px, 5vw, 88px); }
-.home-patrol-score { right: clamp(32px, 5vw, 88px); text-align: right; }
-.home-patrol-hint {
-  position: absolute; top: calc(5% + 52px); right: clamp(32px, 5vw, 88px); z-index: 3; text-align: right;
-  display: inline-flex; align-items: center; justify-content: flex-end; min-height: 44px; padding: 4px 8px;
-  border: 1px solid rgb(196 151 74 / 42%); border-radius: 3px; background: rgb(16 20 22 / 82%);
-  font-family: var(--font-numeric); font-size: clamp(12px, 1vw, 13px); letter-spacing: 0.06em;
-  color: var(--gold-muted); text-shadow: 0 2px 0 rgb(0 0 0 / 55%); pointer-events: auto; touch-action: manipulation;
-}
-.home-patrol-hint:hover { color: var(--gold-050); border-color: var(--gold-muted); }
-.home-patrol-hint:focus-visible { outline: 2px solid var(--gold-050); outline-offset: 3px; }
-.home-helicopter {
-  position: absolute; top: 18%; left: -160px; z-index: 4;
-  display: block; width: 128px; height: 64px; padding: 0;
-  border: 0; background: transparent; opacity: 0;
-  pointer-events: auto; cursor: var(--cursor-reticle), crosshair;
-}
-.home-helicopter-art { display: block; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
-.home-helicopter.is-flying { animation: home-helicopter-pass 18s linear 1 both; }
-.home-helicopter.home-helicopter-left.is-flying { animation-name: home-helicopter-pass-left; }
-@keyframes home-helicopter-pass {
-  0% { opacity: 0; transform: translate3d(-160px, 0, 0); }
-  8% { opacity: 0.78; }
-  86% { opacity: 0.78; }
-  100% { opacity: 0; transform: translate3d(calc(100vw + 220px), 0, 0); }
-}
-@keyframes home-helicopter-pass-left {
-  0% { opacity: 0; transform: translate3d(calc(100vw + 220px), 0, 0); }
-  8% { opacity: 0.78; }
-  86% { opacity: 0.78; }
-  100% { opacity: 0; transform: translate3d(-160px, 0, 0); }
-}
-.home-patrol-effect {
-  position: absolute; z-index: 5; display: block;
-  opacity: 0; pointer-events: none; transform: translate3d(0, 0, 0) scale(0.96);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .home-helicopter.is-flying,
-  .home-patrol-effect.is-burst,
-  .night-target.is-flight,
-  .night-shift-effect.is-burst,
-  .night-shift-effect.night-shift-aircraft-burst { will-change: transform, opacity; }
-}
-.home-patrol-effect img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-.home-patrol-impact { width: 64px; height: 64px; }
-.home-patrol-smoke { width: 80px; height: 64px; }
-.home-patrol-impact.is-burst { animation: patrol-impact-burst 520ms steps(4, end) both; }
-.home-patrol-smoke.is-burst { animation: patrol-smoke-burst 760ms steps(5, end) 70ms both; }
-@keyframes patrol-impact-burst {
-  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.96); }
-  15% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-  100% { opacity: 0; transform: translate3d(0, -4px, 0) scale(1.05); }
-}
-@keyframes patrol-smoke-burst {
-  0% { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.96); }
-  16% { opacity: 0.85; transform: translate3d(0, 0, 0) scale(1); }
-  100% { opacity: 0; transform: translate3d(-8px, -12px, 0) scale(1.03); }
-}
 @media (prefers-reduced-motion: reduce) {
   .home-house-drift-track { animation: none; transform: none; }
-  .home-helicopter.is-flying { animation: none; opacity: 0.78; transform: translate3d(50vw, 0, 0); }
-  .home-helicopter.is-hit { opacity: 0; transform: none; }
-  .home-patrol-impact.is-burst,
-  .home-patrol-smoke.is-burst { animation: none; opacity: 0; transform: none; }
-}
-
-/* NIGHT SHIFT: Home-only wave microgame */
-.night-shift { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; background: transparent; }
-.night-shift-hud {
-  position: absolute; inset: 0; z-index: 2;
-  display: block; padding: 0;
-  pointer-events: none;
-}
-.night-shift-wave {
-  position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
-  font-family: var(--font-numeric-display); font-size: clamp(22px, 2.6vw, 40px);
-  font-weight: 700; line-height: 1; letter-spacing: 0.04em;
-  color: var(--gold-050); text-shadow: 0 2px 0 rgb(0 0 0 / 55%);
-  font-variant-numeric: tabular-nums; pointer-events: none;
-}
-.night-shift-readout { position: absolute; top: 54px; left: 50%; display: flex; align-items: center; gap: 6px; min-width: 74px; transform: translateX(-50%); }
-.night-shift-readout > .t-micro { display: none; }
-.night-shift-hearts { display: flex; align-items: center; gap: 4px; min-height: 16px; }
-.night-heart { width: 16px; height: 14px; display: block; image-rendering: pixelated; }
-.night-heart.is-empty { opacity: 0.25; }
-.night-shift-exit { position: absolute; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); min-height: 40px; padding: 0 12px; pointer-events: auto; }
-.night-shift-targets, .night-shift-effects { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.night-shift-wave-banner {
-  position: absolute; top: 45%; left: 50%; z-index: 2;
-  transform: translate3d(-50%, -50%, 0) scale(0.96); opacity: 0;
-  font-family: var(--font-display); font-size: clamp(30px, 6vw, 84px); font-weight: 700;
-  line-height: 1; letter-spacing: 0.06em; color: var(--gold-050);
-  text-shadow: 0 3px 0 var(--night-shadow), 0 6px 0 rgb(0 0 0 / 45%);
-  pointer-events: none;
-}
-.night-shift-wave-banner.is-announcing { animation: night-wave-announce 900ms var(--ease-out) both; }
-@keyframes night-wave-announce {
-  0% { opacity: 0; transform: translate3d(-50%, -50%, 0) scale(0.96); }
-  18% { opacity: 1; transform: translate3d(-50%, -50%, 0) scale(1); }
-  72% { opacity: 1; transform: translate3d(-50%, -50%, 0) scale(1); }
-  100% { opacity: 0; transform: translate3d(-50%, -50%, 0) scale(1.03); }
-}
-.night-target {
-  position: absolute; z-index: 1; display: block; width: 128px; height: 64px; padding: 0;
-  border: 0; background: transparent; pointer-events: auto; cursor: var(--cursor-reticle), crosshair;
-}
-.night-target img { display: block; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
-.night-target-right { left: -160px; }
-.night-target-left { right: -160px; }
-.night-target-right.is-flight { animation: night-target-flight-right var(--night-flight-duration, 6800ms) linear both; }
-.night-target-left.is-flight { animation: night-target-flight-left var(--night-flight-duration, 6800ms) linear both; }
-.night-target-drop { left: var(--night-drop-left, 50%); top: -64px; }
-.night-target-drop.is-flight { animation: night-target-drop var(--night-flight-duration, 6800ms) linear both; }
-@keyframes night-target-flight-right {
-  0% { opacity: 0; transform: translate3d(0, 0, 0); }
-  8% { opacity: 0.82; }
-  88% { opacity: 0.82; }
-  100% { opacity: 0.82; transform: translate3d(calc(var(--night-stage-width, 100vw) + 160px), 0, 0); }
-}
-@keyframes night-target-flight-left {
-  0% { opacity: 0; transform: translate3d(0, 0, 0); }
-  8% { opacity: 0.82; }
-  88% { opacity: 0.82; }
-  100% { opacity: 0.82; transform: translate3d(calc(-1 * var(--night-stage-width, 100vw) - 160px), 0, 0); }
-}
-@keyframes night-target-drop {
-  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-8deg); }
-  8% { opacity: 0.82; }
-  88% { opacity: 0.82; transform: translate3d(0, calc((var(--night-stage-height, 100vh) + 76px) * 0.88), 0) rotate(8deg); }
-  100% { opacity: 0.82; transform: translate3d(0, calc(var(--night-stage-height, 100vh) + 76px), 0) rotate(-10deg); }
-}
-.night-target.is-popping { animation: none; pointer-events: none; }
-.night-shift-effect { position: absolute; z-index: 3; width: 64px; height: 64px; opacity: 0; pointer-events: none; }
-.night-shift-effect img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-.night-shift-effect.is-burst { animation: night-shift-burst 620ms steps(4, end) both; }
-.night-shift-aircraft-burst { animation: night-shift-burst 820ms steps(8, end) both; }
-.night-shift-home-impact.is-burst { animation: patrol-impact-burst 520ms steps(4, end) both; }
-.night-shift-home-smoke.is-burst { animation: patrol-smoke-burst 760ms steps(5, end) 70ms both; }
-@keyframes night-shift-burst {
-  0% { opacity: 0; transform: translate3d(0, 5px, 0) scale(0.96); }
-  14% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-  100% { opacity: 0; transform: translate3d(0, -6px, 0) scale(1.05); }
-}
-.night-shift-open #view-home .parlor-statement,
-.night-shift-open #view-home .home-entry-desk,
-.night-shift-open #view-home .home-patrol-hint,
-.night-shift-open #log-drawer {
-  visibility: hidden;
-  pointer-events: none;
-}
-.night-shift-paused .night-target.is-flight,
-.night-shift-paused .night-shift-wave-banner,
-.night-shift-paused .night-shift-effect { animation-play-state: paused; }
-@media (max-width: 720px) {
-  .night-shift-wave { top: 14px; }
-  .night-shift-readout { top: 44px; }
-  .night-shift-exit { right: 10px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .night-target-right.is-flight { left: 38%; animation: none; opacity: 0.82; transform: none; }
-  .night-target-left.is-flight { right: 38%; animation: none; opacity: 0.82; transform: none; }
-  .night-target-drop.is-flight { left: 46%; top: 40%; animation: none; opacity: 0.82; transform: none; }
-  .night-target.is-popping { animation: none; opacity: 0; transform: none; }
-  .night-shift-effect.is-burst,
-  .night-shift-aircraft-burst { animation: none; opacity: 1; transform: none; }
-  /* Reused helicopter sprites still time out, but remain stationary. */
-  .night-shift-home-impact.is-burst { animation: night-shift-still-burst 520ms step-end both; }
-  .night-shift-home-smoke.is-burst { animation: night-shift-still-burst 760ms step-end 70ms both; }
-  @keyframes night-shift-still-burst {
-    from { opacity: 1; }
-    to { opacity: 0; }
-  }
-  .night-shift-wave-banner.is-announcing { animation: none; opacity: 1; transform: translate3d(-50%, -50%, 0); }
 }
 
 /* Keep one Home status strip. Legacy dynamic row details stay visually hidden
@@ -3844,7 +3663,6 @@ button[id$="-close"],
   body, button:not(:disabled), a, [role="button"],
   #view-home .home-main, #view-home .home-main button:not(:disabled), #view-home .home-main a,
   #view-home .home-main [role="button"], #view-home .home-main summary,
-  button.home-patrol-hint, button.home-helicopter, button.night-target,
   #board-grid, #board-grid .tile, #board-grid button:not(:disabled) { cursor: default; }
 }
 @media (max-width: 767px) {
@@ -3893,56 +3711,31 @@ button[id$="-close"],
 
 }
 
-/* Portrait/mobile Home keeps the patrol readouts in a reserved band above
-   the title. The scenic layers remain absolute so the authored pixel scene
-   and fly-by paths do not change, only the readout flow does. */
 @media (max-width: 767px) {
   .field,
   .setting-select { font-size: 16px; }
 }
 
-@media (max-width: 640px) {
-  #view-home .home-sky-atmosphere {
-    position: static;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "time score" "hint hint";
-    align-items: center;
-    gap: 6px 16px;
-    min-height: 110px;
-    padding: 12px 16px 8px;
-    overflow: visible;
-  }
-  #view-home .home-local-time { position: static; grid-area: time; }
-  #view-home .home-patrol-score { position: static; grid-area: score; justify-self: end; }
-  #view-home .home-patrol-hint { position: static; grid-area: hint; justify-self: end; text-align: right; }
-}
-
 @media (orientation: portrait) and (max-width: 1100px) {
   .field,
   .setting-select { font-size: 16px; }
+}
+
+/* Portrait/mobile Home gives the clock its own row above the title. The scenic
+   layers remain absolute so the authored pixel scene does not change. */
+@media (max-width: 640px), (orientation: portrait) and (max-width: 1100px) {
   #view-home .home-sky-atmosphere {
     position: static;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "time score" "hint hint";
+    grid-template-areas: "time time";
     align-items: center;
     gap: 6px 16px;
-    min-height: 110px;
+    min-height: 0;
     padding: 12px 16px 8px;
     overflow: visible;
   }
   #view-home .home-local-time { position: static; grid-area: time; }
-  #view-home .home-patrol-score { position: static; grid-area: score; justify-self: end; }
-  #view-home .home-patrol-hint { position: static; grid-area: hint; justify-self: end; text-align: right; }
-}
-
-/* With Parlor Patrol off only the clock remains: no reserved band, no empty row. */
-@media (max-width: 640px), (orientation: portrait) and (max-width: 1100px) {
-  #view-home .home-sky-atmosphere:not(:has([data-parlor-patrol]:not([hidden]))) {
-    grid-template-areas: "time time";
-    min-height: 0;
-  }
 }
 
 /* 22-home-nav-and-profile-desktop.css */
@@ -6073,24 +5866,6 @@ summary.finance-bank-head::-webkit-details-marker { display: none; }
 .is-metro .board-icon-surprise,
 .is-metro .tile-icon-large .board-icon-surprise { width: clamp(24px, 5cqw, 44px); }
 
-/* Reserve a band for the optional Patrol button above the Home desk. */
-@media (min-width: 1280px) and (max-height: 850px) {
-  #view-home .title-screen:has(.home-patrol-hint:not([hidden])) .parlor-desk-grid {
-    padding-top: 120px;
-  }
-}
-
-/* During Night Shift the clock and score occupy opposite ends of the HUD. */
-@media (min-width: 768px) and (orientation: landscape) {
-  .night-shift-open #view-home .home-local-time {
-    left: clamp(32px, 5vw, 88px);
-    right: auto;
-  }
-  .night-shift-open #view-home .home-patrol-score {
-    font-size: clamp(14px, 2vw, 32px);
-  }
-}
-
 #financing-modal .financing-mode-tab:focus-visible {
   outline: 2px solid var(--theme-focus);
   outline-offset: 2px;
@@ -6134,7 +5909,7 @@ summary.finance-bank-head::-webkit-details-marker { display: none; }
     grid-template-columns: minmax(0, 1.08fr) minmax(360px, .92fr);
     align-items: center;
     gap: 18px;
-    /* top band keeps the clock / score / Night Shift hint clear of the desk */
+    /* top band keeps the clock clear of the desk */
     padding: 132px 22px 18px;
   }
   #view-home .parlor-statement { max-width: 620px; }
@@ -6980,7 +6755,7 @@ a.rules-index-link { text-decoration: none; }
 #market-modal .market-position-strip > div { gap: 8px; padding: 8px 0; }
 @media (max-width: 720px) { #market-modal .market-position-strip { grid-template-columns: minmax(0, 1fr); } }
 #market-modal .market-desk-summary { grid-template-columns: minmax(0, 1fr); }
-/* The computer-player button adds a row inside this card, which otherwise crowds the Patrol hint above it at 1280x720. */
+/* The computer-player button adds a row inside this card, which otherwise crowds the band above it at 1280x720. */
 #view-home .home-entry-desk { margin-top: 13px; }
 
 .player-row-tag-ready { color: var(--green-status, #35a653); border-color: currentColor; }

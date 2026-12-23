@@ -1,10 +1,8 @@
 // The social and achievement side of the socket layer, as functions bound to their stores: rate buckets, the social summary projection,
-// public player cards, notifications, verified achievements and patrol run bookkeeping. socketRuntime.js wires an instance into the room lifecycle
+// public player cards, notifications, and verified achievements. socketRuntime.js wires an instance into the room lifecycle
 // (recordRoomStats settles matches through recordVerifiedAchievement), and serverSocketSocial.js registers the wire handlers on top.
 import crypto from 'crypto';
-import { PARLOR_PATROL_ENABLED } from './accountStore.js';
 import { listMatchRecordsForAccount } from './matchHistoryAdapter.js';
-import { patrolRunRetentionExpired } from './patrolRunRetention.js';
 import { resolveAccount } from '../socketHandlerSupport.js';
 import { parseCookieHeader, SESSION_COOKIE_NAME } from './sessionStore.js';
 function errorMessage(error) {
@@ -36,8 +34,6 @@ function createSocialApi(deps) {
     const setIntervalFn = deps.setIntervalFn || setInterval;
     const clearIntervalFn = deps.clearIntervalFn || clearInterval;
     const chatLastSent = new Map();
-    const patrolRuns = new Map();
-    const completedPatrolRuns = new Map();
     const socialRateBuckets = new Map();
     let lastRateSweepAt = 0;
     const mythicalAnnouncementKeys = new Set();
@@ -401,8 +397,6 @@ function createSocialApi(deps) {
             const outcome = recordVerifiedAchievementAttempt(candidate, gameId, { retry: true });
             if (outcome.retryable)
                 scheduleVerifiedAchievementRetry(candidate, gameId, attempt + 1);
-            else
-                reconcilePendingPatrolAchievementSettlements(candidate.accountId);
         }, delay);
         entry.timer?.unref?.();
         verifiedAchievementRetries.set(unlockKey, entry);
@@ -420,8 +414,6 @@ function createSocialApi(deps) {
             const stored = accountStore.recordAchievement(accountId, { id: record.achievementId, unlockedAt: record.unlockedAt });
             if (!stored?.success)
                 scheduleAchievementMirrorRetry(accountId, record, attempt + 1);
-            else
-                reconcilePendingPatrolAchievementSettlements(accountId);
         }
         catch (error) {
             console.error('Achievement account mirror retry failed:', errorMessage(error));
@@ -621,90 +613,11 @@ function createSocialApi(deps) {
             return { scanned: 0, repaired: 0, failed: 0 };
         const counts = { scanned: 0, repaired: 0, failed: 0 };
         accounts.forEach(account => reconcileAchievementAccount(account, counts));
-        const pendingPatrol = reconcilePendingPatrolAchievementSettlements();
-        counts.scanned += pendingPatrol.scanned;
-        counts.repaired += pendingPatrol.repaired;
-        counts.failed += pendingPatrol.failed;
         const matches = reconcileAnnotatedMatchAwards();
         counts.scanned += matches.scanned;
         counts.repaired += matches.repaired;
         counts.failed += matches.failed;
         return counts;
-    }
-    function patrolSettlementAccounts(accountId) {
-        if (accountId)
-            return [accountStore.getAccountById(accountId)].filter(Boolean);
-        if (typeof accountStore.listAccounts !== 'function')
-            return [];
-        const accounts = accountStore.listAccounts();
-        return Array.isArray(accounts) ? accounts : [];
-    }
-    function reconcilePendingPatrolAchievementSettlements(accountId = null) {
-        const counts = { scanned: 0, repaired: 0, failed: 0 };
-        if (typeof accountStore.getPendingPatrolAchievementSettlements !== 'function')
-            return counts;
-        if (typeof accountStore.completePatrolAchievementSettlement !== 'function')
-            return counts;
-        if (typeof accountStore.getAccountById !== 'function')
-            return counts;
-        if (typeof achievementStore.listForAccount !== 'function')
-            return counts;
-        patrolSettlementAccounts(accountId).forEach(account => reconcilePatrolAccount(account, counts));
-        return counts;
-    }
-    function reconcilePatrolAccount(account, counts) {
-        if (!account?.id || account.accountDeactivated === true || account.deletionRequestedAt)
-            return;
-        const settlements = accountStore.getPendingPatrolAchievementSettlements(account.id);
-        if (!Array.isArray(settlements))
-            return;
-        settlements.forEach(settlement => reconcilePatrolSettlement(account, settlement, counts));
-    }
-    function reconcilePatrolSettlement(account, settlement, counts) {
-        const candidates = patrolAchievementCandidates(account, settlement.score, {
-            aceRuns: settlement.aceRuns,
-            cleanRun: settlement.cleanRun
-        });
-        let synced = true;
-        // A failed mirror leaves the journal pending but must not skip later candidates.
-        candidates.forEach(candidate => {
-            counts.scanned += 1;
-            if (!syncPatrolCandidate(account, settlement, candidate))
-                synced = false;
-        });
-        if (synced)
-            completePatrolJournal(account, settlement, candidates[0], counts);
-    }
-    function syncPatrolCandidate(account, settlement, candidate) {
-        try {
-            recordVerifiedAchievement(candidate, `patrol_${settlement.id}`);
-            const current = accountStore.getAccountById(account.id);
-            const mirrored = current?.achievements?.some(entry => entry?.id === candidate.achievementId) === true;
-            const unlocked = achievementStore.listForAccount(account.id).some(entry => entry?.achievementId === candidate.achievementId);
-            return mirrored && unlocked;
-        }
-        catch (error) {
-            console.error('Patrol achievement reconciliation failed:', errorMessage(error));
-            return false;
-        }
-    }
-    function completePatrolJournal(account, settlement, firstCandidate, counts) {
-        try {
-            const result = accountStore.completePatrolAchievementSettlement(account.id, settlement.id);
-            if (result?.success) {
-                counts.repaired += 1;
-                return;
-            }
-            counts.failed += 1;
-            if (firstCandidate)
-                scheduleVerifiedAchievementRetry(firstCandidate, `patrol_${settlement.id}`);
-        }
-        catch (error) {
-            console.error('Patrol achievement journal cleanup failed:', errorMessage(error));
-            counts.failed += 1;
-            if (firstCandidate)
-                scheduleVerifiedAchievementRetry(firstCandidate, `patrol_${settlement.id}`);
-        }
     }
     function recordVerifiedAchievement(candidate, gameId) {
         if (!candidate?.accountId || !candidate.achievementId)
@@ -824,35 +737,6 @@ function createSocialApi(deps) {
         }
         return false;
     }
-    // patrol runs (Parlor Patrol anti-cheat bookkeeping)
-    function patrolRunError(socketId, account, runToken) {
-        if (!account)
-            return 'That patrol run is no longer available.';
-        const run = patrolRuns.get(runToken);
-        if (!run)
-            return 'That patrol run is no longer available.';
-        if (run.accountId !== account.id)
-            return 'That patrol run is no longer available.';
-        if (run.socketId !== socketId && !run.settlementPending)
-            return 'That patrol run is no longer available.';
-        if (run.submitted)
-            return 'That patrol run is no longer available.';
-        return null;
-    }
-    function patrolAchievementCandidates(account, score, result) {
-        const candidates = [];
-        if (!PARLOR_PATROL_ENABLED)
-            return candidates;
-        if (score >= 10)
-            candidates.push({ accountId: account.id, achievementId: 'patrol-rookie', title: 'PATROL ROOKIE', rarity: 'COMMON', body: 'You scored 10 in Parlor Patrol.' });
-        if (score >= 50)
-            candidates.push({ accountId: account.id, achievementId: 'patrol-regular', title: 'PATROL REGULAR', rarity: 'UNCOMMON', body: 'You scored 50 in Parlor Patrol.' });
-        if (score > 0 && result.cleanRun === true)
-            candidates.push({ accountId: account.id, achievementId: 'clean-run', title: 'CLEAN RUN', rarity: 'EPIC', body: 'You cleared a wave without missing a target.' });
-        if (result.aceRuns >= 3)
-            candidates.push({ accountId: account.id, achievementId: 'patrol-ace', title: 'PATROL ACE', rarity: 'RARE', body: 'You beat your saved personal best three times.' });
-        return candidates;
-    }
     function chatRateLimited(socketId) {
         const now = Date.now();
         const lastSent = chatLastSent.get(socketId) || 0;
@@ -860,54 +744,6 @@ function createSocialApi(deps) {
             return true;
         chatLastSent.set(socketId, now);
         return false;
-    }
-    const completedRunTtlMs = 5 * 60_000;
-    function forgetCompletedRun(token, entry) {
-        if (entry.timer)
-            clearTimeout(entry.timer);
-        completedPatrolRuns.delete(token);
-    }
-    // Successful results are replayable for a bounded time without re-settling.
-    function pruneCompletedPatrolRuns() {
-        const cutoff = Date.now() - completedRunTtlMs;
-        for (const [token, result] of completedPatrolRuns) {
-            if (result.completedAt <= cutoff)
-                forgetCompletedRun(token, result);
-        }
-    }
-    function completedPatrolResult(accountId, token) {
-        pruneCompletedPatrolRuns();
-        const entry = completedPatrolRuns.get(token);
-        return entry?.accountId === accountId ? entry.result : null;
-    }
-    function makeRoomForCompletedRun() {
-        pruneCompletedPatrolRuns();
-        while (completedPatrolRuns.size >= 2000) {
-            const oldest = completedPatrolRuns.entries().next();
-            if (oldest.done)
-                break;
-            forgetCompletedRun(...oldest.value);
-        }
-    }
-    function rememberCompletedPatrolResult(accountId, token, result) {
-        makeRoomForCompletedRun();
-        const entry = { accountId, result, completedAt: Date.now(), timer: null };
-        entry.timer = setTimeout(() => {
-            if (completedPatrolRuns.get(token) === entry)
-                completedPatrolRuns.delete(token);
-        }, completedRunTtlMs);
-        entry.timer.unref?.();
-        completedPatrolRuns.set(token, entry);
-    }
-    function prunePatrolRuns() {
-        const now = Date.now();
-        for (const [token, run] of patrolRuns) {
-            if (run && !patrolRunRetentionExpired(run, now))
-                continue;
-            if (run?.timer)
-                clearTimeout(run.timer);
-            patrolRuns.delete(token);
-        }
     }
     function chatBlockedInRoom(room, player) {
         if (!player?.accountId)
@@ -928,22 +764,14 @@ function createSocialApi(deps) {
         chatBlockedInRoom,
         chatLastSent,
         chatRateLimited,
-        completedPatrolResult,
-        completedPatrolRuns,
         dispose: disposeVerifiedAchievementRetries,
         emitSocialUpdate,
         notifyAccount,
-        patrolAchievementCandidates,
-        patrolRunError,
-        prunePatrolRuns,
-        patrolRuns,
         publicPlayerCard,
         recentPlayers,
         recordVerifiedAchievement,
         reconcileAchievementMirrors,
-        reconcilePendingPatrolAchievementSettlements,
         startAchievementReconciliation,
-        rememberCompletedPatrolResult,
         socialRateBucketCount: () => socialRateBuckets.size,
         socketsForAccount,
         socialSummary

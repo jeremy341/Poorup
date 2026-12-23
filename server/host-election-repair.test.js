@@ -78,7 +78,6 @@ function createTable({ humans = ['A'], bots = 0, started = false, botAdvisor = {
     botAdvisor,
     social: {
       chatLastSent: new Map(),
-      patrolRuns: new Map(),
       socketsForAccount() { return []; },
       accountForSocket() { return null; },
       recordVerifiedAchievement() {},

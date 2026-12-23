@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { PARLOR_PATROL_ENABLED } from "./accountStore.js";
 import { projectPlayerCardAccess, publicLeaderboardRow, publicSearchProfile, registerSocialSocketHandlers } from "./serverSocketSocial.js";
 
 const target = {
@@ -70,13 +69,7 @@ registerSocialSocketHandlers((event, handler) => handlers.set(event, handler), s
     chatBlockedInRoom: () => false,
     chatRateLimited: () => false,
     emitSocialUpdate: () => {},
-    maxPlausiblePatrolScore: () => 0,
     notifyAccount: () => {},
-    patrolAchievementCandidates: () => [],
-    patrolRunError: (_socketId, currentAccount) => currentAccount ? null : 'Sign in to sync Parlor Patrol achievements.',
-    patrolRunPlausible: () => true,
-    prunePatrolRuns: () => {},
-    patrolRuns: new Map(),
     publicPlayerCard: () => ({ ...card }),
     recentPlayers: () => [],
     recordVerifiedAchievement: () => false,
@@ -111,16 +104,8 @@ handlers.get("get-public-player-card")({ accountId: "alice" }, value => { respon
 assert.equal(response.player.id, "alice");
 assert.deepEqual(response.player.recentMatches, []);
 
-// Patrol is resting: an anonymous socket cannot start or settle a server-authoritative run.
-assert.equal(PARLOR_PATROL_ENABLED, false);
-for (const [event, payload] of [['start-patrol-run', {}], ['finish-patrol-run', { runToken: 'any', score: 9999 }]]) {
-  response = null;
-  handlers.get(event)(payload, value => { response = value; });
-  assert.equal(response.success, false, `${event} must refuse an anonymous socket`);
-  assert.equal(Object.hasOwn(response, 'runToken'), false);
-}
-handlers.get('get-leaderboard')({ metric: 'patrol', scope: 'all' }, value => { response = value; });
-assert.equal(response.metric, 'wins', 'a disabled patrol metric falls back to wins');
+handlers.get('get-leaderboard')({ metric: 'not-a-metric', scope: 'all' }, value => { response = value; });
+assert.equal(response.metric, 'wins', 'an unknown metric falls back to wins');
 assert.equal(response.rows[0].accountId, 'alice', 'public identity projection still applies');
 
 console.log("server social privacy/public identity tests: passed");

@@ -93,7 +93,6 @@ interface RoomUiHost {
   readonly openSurface: (selector: '#rooms-modal', target: '#room-join' | '#rooms-close') => void;
   readonly parlorNotice: (title: string, message: string, severity: 'warning') => void;
   readonly renderHomeLocalTime: () => void;
-  readonly renderPatrolHud: () => void;
   readonly copyText: (value: string) => Promise<void> | undefined;
   readonly setTimeout: (callback: () => void, delay: number) => number;
   readonly clearTimeout: (timer?: number) => void;
@@ -117,7 +116,7 @@ export function createRoomsController(ui: RoomUiHost) {
     escape: esc, setText, sprite: spriteHTML, paintHomeSkyline, hydrateSprites,
     updateDesktopNavigation, updateDesktopHomeTab, paintReactJoinPanel,
     renderConnectionStatus, applyProfileToHomeUI, renderAccountPanel, requireGuestAlias,
-    closeSurface, openSurface, parlorNotice, renderHomeLocalTime, renderPatrolHud,
+    closeSurface, openSurface, parlorNotice, renderHomeLocalTime,
     setTimeout, clearTimeout,
   } = ui;
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => getDocument().querySelector<T>(selector);
@@ -409,7 +408,6 @@ export function createRoomsController(ui: RoomUiHost) {
   function renderHome() {
     setHomeTab("play");
     renderHomeLocalTime();
-    renderPatrolHud();
     paintHomeSkyline();
     buildMiniBoard();
     renderRoomsList();

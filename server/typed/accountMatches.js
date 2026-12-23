@@ -4,10 +4,10 @@ import { sanitizeHistory, sanitizeRecordedMatchIds } from './accountRecords.js';
 const MYTHICAL_ACHIEVEMENT_IDS = new Set(['41st-tile', 'null-player', 'black-ledger']);
 const ACHIEVEMENT_POINTS = { common: 10, uncommon: 25, rare: 50, epic: 100, legendary: 250, mythical: 1000 };
 const ACHIEVEMENT_RARITY_BY_ID = new Map([
-    ...['first-deed', 'last-wallet-standing', 'one-dollar-hedge', 'first-index', 'patrol-rookie'].map(id => [id, 'common']),
-    ...['full-street', 'even-builder', 'clean-exit', 'debt-free', 'council-member', 'generous-lender', 'patrol-regular', 'airport-hopper', 'group-therapy'].map(id => [id, 'uncommon']),
-    ...['auction-ghost', 'collateral-damage', 'bad-idea-good-timing', 'prison-break', 'no-refunds', 'rent-reaper', 'fire-sale', 'tax-evasion', 'underdog', 'hostile-bidder', 'event-tourist', 'silent-partner', 'roulette-regular', 'market-maker', 'grounded-tourist', 'coalition-builder', 'patrol-ace', 'crisis-manager', 'unanimous', 'public-works'].map(id => [id, 'rare']),
-    ...['empty-streets', 'liquidity-king', 'short-the-street', 'moral-hazard', 'treasure-map', 'all-in', 'crisis-investor', 'clean-run', 'bubble-survivor', 'stagflation-trader', 'one-more-turn'].map(id => [id, 'epic']),
+    ...['first-deed', 'last-wallet-standing', 'one-dollar-hedge', 'first-index'].map(id => [id, 'common']),
+    ...['full-street', 'even-builder', 'clean-exit', 'debt-free', 'council-member', 'generous-lender', 'airport-hopper', 'group-therapy'].map(id => [id, 'uncommon']),
+    ...['auction-ghost', 'collateral-damage', 'bad-idea-good-timing', 'prison-break', 'no-refunds', 'rent-reaper', 'fire-sale', 'tax-evasion', 'underdog', 'hostile-bidder', 'event-tourist', 'silent-partner', 'roulette-regular', 'market-maker', 'grounded-tourist', 'coalition-builder', 'crisis-manager', 'unanimous', 'public-works'].map(id => [id, 'rare']),
+    ...['empty-streets', 'liquidity-king', 'short-the-street', 'moral-hazard', 'treasure-map', 'all-in', 'crisis-investor', 'bubble-survivor', 'stagflation-trader', 'one-more-turn'].map(id => [id, 'epic']),
     ...['double-headline', 'no-floor', 'compromised-council', 'public-enemy'].map(id => [id, 'legendary']),
     ...['41st-tile', 'null-player', 'black-ledger'].map(id => [id, 'mythical'])
 ]);
@@ -37,7 +37,6 @@ const METRIC_RESOLVERS = {
     playerloans: (stats) => num(stats.playerLoansGiven),
     equity: (stats) => num(stats.equityDeals),
     loans: (stats) => Math.max(0, num(stats.bankLoanRepayments) * 2 - num(stats.bankLoanDefaults) * 3),
-    patrol: (stats) => num(stats.patrolVerifiedBest)
 };
 function resolveMetricValue(metric, stats, derived) {
     const resolve = METRIC_RESOLVERS[metric] || METRIC_RESOLVERS.wins;
@@ -231,11 +230,9 @@ function leaderboardTrend(account, since) {
 export function leaderboardRow(store, account, metric, options) {
     const stats = store.getWindowStats(account, options.since || null);
     const tallies = achievementTallies(account, options.since);
-    if (metric !== 'patrol' && num(stats.gamesPlayed) < 1)
+    if (num(stats.gamesPlayed) < 1)
         return null;
     if (metric === 'rate' && num(stats.gamesPlayed) < 5)
-        return null;
-    if (metric === 'patrol' && num(stats.patrolVerifiedBest) <= 0)
         return null;
     return {
         accountId: account.id, displayName: account.displayName, username: account.username,

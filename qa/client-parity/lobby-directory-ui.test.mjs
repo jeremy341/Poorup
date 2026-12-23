@@ -66,7 +66,7 @@ test('Home paints every existing skyline layer using the current theme on each r
     updateDesktopNavigation: () => true, updateDesktopHomeTab: () => true,
     getTheme: id => ({ skyline: { home: [[0, 0, 1, 2]] }, palette: { far: id } }),
     paintSkyline: (node, art, palette) => calls.push([node.index, art, palette.far]),
-    renderHomeLocalTime: noop, renderPatrolHud: noop, renderConnectionStatus: noop,
+    renderHomeLocalTime: noop, renderConnectionStatus: noop,
     renderAccountPanel: noop, applyProfileToHomeUI: noop, hydrateSprites: noop,
   });
   rooms.renderHome();

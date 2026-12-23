@@ -75,14 +75,11 @@ for (const node of [page, modal]) {
   flush();
   assert.equal(document.activeElement, node.picker, "server rerender retains keyboard focus");
   assert.equal(node.picker.value, "market");
-  assert.doesNotMatch(node.innerHTML, /<option value="patrol">/, "disabled patrol has no ranking option");
   for (const invalid of ["__proto__", "toString", "", "unknown", "market "]) change(node, invalid);
   assert.equal(calls.length, before + 1, "invalid metrics do not emit requests");
   assert.equal(state.leaderboard.metric, "market");
   change(node, "market");
   assert.equal(calls.length, before + 1, "unchanged selection does not refetch");
-  change(node, "patrol");
-  assert.equal(calls.length, before + 1, "a disabled patrol emits no request");
   change(node, "loans");
   assert.equal(calls.length, before + 2, "selecting another metric emits one request");
   assert.deepEqual(calls.at(-1).payload, { metric: "loans", scope: "month" });

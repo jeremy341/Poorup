@@ -54,10 +54,8 @@ test('statistics empty states stay categorical and a shared renderer receives no
   assert.equal(statsModel({ history: [{ result: 'WIN', endingCash: 0 }] }).recent[0].outcome, 'WIN');
 
   // Figures recorded without a finished game have no other home, so they stay.
-  const unfinished = { stats: { gamesPlayed: 0, auctionWins: 2, casinoNet: -40, marketProfit: 0, patrolVerifiedBest: 125 } };
+  const unfinished = { stats: { gamesPlayed: 0, auctionWins: 2, casinoNet: -40, marketProfit: 0 } };
   assert.deepEqual(statsModel(unfinished).empty.kept, [['CASINO NET', cash(-40)], ['AUCTION WINS', '2']]);
-  assert.deepEqual(profileStatisticsModel(summarizeProfileStatistics(unfinished), true).empty.kept,
-    [['CASINO NET', cash(-40)], ['PATROL VERIFIED BEST', '125'], ['AUCTION WINS', '2']]);
   assert.equal(statsModel({ stats: { gamesPlayed: 1 } }).empty, null);
 
   const root = { innerHTML: 'unmodified' };
@@ -66,7 +64,6 @@ test('statistics empty states stay categorical and a shared renderer receives no
   const controller = createProfileStatistics({
     getDocument: () => ({ querySelector: () => root }),
     getAccount: () => ({ id: accountId, stats: {}, history: [{ matchId: 'private-history-id', result: 'WIN' }] }),
-    patrolEnabled: false,
     hydrateSprites: target => { assert.equal(target, root); hydrated++; },
     renderClientSlot: (key, target, model) => {
       assert.equal(key, 'profileStatistics');
@@ -87,19 +84,19 @@ const catalog = [
   { id: 'deed', category: 'visible', rarity: 'COMMON', title: 'FIRST DEED', short: 'A tile', detail: 'Buy a tile' },
   { id: 'council', category: 'global', rarity: 'UNCOMMON', title: 'COUNCIL', short: 'A vote', detail: 'Win a vote' },
   { id: 'secret', category: 'secret', rarity: 'MYTHICAL', title: 'A SECRET NAME', short: 'Secret short', clue: 'A CLUE', secret: true, detail: 'EXACT CONDITION' },
-  { id: 'patrol', category: 'minigame', rarity: 'RARE', title: 'PATROL ACE', short: 'Patrol', detail: 'Clean up' },
-  { id: 'other-patrol', category: 'minigame', rarity: 'RARE', title: 'PATROL OTHER', short: 'Patrol', detail: 'Clean up later' },
+  { id: 'trade', category: 'social', rarity: 'RARE', title: 'TRADE', short: 'A trade', detail: 'Make a trade' },
+  { id: 'locked-trade', category: 'social', rarity: 'RARE', title: 'OTHER TRADE', short: 'Trade', detail: 'Trade later' },
 ];
 
 function achievementFixture() {
   const state = {
     account: { account: { id: accountId } }, profileSubject: null,
-    unlockedAchievements: new Set(['deed', 'council', 'patrol', 'unknown']),
-    achievementRecords: new Map([['deed', '2026-12-01T00:00:00Z'], ['council', '2026-11-15T00:00:00Z'], ['patrol', null]]),
+    unlockedAchievements: new Set(['deed', 'council', 'trade', 'unknown']),
+    achievementRecords: new Map([['deed', '2026-12-01T00:00:00Z'], ['council', '2026-11-15T00:00:00Z'], ['trade', null]]),
     achievementFilter: 'all', achievementDateFilter: 'all', achievementRarityFilter: 'all',
   };
   const view = createProfileAchievements({
-    state, catalog, patrolEnabled: false, now: () => Date.parse('2026-12-03T00:00:00Z'), iconHref: id => '#' + id,
+    state, catalog, now: () => Date.parse('2026-12-03T00:00:00Z'), iconHref: id => '#' + id,
     getDocument: () => ({ querySelector: () => null }),
   });
   return { state, view, grid: () => view.collectionModel().grid.cards.map(card => card.id) };
@@ -107,8 +104,8 @@ function achievementFixture() {
 
 test('achievement filters intersect and both date sorts keep undated badges last', () => {
   const { state, view, grid } = achievementFixture();
-  assert.deepEqual(grid(), ['deed', 'council', 'secret', 'patrol']);
-  assert.equal(view.collectionModel().count, '3/4', 'already-earned Patrol remains while the flag is off; unknown IDs do not count');
+  assert.deepEqual(grid(), ['deed', 'council', 'secret', 'trade', 'locked-trade']);
+  assert.equal(view.collectionModel().count, '3/5', 'unknown IDs do not count');
   view.setAchievementDateFilter('recent');
   assert.deepEqual(grid(), ['deed']);
   view.setAchievementDateFilter('month');
@@ -123,9 +120,9 @@ test('achievement filters intersect and both date sorts keep undated badges last
   view.setAchievementDateFilter('not-a-date');
   assert.deepEqual([state.achievementFilter, state.achievementRarityFilter, state.achievementDateFilter], ['all', 'all', 'all']);
   view.setAchievementDateFilter('oldest');
-  assert.deepEqual(grid(), ['council', 'deed', 'secret', 'patrol']);
+  assert.deepEqual(grid(), ['council', 'deed', 'secret', 'trade', 'locked-trade']);
   view.setAchievementDateFilter('newest');
-  assert.deepEqual(grid(), ['deed', 'council', 'secret', 'patrol']);
+  assert.deepEqual(grid(), ['deed', 'council', 'secret', 'trade', 'locked-trade']);
 });
 
 test('the detail view passes only the clue before unlock and only a formatted date after', () => {

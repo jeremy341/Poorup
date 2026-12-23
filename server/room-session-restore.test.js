@@ -58,7 +58,7 @@ check('host reassignment candidates never include bots', () => {
     io: { emit() {}, in() { return { emit() {} }; }, sockets: { sockets: new Map() } },
     roomManager: manager,
     accountStore: {}, socialStore: {}, matchStore: {}, achievementStore: {}, telemetryStore: {},
-    botAdvisor: {}, social: { chatLastSent: new Map(), patrolRuns: new Map(), socketsForAccount() { return []; } },
+    botAdvisor: {}, social: { chatLastSent: new Map(), socketsForAccount() { return []; } },
     maintenance: {}, metrics: {}, authoritativeStore: {}, pubsubAdapter: {}
   });
   runtime.reassignHostIfNeeded(room, room.hostId);

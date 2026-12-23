@@ -42,9 +42,6 @@ export interface SurfaceHooks {
 }
 
 export interface KeyboardHooks {
-  readonly startNightShift: () => void;
-  readonly stopNightShift: () => void;
-  readonly isNightShiftActive: () => boolean;
   readonly goHome: () => void;
   readonly closeAccountModal: () => void;
   readonly closeAchievementModal: () => void;

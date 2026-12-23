@@ -214,10 +214,6 @@ function cleanAccountStats(raw: unknown) {
     bankLoansTaken: statCount(stats, "bankLoansTaken"),
     bankLoanRepayments: statCount(stats, "bankLoanRepayments"),
     bankLoanDefaults: statCount(stats, "bankLoanDefaults"),
-    patrolBest: statCount(stats, "patrolBest"),
-    patrolAceRuns: statCount(stats, "patrolAceRuns"),
-    patrolVerifiedBest: statCount(stats, "patrolVerifiedBest"),
-    patrolVerifiedAceRuns: statCount(stats, "patrolVerifiedAceRuns"),
   };
 }
 

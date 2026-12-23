@@ -1,7 +1,7 @@
 // Account record shape: sanitizers, normalisers, and the public and private
 // views of an account.
 import { USERNAME_RE, clippedList, nonNegative, num } from './accountShared.js';
-import { sanitizePendingPatrolAchievementSettlements } from './accountPatrol.js';
+import { deleteRetiredPatrolFields, isRetiredPatrolAchievement } from './retiredPatrolData.js';
 import { cleanPlayerName, isReservedName } from '../nicknamePolicy.js';
 import { sanitizeMatch } from './matchStore.js';
 function accountFields(value) {
@@ -156,7 +156,7 @@ const STATS_KEYS = [
     'gamesPlayed', 'wins', 'bankruptcies', 'auctionWins', 'rentCollected',
     'eventSurvival', 'casinoNet', 'marketProfit', 'playerLoansGiven',
     'playerLoansRepaid', 'playerLoanDefaults', 'equityDeals', 'bankLoansTaken',
-    'bankLoanRepayments', 'bankLoanDefaults', 'patrolBest', 'patrolAceRuns', 'patrolVerifiedBest', 'patrolVerifiedAceRuns'
+    'bankLoanRepayments', 'bankLoanDefaults'
 ];
 export function sanitizeStats(stats) {
     const clean = {};
@@ -203,12 +203,9 @@ function buildBaseNormalizedAccount(handle, account) {
         avatarGrid: sanitizeAvatarGrid(account.avatarGrid),
         stats: sanitizeStats(account.stats),
         history: sanitizeHistory(account.history),
-        achievements: Array.isArray(account.achievements) ? account.achievements.filter((entry) => entry && typeof entry.id === 'string').slice(0, 100) : [],
+        achievements: Array.isArray(account.achievements) ? account.achievements.filter((entry) => entry && typeof entry.id === 'string' && !isRetiredPatrolAchievement(entry.id)).slice(0, 100) : [],
         matchHistory: Array.isArray(account.matchHistory) ? account.matchHistory.filter(entry => entry && typeof entry === 'object').slice(0, 50).map(sanitizeMatch) : [],
         recordedMatchIds: sanitizeRecordedMatchIds(account.recordedMatchIds, account.matchHistory),
-        ...(Object.prototype.hasOwnProperty.call(account, 'pendingPatrolAchievementSettlements')
-            ? { pendingPatrolAchievementSettlements: sanitizePendingPatrolAchievementSettlements(account.pendingPatrolAchievementSettlements) }
-            : {}),
         privacy: sanitizePrivacy(account.privacy),
         recentClearedAt: typeof account.recentClearedAt === 'string' ? account.recentClearedAt : null
     };
@@ -216,6 +213,7 @@ function buildBaseNormalizedAccount(handle, account) {
 export function normalizeLoadedAccount(handle, account) {
     const normalized = buildBaseNormalizedAccount(handle, account);
     applyOptionalAccountFields(normalized, account);
+    deleteRetiredPatrolFields(normalized);
     return normalized;
 }
 const PRIVACY_RULES = {

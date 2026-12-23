@@ -3,7 +3,7 @@
 ::selection { background: var(--gold-400); color: var(--bg-canvas); }
 
 /* Cursors: the document, forms, menus and modals keep the standard pointer signals. The crosshair
-   reticle is a theme flourish scoped to the home stage, the board grid and the patrol targets. */
+   reticle is a theme flourish scoped to the home stage and the board grid. */
 button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
 button:not(:disabled), a, [role="button"], summary, input[type="range"] { cursor: pointer; }
 select { cursor: default; }
@@ -11,9 +11,6 @@ select { cursor: default; }
 #view-home .home-main a,
 #view-home .home-main [role="button"],
 #view-home .home-main summary,
-button.home-patrol-hint,
-button.home-helicopter,
-button.night-target,
 #board-grid,
 #board-grid .tile,
 #board-grid button:not(:disabled) { cursor: var(--cursor-reticle), crosshair; }
