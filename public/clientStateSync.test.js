@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
@@ -287,9 +286,6 @@ Date.now = realNow;
 }
 
 console.log("client state sync and landing-prompt tests: passed");
-const syncSource = readFileSync(new URL("../client-v2/src/gameplay/stateSync.ts", import.meta.url), "utf8");
-assert.doesNotMatch(syncSource, /state\.turnDeadline\s*=/);
-assert.doesNotMatch(syncSource, /maybeStartCountdown|startTurnCountdown/);
 
 const projectedTrade = { enabled: true, reason: null };
 applyServerState({

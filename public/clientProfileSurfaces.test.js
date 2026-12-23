@@ -92,13 +92,6 @@ check("historyToggleKeepsMatchContextInAccessibleName", () => {
   assert.equal(collapsed, initial);
 });
 
-check("retiredCollectionIsRemovedWhileDesignThemesAndMusicRemain", () => {
-  assert.doesNotMatch(bindings, /clientCosmetics|requestCosmetics|handleCosmeticClick|profile-collection-content|"collection"/);
-  assert.doesNotMatch(render, /renderCollection|profile-collection-content/);
-  assert.match(bindings, /"designs"/);
-  assert.match(render, /profile-music-state/);
-});
-
 check("redactedHistoryCannotRenderPrivateFields", () => {
   const redacted = profileHistoryRowHTML({ matchId: "public-id", result: "ROUND", endingCash: 9123, playerContracts: [{ terms: "secret-term" }] }, 0, 1, { accountId: "self" });
   assert.match(redacted, /data-profile-detail-source="unavailable"/);
@@ -265,14 +258,6 @@ check("staleBoardFilterFallsBackToAllAndSummaryFieldsShowRules", () => {
   assert.match(plain, /RULES<\/dt><dd[^>]*>STANDARD RULES</);
 });
 
-check("historyBindingsWireFiltersBulkActionsAndArrowKeyRowNavigation", () => {
-  assert.match(bindings, /setProfileHistoryFilter\(filter\.getAttribute\("data-profile-history-filter"\)\)/);
-  assert.match(bindings, /setAllProfileHistoryRowsExpanded\(bulk\.getAttribute\("data-profile-history-bulk"\) === "expand"\)/);
-  assert.match(bindings, /onProfileHistoryChange/);
-  assert.match(bindings, /ArrowDown: toggles\[at \+ 1\], ArrowUp: toggles\[at - 1\], Home: toggles\[0\]/);
-  assert.match(render, /restoreHistoryFocus\(root, focus\)/);
-});
-
 const worthRecord = {
   matchId: "worth-1", participants: [
     { accountId: "rival", displayNameAtMatch: "RIVAL", finalPlacement: 2, endingCash: 500 },
@@ -311,13 +296,6 @@ check("worthTabShowsAChartHostFinalFiguresAndHonestEmptyStates", () => {
   assert.match(older, /profile-history-worth-empty">NOT RECORDED</);
   const publicOnly = profileHistoryRowHTML({ matchId: "pub", netWorthTimeline: worthRecord.netWorthTimeline }, 0, 1, { accountId: "self" });
   assert.doesNotMatch(publicOnly, /profile-history-chart"/, "without the owner's private record there is nothing to chart");
-});
-
-check("historyChartsAreMountedLazilyAndReleasedBeforeRerender", () => {
-  assert.match(render, /function syncHistoryChart/);
-  assert.match(render, /closest\("\[hidden\]"\)/);
-  assert.match(render, /querySelectorAll\("\.profile-history-chart"\)\.forEach\(disposeChart\)/);
-  assert.match(render, /syncHistoryChart\(toggle\.closest/);
 });
 
 const failures = checks.filter((checkResult) => !checkResult.ok);

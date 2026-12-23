@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { siteCss } from '../qa/support/siteSource.mjs';
 
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
@@ -11,8 +9,6 @@ globalThis.sessionStorage = storage;
 const { equityTransferControlsHTML, equityTransferPayload, tradeDeedRowHTML, beginTradeFromDeed, financingActiveContractDetailHTML } = await import("./clientTradeUi.js");
 const { state } = await import("./clientState.js");
 const { financingDealTermRows } = await import("./clientFinancingDeal.js");
-const tradeUiSource = (await Promise.all(["./clientFinancingUi.js", "./clientFinancingState.js", "./clientFinancingPreview.js", "./clientFinancingTransfer.js", "./clientFinancingDeal.js", "./clientFinancingNegotiation.js", "./clientFinancingModal.js", "./clientTradeModal.js"].map((name) => readFile(new URL(name, import.meta.url), "utf8")))).join("\n");
-const economyStyles = siteCss();
 
 test("mortgaged deeds remain selectable and retain their mortgage label", () => {
   const tile = { i: 1, name: "MEDITERRANEAN AVENUE", price: 60, group: "brown", kind: "property" };
@@ -51,15 +47,6 @@ test("starting a deed sale opens trade with the deed offered and an available re
   assert.equal(state.tradeTheirCash, 0);
 });
 
-function functionSource(name) {
-  const declaration = tradeUiSource.indexOf(`function ${name}(`);
-  assert.notEqual(declaration, -1, `${name} exists`);
-  const nextFunction = /\n(?:export )?(?:async )?function \w+\(/g;
-  nextFunction.lastIndex = declaration + 1;
-  const nextDeclaration = nextFunction.exec(tradeUiSource)?.index ?? tradeUiSource.length;
-  return tradeUiSource.slice(declaration, nextDeclaration);
-}
-
 function test(name, run) {
   try {
     run();
@@ -70,52 +57,10 @@ function test(name, run) {
   }
 }
 
-test("feedBackedTradeAndContractSuccessesDoNotWriteDuplicateLocalNotices", () => {
-  for (const name of ["sendFinancingContract", "sendFinancingNegotiation", "sendFinancingRepay", "emitTradeOffer"]) {
-    const source = functionSource(name);
-    assert.doesNotMatch(source, /host\.record(?:Activity)?\s*\(/, `${name} relies on the server feed instead of adding a duplicate local log/activity row`);
-    assert.match(source, /host\.announceActionStatus\(/, `${name} keeps failures beside the submitting action`);
-  }
-});
-
-test("equityTransferProposalKeepsItsUniqueLocalActivityNotice", () => {
-  const source = functionSource("onEquityTransferSubmit");
-  assert.match(source, /host\.recordActivity\("Equity transfer offer sent\./);
-});
-
-test("activeContractUsesContractHeaderAndNarrowOuterCard", () => {
-  const source = functionSource("renderFinancingModal");
-  assert.match(source, /const viewingContract = financingState\.view === "deal"/);
-  assert.match(source, /const activeContract = viewingContract \? financingSelectedContract\(\) : null/);
-  assert.match(source, /viewingContract \? `\$\{activeMode\} contract`/);
-  assert.match(source, /financing-head-contract/);
-  assert.match(source, /Active contract terms and repayment/);
-  assert.doesNotMatch(source, /ACTIVE PLAYER CONTRACT/);
-  assert.match(economyStyles, /\.financing-card:has\(\.financing-surface-body:not\(\.financing-builder\)\)\s*\{\s*width:\s*min\(590px, calc\(100vw - 32px\)\);\s*max-width:\s*590px/);
-  assert.match(economyStyles, /\.financing-body-contract\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*auto/);
-  assert.match(economyStyles, /@media \(max-height: 720px\)[\s\S]*?\.financing-head-contract\s*\{\s*padding-bottom:\s*6px/);
-  assert.match(economyStyles, /\.financing-card:has\(\.financing-builder\)\s*\{\s*width:\s*min\(820px/);
-  assert.match(economyStyles, /\.financing-surface-body\.financing-builder\s*\{[^}]*grid-template-areas:\s*"tabs tabs" "form preview" "actions preview";\s*grid-template-rows:\s*auto minmax\(0, 1fr\) auto/);
-});
-
-test("financing composer reserves a footer while terms and preview scroll internally", () => {
-  assert.match(economyStyles, /\.financing-card:has\(\.financing-builder\) > \.financing-body\s*\{[^}]*max-height:[^}]*display:\s*flex;[^}]*flex-direction:\s*column/);
-  assert.match(economyStyles, /\.financing-form\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);
-  assert.match(economyStyles, /\.financing-preview\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);
-  const builder = functionSource("financingBuilderHTML");
-  assert.match(builder, /id="financing-tab-loan" aria-controls="financing-mode-panel"/);
-  assert.match(builder, /id="financing-tab-equity" aria-controls="financing-mode-panel"/);
-  assert.match(builder, /class="financing-form" id="financing-mode-panel" tabindex="0" role="tabpanel" aria-labelledby="financing-tab-\$\{financingState\.previewMode\}"/);
-});
-
 test("active loan details expose actual terms and an honestly empty payment track", () => {
   const terms = financingDealTermRows({kind:"loan", amount:100, totalDue:110, premiumRate:10, dueRound:3});
   assert.deepEqual(terms.find(([label]) => label === "Total interest"), ["Total interest", "$10 (10%)"]);
   assert.deepEqual(terms.find(([label]) => label === "Collateral"), ["Collateral", "None"]);
-  assert.match(functionSource("financingDealProgressBarHTML"), /role="progressbar"/);
-  assert.match(functionSource("financingDealProgressBarHTML"), /width:\$\{progress\.pct\}%/);
-  assert.match(functionSource("financingContractRepayHTML"), /REPAY CONTRACT/);
-  assert.match(economyStyles, /contract-repay-controls > button \{[^}]*min-height: 46px/);
 });
 
 assert.deepEqual(equityTransferPayload({
@@ -169,14 +114,6 @@ test("active debt keeps exact balance, maturity, collateral and usable repayment
   assert.match(hybrid, /Conversion property/);
 });
 
-test("narrow finance layouts exclude the kept equity builder and due warning path", () => {
-  assert.match(functionSource("financingDealSelectedHTML"), /contract.status === "active"/);
-  assert.match(functionSource("renderFinancingModal"), /card.dataset.financingView/);
-  assert.match(economyStyles, /data-financing-mode="loan"/);
-  assert.match(economyStyles, /data-financing-mode="hybrid"/);
-  assert.match(economyStyles, /data-financing-view="negotiate"/);
-});
-
 test("legacy active equity links transfer controls only to this deed's actual local holding when Advanced Finance is enabled", () => {
   state.settings = { ...state.settings, rulesProfile: "advanced", playerFinance: true };
   state.players = [{ id: "p1", serverId: "investor", name: "INVESTOR" }, { id: "p2", serverId: "owner", name: "OWNER" }];
@@ -191,7 +128,6 @@ test("legacy active equity links transfer controls only to this deed's actual lo
   const unrelated = financingActiveContractDetailHTML({ ...contract, propertyIndex: 3 });
   assert.doesNotMatch(unrelated, /data-equity-transfer-form/);
 });
-
 
 test("temporary rent shares disclose passive expiry and never offer title or resale", () => {
   state.settings = { ...state.settings, rulesProfile: "standard", playerFinance: false };

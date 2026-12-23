@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 // Charts are SVG, so their colours are CSS variables. These tests check that every desk token charts.css points at
 // is defined in tokens.css, and that chart text and marks pass WCAG AA in light and dark (text 4.5:1, marks 3:1).
-const read = (...parts: string[]) => readFileSync(join(resolve(process.cwd(), 'src'), ...parts), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const read = (...parts: string[]) => readFileSync(join(resolve(process.cwd(), 'src'), ...parts), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
 const css = read('styles', 'tokens.css');
 const chartCss = read('components', 'charts', 'charts.css');
 
