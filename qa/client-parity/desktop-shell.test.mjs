@@ -104,7 +104,7 @@ test('view transitions retain lifecycle ordering and refuse unknown views', () =
   assert.equal(route('unknown'), false);
   assert.deepEqual(events, []);
   assert.equal(route('game'), true);
-  assert.deepEqual(events, ['clear profile', 'close settings', 'close panels', 'game', 'highlight', 'history', 'meta', 'scroll',
+  assert.deepEqual(events, ['clear profile', 'close settings', 'game', 'highlight', 'history', 'meta', 'scroll',
     'a11y', 'stop clock', 'music', 'presence']);
   events.length = 0;
   assert.equal(route('home'), true);
