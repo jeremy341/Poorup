@@ -258,6 +258,10 @@ test('the whole sign-in works by keyboard and focus stays inside the panel', asy
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'RETRY STATUS', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Admin sign-in' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(panel(page).getByRole('link', { name: 'Admin Desk' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.locator('[data-operator-toggle]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(password(page)).toBeFocused();
@@ -284,8 +288,33 @@ test('the whole sign-in works by keyboard and focus stays inside the panel', asy
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#maintenance-home')))).toBe(false);
 });
 
+for (const lockout of [false, true]) {
+  test(`a signed-out admin can sign in during ${lockout ? 'public lockout' : 'maintenance'} without an operator password`, async ({ page }) => {
+    await page.route('**/maintenance/unlock', route => route.fulfill({ status: 404 }));
+    await internalMaintenance({ mode: 'maintenance', lockout });
+    await page.goto(url('/'));
+
+    await expect(panel(page)).toBeVisible();
+    await expect(page.locator('[data-operator-disclosure]')).toBeHidden();
+    await panel(page).getByRole('button', { name: 'Admin sign-in' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('#account-username-input')).toBeFocused();
+    await dialog.locator('#account-username-input').fill(ADMIN.username);
+    await dialog.locator('#account-password-input').fill(ADMIN.password);
+    await dialog.locator('button[type="submit"]').click();
+
+    await expect.poll(async () => (await page.request.get(url('/admin/ops/status'))).status()).toBe(200);
+    await expect(dialog).toBeHidden();
+    if (lockout) await expect(panel(page)).toBeHidden();
+    else await expect(panel(page).getByRole('link', { name: 'Admin Desk' })).toHaveAttribute('href', '/admin');
+  });
+}
+
 test('the admin Release area turns the panel on and off for visitors', async ({ page, browser }, testInfo) => {
   // The admin signs in with the account cookie the server hands over for the account token.
+  // An account holds one session, so take a fresh token: the sign-in tests above replaced it.
+  admin = await withSocket(client => socketCall(client, 'account-login', { username: ADMIN.username, password: ADMIN.password }));
+  expect(admin.success).toBe(true);
   const context = page.context();
   await context.request.get(url('/account/session'), { headers: { 'x-poorup-session-token': admin.sessionToken } });
   await context.addInitScript(account => { localStorage.setItem('poorup.account.session.v1', JSON.stringify({ account })); }, admin.account);

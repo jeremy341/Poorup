@@ -246,7 +246,7 @@ jobs:
           curl -fsS localhost:8099/ | grep -qi poorup
           curl -fsS localhost:8099/healthz | grep -q '"status":"ok"'
           curl -fsS localhost:8099/readyz | grep -q '"status":"ready"'
-          for asset in client-v2-dist/entry.js vendor/three-dice-r187/three.module.min.js vendor/three-dice-r187/three.core.min.js; do
+          for asset in client-v2-dist/entry.js vendor/three-dice-r188/three.module.min.js vendor/three-dice-r188/three.core.min.js; do
             curl -fsS "localhost:8099/$asset" -o "$BOOT_DIR/asset.js"
             cmp "public/$asset" "$BOOT_DIR/asset.js"
           done
@@ -284,7 +284,7 @@ jobs:
     if: needs.plan.outputs.tier == 'full'
     timeout-minutes: 10
     container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
       options: --user root --shm-size=2g
     steps:
       - uses: actions/checkout@v4
@@ -308,7 +308,7 @@ jobs:
     # libraries, so a shard skips the browser download and the apt install.
     # The tag must match the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
       options: --user root
     strategy:
       fail-fast: false
