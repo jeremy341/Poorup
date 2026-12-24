@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const dependencies = join(root, 'node_modules');
 const publicDir = process.argv[2] || join(root, 'public');
 const client = join(publicDir, 'client-v2-dist');
-const three = join(publicDir, 'vendor', 'three-dice-r187');
+const three = join(publicDir, 'vendor', 'three-dice-r188');
 
 async function licenseFor(name) {
   const pkg = join(dependencies, name);
@@ -38,9 +38,9 @@ async function desktop() {
 async function dice() {
   const pkg = join(dependencies, 'three');
   const { version } = JSON.parse(await readFile(join(pkg, 'package.json'), 'utf8'));
-  if (version !== '0.187.0') throw new Error('Review dice compatibility before changing Three.js r187.');
+  if (version !== '0.188.0') throw new Error('Review dice compatibility before changing Three.js r188.');
   await mkdir(three, { recursive: true });
-  // r187 no longer ships pre-minified build files. Minify its split ESM files
+  // r188 no longer ships pre-minified build files. Minify its split ESM files
   // from the exact production dependency, keeping the module's core import local.
   const coreFile = join(three, 'three.core.min.js');
   const moduleFile = join(three, 'three.module.min.js');

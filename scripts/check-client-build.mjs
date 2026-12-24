@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'poorup-release-client-'));
 const assets = {
   'client-v2-dist': ['THIRD_PARTY_LICENSES.md', 'entry.js'],
-  'vendor/three-dice-r187': ['LICENSE-THREE.txt', 'three.core.min.js', 'three.module.min.js'],
+  'vendor/three-dice-r188': ['LICENSE-THREE.txt', 'three.core.min.js', 'three.module.min.js'],
 };
 const read = file => readFile(join(root, file), 'utf8');
 

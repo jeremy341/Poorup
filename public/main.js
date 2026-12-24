@@ -29,7 +29,7 @@ import { retireShortcutPreference } from "./clientShortcutPrefs.js";
 import { configureRailEvents } from "./clientRailEvents.js";
 import { configureProfileRender, renderAccountPanel } from "./clientProfileRender.js";
 import { announceSocialNotification, configureSocialSurfaces, parlorNotice, openRulesSurface, renderSocialSurface, } from "./clientSocialSurfaces.js";
-import { configureAccountIdentity, renderAchievements, closeAchievementModal, closeAccountModal, } from "./clientAccountIdentity.js";
+import { configureAccountIdentity, renderAchievements, closeAchievementModal, openAccountModal, closeAccountModal, } from "./clientAccountIdentity.js";
 import { configurePopup, closePopup, onTileClick as browserInspectTile, } from "./clientPopupUi.js";
 import { configureTradeUi, openFinancingModal, openFinancingNegotiation, openFinancingContract, closeFinancingModal, openTradeModal, openTradeNegotiation, closeTradeModal, } from "./clientTradeUi.js";
 import { bindParlorSurfaces, syncRoomVoteKickUi } from "./clientParlorBindings.js";
@@ -323,8 +323,12 @@ startTableApplication({
         legacyRoomIngress: () => roomIngress.bindLegacyEntry(socket, reconcileParlorEntrySnapshot),
         themeUi: () => configureThemeUi({ applyTheme: renderTheme, onThemeChange: (themeId) => ensureMusicController()?.setTheme(themeId, { play: state.music }) }),
         // Operator identity is read at the existing Socket.IO handshake.
-        maintenanceUi: () => configureMaintenanceUi({ emitServer, reconnectSocket: () => { if (!socket)
-                return; socket.disconnect(); socket.connect(); } }),
+        maintenanceUi: () => configureMaintenanceUi({
+            emitServer,
+            reconnectSocket: () => { if (!socket)
+                return; socket.disconnect(); socket.connect(); },
+            openAdminSignIn: trigger => openAccountModal("login", trigger),
+        }),
         themeVisibility: bindThemeVisibility,
         themePreference: initThemePreference,
         music: ensureMusicController,

@@ -1,5 +1,5 @@
 // Generated from client-ts/dice/die-geometry.ts. Do not edit directly.
-import * as THREE from '../vendor/three-dice-r187/three.module.min.js';
+import * as THREE from '../vendor/three-dice-r188/three.module.min.js';
 // The one switch for the pixel-art look. Not a player setting.
 //   'chamfer' — crisp native-resolution die with a single flat bevel (default)
 //   'sprite'  — the same solid drawn in large art pixels and upscaled without smoothing

@@ -258,6 +258,10 @@ test('the whole sign-in works by keyboard and focus stays inside the panel', asy
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'RETRY STATUS', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Admin sign-in' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(panel(page).getByRole('link', { name: 'Admin Desk' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.locator('[data-operator-toggle]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(password(page)).toBeFocused();
@@ -283,6 +287,28 @@ test('the whole sign-in works by keyboard and focus stays inside the panel', asy
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#maintenance-home')))).toBe(false);
 });
+
+for (const lockout of [false, true]) {
+  test(`a signed-out admin can sign in during ${lockout ? 'public lockout' : 'maintenance'} without an operator password`, async ({ page }) => {
+    await page.route('**/maintenance/unlock', route => route.fulfill({ status: 404 }));
+    await internalMaintenance({ mode: 'maintenance', lockout });
+    await page.goto(url('/'));
+
+    await expect(panel(page)).toBeVisible();
+    await expect(page.locator('[data-operator-disclosure]')).toBeHidden();
+    await panel(page).getByRole('button', { name: 'Admin sign-in' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('#account-username-input')).toBeFocused();
+    await dialog.locator('#account-username-input').fill(ADMIN.username);
+    await dialog.locator('#account-password-input').fill(ADMIN.password);
+    await dialog.locator('button[type="submit"]').click();
+
+    await expect.poll(async () => (await page.request.get(url('/admin/ops/status'))).status()).toBe(200);
+    await expect(dialog).toBeHidden();
+    if (lockout) await expect(panel(page)).toBeHidden();
+    else await expect(panel(page).getByRole('link', { name: 'Admin Desk' })).toHaveAttribute('href', '/admin');
+  });
+}
 
 test('the admin Release area turns the panel on and off for visitors', async ({ page, browser }, testInfo) => {
   // The admin signs in with the account cookie the server hands over for the account token.

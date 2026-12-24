@@ -138,8 +138,7 @@ export function operatorModeActive(snapshot: unknown) {
   return current.lockout && current.bypass;
 }
 
-// The full-page panel covers the home view for every maintenance mode except an operator inside a
-// lockout. Draining and plain maintenance offer no sign-in.
+// The full-page panel covers the home view unless this connection can pass a public lockout.
 export function homePanelVisible(snapshot: unknown) {
   const current = normalizeMaintenanceSnapshot(snapshot);
   return maintenanceActive(current) && !(current.lockout && current.bypass);
@@ -534,10 +533,15 @@ function onOperatorClick(event: MouseEvent) {
   }
 }
 
-export function configureMaintenanceUi({ emitServer: emitter = () => {}, reconnectSocket: reconnect = () => {}, fetcher: fetchImpl = null }: MaintenanceUiHooks = {}) {
+export function configureMaintenanceUi({
+  emitServer: emitter = () => {}, reconnectSocket: reconnect = () => {},
+  openAdminSignIn, fetcher: fetchImpl = null,
+}: MaintenanceUiHooks = {}) {
   emitServer = typeof emitter === 'function' ? emitter : () => {};
   reconnectSocket = typeof reconnect === 'function' ? reconnect : () => {};
   fetcher = typeof fetchImpl === 'function' ? fetchImpl : null;
+  const adminSignIn = query<HTMLButtonElement>('[data-maintenance-admin-signin]');
+  if (adminSignIn) adminSignIn.onclick = openAdminSignIn ? () => openAdminSignIn(adminSignIn) : null;
   if (!bound && typeof document !== 'undefined') {
     bound = true;
     document.addEventListener('click', retryMaintenanceState);
