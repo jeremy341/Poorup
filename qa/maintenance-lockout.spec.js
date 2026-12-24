@@ -312,6 +312,9 @@ for (const lockout of [false, true]) {
 
 test('the admin Release area turns the panel on and off for visitors', async ({ page, browser }, testInfo) => {
   // The admin signs in with the account cookie the server hands over for the account token.
+  // An account holds one session, so take a fresh token: the sign-in tests above replaced it.
+  admin = await withSocket(client => socketCall(client, 'account-login', { username: ADMIN.username, password: ADMIN.password }));
+  expect(admin.success).toBe(true);
   const context = page.context();
   await context.request.get(url('/account/session'), { headers: { 'x-poorup-session-token': admin.sessionToken } });
   await context.addInitScript(account => { localStorage.setItem('poorup.account.session.v1', JSON.stringify({ account })); }, admin.account);
