@@ -8010,6 +8010,31 @@ button.table-return-btn { display: inline-flex; flex-shrink: 0; align-items: cen
   color: var(--gold-050);
 }
 
+.maintenance-staff {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-block-start: 14px;
+  border-top: 1px solid var(--line-subtle);
+  color: var(--text-muted);
+}
+
+.maintenance-staff h3 { margin: 0; }
+.maintenance-staff-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.maintenance-staff-actions .btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 12px;
+  text-decoration: none;
+}
+
+.maintenance-home[data-maintenance-kind="window"] .maintenance-staff { justify-items: center; }
+.maintenance-home[data-maintenance-kind="window"] .maintenance-staff-actions { justify-content: center; }
+
 .maintenance-access {
   border-top: 1px solid var(--line-subtle);
 }

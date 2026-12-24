@@ -43,5 +43,6 @@ export interface MaintenanceUiHooks {
     ack: (response: unknown) => void,
   ) => void;
   readonly reconnectSocket?: () => void;
+  readonly openAdminSignIn?: (trigger: HTMLElement) => void;
   readonly fetcher?: OperatorFetch | null;
 }

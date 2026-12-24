@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three-dice-r187/three.module.min.js';
+import * as THREE from '../vendor/three-dice-r188/three.module.min.js';
 import { DICE_ROLL_MS } from '../gamePresentationTiming.js';
 import { DICE_STYLE, DIE_SHAPES, makeDieGeometry, type DiceStyle, type DieFace } from './die-geometry.js';
 import { makeRoll, sampleDie, type RollEdge } from './motion.js';

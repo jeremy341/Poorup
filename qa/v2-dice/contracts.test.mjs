@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from '../../public/vendor/three-dice-r187/three.module.min.js';
+import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from '../../public/vendor/three-dice-r188/three.module.min.js';
 import { makeDieGeometry } from '../../public/dice/die-geometry.js';
 import { FACE_NORMALS, makeRoll, sampleDie, supportHeight } from '../../public/dice/motion.js';
 import { FRESH_DICE_MAX_MS, SEAT_EDGES, contactTimeMs, createDiceSnapshotTracker, nativeSecondsAt } from '../../public/dice/identity.js';
