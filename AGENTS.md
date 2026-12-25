@@ -1,5 +1,18 @@
 # Repository agent instructions
 
+## Supported screens: no phones
+
+**Poorup does not support phones.** Design, review, test and fix for desktop
+browsers and landscape iPad only; the exact sizes are the supported profiles in
+`qa/visual-capture/viewports.mjs`.
+
+Phone layouts and portrait orientation are out of scope. Do not capture phone
+viewports, report phone-only or portrait-only problems, or spend work on them
+unless the user asks for that. The phone CSS still in `public/css/` is a leftover
+fallback, not a supported target: leave it alone.
+
+Put the same limit in the brief of any agent you delegate UI work to.
+
 ## Protected user-owned operational note
 
 `docs/ops/protected/HACKATIME-PAUSE.md` is a user-requested, protected record.
