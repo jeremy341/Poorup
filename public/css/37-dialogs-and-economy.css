@@ -909,8 +909,8 @@ button.table-return-btn { display: inline-flex; flex-shrink: 0; align-items: cen
   #view-game .is-metro .tile-face-special .tile-name { letter-spacing: -.35px; }
   #view-game .is-metro .tile.is-corner:has(.go-big) { padding-block-end: 1px; }
   #view-game .is-metro .passing-by-bars-art { align-self: end; margin-bottom: 2px; }
-  #view-game .is-metro .piece { width: 15px; height: 15px; }
-  #view-game .is-metro .piece > svg { width: 10px; height: auto; }
+  #view-game .is-metro .piece { width: 15px; height: 15px; border-width: 1px; }
+  #view-game .is-metro .piece > svg { width: 8px; height: 8px; }
 }
 
 /* ---- Prison mark ---- */

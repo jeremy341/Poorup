@@ -23,6 +23,7 @@
 
 @media (min-width: 900px) {
   .piece { width: 30px; height: 30px; }
+  .piece > svg { width: 24px; height: 24px; }
 }
 
 @media (min-width: 1280px) {
