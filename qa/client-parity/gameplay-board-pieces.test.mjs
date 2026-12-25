@@ -48,7 +48,7 @@ function pieceFixture() {
   const arriving = [], stepping = [];
   let reduce = false;
   const controller = createBoardPieces({
-    document:doc, state, pawnHTML:'pawn', defaultStepMs:300, createWalkTimeline,
+    document:doc, state, faceHTML:(seat,index)=>`face:${seat.name}:${index}`, defaultStepMs:300, createWalkTimeline,
     gameTileCount:()=>40, jailTileIndex:()=>10, reducedMotion:()=>reduce,
     playArrivalCue:index=>arriving.push(index), playStep:()=>stepping.push('footstep'),
     defaultStackOffset, startTileStackOffset,
@@ -60,7 +60,7 @@ test('the plain piece layer keeps the real player markup, opt-in placement, and 
   const { controller, nodes, state } = pieceFixture();
   controller.placePieces();
   const piece = nodes.get('p1');
-  assert.equal(piece.innerHTML,'pawn');
+  assert.equal(piece.innerHTML,'face:ALICE:0');
   assert.equal(piece.title,'ALICE');
   assert.equal(piece.css.get('--piece-color'),'#ff0000');
   assert.equal(piece.classList.contains('is-active'),true);

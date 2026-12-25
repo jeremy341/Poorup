@@ -260,8 +260,6 @@
 }
 .piece {
   --piece-color: var(--gold-300);
-  --piece-edge: var(--surface-0);
-  --piece-shine: color-mix(in srgb, var(--piece-color) 62%, #fff);
   position: absolute;
   left: 0;
   top: 0;
@@ -270,13 +268,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  background: var(--surface-inset);
+  border: 2px solid var(--piece-color);
+  border-radius: 2px;
+  box-shadow: 0 2px 0 rgb(0 0 0 / 70%), 0 0 0 1px var(--surface-0);
   translate: 0 0;
   transform: translate(var(--piece-x, 0px), var(--piece-y, 0px)) translate(-50%, -50%);
   z-index: 1;
 }
-.piece > svg { filter: drop-shadow(0 1px 0 rgb(0 0 0 / 80%)); }
+/* Faces are 8x8 pixel art: keep the drawn size a multiple of 8 so cells stay even. */
+.piece > svg { width: 16px; height: 16px; }
 .piece.is-active {
-  --piece-edge: var(--gold-100);
+  box-shadow: 0 0 0 2px var(--gold-400), 0 3px 0 rgb(0 0 0 / 70%);
   z-index: 5;
 }
 .piece.is-moving {

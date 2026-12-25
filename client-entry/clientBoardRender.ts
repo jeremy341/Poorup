@@ -49,7 +49,7 @@ const {
 } = createBoardPieces({
   document: boardDocument,
   state,
-  pawnHTML: spriteHTML("board-pawn", 2),
+  faceHTML: (seat: ClientSeat, index: number) => avatarHTML(seat, 3, index),
   gameTileCount: () => TILE_COUNT,
   jailTileIndex: () => JAIL_TILE_INDEX,
   reducedMotion: () => REDUCED_MOTION,
