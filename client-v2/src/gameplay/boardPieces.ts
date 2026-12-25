@@ -12,6 +12,7 @@ interface PieceSeat {
   readonly name: string;
   readonly bankrupt?: boolean;
   readonly spectating?: boolean;
+  readonly avatarGrid?: unknown;
   visualPos?: number | null;
 }
 interface PieceState<Seat extends PieceSeat> {
@@ -45,7 +46,7 @@ interface PieceWalk {
 interface PieceEnvironment<Seat extends PieceSeat> {
   readonly document?: Document;
   readonly state: PieceState<Seat>;
-  readonly pawnHTML: string;
+  faceHTML(seat: Seat, index: number): string;
   readonly defaultStepMs: number;
   createWalkTimeline(options: WalkOptions & { readonly now: () => number }): WalkTimeline;
   gameTileCount(): number;
@@ -210,24 +211,34 @@ export function createBoardPieces<Seat extends PieceSeat>(env: PieceEnvironment<
     }
   }
 
+  // A piece wears the player's own face. The signature keeps a board repaint
+  // from rebuilding a sprite that has not changed.
+  const paintedFaces = new WeakMap<HTMLDivElement, string>();
+
   function ensurePiece({ layer, seat, index }: { readonly layer: HTMLElement; readonly seat: Seat; readonly index: number }): void {
     let node = pieceNode(layer,seat.id);
     if (!node) {
       node = layer.ownerDocument.createElement('div');
       node.className = 'piece';
       node.dataset.player = seat.id;
-      node.innerHTML = env.pawnHTML;
       layer.appendChild(node);
     }
     node.style.setProperty('--piece-color', seat.color);
     node.title = seat.name;
+    const face = JSON.stringify([seat.color, index, seat.avatarGrid]);
+    if (paintedFaces.get(node) !== face) {
+      node.innerHTML = env.faceHTML(seat,index);
+      paintedFaces.set(node, face);
+    }
     pieceAppearance?.(node,seat,index);
   }
 
   function ensurePieces(): void {
     const layer = layerNode();
     if (!layer) return;
-    state.players.filter(visibleSeat).forEach((seat,index) => ensurePiece({ layer, seat, index }));
+    // Number by the full list, as the sidebar does, so a face never changes when
+    // an earlier player leaves the board.
+    state.players.forEach((seat,index) => { if (visibleSeat(seat)) ensurePiece({ layer, seat, index }); });
     for (const node of layer.querySelectorAll<HTMLDivElement>('.piece')) {
       if (!state.players.some(seat => seat.id === node.dataset.player && visibleSeat(seat))) node.remove();
     }

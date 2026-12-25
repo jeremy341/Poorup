@@ -42,7 +42,7 @@ export { buildBoard, configureBoardSound, renderBoardState, tileIconHTML };
 const { tileCenter, placePieces, startPieceWalk, cancelPieceWalk, setBoardPieceAppearance, configureLocalStartTilePlacement, } = createBoardPieces({
     document: boardDocument,
     state,
-    pawnHTML: spriteHTML("board-pawn", 2),
+    faceHTML: (seat, index) => avatarHTML(seat, 3, index),
     gameTileCount: () => TILE_COUNT,
     jailTileIndex: () => JAIL_TILE_INDEX,
     reducedMotion: () => REDUCED_MOTION,

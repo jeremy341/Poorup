@@ -151,24 +151,34 @@ export function createBoardPieces(env) {
                 reconcilePieceWalk({ id, walk, node, timestamp });
         }
     }
+    // A piece wears the player's own face. The signature keeps a board repaint
+    // from rebuilding a sprite that has not changed.
+    const paintedFaces = new WeakMap();
     function ensurePiece({ layer, seat, index }) {
         let node = pieceNode(layer, seat.id);
         if (!node) {
             node = layer.ownerDocument.createElement('div');
             node.className = 'piece';
             node.dataset.player = seat.id;
-            node.innerHTML = env.pawnHTML;
             layer.appendChild(node);
         }
         node.style.setProperty('--piece-color', seat.color);
         node.title = seat.name;
+        const face = JSON.stringify([seat.color, index, seat.avatarGrid]);
+        if (paintedFaces.get(node) !== face) {
+            node.innerHTML = env.faceHTML(seat, index);
+            paintedFaces.set(node, face);
+        }
         pieceAppearance?.(node, seat, index);
     }
     function ensurePieces() {
         const layer = layerNode();
         if (!layer)
             return;
-        state.players.filter(visibleSeat).forEach((seat, index) => ensurePiece({ layer, seat, index }));
+        // Number by the full list, as the sidebar does, so a face never changes when
+        // an earlier player leaves the board.
+        state.players.forEach((seat, index) => { if (visibleSeat(seat))
+            ensurePiece({ layer, seat, index }); });
         for (const node of layer.querySelectorAll('.piece')) {
             if (!state.players.some(seat => seat.id === node.dataset.player && visibleSeat(seat)))
                 node.remove();
