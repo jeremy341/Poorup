@@ -4,6 +4,12 @@ Poorup is a real-time property trading game you can play in your browser without
 
 [Play at poorup.tech](https://poorup.tech/) · [Rules](https://poorup.tech/rules) · [Portfolio](https://jeremydarko.me/work/poorup/)
 
+Poorup is made for desktop browsers and landscape iPad. Phones aren't supported.
+
+![A game in progress against a computer player](docs/images/game.png)
+
+![The Poorup start screen](docs/images/home.png)
+
 ## Play
 
 1. Pick a nickname and create a table. Send a friend the invite code, or open a second tab with a different nickname.
